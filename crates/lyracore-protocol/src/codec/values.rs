@@ -86,10 +86,6 @@ pub fn build_channel_values(
     values(guid, |fields| set_channel(fields, channel_object, spell_id))
 }
 
-pub fn build_guild_values(guid: u64, guild_id: u32, rank_id: u32) -> (u16, Vec<u8>) {
-    build_changed_guild_values(guid, Some(guild_id), Some(rank_id))
-}
-
 pub fn build_changed_guild_values(
     guid: u64,
     guild_id: Option<u32>,
@@ -294,14 +290,6 @@ pub struct PowerFields {
 
 /// vmangos d9173eca marks UNIT_FIELD_BYTES_0 and every POWERn and MAXPOWERn public, so one VALUES
 /// update serves the owner and peers. A power type beyond POWER5 is left out.
-pub fn build_power_values(
-    guid: u64,
-    unit_bytes_0: Option<u32>,
-    pools: &[PowerFields],
-) -> (u16, Vec<u8>) {
-    build_values_update_raw(guid, &power_fields(unit_bytes_0, pools))
-}
-
 pub fn power_fields(unit_bytes_0: Option<u32>, pools: &[PowerFields]) -> UpdateMaskValues {
     let mut mask = UpdateMaskValues::new();
     if let Some(bytes) = unit_bytes_0 {
@@ -320,14 +308,6 @@ pub fn power_fields(unit_bytes_0: Option<u32>, pools: &[PowerFields]) -> UpdateM
 }
 
 /// vmangos d9173eca marks both attack time fields public; the private ranged one rides the sheet.
-pub fn build_swing_time_values(
-    guid: u64,
-    main_hand_ms: Option<u32>,
-    off_hand_ms: Option<u32>,
-) -> (u16, Vec<u8>) {
-    build_values_update_raw(guid, &swing_time_fields(main_hand_ms, off_hand_ms))
-}
-
 pub fn swing_time_fields(main_hand_ms: Option<u32>, off_hand_ms: Option<u32>) -> UpdateMaskValues {
     let mut fields = UpdateMaskValues::new();
     if let Some(delay) = main_hand_ms {
@@ -559,12 +539,6 @@ pub fn sheet_change_fields(
     changed
 }
 
-pub fn build_coinage_values(guid: u64, money: u32) -> (u16, Vec<u8>) {
-    values(guid, |fields| {
-        fields.set_u32(idx::PLAYER_FIELD_COINAGE, money);
-    })
-}
-
 pub fn build_bank_purchase_values(guid: u64, money: u32, player_bytes_2: u32) -> (u16, Vec<u8>) {
     values(guid, |fields| {
         fields.set_u32(idx::PLAYER_FIELD_COINAGE, money).set_u32(
@@ -686,21 +660,6 @@ pub fn build_talent_points_values(guid: u64, points: u32) -> (u16, Vec<u8>) {
 pub fn build_free_primary_professions_values(guid: u64, free: u32) -> (u16, Vec<u8>) {
     values(guid, |fields| {
         fields.set_u32(idx::PLAYER_CHARACTER_POINTS2, free);
-    })
-}
-
-pub fn build_player_xp_values(
-    guid: u64,
-    xp: Option<u32>,
-    next_level_xp: Option<u32>,
-) -> (u16, Vec<u8>) {
-    values(guid, |fields| {
-        if let Some(xp) = xp {
-            fields.set_u32(idx::PLAYER_XP, xp);
-        }
-        if let Some(next_level_xp) = next_level_xp {
-            fields.set_u32(idx::PLAYER_NEXT_LEVEL_XP, next_level_xp);
-        }
     })
 }
 
@@ -854,12 +813,6 @@ pub fn build_container_slot_values(
     let field = idx::CONTAINER_FIELD_SLOT_1 + u16::from(slot_in_bag) * 2;
     mask.set_u64(field, item_guid);
     build_values_update_raw(bag_guid, &mask)
-}
-
-pub fn build_level_values(guid: u64, level: u32) -> (u16, Vec<u8>) {
-    values(guid, |fields| {
-        fields.set_u32(idx::UNIT_LEVEL, level);
-    })
 }
 
 #[derive(Clone, Debug, PartialEq)]

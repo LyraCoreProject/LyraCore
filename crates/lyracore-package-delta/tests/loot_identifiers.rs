@@ -3,7 +3,7 @@ mod common;
 use common::{artifact, pickpocket_loot_claim, WHOLE_PICKPOCKET_LOOT_ROW};
 use lyracore_package_delta::ids::{is_fixture_reserved_loot_id, PackageRange};
 use lyracore_package_delta::{
-    is_package_loot_id, DeltaError, FieldValue, PackageDelta, PrimaryKey, Table,
+    is_package_loot_id, trace, DeltaError, FieldValue, PackageDelta, PrimaryKey, Table,
 };
 
 const A_CHANCE: &str = r#"{"chance_bp":{"type":"u32","value":2500}}"#;
@@ -133,14 +133,23 @@ fn an_incomplete_loot_insert_is_refused() {
 
 #[test]
 fn the_same_id_is_independently_claimable_on_every_loot_table() {
-    for table in [
+    let tables = [
         Table::PickpocketLoot,
         Table::GameobjectLoot,
         Table::SkinningLoot,
         Table::FishingLoot,
-    ] {
-        assert!(table.columns().iter().any(|c| c.name == "item_entry"));
-    }
+    ];
+    let deltas = tables.map(|table| {
+        let claim = pickpocket_loot_claim(1, "update", A_CHANCE)
+            .replace("game_pickpocket_loot", table.as_str());
+        PackageDelta::parse(&artifact(&format!("example.{}", table.as_str()), &claim))
+            .unwrap_or_else(|e| panic!("`{table}` takes the claim: {e}"))
+    });
+
+    let traced = trace(&deltas);
+
+    assert!(traced.is_clear(), "{:?}", traced.conflicts());
+    assert_eq!(traced.rows().len(), tables.len());
 }
 
 #[test]

@@ -504,45 +504,24 @@ fn changed_definition_cleans_only_the_next_visited_creature_without_edge_replay(
 }
 
 #[test]
-fn first_native_visit_cleans_reversible_legacy_state_without_a_definition() {
+fn a_visit_without_a_definition_keeps_the_phase_and_posture_a_script_set() {
     let mut scenario = world(0);
     EngageSink::engage(&mut scenario, CREATURE, TARGET, Pull::Noticed);
-    scenario.eventai_creature_state.borrow_mut().insert(
-        CREATURE,
-        CreatureState {
-            phase: 4,
-            ranged_distance: 18.0,
-            ranged_angle: 1.0,
-            ranged_posture_active: true,
-            ..CreatureState::default()
-        },
-    );
-    scenario.eventai_rule_state.borrow_mut().insert(
-        CREATURE,
-        HashMap::from([(
-            99,
-            RuleState {
-                next_eligible_ms: 5_000,
-                consumed: true,
-                lifecycle_id: 1,
-                engagement_id: 1,
-                invocation_seed: 0,
-                invocation_started: false,
-                executing: false,
-                invocation_branch: 0,
-                paused_at_ms: 0,
-            },
-        )]),
-    );
+    let scripted = CreatureState {
+        phase: 4,
+        ranged_distance: 30.0,
+        ranged_angle: 1.0,
+        ranged_posture_active: true,
+        ..CreatureState::default()
+    };
+    scenario
+        .eventai_creature_state
+        .borrow_mut()
+        .insert(CREATURE, scripted);
 
     fire(&mut scenario);
 
-    let state = scenario.eventai_creature_state(CREATURE);
-    assert_eq!(state.phase, 0);
-    assert!(!state.ranged_posture_active);
-    assert_eq!(state.ranged_distance, 0.0);
-    assert_eq!(state.ranged_angle, 0.0);
-    assert!(scenario.eventai_state(CREATURE, 99).is_none());
+    assert_eq!(scenario.eventai_creature_state(CREATURE), scripted);
 }
 
 #[test]

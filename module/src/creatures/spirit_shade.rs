@@ -56,8 +56,12 @@ pub(super) fn forget(ctx: &ReducerContext, guid: u64) {
     ctx.db.game_spirit_shade().creature_guid().delete(guid);
 }
 
-pub(crate) fn hidden(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+pub(crate) fn may_hide(unit: &WorldEntity) -> bool {
     unit.entry == ENTRY
+}
+
+pub(crate) fn hidden(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    may_hide(unit)
         && ctx
             .db
             .game_spirit_shade()

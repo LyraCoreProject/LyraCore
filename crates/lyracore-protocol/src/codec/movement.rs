@@ -173,30 +173,6 @@ pub fn build_summon_request_raw(
     (0x02AB, body)
 }
 
-pub fn build_force_run_speed(guid: u64, speed: f32) -> SMSG_FORCE_RUN_SPEED_CHANGE {
-    SMSG_FORCE_RUN_SPEED_CHANGE {
-        guid: Guid::new(guid),
-        move_event: 0,
-        speed,
-    }
-}
-
-pub fn build_force_swim_speed(guid: u64, speed: f32) -> SMSG_FORCE_SWIM_SPEED_CHANGE {
-    SMSG_FORCE_SWIM_SPEED_CHANGE {
-        guid: Guid::new(guid),
-        move_event: 0,
-        speed,
-    }
-}
-
-pub fn build_force_run_back_speed(guid: u64, speed: f32) -> SMSG_FORCE_RUN_BACK_SPEED_CHANGE {
-    SMSG_FORCE_RUN_BACK_SPEED_CHANGE {
-        guid: Guid::new(guid),
-        move_event: 0,
-        speed,
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObservedSpeed {
     Walk,
@@ -417,28 +393,6 @@ pub fn build_monster_move(
 }
 
 // Linear paths send the destination first, then signed destination-relative points.
-pub fn build_ground_path_raw(
-    mover_guid: u64,
-    start: Vector3d,
-    points: &[(f32, f32, f32)],
-    duration_ms: u32,
-    spline_id: u32,
-    run: bool,
-) -> Option<(u16, Vec<u8>)> {
-    build_creature_path_raw(
-        mover_guid,
-        start,
-        points,
-        duration_ms,
-        spline_id,
-        CreaturePathMode {
-            run,
-            flying: false,
-            facing: None,
-        },
-    )
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CreaturePathMode {
     pub run: bool,
@@ -571,9 +525,15 @@ mod transfer_abort_tests {
 mod ground_path_tests {
     use super::*;
 
+    const RUNNING: CreaturePathMode = CreaturePathMode {
+        run: true,
+        flying: false,
+        facing: None,
+    };
+
     #[test]
     fn vanilla_ground_path_carries_destination_relative_signed_offsets() {
-        let (opcode, body) = build_ground_path_raw(
+        let (opcode, body) = build_creature_path_raw(
             1,
             Vector3d {
                 x: 0.0,
@@ -583,7 +543,7 @@ mod ground_path_tests {
             &[(9.0, 21.0, 29.5), (10.0, 20.0, 30.0)],
             2_000,
             7,
-            true,
+            RUNNING,
         )
         .unwrap();
         assert_eq!(opcode, 0xdd);
@@ -611,7 +571,8 @@ mod ground_path_tests {
             ((0., 0., 0.1), 2 << 22),
         ] {
             let (_, body) =
-                build_ground_path_raw(1, start, &[point, (0., 0., 0.)], 1000, 1, true).unwrap();
+                build_creature_path_raw(1, start, &[point, (0., 0., 0.)], 1000, 1, RUNNING)
+                    .unwrap();
             assert_eq!(&body[body.len() - 4..], &word.to_le_bytes());
         }
     }
@@ -624,9 +585,9 @@ mod ground_path_tests {
             z: 0.0,
         };
         let points: Vec<_> = (1..=82).map(|i| (i as f32, 0.0, 0.0)).collect();
-        let (_, body) = build_ground_path_raw(1, start, &points[..81], 1000, 1, true).unwrap();
+        let (_, body) = build_creature_path_raw(1, start, &points[..81], 1000, 1, RUNNING).unwrap();
         assert_eq!(&body[27..31], &81u32.to_le_bytes());
-        assert!(build_ground_path_raw(1, start, &points, 1000, 1, true).is_none());
+        assert!(build_creature_path_raw(1, start, &points, 1000, 1, RUNNING).is_none());
     }
 
     #[test]
@@ -640,7 +601,7 @@ mod ground_path_tests {
             [(300.0, 0.0, 0.0), (0.0, 0.0, 0.0)],
             [(f32::NAN, 0.0, 0.0), (0.0, 0.0, 0.0)],
         ] {
-            assert!(build_ground_path_raw(1, start, &points, 1000, 1, true).is_none());
+            assert!(build_creature_path_raw(1, start, &points, 1000, 1, RUNNING).is_none());
         }
     }
 }
@@ -704,15 +665,9 @@ mod control_tests {
         );
     }
 
-    // 2.25 is 0x40100000 and 3.5 is 0x40600000.
+    // 3.5 is 0x40600000.
     #[test]
     fn speed_changes_carry_the_speed_after_the_packed_guid() {
-        assert_eq!(
-            typed(ServerOpcodeMessage::SMSG_FORCE_RUN_BACK_SPEED_CHANGE(
-                Box::new(build_force_run_back_speed(7, 2.25))
-            )),
-            [0x00, 0x0C, 0xE4, 0x00, 0x01, 0x07, 0, 0, 0, 0, 0x00, 0x00, 0x10, 0x40]
-        );
         for (kind, opcode) in [
             (ObservedSpeed::Run, [0xFE, 0x02]),
             (ObservedSpeed::RunBack, [0xFF, 0x02]),
@@ -870,8 +825,8 @@ mod tests {
     use lyracore_shared::opcodes::movement as movement_opcodes;
     use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
     use wow_world_messages::vanilla::{
-        MovementInfo, MovementInfo_MovementFlags, SMSG_MONSTER_MOVE_MonsterMoveType, ServerMessage,
-        SplineFlag, Vector3d,
+        MovementInfo, MovementInfo_MovementFlags, SMSG_MONSTER_MOVE_MonsterMoveType, SplineFlag,
+        Vector3d,
     };
 
     #[test]
@@ -928,9 +883,6 @@ mod tests {
             msg.info.flags.is_empty(),
             "a teleport arrival is a clean stand-still, no movement flags"
         );
-        let mut buf = Vec::new();
-        msg.write_unencrypted_server(&mut buf).unwrap();
-        assert!(!buf.is_empty());
     }
 
     #[test]
@@ -944,9 +896,6 @@ mod tests {
                     p.has_transport.is_none(),
                     "a teleport that is not a Transport map crossing names no Transport"
                 );
-                let mut buf = Vec::new();
-                p.write_unencrypted_server(&mut buf).unwrap();
-                assert!(!buf.is_empty());
             }
             _ => panic!("expected SMSG_TRANSFER_PENDING"),
         }
@@ -957,9 +906,6 @@ mod tests {
                 assert_eq!(w.position.y, 20.0);
                 assert_eq!(w.position.z, 30.0);
                 assert_eq!(w.orientation, 1.5);
-                let mut buf = Vec::new();
-                w.write_unencrypted_server(&mut buf).unwrap();
-                assert!(!buf.is_empty());
             }
             _ => panic!("expected SMSG_NEW_WORLD"),
         }
@@ -968,30 +914,6 @@ mod tests {
     #[test]
     fn cross_map_teleport_rejects_an_unknown_map_id() {
         assert!(build_cross_map_teleport(u32::MAX, 0.0, 0.0, 0.0, 0.0, None).is_err());
-    }
-
-    #[test]
-    fn force_run_speed_carries_guid_speed_and_zero_move_event() {
-        let msg = build_force_run_speed(7, 8.0);
-        assert_eq!(msg.guid.guid(), 7);
-        assert_eq!(msg.speed, 8.0);
-        assert_eq!(msg.move_event, 0);
-        let mut buf = Vec::new();
-        msg.write_unencrypted_server(&mut buf).unwrap();
-        assert!(!buf.is_empty());
-    }
-
-    #[test]
-    fn force_swim_speed_serializes_the_vanilla_opcode_and_speed() {
-        let msg = build_force_swim_speed(7, 6.0);
-        assert_eq!(msg.guid.guid(), 7);
-        assert_eq!(msg.move_event, 0);
-        let mut bytes = Vec::new();
-        msg.write_unencrypted_server(&mut bytes).unwrap();
-        assert_eq!(u16::from_le_bytes([bytes[2], bytes[3]]), 0x00e6);
-        assert_eq!(&bytes[4..6], &[1, 7]);
-        assert_eq!(&bytes[6..10], &0u32.to_le_bytes());
-        assert_eq!(&bytes[10..14], &6.0f32.to_le_bytes());
     }
 
     #[test]

@@ -4675,12 +4675,19 @@ pub(crate) fn active_placements<'a>(
         .filter(move |go| wakes_cells(go, &covers, || resident_placement(ctx, go)))
 }
 
+/// Outside an Instance a hidden object wakes nothing until a scene shows it, and a dungeon map
+/// holds no creatures.
 fn wakes_cells(
     go: &GameObject,
     covers: impl Fn(u64) -> bool,
     resident: impl FnOnce() -> bool,
 ) -> bool {
-    environment::active_spawn(go) && covers(go.instance_id) && resident()
+    let hidden = go.despawned && go.respawn_at_micros == 0;
+    environment::active_spawn(go)
+        && covers(go.instance_id)
+        && (go.instance_id != 0
+            || !hidden && !lyracore_shared::instance::has_instance_population(go.map_id))
+        && resident()
 }
 
 // A grid visit includes spent traps and inactive script summons, but
@@ -5548,6 +5555,24 @@ mod tests {
         assert!(!wakes_cells(&go, scope, || false));
         go.instance_id = 18;
         assert!(!wakes_cells(&go, scope, || unreachable!()));
+    }
+
+    #[test]
+    fn a_hidden_open_world_placement_wakes_creatures_only_while_a_scene_shows_it() {
+        let mut go = fixture_object();
+        go.spawn_flags = lyracore_shared::constants::creature_spawn_flags::ACTIVE;
+        go.despawned = true;
+        assert!(!wakes_cells(&go, |_| true, || true));
+        go.despawned = false;
+        assert!(wakes_cells(&go, |_| true, || true));
+        go.despawned = true;
+        go.respawn_at_micros = 1;
+        assert!(wakes_cells(&go, |_| true, || true));
+        go.respawn_at_micros = 0;
+        go.instance_id = 17;
+        assert!(wakes_cells(&go, |_| true, || true));
+        (go.instance_id, go.despawned, go.map_id) = (0, false, 533);
+        assert!(!wakes_cells(&go, |_| true, || unreachable!()));
     }
 
     fn fixture_object() -> GameObject {

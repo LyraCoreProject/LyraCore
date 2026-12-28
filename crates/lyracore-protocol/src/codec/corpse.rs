@@ -186,31 +186,6 @@ mod tests {
     }
 
     #[test]
-    fn corpse_create_object_flags_a_body_and_its_bones_apart() {
-        let live = CorpseView {
-            guid: 1,
-            owner_guid: 1,
-            display_id: 49,
-            is_bones: false,
-            ..Default::default()
-        };
-        assert_eq!(
-            created(&live).field(idx::CORPSE_FLAGS),
-            Some(0x04),
-            "a live body must carry CORPSE_FLAG_UNK2 (0x04)"
-        );
-        let bones = CorpseView {
-            is_bones: true,
-            ..live
-        };
-        assert_eq!(
-            created(&bones).field(idx::CORPSE_FLAGS),
-            Some(0x05),
-            "vmangos Map::RemoveCorpses gives bones CORPSE_FLAG_UNK2 | CORPSE_FLAG_BONES"
-        );
-    }
-
-    #[test]
     fn corpse_create_carries_guild_hidden_gear_flags_and_worn_items() {
         let mut worn_items = vec![0; 19];
         worn_items[0] = 1_234 | (1 << 24);

@@ -763,6 +763,7 @@ fn start_duel(shard: &Standalone, opponent: u64) {
             ("created_at_micros", &0i64),
         ],
     );
+    shard.assert_call("debug_arm_duel_tick", &[]);
     shard.assert_call("debug_advance_roll_batch", &[ONE_DUEL_TICK_TICKS]);
     let started = shard.query_rows(&format!("SELECT state FROM game_duel WHERE id = {DUEL}"));
     assert_eq!(

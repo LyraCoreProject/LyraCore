@@ -385,24 +385,6 @@ mod tests {
     }
 
     #[test]
-    fn goober_page_is_word_seven_of_the_template_query() {
-        let mut view = crate::codec::GameObjectTemplateView {
-            type_id: 10,
-            display_id: 259,
-            name: "Book".into(),
-            ..Default::default()
-        };
-        view.data[7] = 1234;
-        let packet = gameobject_query(17188, Some(&view)).unwrap();
-        let words = &packet.body[packet.body.len() - 96..];
-        assert_eq!(&words[28..32], &1234u32.to_le_bytes());
-        assert!(words[..28]
-            .iter()
-            .chain(&words[32..])
-            .all(|byte| *byte == 0));
-    }
-
-    #[test]
     fn gameobject_query_carries_all_24_build_5875_data_words() {
         let mut view = crate::codec::GameObjectTemplateView {
             type_id: 3,

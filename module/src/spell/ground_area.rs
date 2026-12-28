@@ -246,7 +246,7 @@ pub(crate) fn place(
     }
 }
 
-fn focus(ctx: &ReducerContext, guid: u64) -> Option<GroundArea> {
+pub(crate) fn focus(ctx: &ReducerContext, guid: u64) -> Option<GroundArea> {
     ctx.db
         .game_ground_area()
         .by_caster()

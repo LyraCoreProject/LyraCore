@@ -534,6 +534,67 @@ fn mail_spam_counts_accounts_and_drops_a_new_recipient_before_charging() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_mail_record_stays_until_the_operator_sets_an_age_and_then_goes_at_that_age() {
+    const START: i64 = 1_800_000_000_000_000;
+    const DAY: i64 = 86_400_000_000;
+    let shard = tester_with_purse("mail-record-age");
+    let friend = create(&shard, &provision(&shard, "FRIEND"), "Friend");
+    configure_mail(&shard, "LogsDB.Transactions", "true");
+    shard.assert_call("debug_start_virtual_clock", &[&START.to_string()]);
+    let set_time = |micros: i64| {
+        shard.assert_sql(&format!(
+            "UPDATE game_conformance_clock SET now_micros = {micros} WHERE id = 0"
+        ));
+    };
+    let send = |subject: &str, money: &str| {
+        shard.assert_call(
+            "realm_mail_send",
+            &[
+                &actor(TESTER),
+                &friend,
+                &quoted(subject),
+                "\"\"",
+                money,
+                "0",
+                "0",
+                "false",
+            ],
+        );
+    };
+    // `record_cleanup::sweep` walks one table in each of the first seconds of a minute.
+    let records_after = |days: i64| {
+        for second in 0..5 {
+            set_time(START + days * DAY + second * 1_000_000);
+            shard.assert_call(
+                "reap_movement_events",
+                &[r#"{"scheduled_id":0,"scheduled_at":{"Interval":{"__time_duration_micros__":1000000}}}"#],
+            );
+        }
+        let mut money: Vec<_> = shard
+            .query_rows("SELECT money FROM game_mail_transaction")
+            .into_iter()
+            .map(|row| row["money"].clone())
+            .collect();
+        money.sort();
+        money
+    };
+
+    send("First", "10");
+    set_time(START + 20 * DAY);
+    send("Second", "20");
+    assert_eq!(records_after(1_000), ["10", "20"], "no age is set");
+    configure_mail(&shard, "LogsDB.Transactions.KeepDays", "30");
+    assert_eq!(records_after(29), ["10", "20"]);
+    assert_eq!(records_after(31), ["20"]);
+    assert!(records_after(51).is_empty());
+    set_time(START + 52 * DAY);
+    send("Third", "30");
+    assert_eq!(records_after(53), ["30"]);
+    assert!(records_after(83).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn mail_logs_gifts_at_send_and_cod_at_collection_without_extending_expiry() {
     let shard = tester_with_purse("mail-transactions");
     let buyer = create(&shard, &provision(&shard, "BUYER"), "Buyer");

@@ -978,7 +978,7 @@ fn answer(
                 return Ok(());
             };
             receipt.auction_id = id;
-            if let Err(error) = ctx.db.game_auction_operation_receipt().try_insert(receipt) {
+            if let Err(error) = auctions::store_receipt(ctx, receipt) {
                 spacetimedb::log::error!(
                     "auction answer {operation} lists a receipt this World Shard holds: {error}"
                 );

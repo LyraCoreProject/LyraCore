@@ -1,6 +1,6 @@
 use anyhow::{bail, Context, Result};
 use lyracore_shared::terrain::cell_key;
-use lyracore_shared::vmap::{encode, TriClass, VmapTri, HEADER_BYTES, TRI_BYTES};
+use lyracore_shared::vmap::{encode_shared_corners, TriClass, VmapTri};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -200,9 +200,16 @@ impl VmapSpool {
     }
 
     fn for_each_shard(&self, key: u64, mut emit: impl FnMut(Vec<u8>) -> Result<()>) -> Result<()> {
+        self.for_each_shard_tris(key, |tris| emit(encode_shared_corners(tris)))
+    }
+
+    fn for_each_shard_tris(
+        &self,
+        key: u64,
+        mut emit: impl FnMut(&[VmapTri]) -> Result<()>,
+    ) -> Result<()> {
         let mut file = std::io::BufReader::new(File::open(self.path(key))?);
-        let per_shard = ((MAX_ROW_TRI_BYTES - HEADER_BYTES) / TRI_BYTES).max(1);
-        let mut tris = Vec::with_capacity(per_shard);
+        let mut tris = Vec::with_capacity(SHARD_TRIANGLES);
         loop {
             let mut bytes = [0u8; SPOOL_RECORD_BYTES];
             match file.read(&mut bytes[..1])? {
@@ -239,13 +246,13 @@ impl VmapSpool {
                 tag => bail!("invalid vmap spool class {tag}"),
             };
             tris.push(VmapTri { verts, class });
-            if tris.len() == per_shard {
-                emit(encode(&tris))?;
+            if tris.len() == SHARD_TRIANGLES {
+                emit(&tris)?;
                 tris.clear();
             }
         }
         if !tris.is_empty() {
-            emit(encode(&tris))?;
+            emit(&tris)?;
         }
         Ok(())
     }
@@ -552,13 +559,35 @@ pub(crate) fn run(
         println!("-- DRY RUN: would stage, append, verify, and activate each map generation, then delete each map's discarded generations");
         for plan in &plans {
             print_generations_to_delete(shard, plan)?;
+            if replaces_coverage(shard, plan)? {
+                println!("-- DRY RUN: {}", coverage_notice(shard, plan));
+            }
+            for notice in unfinished_generations(shard, plan)? {
+                println!("-- DRY RUN: {notice}");
+            }
         }
         return Ok(());
     }
     for plan in &plans {
         plan.require_route_support()?;
     }
-    for plan in &plans {
+    let mut coverage_notices = Vec::new();
+    let applied = apply_plans(shard, &plans, &mut coverage_notices);
+    // A rerun cannot find these again: the generation that had the coverage is gone.
+    for notice in coverage_notices {
+        println!("vmap: {notice}");
+    }
+    applied?;
+    println!("vmap: applied.");
+    Ok(())
+}
+
+fn apply_plans(
+    shard: &Shard,
+    plans: &[VmapPlan],
+    coverage_notices: &mut Vec<String>,
+) -> Result<()> {
+    for plan in plans {
         if plan.ownership != VmapOwnership::Spatial {
             preflight_instance_ownership(shard, plan.map_id)?;
         }
@@ -567,12 +596,23 @@ pub(crate) fn run(
             remove_discarded_generations(shard, plan.map_id)?;
             continue;
         }
+        // Ask first: the coverage goes with the generation that this run deletes.
+        let replaces_coverage = replaces_coverage(shard, plan)?;
         remove_discarded_generations(shard, plan.map_id)?;
         apply_plan(shard, plan)?;
+        if replaces_coverage {
+            let notice = coverage_notice(shard, plan);
+            println!("vmap: {notice}");
+            coverage_notices.push(notice);
+        }
         remove_discarded_generations(shard, plan.map_id)?;
     }
-    print_instance_summary(&plans);
-    println!("vmap: applied.");
+    print_instance_summary(plans);
+    for plan in plans {
+        for notice in unfinished_generations(shard, plan)? {
+            println!("vmap: {notice}");
+        }
+    }
     Ok(())
 }
 
@@ -1641,7 +1681,7 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
             shard.call_reducer_args("activate_vmap_generation", &[json!(plan.generation_id)])?;
             return Ok(());
         }
-        Some(0) | None => {}
+        Some(STAGING) | None => {}
         Some(state) => bail!("vmap generation {generation_id} cannot resume from state {state}"),
     }
     let map_id = plan.map_id.to_string();
@@ -1671,35 +1711,50 @@ fn apply_plan(shard: &Shard, plan: &VmapPlan) -> Result<()> {
             }
             let cell_x = ((key >> 16) & 0xFFFF) as u16;
             let cell_y = (key & 0xFFFF) as u16;
-            let hex: String = blob.iter().map(|b| format!("{b:02x}")).collect();
+            let hex = crate::load::hex_text(&blob);
             let row = format!("{ordinal},{map_id},{cell_x},{cell_y},{hex}");
-            if !current.is_empty() && current.len() + row.len() + 1 > BATCH_BYTES {
-                shard.call_reducer_args(
-                    "append_vmap_generation_chunks",
-                    &[json!(plan.generation_id), json!(current)],
-                )?;
+            if let Some(full) = push_chunk_row(&mut current, &row) {
+                append_chunks(shard, plan.generation_id, &full)?;
                 batches += 1;
-                current.clear();
             }
-            if !current.is_empty() {
-                current.push(';');
-            }
-            current.push_str(&row);
             ordinal += 1;
             Ok(())
         })?;
     }
     if !current.is_empty() {
-        shard.call_reducer_args(
-            "append_vmap_generation_chunks",
-            &[json!(plan.generation_id), json!(current)],
-        )?;
+        append_chunks(shard, plan.generation_id, &current)?;
         batches += 1;
     }
     shard.call_reducer_args("verify_vmap_generation", &[json!(plan.generation_id)])?;
     shard.call_reducer_args("activate_vmap_generation", &[json!(plan.generation_id)])?;
     println!("vmap: activated generation {generation_id} after {batches} batch(es), skipping {skipped} already-accepted shard row(s)");
     Ok(())
+}
+
+fn append_chunks(shard: &Shard, generation_id: u64, packed: &str) -> Result<()> {
+    shard
+        .call_reducer_args(
+            "append_vmap_generation_chunks",
+            &[json!(generation_id), json!(packed)],
+        )
+        .map_err(|error| {
+            if format!("{error:#}").contains("VersionMismatch") {
+                error.context("the Shard's Module cannot read this importer's chunk format: publish the Module from this importer's checkout, then run the import again")
+            } else {
+                error
+            }
+        })
+}
+
+/// Adds `row` to the `open` batch, first taking out and returning a batch without room for it.
+fn push_chunk_row(open: &mut String, row: &str) -> Option<String> {
+    let full = (!open.is_empty() && open.len() + 1 + row.len() > APPEND_BATCH_BYTES)
+        .then(|| std::mem::take(open));
+    if !open.is_empty() {
+        open.push(';');
+    }
+    open.push_str(row);
+    full
 }
 
 fn generations_in_state(shard: &Shard, map_id: u32, state: u64) -> Result<Vec<(u64, u64)>> {
@@ -1720,6 +1775,49 @@ fn generations_in_state(shard: &Shard, map_id: u32, state: u64) -> Result<Vec<(u
             ))
         })
         .collect()
+}
+
+const COMMAND_FORMS: &str =
+    "(the full command for a Release is in docs/operations/vmap-rollout.md#printed-commands)";
+
+// Nothing here can tell an abandoned import from one that still runs, so this only names it.
+fn unfinished_generations(shard: &Shard, plan: &VmapPlan) -> Result<Vec<String>> {
+    let map_id = plan.map_id;
+    let mut notices = Vec::new();
+    for state in [STAGING, VERIFIED] {
+        for (id, expected_bytes) in generations_in_state(shard, map_id, state)? {
+            if id != plan.generation_id {
+                notices.push(format!(
+                    "map {map_id}: unfinished generation {id} ({expected_bytes} chunk bytes when complete) is not this run's, and collision cannot be turned on while it exists; once no other import of map {map_id} runs, discard it with: spacetime call --server {} {} -- discard_vmap_generation {id} {COMMAND_FORMS}",
+                    shard.server, shard.db
+                ));
+            }
+        }
+    }
+    Ok(notices)
+}
+
+/// Whether the plan's generation has no Navigation Coverage and takes the place of one that has.
+fn replaces_coverage(shard: &Shard, plan: &VmapPlan) -> Result<bool> {
+    if coverage_manifest_complete(shard, plan.generation_id)?.is_some() {
+        return Ok(false);
+    }
+    // A run that stopped after activation leaves the replaced generation discarded.
+    for state in [ACTIVE, DISCARDED] {
+        for (id, _) in generations_in_state(shard, plan.map_id, state)? {
+            if coverage_manifest_complete(shard, id)?.is_some() {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn coverage_notice(shard: &Shard, plan: &VmapPlan) -> String {
+    format!(
+        "map {}: the replaced generation takes its Navigation Coverage with it; after the import, derive it again with: lyracore-importer --vmap-prepare-coverage {} --apply --server {} --db {} {COMMAND_FORMS}",
+        plan.map_id, plan.generation_id, shard.server, shard.db
+    )
 }
 
 fn print_generations_to_delete(shard: &Shard, plan: &VmapPlan) -> Result<()> {
@@ -1850,10 +1948,14 @@ fn matching_generation_state(existing: &serde_json::Value, plan: &VmapPlan) -> R
     Ok(Some(state))
 }
 
-const BATCH_BYTES: usize = 28_000;
+// Packed text needs no JSON escapes, so a batch stays well under the node's 2 MiB body limit.
+const APPEND_BATCH_BYTES: usize = 1024 * 1024;
 
-// Hex-encoded rows must remain below the Linux argv-string limit of about 128 KB.
-const MAX_ROW_TRI_BYTES: usize = 20_000;
+// Each covered cell costs the reducer time, so this bounds one transaction, not one request body.
+const COVERAGE_BATCH_BYTES: usize = 28_000;
+
+// Splits a cell into stored shard rows; another value changes generation ids and manifests.
+const SHARD_TRIANGLES: usize = 444;
 
 // The 45-byte spool records occupy at most 22.5 MB per Instance Vmap Slice.
 const MAX_INSTANCE_SELECTED_TRI_REFS: usize = 500_000;
@@ -1863,6 +1965,7 @@ struct GenerationInfo {
     state: u64,
 }
 
+const STAGING: u64 = 0;
 const VERIFIED: u64 = 1;
 const ACTIVE: u64 = 2;
 const DISCARDED: u64 = 3;
@@ -1939,7 +2042,7 @@ fn coverage_batches(cells: &[(u16, u16)]) -> Vec<Value> {
     for &(x, y) in cells {
         let entry = json!({"cell_x": x, "cell_y": y});
         let entry_bytes = entry.to_string().len() + 1;
-        if !cur.is_empty() && cur_bytes + entry_bytes > BATCH_BYTES {
+        if !cur.is_empty() && cur_bytes + entry_bytes > COVERAGE_BATCH_BYTES {
             batches.push(Value::Array(std::mem::take(&mut cur)));
             cur_bytes = 1;
         }
@@ -2159,6 +2262,84 @@ mod tests {
             );
             assert!(plan.world_tris > 0);
         }
+        Ok(())
+    }
+
+    #[derive(Default)]
+    struct FormatTotals {
+        rows: usize,
+        triangles: usize,
+        full_bytes: usize,
+        shared_bytes: usize,
+        full_decode: std::time::Duration,
+        shared_decode: std::time::Duration,
+    }
+
+    fn compare_formats(plan: &VmapPlan, totals: &mut FormatTotals) -> Result<()> {
+        let bits = |tris: &[VmapTri]| {
+            tris.iter()
+                .map(|t| (t.verts.map(|v| v.map(f32::to_bits)), t.class))
+                .collect::<Vec<_>>()
+        };
+        let timed = |blob: &[u8], spent: &mut std::time::Duration| {
+            let start = std::time::Instant::now();
+            let tris = lyracore_shared::vmap::decode(blob).unwrap();
+            *spent += start.elapsed();
+            tris
+        };
+        for &key in &plan.keys {
+            plan.spool.for_each_shard_tris(key, |tris| {
+                let full = lyracore_shared::vmap::encode(tris);
+                let shared = encode_shared_corners(tris);
+                let from_full = timed(&full, &mut totals.full_decode);
+                let from_shared = timed(&shared, &mut totals.shared_decode);
+                anyhow::ensure!(
+                    bits(&from_full) == bits(tris) && bits(&from_shared) == bits(tris),
+                    "map {} cell {key} differs between the formats",
+                    plan.map_id
+                );
+                totals.rows += 1;
+                totals.triangles += tris.len();
+                totals.full_bytes += full.len();
+                totals.shared_bytes += shared.len();
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires the Operator's LYRACORE_CLIENT_DATA"]
+    fn stock_collision_formats_hold_the_same_triangles() -> Result<()> {
+        use crate::world_import_scope::{WorldImportProfile, WorldImportScope};
+        let data =
+            PathBuf::from(std::env::var_os("LYRACORE_CLIENT_DATA").context("missing client data")?);
+        let mut chain = crate::collision::open_geometry_chain(&data)?;
+        let scope = WorldImportScope::canonical(WorldImportProfile::parse("full-world")?)?;
+        let maps = scope
+            .whole_maps
+            .iter()
+            .map(|&map| u32::try_from(map))
+            .collect::<Result<_, _>>()?;
+        let mut totals = FormatTotals::default();
+        for plan in whole_instance_plans(&mut chain, &data, maps, "stock")? {
+            compare_formats(&plan, &mut totals)?;
+        }
+        for slice in &scope.bounded_slices {
+            let plan = build_plan(&mut chain, slice.map_id, &[slice], "stock", true)?;
+            compare_formats(&plan, &mut totals)?;
+        }
+        let nanos = |spent: std::time::Duration| spent.as_nanos() as f64 / totals.triangles as f64;
+        println!(
+            "rows={} triangles={} full_bytes={} shared_bytes={} full_ns_per_triangle={:.1} shared_ns_per_triangle={:.1}",
+            totals.rows,
+            totals.triangles,
+            totals.full_bytes,
+            totals.shared_bytes,
+            nanos(totals.full_decode),
+            nanos(totals.shared_decode),
+        );
+        assert!(totals.shared_bytes * 3 < totals.full_bytes);
         Ok(())
     }
 
@@ -2491,13 +2672,16 @@ mod tests {
     }
 
     #[test]
-    fn a_dense_cell_splits_into_byte_capped_shards_that_reassemble_exactly() {
+    fn a_dense_cell_splits_into_capped_shards_that_reassemble_exactly() {
         let tris: Vec<VmapTri> = (0..444 * 3 + 7)
             .map(|i| tri_at(0.0, 0.0, i as f32, 1.0, TriClass::M2))
             .collect();
         let shards = spooled_shards(80, 1, &tris);
-        let sizes: Vec<usize> = shards.iter().map(Vec::len).collect();
-        assert_eq!(sizes, [19_985, 19_985, 19_985, 320]);
+        let counts: Vec<usize> = shards
+            .iter()
+            .map(|blob| lyracore_shared::vmap::triangle_count(blob).unwrap())
+            .collect();
+        assert_eq!(counts, [444, 444, 444, 7]);
         let reassembled: Vec<VmapTri> = shards
             .iter()
             .flat_map(|blob| lyracore_shared::vmap::decode(blob).unwrap())
@@ -2597,6 +2781,147 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn sql_reply(columns: &[&str], rows: Value) -> (u16, String) {
+        let elements: Vec<Value> = columns
+            .iter()
+            .map(|name| json!({"name": {"some": name}}))
+            .collect();
+        let body = json!([{"schema": {"elements": elements}, "rows": rows}]);
+        (200, body.to_string())
+    }
+
+    // The node stops when its request receiver is dropped, so a caller keeps it.
+    fn node_with(mut replies: Vec<(u16, String)>) -> (Shard, std::sync::mpsc::Receiver<String>) {
+        replies.insert(0, (200, crate::shard::tests::definition().to_string()));
+        crate::shard::tests::node(replies)
+    }
+
+    fn fixture_plan() -> VmapPlan {
+        let spool = VmapSpool::new(78).unwrap();
+        finish_plan(
+            78,
+            "test",
+            "map=78;fixture".into(),
+            spool,
+            0,
+            0,
+            VmapOwnership::Spatial,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn unfinished_generations_of_other_imports_come_with_the_command_that_discards_them() {
+        let plan = fixture_plan();
+        let columns = ["id", "expected_bytes"];
+        let (shard, _requests) = node_with(vec![
+            sql_reply(&columns, json!([[7003, 4096], [plan.generation_id, 10]])),
+            sql_reply(&columns, json!([[7004, 8192]])),
+        ]);
+        let notices = unfinished_generations(&shard, &plan).unwrap();
+        assert_eq!(notices.len(), 2);
+        for (notice, id) in notices.iter().zip([7003, 7004]) {
+            let command = format!(
+                "spacetime call --server {} realm -- discard_vmap_generation {id}",
+                shard.server
+            );
+            assert!(
+                notice.ends_with(&format!("{command} {COMMAND_FORMS}")),
+                "{notice}"
+            );
+        }
+    }
+
+    #[test]
+    fn replaced_navigation_coverage_is_noticed_until_the_new_generation_has_its_own() {
+        let plan = fixture_plan();
+        let generations = |rows| sql_reply(&["id", "expected_bytes"], rows);
+        let manifest = |rows| sql_reply(&["complete"], rows);
+        let replaces = |replies| {
+            let (shard, _requests) = node_with(replies);
+            replaces_coverage(&shard, &plan).unwrap()
+        };
+
+        assert!(replaces(vec![
+            manifest(json!([])),
+            generations(json!([[7001, 10]])),
+            manifest(json!([[true]])),
+        ]));
+        assert!(
+            replaces(vec![
+                manifest(json!([])),
+                generations(json!([[plan.generation_id, 10]])),
+                manifest(json!([])),
+                generations(json!([[7001, 10]])),
+                manifest(json!([[true]])),
+            ]),
+            "a run that stopped after activation"
+        );
+        assert!(!replaces(vec![manifest(json!([[true]]))]));
+        assert!(!replaces(vec![
+            manifest(json!([])),
+            generations(json!([[7001, 10]])),
+            manifest(json!([])),
+            generations(json!([])),
+        ]));
+    }
+
+    #[test]
+    fn a_failed_import_keeps_the_coverage_notices_of_the_maps_before_it() {
+        let plans = [fixture_plan(), fixture_plan()];
+        let plan = &plans[0];
+        let generations = |rows| sql_reply(&["id", "expected_bytes"], rows);
+        let manifest = |rows| sql_reply(&["complete"], rows);
+        let active = sql_reply(
+            &[
+                "state",
+                "map_id",
+                "expected_chunks",
+                "accepted_chunks",
+                "expected_bytes",
+                "manifest_digest",
+                "selection_identity",
+            ],
+            json!([[
+                ACTIVE,
+                plan.map_id,
+                plan.shard_rows,
+                plan.shard_rows,
+                plan.total_bytes,
+                plan.manifest,
+                plan.selection_identity
+            ]]),
+        );
+        let (shard, _requests) = node_with(vec![
+            manifest(json!([])),
+            generations(json!([[7001, 10]])),
+            manifest(json!([[true]])),
+            generations(json!([])),
+            active,
+            generations(json!([])),
+            (530, "the second map fails".into()),
+        ]);
+        let mut notices = Vec::new();
+        let error = apply_plans(&shard, &plans, &mut notices).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("the second map fails"),
+            "{error:#}"
+        );
+        assert_eq!(notices, [coverage_notice(&shard, plan)]);
+    }
+
+    #[test]
+    fn a_module_that_cannot_read_the_chunks_asks_for_the_matching_module() {
+        let append = |reply: &str| {
+            let (shard, _requests) = node_with(vec![(530, reply.into())]);
+            format!("{:#}", append_chunks(&shard, 1, "").unwrap_err())
+        };
+        let refusal = append("invalid vmap chunk: VersionMismatch(2)");
+        assert!(refusal.contains("publish the Module"), "{refusal}");
+        assert!(refusal.contains("VersionMismatch(2)"), "{refusal}");
+        assert!(!append("vmap generation is not staging").contains("publish the Module"));
     }
 
     #[test]
@@ -2893,6 +3218,31 @@ mod tests {
     }
 
     #[test]
+    fn append_batches_fill_to_the_byte_cap_and_keep_every_row_in_order() {
+        let rows: Vec<String> = (0..60)
+            .map(|ordinal| {
+                let blob = vec![0xab; 20_000];
+                format!("{ordinal},1,65535,65535,{}", crate::load::hex_text(&blob))
+            })
+            .collect();
+        let mut open = String::new();
+        let mut batches: Vec<String> = rows
+            .iter()
+            .filter_map(|row| push_chunk_row(&mut open, row))
+            .collect();
+        batches.push(open);
+
+        // 26 rows of about 40,020 bytes fit in 1 MiB.
+        let counts: Vec<_> = batches.iter().map(|b| b.split(';').count()).collect();
+        assert_eq!(counts, [26, 26, 8]);
+        assert_eq!(batches.join(";"), rows.join(";"));
+        for batch in &batches {
+            let body = serde_json::to_vec(&[json!(u64::MAX), json!(batch)]).unwrap();
+            assert!(body.len() <= crate::shard::NODE_BODY_LIMIT);
+        }
+    }
+
+    #[test]
     fn coverage_batches_split_a_fixture_larger_than_one_batch_and_reassemble_exactly() {
         let cells: Vec<(u16, u16)> = (0..2000u32)
             .map(|i| (i as u16, (i * 7 % 997) as u16))
@@ -2902,8 +3252,8 @@ mod tests {
         for b in &batches {
             let bytes = b.to_string().len();
             assert!(
-                bytes <= BATCH_BYTES,
-                "batch exceeds the byte cap: {bytes} > {BATCH_BYTES}"
+                bytes <= COVERAGE_BATCH_BYTES,
+                "batch exceeds the byte cap: {bytes} > {COVERAGE_BATCH_BYTES}"
             );
         }
         let mut reassembled: Vec<(u16, u16)> = batches

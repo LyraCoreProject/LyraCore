@@ -6,14 +6,46 @@ everything a Realm needs, so you install no compiler and no database. You connec
 1.12.1 client, build 5875.
 
 This is an early release for your own machine, or a home network of people you trust. Do not host a public
-Realm with it. You can expect missing and wrong behavior, and you will have to start a new Realm for
-each new release.
+Realm with it. You can expect missing and wrong behavior. A Realm can move to a later 0.1 release, but
+not to 0.2.
 
 To install it, follow [Run the Official Release](./quickstart-release.md).
 
 LyraCore is not affiliated with, endorsed by or sponsored by Blizzard Entertainment, Inc. World of
 Warcraft is a trademark of Blizzard Entertainment, Inc. LyraCore ships no game client and no game
 files: you need your own 1.12.1 client.
+
+## What is new in 0.1.1
+
+To move a Realm from 0.1.0, follow [Updating a Realm](./updating.md#from-010-to-011). Accounts,
+Characters and the imported world stay.
+
+- `lyracore update` moves a Realm to a later 0.1 release, and puts the data back if that fails.
+- With nobody online, a full world uses 5.5 ms of processor time in each second instead of 387 ms.
+- The last escorts in Wailing Caverns and Gnomeregan work again. A Realm with the broken world snapshot
+  needs [a new
+  import](./importing-the-world.md#an-escort-in-wailing-caverns-or-gnomeregan-does-not-start).
+- With the new systemd service, a Realm starts again after a crash.
+- `lyracore status` and the log warn before the disk is full, and the Host deletes old Module logs.
+- `lyracore account create` refuses a name that exists. In 0.1.0 it replaced the password without a
+  warning.
+- A start keeps the name, type and time zone that you gave the Realm.
+- A newly installed Release no longer stops your other Realms from starting.
+
+[All changes in 0.1.1](#all-changes-in-011) has the full list.
+
+### Speed
+
+Measured on an 8-core server with the full world. The figures are the processor time that the Host uses
+in each second.
+
+| Players | 0.1.0 | 0.1.1 |
+| --- | --- | --- |
+| Nobody online | 387 ms | 5.5 ms |
+| One player who stands still | 448 ms | 81 ms |
+| 20 players who move | 546 ms | 163 ms |
+
+With nobody online, patrols and other creatures stand still. They continue when a player comes near.
 
 ## What you need
 
@@ -29,10 +61,12 @@ files: you need your own 1.12.1 client.
 - About 15 minutes for the full import on 8 cores, and longer on fewer. It reads your client's
   `Data/` folder and downloads the vMaNGOS world database.
 
-Each import takes the newest vMaNGOS snapshot, so your world can differ from the one we tested.
-The importer skips values it does not know and lists them under `World Source findings` at the end.
-The older snapshot behind `lyracore import --pinned` may stop being downloadable after 27 December
-2026. [Importing the world](./importing-the-world.md) covers both.
+From 0.1.1, `lyracore import` takes the vMaNGOS snapshot of 26 November 2026, which GitHub keeps until
+24 February 2027. In 0.1.0 it took the newest snapshot, which `lyracore import --latest` still does.
+Newer snapshots break the last escorts in Wailing Caverns and Gnomeregan. If yours do not start,
+[import the world again](./importing-the-world.md#an-escort-in-wailing-caverns-or-gnomeregan-does-not-start).
+[Importing the world](./importing-the-world.md#keep-your-copy-of-the-snapshot) explains how to keep the
+snapshot for later.
 
 ## What works
 
@@ -86,9 +120,8 @@ those edits.
   gaps we know about, by system.
 - **Dungeons and raids are uneven.** The import brings in the available instance content, but some
   encounters have no gameplay support yet.
-- **You cannot upgrade.** 0.1 updates no Realm in place, and a Realm made with an earlier
-  build cannot be carried over. Make a new project folder, start a fresh Realm and import again.
-  Accounts and Characters made with 0.1 will not carry over to 0.2.
+- **You can update only inside 0.1.** [Updating a Realm](./updating.md) has the steps. A Realm made with
+  a build before 0.1.0 cannot be carried over, and a 0.1 Realm cannot move to 0.2.
 - **A Realm has one Shard.** Split Realms, with several Shards, are not supported in 0.1.
 - **It is not safe for a public Realm.** A modified client can cheat its movement, because the Module
   records impossible movement but does not refuse it. One player can slow the Realm for everyone,
@@ -140,12 +173,19 @@ those edits.
 - **The player limit is not measured.** Creature updates are scheduled every 125 ms. With 20 players
   moving and fighting on a full world they ran on schedule, and one update took 39 ms at the median
   and 64 ms at the 95th percentile. We have not tested more players than that.
+- In Stormwind, a pet can stop at a wall and fall far behind its owner
+  ([#2189](https://github.com/LyraCoreProject/LyraCore/issues/2189)).
+- Pets that follow running owners cost much server time, above all in Stormwind
+  ([#2051](https://github.com/LyraCoreProject/LyraCore/issues/2051)). 0.1.1 does not improve this.
+- Party and raid Auras in a full raid take a noticeable part of one processor core
+  ([#2053](https://github.com/LyraCoreProject/LyraCore/issues/2053)).
 - Holiday fireworks shows do not launch rockets.
 
 ## What a restart does
 
-On a full world a restart takes about 11 seconds to rebuild the world and place about 50,770
-creatures. Players could connect between 24 and 51 seconds after the process started.
+On a full world, a restart of 0.1.0 took about 11 seconds to rebuild the world and place about 50,770
+creatures. 0.1.1 needs about 2 seconds less for this. On 0.1.0, players could connect between 24 and 51
+seconds after the process started.
 
 **Characters keep what they own.** Money, Items, experience, quest progress and anything else a
 player gains or spends is saved at once, and so is a death or a change of map. Position inside a
@@ -180,9 +220,9 @@ Creature movement, fights and other simulation state now stay in memory. With no
 the history a full-world Realm writes from about 880 kB/s to about 68 kB/s.
 
 The Host takes snapshots of the database while the Realm runs. Each one paused the Realm for 7 to
-18 ms in our measurements. The Host keeps the two newest and removes older history itself, but not
-the daily Module logs. The [disk policy](./operations/disk-policy.md) says how to keep all history.
-Snapshots on the same disk are not backups, so keep your own.
+18 ms in our measurements. The Host keeps the two newest and removes older history itself. It
+deletes daily Module logs after 14 days. The [disk policy](./operations/disk-policy.md) says how to keep
+all history. Snapshots on the same disk are not backups, so keep your own.
 
 ## Where LyraCore differs from vMaNGOS on purpose
 
@@ -250,3 +290,343 @@ Report a security problem in a private message to a maintainer on the
 [`SECURITY.md`](../SECURITY.md) says what counts as one.
 [Getting help](../SUPPORT.md) says what we support. LyraCore is maintained by a few people in their
 spare time, so an answer can take a while.
+
+## All changes in 0.1.1
+
+This list has every change from 0.1.0 that a player, an Operator or a Package author can notice. Entries
+marked **Action** need a step from you. [Updating a Realm](./updating.md#from-010-to-011) has those
+steps.
+
+### Game fixes
+
+- In the Gnomeregan escort, Blastmaster Emi Shortfuse no longer dies in their own first explosion, so the
+  event can be finished. The explosions now happen in the tunnels and kill everything there, players
+  included. An imported Realm needs no new import for this.
+  ([#2184](https://github.com/LyraCoreProject/LyraCore/pull/2184))
+- Coarse Dynamite and Mortar Shot spells that have a fixed blast point in the world data now use that
+  point. In 0.1.0 they exploded around the caster. Nobody has tried these spells in play yet.
+  ([#2184](https://github.com/LyraCoreProject/LyraCore/pull/2184))
+- A Character without a weapon hits for the base damage that its character sheet uses. In 0.1.0 unarmed
+  hits did about half a point more on average.
+  ([#2087](https://github.com/LyraCoreProject/LyraCore/pull/2087))
+- Main hand hits of a Character keep the fraction of the attack power bonus. In 0.1.0 they did up to one
+  point less than the character sheet shows. Strikes with a percentage, such as Backstab, and hits on
+  armored targets [still average slightly low](https://github.com/LyraCoreProject/LyraCore/issues/2204).
+  ([#2199](https://github.com/LyraCoreProject/LyraCore/pull/2199))
+- After a turn-in, the quest giver opens the next quest only if the Character can take it. In 0.1.0 the
+  window could open for a Character below the minimum level, and the server then refused Accept.
+  ([#2197](https://github.com/LyraCoreProject/LyraCore/pull/2197))
+- A totem that a spell summons has no base chance to dodge, parry or block. In 0.1.0 some totems had the
+  5% of a normal creature. ([#2086](https://github.com/LyraCoreProject/LyraCore/pull/2086))
+- Lady Sylvanas keeps her distance for five seconds after Fade. In 0.1.0 she went back to melee almost at
+  once. ([#2088](https://github.com/LyraCoreProject/LyraCore/pull/2088))
+- In the Scourge Invasion, a camp keeps the type that it chose. In 0.1.0 it chose a new one about every
+  15 seconds. The hits on a necropolis are also counted again.
+  ([#2088](https://github.com/LyraCoreProject/LyraCore/pull/2088))
+- After the Ring of Law in Blackrock Depths, the Arena Spoils chest stays for one minute. In 0.1.0 it
+  disappeared after five seconds. ([#2085](https://github.com/LyraCoreProject/LyraCore/pull/2085))
+- A new run of a dungeon or raid has every object of the imported world. In 0.1.0, chairs, books, lifts, altars
+  and signs were missing, and Mr. Smite in the Deadmines had no chest to run to. A run that exists during
+  the update gets them after its next reset. Nobody has used the lifts, altars and fishing places in play yet.
+  ([#2208](https://github.com/LyraCoreProject/LyraCore/pull/2208))
+- When the server refuses a master loot award from a chest, the reply now names the chest by the ID that
+  the client knows. In 0.1.0 the client could not match the reply to the chest.
+  ([#2131](https://github.com/LyraCoreProject/LyraCore/pull/2131))
+
+### World and creatures
+
+- Patrols, wandering creatures and formations no longer stop when a clock counter in the server starts
+  again from zero, about every 50 days. The pause of a creature that a player talks to is corrected too.
+  In 0.1.0 such a creature could [stand
+  still](./troubleshooting.md#patrols-and-wandering-creatures-stand-still) until a restart. The next time
+  is 10 January 2027. ([#2176](https://github.com/LyraCoreProject/LyraCore/pull/2176))
+- When no Character has been in the world for 60 seconds, creatures finish their current walk and then
+  stand still. They continue when a Character enters. Mail, auctions, Game Events, transports and raid
+  resets keep their normal times. A respawn can come up to four seconds late while the world is empty.
+  ([#2118](https://github.com/LyraCoreProject/LyraCore/pull/2118))
+- An open-world patrol sleeps while no player, companion or camera is near. When somebody comes near, it
+  stands where its timetable puts it and walks on. A sleeping patrol starts no fights with other
+  creatures. In 0.1.0 all patrols ran all the time.
+  ([#2109](https://github.com/LyraCoreProject/LyraCore/pull/2109))
+- Fire Shield, Disease Cloud and similar harmful pulses of a creature pause while nobody is near. They
+  continue within a second when a player arrives, and missed pulses are not dealt.
+  ([#2111](https://github.com/LyraCoreProject/LyraCore/pull/2111))
+- Hidden quest objects no longer keep the creatures around them awake, for example in Booty Bay. A
+  visitor can find a guard at another point of its round.
+  ([#2070](https://github.com/LyraCoreProject/LyraCore/pull/2070))
+- A creature in a formation that finds no path to its place waits up to three seconds before it searches
+  again. In 0.1.0 it searched twice a second.
+  ([#2124](https://github.com/LyraCoreProject/LyraCore/pull/2124))
+- Creatures plan their routes around the true position of leaning trees, rocks and buildings. In 0.1.0
+  navigation ignored the tilt. **Action:** this takes effect after a new import, which is optional.
+  ([#2089](https://github.com/LyraCoreProject/LyraCore/pull/2089))
+
+### Connections
+
+- When a client goes silent, the server ends its connection 90 seconds after the last packet from the
+  client. In 0.1.0 a player whose link died in a busy place could stay online for minutes. The Character
+  then stays in the world for up to two more minutes, as in 0.1.0.
+  ([#2120](https://github.com/LyraCoreProject/LyraCore/pull/2120))
+- A client has five minutes to load a world, and a client in the Login Queue has no such limit.
+  ([#2120](https://github.com/LyraCoreProject/LyraCore/pull/2120))
+- Characters that enter the world at the same time now enter one after another, so the players who are
+  already there feel less delay. With 50 clients that reconnected at once on an 8-core server with a full
+  world, the longest wait fell from about 1.5 s to 0.05 s.
+  ([#2120](https://github.com/LyraCoreProject/LyraCore/pull/2120))
+
+### Performance
+
+[Speed](#speed) has the effect of all changes together. The figures below come from separate tests of
+single changes, all with a full world on an 8-core server unless the entry says otherwise. Do not add
+them up.
+
+#### Play
+
+- The largest part of the gain comes from creatures that stop their work while nobody can see them.
+  ([#2118](https://github.com/LyraCoreProject/LyraCore/pull/2118),
+  [#2109](https://github.com/LyraCoreProject/LyraCore/pull/2109),
+  [#2111](https://github.com/LyraCoreProject/LyraCore/pull/2111),
+  [#1974](https://github.com/LyraCoreProject/LyraCore/pull/1974),
+  [#2070](https://github.com/LyraCoreProject/LyraCore/pull/2070))
+- Movement in a crowd costs less. With 61 scripted players together, one movement took 1.3 to 1.5 ms of
+  server time where it took 4.2 to 4.5 ms before.
+  ([#1989](https://github.com/LyraCoreProject/LyraCore/pull/1989))
+- The server passes on the movement of other players sooner. With 20 moving players, the median delay
+  fell from about 10 ms to 5 ms. ([#2132](https://github.com/LyraCoreProject/LyraCore/pull/2132))
+- A search in a large auction house is faster. With 20,000 auctions, one page took 25 to 36 ms where it
+  took 52 to 76 ms before. With 1,000 auctions there is no clear difference.
+  ([#1977](https://github.com/LyraCoreProject/LyraCore/pull/1977))
+- A whisper, an invitation, a friend request or a letter finds its target through an index. With 5,000
+  Characters on the Realm, the search took 9 ms before and takes less than 0.01 ms now.
+  ([#1978](https://github.com/LyraCoreProject/LyraCore/pull/1978))
+- A level 60 Character with 3,000 finished quests and 51 talent points enters the world with 15 ms of
+  server work. In 0.1.0 it took 31 ms. ([#2113](https://github.com/LyraCoreProject/LyraCore/pull/2113))
+- Party and raid Auras cost less. For a raid of 40 Paladins with five Auras, the work fell from about 185
+  to 120 ms in each second. ([#2153](https://github.com/LyraCoreProject/LyraCore/pull/2153))
+- Path searches, creature scripts and idle creatures need fewer steps and database reads. In a benchmark,
+  one long path search took 1.16 ms where it took 1.77 ms before.
+  ([#1965](https://github.com/LyraCoreProject/LyraCore/pull/1965),
+  [#2123](https://github.com/LyraCoreProject/LyraCore/pull/2123),
+  [#1958](https://github.com/LyraCoreProject/LyraCore/pull/1958))
+
+#### Server and start
+
+- The server reads database rows faster. The work of all game logic fell by about 12% with nobody online
+  and by about 10% with 20 players. ([#1979](https://github.com/LyraCoreProject/LyraCore/pull/1979))
+- The server program is built with link-time optimisation, which makes game logic about 5% faster.
+  ([#1980](https://github.com/LyraCoreProject/LyraCore/pull/1980),
+  [cli#147](https://github.com/LyraCoreProject/lyracore-cli/pull/147))
+- The server's own background tasks sleep when they have nothing to do. With no game logic running, the
+  process used 1.5 ms in each second where it used about 12.6 ms before.
+  ([#2132](https://github.com/LyraCoreProject/LyraCore/pull/2132))
+- A start with an empty disk cache, as after a reboot, is faster, because the server reads its snapshot
+  files in parallel. On two cores, a start took about 26 s where it took about 62 s before.
+  ([#1960](https://github.com/LyraCoreProject/LyraCore/pull/1960))
+- Each start reads the column names of the database once. This saves about 2.5 s.
+  ([#1963](https://github.com/LyraCoreProject/LyraCore/pull/1963))
+- A start places all creatures in about 8 s. In 0.1.0 it took about 10 s.
+  ([#2127](https://github.com/LyraCoreProject/LyraCore/pull/2127))
+
+### Updates and Releases
+
+- `lyracore update` in a project folder moves a Realm to a later 0.1 Release. In 0.1.0 each new Release
+  needed a new Realm and a new import. **Action:** a Realm on 0.1.0 needs the 0.1.1 installer first.
+  ([#2119](https://github.com/LyraCoreProject/LyraCore/pull/2119),
+  [cli#143](https://github.com/LyraCoreProject/lyracore-cli/pull/143))
+- The update copies the Realm's data before it changes anything, and it puts the copy back if a step
+  fails. An update that a power failure interrupts continues when you run the command again.
+  ([cli#143](https://github.com/LyraCoreProject/lyracore-cli/pull/143),
+  [cli#148](https://github.com/LyraCoreProject/lyracore-cli/pull/148))
+- The copy stays in `.lyracore/backups/previous/` until the next successful update. To [go back to
+  0.1.0](./native-operations.md#going-back-to-010), you must restore such a copy. You then lose
+  everything that happened after the update.
+  ([#2118](https://github.com/LyraCoreProject/LyraCore/pull/2118),
+  [cli#143](https://github.com/LyraCoreProject/lyracore-cli/pull/143))
+- From 0.1.1, `lyracore update` also downloads the newest 0.1 Release and checks its SHA-256. `--check`
+  shows the steps and changes nothing. `--version` selects a Release.
+  ([cli#145](https://github.com/LyraCoreProject/lyracore-cli/pull/145))
+- `lyracore update --check` also says how much free disk the update needs, and fails if the disk has less.
+  ([cli#151](https://github.com/LyraCoreProject/lyracore-cli/pull/151))
+- `lyracore update` refuses to run as a user who does not own the project folder, such as root.
+  ([cli#148](https://github.com/LyraCoreProject/lyracore-cli/pull/148))
+- Each project folder runs with its own Release until you update that folder. In 0.1.0 the installation
+  of another Release stopped every existing project folder from starting.
+  ([cli#144](https://github.com/LyraCoreProject/lyracore-cli/pull/144))
+- If another Release is installed, the installer now says how to move an existing Realm.
+  ([#2119](https://github.com/LyraCoreProject/LyraCore/pull/2119))
+- Every later 0.1 release must accept a Realm from any earlier 0.1 release, without a new import. This
+  rule is now part of the project's documents.
+  ([#2107](https://github.com/LyraCoreProject/LyraCore/pull/2107))
+
+### Running a Realm
+
+#### Start and stop
+
+- `lyracore start --foreground` stays until the server ends and reports a crash to the service manager.
+  With the new systemd service, a Realm starts again after a crash, at most five times in an hour. In
+  0.1.0 systemd showed a crashed Realm as active. **Action:** [replace the service
+  file](./quickstart-release.md#replace-the-service-from-010).
+  ([#2114](https://github.com/LyraCoreProject/LyraCore/pull/2114),
+  [cli#142](https://github.com/LyraCoreProject/lyracore-cli/pull/142))
+- A start keeps the name, type and time zone that you gave the Realm. In 0.1.0 each start set them back
+  to "LyraCore", PvE and time zone 1. ([#2114](https://github.com/LyraCoreProject/LyraCore/pull/2114),
+  [cli#139](https://github.com/LyraCoreProject/lyracore-cli/pull/139))
+- `lyracore stop` and `lyracore status` recognise the Realm in a terminal with another time zone or
+  language. After a reboot, a reused process number no longer blocks `lyracore start`.
+  ([cli#138](https://github.com/LyraCoreProject/lyracore-cli/pull/138))
+- The five previous console logs are kept, as `spacetime.log.1` to `spacetime.log.5`. 0.1.0 kept one.
+  ([cli#142](https://github.com/LyraCoreProject/lyracore-cli/pull/142))
+- A rare fault could stop one of the Realm's repeating timers until the next restart. This is fixed.
+  ([#2099](https://github.com/LyraCoreProject/LyraCore/pull/2099))
+
+#### Accounts
+
+- `lyracore account create` refuses a name that exists. In 0.1.0 it replaced the password of that Account
+  without a warning. ([#2114](https://github.com/LyraCoreProject/LyraCore/pull/2114),
+  [cli#140](https://github.com/LyraCoreProject/lyracore-cli/pull/140))
+- The new command `lyracore account password NAME` sets a new password and refuses an unknown name.
+  **Action:** change scripts that used `account create` for this.
+  ([#2114](https://github.com/LyraCoreProject/LyraCore/pull/2114),
+  [cli#140](https://github.com/LyraCoreProject/lyracore-cli/pull/140))
+
+#### Disk and logs
+
+- The server log and `lyracore status` warn when the disk becomes too full for the next snapshots. In
+  0.1.0 the Realm stopped without a warning.
+  ([#2115](https://github.com/LyraCoreProject/LyraCore/pull/2115),
+  [cli#146](https://github.com/LyraCoreProject/lyracore-cli/pull/146),
+  [cli#149](https://github.com/LyraCoreProject/lyracore-cli/pull/149))
+- The server deletes Module logs after 14 days and always keeps the three newest. In 0.1.0 they stayed
+  for ever, and a Realm with a few test clients wrote about 380 MB a day. `LYRACORE_MODULE_LOG_DAYS` sets
+  another number of days. ([#2115](https://github.com/LyraCoreProject/LyraCore/pull/2115))
+- The Module no longer writes a debug line for Auras about once a second.
+  ([#2115](https://github.com/LyraCoreProject/LyraCore/pull/2115))
+- The server deletes unfinished snapshots that are older than the newest complete one. It names newer
+  ones in the log. ([#2115](https://github.com/LyraCoreProject/LyraCore/pull/2115))
+- The disk policy has tested steps to [recover from a full
+  disk](./operations/disk-policy.md#recover-from-a-full-disk).
+  ([#2115](https://github.com/LyraCoreProject/LyraCore/pull/2115),
+  [#2185](https://github.com/LyraCoreProject/LyraCore/pull/2185))
+- An auction receipt is deleted 30 days after the deadline of its auction, if the auction is closed. In
+  0.1.0 receipts stayed for ever. ([#2116](https://github.com/LyraCoreProject/LyraCore/pull/2116))
+- You can set how many days to keep the transaction logs of auctions, mail and trades, and the log of
+  refused mail spam. [Without a setting](./native-operations.md#limit-the-age-of-transaction-logs), they
+  keep every row, as in 0.1.0. ([#2116](https://github.com/LyraCoreProject/LyraCore/pull/2116))
+
+#### Watching the Realm
+
+- `lyracore` commands that use the Realm, such as `sql`, `account` and `import`, refuse a program on the
+  HTTP port that is not the project's own Host. On Linux they also accept [a Host that a service of your
+  own runs](./native-operations.md#establish-the-target), if it runs as your user.
+  ([cli#152](https://github.com/LyraCoreProject/lyracore-cli/pull/152))
+- The Module log names each Character whose movement is not possible in the game, with the kind, the
+  count and the place. It writes at most one line a minute for each Character and kind. The Realm does
+  not refuse the movement, and [a line alone does not prove
+  cheating](./native-operations.md#find-impossible-movement).
+  ([#2117](https://github.com/LyraCoreProject/LyraCore/pull/2117))
+- A raw SQL edit of a unit, its walk or its Auras can take up to 10 seconds to change who sees the unit.
+  Commands and the World Editor have no such delay.
+  ([#1989](https://github.com/LyraCoreProject/LyraCore/pull/1989))
+- After you rename a Character with raw SQL, the server finds it by its old name until the next start or
+  repair. ([#1978](https://github.com/LyraCoreProject/LyraCore/pull/1978))
+- The values at `/v1/metrics` can be 100 ms older than in 0.1.0.
+  ([#2132](https://github.com/LyraCoreProject/LyraCore/pull/2132))
+
+#### Guides
+
+- The LAN guide says [how a few players can start a
+  battleground](./lan-play.md#battlegrounds-with-a-small-group).
+  ([#2110](https://github.com/LyraCoreProject/LyraCore/pull/2110))
+- The Character migration guide now says that a vMaNGOS Character brings its oldest open GM ticket.
+  ([#2131](https://github.com/LyraCoreProject/LyraCore/pull/2131))
+
+### World import
+
+- `lyracore import` takes the vMaNGOS snapshot of 26 November 2026, which this version was tested with.
+  0.1.0 took the newest snapshot, and newer ones break the last escorts in Wailing Caverns and
+  Gnomeregan. **Action:** a Realm with a broken escort needs a new import.
+  ([#2112](https://github.com/LyraCoreProject/LyraCore/pull/2112),
+  [cli#141](https://github.com/LyraCoreProject/lyracore-cli/pull/141))
+- `lyracore import --latest` takes the newest snapshot, which is not tested. `--pinned` is still accepted
+  and changes nothing. ([cli#141](https://github.com/LyraCoreProject/lyracore-cli/pull/141))
+- Compared with the snapshot that `--pinned` selected in 0.1.0, the Deadmines and Ragefire Chasm have
+  changed most: fight timings, patrols and linked groups.
+  ([#2112](https://github.com/LyraCoreProject/LyraCore/pull/2112))
+- GitHub deletes the tested snapshot on 24 February 2027. Your first import keeps a copy, and
+  `LYRACORE_VMANGOS_SQLITE` uses it in another project folder without an extra option.
+  ([#2112](https://github.com/LyraCoreProject/LyraCore/pull/2112),
+  [cli#141](https://github.com/LyraCoreProject/lyracore-cli/pull/141))
+- If a snapshot is gone, damaged or the wrong one, the error says what to do.
+  ([#2112](https://github.com/LyraCoreProject/LyraCore/pull/2112))
+- The collision stage is faster. On one server it took 190 s for 37 maps, where it took 583 s and 609 s
+  before. ([#1964](https://github.com/LyraCoreProject/LyraCore/pull/1964))
+- The importer needs less memory. Its peak fell from 3,399 MB to 1,840 MB in the content stage of a full
+  import, which took 61 s instead of 55 to 56 s.
+  ([#1957](https://github.com/LyraCoreProject/LyraCore/pull/1957))
+- The collision data of a full world is about 690 MB smaller: 243 MB of row data instead of 932 MB. On a
+  Realm that 0.1.1 imports first, the Host used 1.9 GB of memory. On a Realm from 0.1.0 it used 2.7 GB, and
+  2.6 GB after a new import. **Action:** the smaller data needs a new import, which is optional. If your
+  Realm uses Navigation Coverage, also run the commands that the import prints.
+  ([#2126](https://github.com/LyraCoreProject/LyraCore/pull/2126))
+- If an earlier collision import did not finish, the importer names it and prints the command that
+  discards it. ([#2126](https://github.com/LyraCoreProject/LyraCore/pull/2126))
+- The import no longer needs the `sha256sum` program. It also no longer warns that it skips lock types
+  that it does import. ([#2131](https://github.com/LyraCoreProject/LyraCore/pull/2131))
+
+### World Editor
+
+- `lyracore editor` opens a project that belongs to this Realm. The editor creates it at the first start
+  and opens it again each time. In 0.1.0 you had to choose a project, or you could get an old one with
+  another client. ([#1941](https://github.com/LyraCoreProject/LyraCore/pull/1941),
+  [cli#132](https://github.com/LyraCoreProject/lyracore-cli/pull/132),
+  [Meld#18](https://github.com/LyraCoreProject/Meld/pull/18))
+- The maps that you save go into the folder `editor/` of the project folder. In a Source Checkout this is
+  `.lyracore/editor-project/`. ([#1941](https://github.com/LyraCoreProject/LyraCore/pull/1941),
+  [cli#132](https://github.com/LyraCoreProject/lyracore-cli/pull/132))
+- The editor refuses a project that uses a different client than the Realm.
+  ([#1941](https://github.com/LyraCoreProject/LyraCore/pull/1941),
+  [Meld#18](https://github.com/LyraCoreProject/Meld/pull/18))
+
+### Packages
+
+The Official Packages have the same content as in 0.1.0.
+
+- A Package can change which spells trigger an imported proc. In 0.1.0 a claim on `family_flags` of
+  `game_spell_proc_event` was accepted and had no effect. The claim now applies to every effect of the
+  spell. ([#2090](https://github.com/LyraCoreProject/LyraCore/pull/2090))
+- A Script Artifact with an unsupported version is refused with a message that names the kind of file and
+  both versions. In 0.1.0 the message called it a Package Delta.
+  ([#2131](https://github.com/LyraCoreProject/LyraCore/pull/2131))
+- A missing or mistyped follow-up column is refused by its name. In 0.1.0 the message was "spell 0 is
+  outside the Package spell range". ([#2131](https://github.com/LyraCoreProject/LyraCore/pull/2131))
+- Package Teardown treats `my-package` and `my_package` as the same Package. In 0.1.0 it found the
+  settings and Characters only under the exact spelling.
+  ([#2131](https://github.com/LyraCoreProject/LyraCore/pull/2131))
+- **Rust Packages:** a `game_tick_pass!` runs every four seconds while no Character is in the world, and
+  every 500 ms otherwise. Measure time with the clock and do not count passes.
+  ([#2118](https://github.com/LyraCoreProject/LyraCore/pull/2118))
+- **Rust Packages:** a search by cell does not find a [sleeping
+  patrol](./package-api.md#sleeping-patrols). A Character that a Package controls wakes no patrol after
+  it has stood still for 30 seconds out of combat.
+  ([#2109](https://github.com/LyraCoreProject/LyraCore/pull/2109))
+- **Rust Packages:** run the Package API lint with `cargo test -p lyracore-source-scan --test
+  package_api_lint`. It no longer builds the Module.
+  ([#1956](https://github.com/LyraCoreProject/LyraCore/pull/1956))
+- **Rust Packages:** `debug_set_vmap_enabled` works on a fresh Realm, so test fixtures can use it. In
+  0.1.0 it always refused there. ([#2134](https://github.com/LyraCoreProject/LyraCore/pull/2134))
+
+### Building from source
+
+These entries concern only a Source Checkout.
+
+- `./lyracore publish` and `./lyracore preflight` no longer compile a test build of the Module first.
+  ([#1966](https://github.com/LyraCoreProject/LyraCore/pull/1966))
+- Dev builds keep only line tables as debug information. In one test, the build folder of the importer
+  and shared tests fell from 3,300 MB to 2,178 MB. Set `CARGO_PROFILE_DEV_DEBUG=full` to use a debugger.
+  ([#1967](https://github.com/LyraCoreProject/LyraCore/pull/1967))
+- A rebuild of the Native Host takes longer because of link-time optimisation. Set
+  `CARGO_PROFILE_RELEASE_LTO=false` while you edit Host code.
+  ([#1980](https://github.com/LyraCoreProject/LyraCore/pull/1980))
+- On a Realm with several Shards, a guild or party message sent just before a logout reaches the other
+  members. 0.1 does not support such Realms, and a Realm with one Shard did not have this fault.
+  ([#2122](https://github.com/LyraCoreProject/LyraCore/pull/2122))

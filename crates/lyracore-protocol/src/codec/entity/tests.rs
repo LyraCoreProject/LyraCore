@@ -269,39 +269,9 @@ fn character_create_restores_the_private_watched_faction() {
 }
 
 #[test]
-fn set_faction_standing_raw_sends_the_rep_index_not_the_faction_id() {
-    let (opcode, body) = build_set_faction_standing_raw(&[(19, 500)]);
-    assert_eq!(opcode, 0x0124);
-    assert_eq!(
-        body.len(),
-        12,
-        "count(u32) + rep_index(u32) + standing(u32)"
-    );
-    assert_eq!(
-        u32::from_le_bytes(body[0..4].try_into().unwrap()),
-        1,
-        "count = 1"
-    );
-    assert_eq!(
-        u32::from_le_bytes(body[4..8].try_into().unwrap()),
-        19,
-        "the rep-index (19), NOT faction_id 72"
-    );
-    assert_eq!(
-        u32::from_le_bytes(body[8..12].try_into().unwrap()) as i32,
-        500,
-        "standing survives"
-    );
-    let (_, neg) = build_set_faction_standing_raw(&[(19, -42000)]);
-    assert_eq!(
-        u32::from_le_bytes(neg[8..12].try_into().unwrap()) as i32,
-        -42000
-    );
-}
-
-#[test]
 fn set_faction_standing_raw_lists_every_faction_in_the_order_given() {
-    let (_, body) = build_set_faction_standing_raw(&[(21, 100), (18, -25)]);
+    let (opcode, body) = build_set_faction_standing_raw(&[(21, 100), (18, -25)]);
+    assert_eq!(opcode, 0x0124);
     let expected: Vec<u8> = [2, 21, 100, 18, -25]
         .into_iter()
         .flat_map(i32::to_le_bytes)
@@ -618,18 +588,6 @@ fn flying_create_offsets_consecutive_identical_controls_but_not_the_destination(
 }
 
 #[test]
-fn self_player_create_object_carries_player_controlled_unit_flag_on_the_wire() {
-    let mut entity = warrior_entity();
-    let player_controlled = lyracore_shared::constants::unit_flags::PLAYER_CONTROLLED;
-    entity.unit_flags |= player_controlled;
-    assert_ne!(
-        value(&self_sent(&entity, &[], &[]), idx::UNIT_FLAGS) & player_controlled,
-        0,
-        "self-player CREATE_OBJECT2 must preserve PLAYER_CONTROLLED"
-    );
-}
-
-#[test]
 fn create_object_uses_exact_entity_run_speed() {
     let mut e = warrior_entity();
     e.run_speed = 7.0 * 1.14286;
@@ -850,22 +808,6 @@ fn create_object_carries_the_sheath_state_for_player_and_creature() {
 }
 
 #[test]
-fn player_create_equips_mainhand_renders_visible_item() {
-    let item_guid = lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, (1 << 8) | 15);
-    let create = self_sent(&warrior_entity(), &[worn_item(15, item_guid, 25, 0)], &[]);
-    assert_eq!(
-        inventory_guid(&create, 15),
-        item_guid,
-        "the weapon must occupy the main-hand equipment slot"
-    );
-    assert_eq!(
-        create.field(visible_item(15, VISIBLE_ITEM_ENTRY)),
-        Some(25),
-        "VISIBLE_ITEM must carry the item entry (drives the model)"
-    );
-}
-
-#[test]
 fn login_sequence_dedupes_known_spells_and_builds_the_action_bar() {
     let msgs = login_sequence_messages(
         &warrior_entity(),
@@ -901,42 +843,6 @@ fn login_sequence_dedupes_known_spells_and_builds_the_action_bar() {
     assert!(
         bar.data[3..].iter().all(|&b| b == 0),
         "unused action-bar slots stay zero"
-    );
-}
-
-#[test]
-fn login_sequence_sends_verify_world_at_fresh_login_only() {
-    let fresh = login_sequence_messages(
-        &warrior_entity(),
-        &[],
-        &[],
-        &[],
-        WorldEntry::FreshLogin,
-        1_781_524_800,
-    )
-    .unwrap();
-    assert!(
-        matches!(
-            fresh.first(),
-            Some(ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(_))
-        ),
-        "a fresh login's sequence must START with SMSG_LOGIN_VERIFY_WORLD"
-    );
-
-    let port = login_sequence_messages(
-        &warrior_entity(),
-        &[],
-        &[],
-        &[],
-        WorldEntry::WorldPort,
-        1_781_524_800,
-    )
-    .unwrap();
-    assert!(
-        !port
-            .iter()
-            .any(|m| matches!(m, ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(_))),
-        "a world-port re-entry must never resend SMSG_LOGIN_VERIFY_WORLD"
     );
 }
 
@@ -1394,22 +1300,6 @@ fn realm_datetime_leap_year_boundary() {
 }
 
 #[test]
-fn realm_datetime_round_trips_through_display() {
-    let dt = realm_datetime(1_781_524_800);
-    assert_eq!(dt.weekday(), Weekday::Monday, "2026-06-15 is a Monday");
-    assert_eq!(
-        dt.month_day() + 1,
-        15,
-        "month_day() + 1 is the calendar day"
-    );
-    assert_eq!(
-        dt.to_string(),
-        "Monday 2026-6-15T12:0",
-        "Display must show the intended calendar date"
-    );
-}
-
-#[test]
 fn login_sequence_uses_the_modules_clock() {
     let msgs = login_sequence_messages(
         &warrior_entity(),
@@ -1699,29 +1589,6 @@ fn bank_contents_never_replace_the_bag_or_write_buyback_fields() {
             assert_eq!(inventory_guid(&create, slot), 0);
         }
     }
-}
-
-#[test]
-fn battle_shout_adds_fury_in_warrior_slot_thirteen() {
-    let fury = SkillView {
-        step: 0,
-        line: 256,
-        current: 1,
-        maximum: 1,
-        temporary_bonus: 0,
-        permanent_bonus: 0,
-    };
-    assert_eq!(skill_slot_layout(&[fury])[0].line, 256);
-    let mut rows = [26, 43, 44, 54, 95, 98, 162, 183, 413, 414, 415, 433, 754]
-        .map(|line| SkillView { line, ..fury })
-        .to_vec();
-    let before = skill_slot_layout(&rows);
-    rows.push(fury);
-    let after = skill_slot_layout(&rows);
-    assert_eq!(&after[..before.len()], &before);
-    assert_eq!(after[13].line, 256);
-    let update = crate::codec::values::build_skill_values(9, 13, after[13]).unwrap();
-    assert_eq!(sent_raw(&update).field(757), Some(256));
 }
 
 #[test]

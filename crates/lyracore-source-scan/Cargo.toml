@@ -12,6 +12,9 @@ description = "Private source scans and the Architecture Tests built on them. Bu
 rustc_lexer = "0.1.0"
 
 [dev-dependencies]
+lyracore-package-delta.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 syn = { version = "2", features = ["full"] }
 
 [lints]

@@ -87,6 +87,8 @@ pub fn wake_creature_spell_list(ctx: &ReducerContext, wake: CreatureSpellListWak
             .game_creature_spell_list_wake()
             .scheduled_id()
             .delete(wake.scheduled_id)
+        // The first creature pass after a doze finds every caster that is due.
+        && !crate::doze::is_dozing(ctx)
     {
         super::cycle::wake_list(ctx, wake.actor);
     }

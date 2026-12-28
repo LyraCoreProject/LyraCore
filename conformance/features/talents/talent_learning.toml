@@ -11,6 +11,8 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "module/tests/trained_passives.rs", function = "learning_an_active_talent_and_entering_the_world_do_not_cast_it", rung = "durable_module" },
+    { path = "module/tests/trained_passives.rs", function = "world_entry_keeps_the_health_and_the_whole_sheet_that_talents_give", rung = "durable_module" },
+    { path = "module/tests/trained_passives.rs", function = "world_entry_computes_the_sheet_once_for_all_talents_and_known_passives", rung = "durable_module" },
     { path = "module/tests/trained_passives.rs", function = "a_paid_reset_removes_the_triggered_aura_but_keeps_its_independent_spell", rung = "durable_module" },
     { path = "module/src/creatures/pet.rs", function = "a_paid_talent_reset_returns_the_voidwalkers_soul_shard_once", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/values/tests.rs", function = "talent_reset_combines_points_and_coinage", rung = "unit" },
