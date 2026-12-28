@@ -60,7 +60,11 @@ def run(host):
         client, peer = clients
         guid = guids[0]
         assert guids[1] in creates(client.collect())
-        connections = host.rows('SELECT connection_id, character_guid FROM game_native_player')
+        def connected():
+            rows = host.rows('SELECT connection_id, character_guid FROM game_native_player')
+            return {guid: connection for connection, guid in rows}
+
+        connections = connected()
         items = host.rows(f'SELECT guid, entry, stack_count FROM game_item_instance WHERE owner_guid = {guid}')
         assert items
         host.call('debug_set_money', [guid, 123456])
@@ -116,7 +120,8 @@ def run(host):
             current_hash = host.rows('SELECT program_hash FROM st_module')
             assert current_hash != previous_hash, 'publish did not replace the Module'
             previous_hash = current_hash
-            assert host.rows('SELECT connection_id, character_guid FROM game_native_player') == connections
+            current = connected()
+            assert current == connections, (iteration, current, connections)
             state = host.rows(f'SELECT x, money FROM game_world_entity WHERE guid = {guid}')
             assert state == [[iteration, 123456]], (iteration, state)
             assert sorted(host.rows(f'SELECT guid, entry, stack_count FROM game_item_instance WHERE owner_guid = {guid}')) == sorted(items)
