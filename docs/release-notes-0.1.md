@@ -351,6 +351,9 @@ steps.
   0.1.1 said that such a Realm cannot move. The move is not built yet, and it will need a new import of the
   world. Until 0.2 is out, there is nothing for you to do.
   ([#2235](https://github.com/LyraCoreProject/LyraCore/issues/2235))
+- When 0.2 is out, `lyracore update` offers it after the last 0.1 release, and downloads it only if you type
+  `yes` or pass `--yes`. Without a terminal it names 0.2 and changes nothing, so a script that updates your
+  Realm goes on working. ([lyracore-cli#153](https://github.com/LyraCoreProject/lyracore-cli/pull/153))
 - `lyracore triage` prints what a coding agent or a bug report needs to find a problem: versions, the
   machine, Packages, status and logs. It only reads and sends nothing. It hides addresses, tokens and
   home folders, but not the names of Accounts and Characters.
