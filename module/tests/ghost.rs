@@ -1,5 +1,7 @@
 mod support;
 
+use support::instance::insert_aura_spell as insert_spell;
+
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, SCENARIO_VENDOR_ENTRY, TEST_WOLF_ENTRY};
 use lyracore_shared::constants::{player_flags, unit_flags, unit_vis_flags};
 use lyracore_shared::packing::{power_type, unit_bytes_0};
@@ -46,55 +48,18 @@ fn fixture(name: &str, race: u8) -> Standalone {
     shard.assert_sql(
         &format!("UPDATE game_creature_template SET entry = 12861, display_id = 1825 WHERE entry = {TEST_WOLF_ENTRY}"),
     );
-    for (spell, effects) in [
-        (
-            8326,
-            [
-                (A_FLAG, -20, 0, P_FLAG),
-                (A_MOD_SPEED, 25, i32::from(SPEED_MOVE), P_SPEED_KIND),
-                (A_MOD_SPEED, 25, i32::from(SPEED_SWIM), P_SPEED_KIND),
-            ],
-        ),
-        (
-            20584,
-            [
-                (A_MOD_SPEED, 50, i32::from(SPEED_MOVE), P_SPEED_KIND),
-                (A_MOD_SPEED, 50, i32::from(SPEED_SWIM), P_SPEED_KIND),
-                (A_TRANSFORM, 0, 12861, P_ENTRY),
-            ],
-        ),
-    ] {
-        insert_spell(&shard, spell, "Ghost", &effects);
-    }
-    shard
-}
-
-fn insert_spell(shard: &Standalone, spell: u32, name: &str, effects: &[(u8, i32, i32, u8)]) {
-    shard.insert_row(
-        "game_spell",
+    support::instance::insert_ghost_spell(&shard);
+    insert_spell(
+        &shard,
+        20584,
+        "Ghost",
         &[
-            ("spell_id", &spell),
-            ("name", &name),
-            ("duration_ms", &4294967295u64),
-            ("school_mask", &1),
+            (A_MOD_SPEED, 50, i32::from(SPEED_MOVE), P_SPEED_KIND),
+            (A_MOD_SPEED, 50, i32::from(SPEED_SWIM), P_SPEED_KIND),
+            (A_TRANSFORM, 0, 12861, P_ENTRY),
         ],
     );
-    for (index, (kind, amount, parameter, parameter_kind)) in effects.iter().copied().enumerate() {
-        let id = (spell as u64) * 4 + index as u64;
-        shard.insert_row(
-            "game_spell_effect",
-            &[
-                ("id", &id),
-                ("spell_id", &spell),
-                ("effect_index", &index),
-                ("kind", &kind),
-                ("base_points", &amount),
-                ("die_sides", &1),
-                ("p_0", &parameter),
-                ("p_0_kind", &parameter_kind),
-            ],
-        );
-    }
+    shard
 }
 
 fn entity(shard: &Standalone) -> Row {

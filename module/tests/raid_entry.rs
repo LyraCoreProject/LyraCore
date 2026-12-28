@@ -1,5 +1,7 @@
 mod support;
 
+use support::instance::enter_trigger as enter;
+
 use support::{actor, Standalone};
 
 const SOLO: u64 = 1;
@@ -39,13 +41,6 @@ fn map_of(shard: &Standalone, guid: u64) -> String {
         .clone()
 }
 
-fn enter(shard: &Standalone, guid: u64, trigger: u32) {
-    shard.assert_call(
-        "debug_enter_areatrigger",
-        &[&guid.to_string(), &trigger.to_string()],
-    );
-}
-
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_a_raid_member_enters_a_raid_map_through_its_area_trigger() {
@@ -55,67 +50,23 @@ fn only_a_raid_member_enters_a_raid_map_through_its_area_trigger() {
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("set_gm_level", &["\"Tester\"", "0"]);
     let [party_leader, party_member, raid_leader, raid_member] =
-        ["PartyLeader", "PartyMember", "RaidLeader", "RaidMember"].map(|name| {
-            shard.assert_call(
-                "create_character",
-                &[
-                    "1",
-                    &format!("\"{name}\""),
-                    "1",
-                    "1",
-                    "0",
-                    "0",
-                    "0",
-                    "0",
-                    "0",
-                    "0",
-                ],
-            );
-            shard.query_rows(&format!(
-                "SELECT guid FROM game_character WHERE name = '{name}'"
-            ))[0]["guid"]
-                .parse::<u64>()
-                .unwrap()
-        });
+        ["PartyLeader", "PartyMember", "RaidLeader", "RaidMember"]
+            .map(|name| support::create_warrior(&shard, "1", name, "1"));
     for guid in [SOLO, party_leader, party_member, raid_leader, raid_member] {
         shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
     }
     for (map, map_type) in [(RAID_MAP, 2), (DUNGEON_MAP, 1)] {
-        shard.insert_row(
-            "game_map",
-            &[
-                ("id", &map),
-                ("internal_name", &"Fixture"),
-                ("name", &"Fixture"),
-                ("player_limit", &if map_type == 2 { 40 } else { 10 }),
-                ("map_type", &map_type),
-            ],
+        support::instance::insert_instance_map(
+            &shard,
+            map,
+            "Fixture",
+            map_type,
+            if map_type == 2 { 40 } else { 10 },
+            None,
         );
     }
     for (trigger, target_map) in [(TO_RAID, RAID_MAP), (TO_DUNGEON, DUNGEON_MAP)] {
-        shard.insert_row(
-            "game_area_trigger",
-            &[
-                ("id", &trigger),
-                ("map_id", &0),
-                ("x", &0.0f32),
-                ("y", &0.0f32),
-                ("z", &0.0f32),
-                ("radius", &5.0f32),
-            ],
-        );
-        shard.insert_row(
-            "game_areatrigger_teleport",
-            &[
-                ("trigger_id", &trigger),
-                ("target_map", &target_map),
-                ("x", &10.0f32),
-                ("y", &20.0f32),
-                ("z", &30.0f32),
-                ("o", &0.0f32),
-                ("name", &"Fixture entrance"),
-            ],
-        );
+        support::instance::insert_area_portal(&shard, trigger, 0, target_map, [10.0, 20.0, 30.0]);
     }
     join(&shard, party_leader, party_member);
     join(&shard, raid_leader, raid_member);

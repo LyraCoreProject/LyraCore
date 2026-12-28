@@ -2,6 +2,8 @@
 // the ranged strike's use of the choice is in trade_offered_items.rs, which stages one.
 mod support;
 
+use support::named_test_account as account;
+
 use lyracore_package_delta::packed_race_class_id;
 use serde_json::json;
 use support::{number, ReducerConnection, Standalone};
@@ -22,19 +24,6 @@ fn realm(name: &str) -> Standalone {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard
-}
-
-fn account(shard: &Standalone, name: &str) -> String {
-    let username = name.to_uppercase();
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &[&format!("\"{username}\""), &credentials, &credentials],
-    );
-    shard.query_rows(&format!(
-        "SELECT id FROM game_account WHERE username = '{username}'"
-    ))[0]["id"]
-        .clone()
 }
 
 fn create(shard: &Standalone, account: &str, name: &str, race: u8, class: u8) -> u64 {
@@ -62,13 +51,7 @@ fn create(shard: &Standalone, account: &str, name: &str, race: u8, class: u8) ->
 }
 
 fn enter(shard: &Standalone, name: &str) -> (u64, ReducerConnection) {
-    let account = account(shard, name);
-    let guid = create(shard, &account, name, 1, 1);
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([guid]))
-        .unwrap();
+    let (guid, mut connection) = support::enter_viewer(shard, name);
     connection.drain_packets();
     (guid, connection)
 }

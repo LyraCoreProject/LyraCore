@@ -2,6 +2,10 @@
 // Player::SendRaidInfo and DungeonMap::CanEnter.
 mod support;
 
+use support::named_test_account as account;
+
+use support::instance::enter_trigger as enter;
+
 use lyracore_package_delta::fixture_ids::{FIXTURE_JERKY, TEST_WOLF_ENTRY};
 use lyracore_shared::constants::creature_traits;
 use serde_json::json;
@@ -48,40 +52,15 @@ fn setup(mut shard: Standalone) -> Standalone {
         (DEADMINES, 1, 2, 0, TO_DEADMINES),
         (BLACKWING_LAIR, 2, 40, 7, TO_BLACKWING_LAIR),
     ] {
-        shard.insert_row(
-            "game_map",
-            &[
-                ("id", &map),
-                ("internal_name", &"Fixture"),
-                ("name", &"Fixture"),
-                ("map_type", &map_type),
-                ("player_limit", &player_limit),
-                ("reset_delay", &reset_delay),
-            ],
+        support::instance::insert_instance_map(
+            &shard,
+            map,
+            "Fixture",
+            map_type,
+            player_limit,
+            Some(reset_delay),
         );
-        shard.insert_row(
-            "game_area_trigger",
-            &[
-                ("id", &trigger),
-                ("map_id", &0),
-                ("x", &0.0f32),
-                ("y", &0.0f32),
-                ("z", &0.0f32),
-                ("radius", &5.0f32),
-            ],
-        );
-        shard.insert_row(
-            "game_areatrigger_teleport",
-            &[
-                ("trigger_id", &trigger),
-                ("target_map", &map),
-                ("x", &10.0f32),
-                ("y", &20.0f32),
-                ("z", &30.0f32),
-                ("o", &0.0f32),
-                ("name", &"Fixture entrance"),
-            ],
-        );
+        support::instance::insert_area_portal(&shard, trigger, 0, map, [10.0, 20.0, 30.0]);
     }
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET traits = {} WHERE entry = {TEST_WOLF_ENTRY}",
@@ -91,41 +70,8 @@ fn setup(mut shard: Standalone) -> Standalone {
     shard
 }
 
-fn account(shard: &Standalone, name: &str) -> String {
-    let username = name.to_uppercase();
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &[&format!("\"{username}\""), &credentials, &credentials],
-    );
-    shard.query_rows(&format!(
-        "SELECT id FROM game_account WHERE username = '{username}'"
-    ))[0]["id"]
-        .clone()
-}
-
 fn create_character(shard: &Standalone, account: &str, name: &str) -> u64 {
-    shard.assert_call(
-        "create_character",
-        &[
-            account,
-            &format!("\"{name}\""),
-            "1",
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    let guid: u64 = number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    );
+    let guid = support::create_warrior(shard, account, name, "1");
     shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
     guid
 }
@@ -133,13 +79,6 @@ fn create_character(shard: &Standalone, account: &str, name: &str) -> u64 {
 fn join(shard: &Standalone, inviter: u64, guid: u64) {
     group_op(shard, INVITE, inviter, guid, 0);
     group_op(shard, ACCEPT, guid, 0, 0);
-}
-
-fn enter(shard: &Standalone, guid: u64, trigger: u32) {
-    shard.assert_call(
-        "debug_enter_areatrigger",
-        &[&guid.to_string(), &trigger.to_string()],
-    );
 }
 
 fn standing(shard: &Standalone, guid: u64) -> (u32, u64) {
@@ -198,10 +137,7 @@ fn lockouts(shard: &Standalone) -> Vec<(u64, u32, u64, i64)> {
 }
 
 fn session(shard: &Standalone, guid: u64) -> ReducerConnection {
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([42])).unwrap();
-    wire.call("debug_native_enter_world", json!([guid]))
-        .unwrap();
+    let mut wire = support::enter_test_character(shard, guid);
     wire.drain_packets();
     wire
 }

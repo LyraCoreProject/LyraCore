@@ -3,8 +3,10 @@
 // HandleSetActionBarTogglesOpcode and ReputationMgr::SetInactive.
 mod support;
 
+use support::named_test_account as account;
+
 use serde_json::json;
-use support::{number, ReducerConnection, Standalone};
+use support::{ReducerConnection, Standalone};
 
 const CMSG_PING: u32 = 0x01DC;
 const CMSG_TUTORIAL_FLAG: u32 = 0x00FE;
@@ -29,51 +31,14 @@ fn realm(name: &str) -> Standalone {
     shard
 }
 
-fn account(shard: &Standalone, name: &str) -> String {
-    let username = name.to_uppercase();
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &[&format!("\"{username}\""), &credentials, &credentials],
-    );
-    shard.query_rows(&format!(
-        "SELECT id FROM game_account WHERE username = '{username}'"
-    ))[0]["id"]
-        .clone()
-}
-
 fn create(shard: &Standalone, account: &str, name: &str) -> u64 {
-    shard.assert_call(
-        "create_character",
-        &[
-            account,
-            &format!("\"{name}\""),
-            "1",
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    )
+    support::create_warrior(shard, account, name, "1")
 }
 
 /// Enters the world on a new connection, which replaces the Account's earlier World Session, and
 /// returns the connection with the packets the login sent.
 fn login(shard: &Standalone, guid: u64) -> (ReducerConnection, Vec<(u16, Vec<u8>)>) {
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([guid]))
-        .unwrap();
+    let mut connection = support::enter_test_character(shard, guid);
     let packets = delivered(&mut connection);
     (connection, packets)
 }

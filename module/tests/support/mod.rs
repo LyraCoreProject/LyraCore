@@ -1,5 +1,9 @@
 #![allow(dead_code)]
 
+mod character;
+
+pub use character::{create_warrior, enter_test_character, provision_test_account};
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -534,37 +538,8 @@ fn enter_viewer_at(
     name: &str,
     beside: Option<u64>,
 ) -> (u64, ReducerConnection) {
-    let username = name.to_uppercase();
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &[&format!("\"{username}\""), &credentials, &credentials],
-    );
-    let account = shard.query_rows(&format!(
-        "SELECT id FROM game_account WHERE username = '{username}'"
-    ))[0]["id"]
-        .clone();
-    shard.assert_call(
-        "create_character",
-        &[
-            &account,
-            &format!("\"{name}\""),
-            "1",
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    let guid: u64 = number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    );
+    let account = provision_test_account(shard, shard.shard_name(), &name.to_uppercase());
+    let guid = create_warrior(shard, &account, name, "1");
     if let Some(beside) = beside {
         let at = &shard.query_rows(&format!(
             "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {beside}"
@@ -574,11 +549,7 @@ fn enter_viewer_at(
             at["map_id"], at["x"], at["y"], at["z"]
         ));
     }
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([guid]))
-        .unwrap();
+    let connection = enter_test_character(shard, guid);
     (guid, connection)
 }
 
@@ -989,3 +960,9 @@ impl SplitRealm {
         self.shard.query_database_rows(database, query).len()
     }
 }
+
+pub fn named_test_account(shard: &Standalone, name: &str) -> String {
+    provision_test_account(shard, shard.shard_name(), &name.to_uppercase())
+}
+
+pub mod instance;
