@@ -252,7 +252,13 @@ fn direct_attackers(ctx: &ReducerContext, unit: &WorldEntity, row: &mut NaralexE
             continue;
         };
         row.summons.push(id);
-        if add.in_combat() {
+        if ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(id)
+            .is_some()
+        {
             continue;
         }
         let pos = world::position(ctx, &add);
