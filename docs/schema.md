@@ -2673,8 +2673,10 @@ The visit reads the current state because another cast may have interrupted the 
   or a temporary inability to act, the pet retries after 50 ms, the target world update period.
 - Removing the pet discards its timer and autocast row.
 
-An owner's movement schedules a `game_pet_follow_check` within 100 ms. Reports during that
-window share one check. The optional `game_transport.deck_mesh` holds the display's Detour
+A start, turn or stop schedules a `game_pet_follow_check` within 100 ms. During a straight
+run the pet checks again up to 500 ms later, or up to one second later on legs of two seconds
+or more. Short legs leave 100 ms before landing when possible. Reports share one check.
+The optional `game_transport.deck_mesh` holds the display's Detour
 polygons in deck coordinates, read from `goNNNN.mmtile` during dbc or gameobjects import.
 With no model tile the pet follows a straight leg on the deck.
 
