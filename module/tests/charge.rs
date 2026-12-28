@@ -111,7 +111,7 @@ fn stage(name: &str, advance: Advance) -> (Standalone, u64) {
             ("name", &"Charge fixture"),
             ("range_yd", &25),
             ("school_mask", &1),
-            ("is_negative", &true),
+            ("is_negative", &false),
             ("gcd_ms", &0),
             ("cooldown_ms", &0),
         ],
