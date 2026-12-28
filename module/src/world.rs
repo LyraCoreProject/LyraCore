@@ -1177,7 +1177,9 @@ pub(crate) fn movement_is_accepted(
     z: f32,
     o: f32,
 ) -> bool {
-    (move_time_ms == 0 || last_move_ms == 0 || (move_time_ms.wrapping_sub(last_move_ms) as i32) > 0)
+    (move_time_ms == 0
+        || last_move_ms == 0
+        || (move_time_ms.wrapping_sub(last_move_ms) as i32) >= 0)
         && movement_flags::valid_position(x, y, z, o)
 }
 
@@ -2032,7 +2034,7 @@ mod tests {
         assert!(accepted(0, u32::MAX - 10));
         assert!(accepted(u32::MAX - 10, 20));
         assert!(!accepted(20, u32::MAX - 10));
-        assert!(!accepted(20, 20));
+        assert!(accepted(20, 20));
         assert!(!accepted(20, 19));
         assert!(accepted(20, 21));
     }
