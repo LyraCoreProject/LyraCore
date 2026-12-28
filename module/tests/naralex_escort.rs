@@ -118,7 +118,7 @@ fn a_viper_in_combat_without_a_victim_attacks_the_disciple() {
         });
         shard.assert_call("advance_naralex", &[&args.to_string()]);
     };
-    tick(json!({"Vipers": []}), now_ms, &[]);
+    tick(json!({"vipers": []}), now_ms, &[]);
     let vipers = shard.query_rows(&format!(
         "SELECT guid, x FROM game_world_entity WHERE entry = {VIPER}"
     ));
@@ -134,7 +134,7 @@ fn a_viper_in_combat_without_a_victim_attacks_the_disciple() {
         unit_flags::IN_COMBAT
     ));
 
-    tick(json!({"WaitCast": []}), now_ms + 1000, &[viper]);
+    tick(json!({"waitCast": []}), now_ms + 1000, &[viper]);
 
     let rows = shard.query_rows(&attack);
     assert_eq!(rows.len(), 1);
