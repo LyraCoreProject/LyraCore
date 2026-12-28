@@ -558,6 +558,24 @@ pub(crate) fn discover(ctx: &ReducerContext, character_guid: u64, node_id: u32) 
     true
 }
 
+pub(crate) fn grant_starting_nodes(ctx: &ReducerContext, character_guid: u64, race: u8) {
+    use lyracore_protocol::messages::vanilla::Race;
+
+    // Build 5875 ChrRaces.dbc startingTaxiMask, as node IDs.
+    let nodes: &[u32] = match Race::from_int(race) {
+        Ok(Race::Human) => &[2],
+        Ok(Race::Dwarf | Race::Gnome) => &[6],
+        Ok(Race::NightElf) => &[26, 27],
+        Ok(Race::Orc | Race::Troll) => &[23],
+        Ok(Race::Undead) => &[11],
+        Ok(Race::Tauren) => &[22],
+        Ok(Race::Goblin) | Err(_) => &[],
+    };
+    for &node_id in nodes {
+        discover(ctx, character_guid, node_id);
+    }
+}
+
 /// Gossip suppresses a questless menu for both a new node and a missing node,
 /// but only a new node earns a discovery announcement.
 pub(crate) enum GossipTaxiNode {
