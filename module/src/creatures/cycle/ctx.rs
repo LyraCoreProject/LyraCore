@@ -1891,7 +1891,13 @@ impl IdleSink for CtxWorld<'_> {
             ),
         }
     }
-    fn chase_path(&self, guid: u64, from: Point, to: Point) -> Option<Vec<(f32, f32, f32)>> {
+    fn chase_path(
+        &self,
+        guid: u64,
+        from: Point,
+        to: Point,
+        victim: Option<Point>,
+    ) -> Option<Vec<(f32, f32, f32)>> {
         let left = self.chase_expansions.get();
         if left == 0 {
             return None;
@@ -1900,13 +1906,13 @@ impl IdleSink for CtxWorld<'_> {
         if c.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
             return Some(vec![(to.x, to.y, to.z)]);
         }
-        let mut path = crate::nav::route_path_with_budget(
+        let mut path = crate::nav::pursuit_path(
             self.ctx,
             c.map_id,
             c.instance_id,
             (from.x, from.y, from.z),
             (to.x, to.y, to.z),
-            0.0,
+            crate::nav::Pursuit::Chase(victim.map(|p| (p.x, p.y, p.z))),
             left.min(CHASE_SEARCH_EXPANSIONS),
         );
         self.chase_expansions

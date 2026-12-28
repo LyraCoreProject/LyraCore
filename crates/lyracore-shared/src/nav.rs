@@ -449,13 +449,37 @@ pub fn walkable_spot(
     if grid_walkable(&mut cache, x, y) {
         return end;
     }
+    nearby(&mut cache, from, (x, y), radius, |node| {
+        clear(node).then_some(node)
+    })
+    .unwrap_or(end)
+}
+
+/// Test at most 16 walkable nodes, nearest first. The caller checks the floor and collision.
+pub fn nearby_walkable<T>(
+    fetch: &mut impl FnMut(u16, u16) -> Option<NavCellData>,
+    from: (f32, f32),
+    radius: f32,
+    check: impl FnMut((f32, f32)) -> Option<T>,
+) -> Option<T> {
+    let center = (grid_coord(from.0)?, grid_coord(from.1)?);
+    nearby(&mut Cache::new(fetch), from, center, radius, check)
+}
+
+fn nearby<T>(
+    cache: &mut Cache<impl FnMut(u16, u16) -> Option<NavCellData>>,
+    from: (f32, f32),
+    (x, y): (u32, u32),
+    radius: f32,
+    mut check: impl FnMut((f32, f32)) -> Option<T>,
+) -> Option<T> {
     let reach = (radius / NAV_RES).ceil() as u32 + 1;
     let mut nodes: Vec<(f32, (f32, f32))> = Vec::new();
     for ny in y.saturating_sub(reach)..=y + reach {
         for nx in x.saturating_sub(reach)..=x + reach {
             let node = (grid_to_world(nx), grid_to_world(ny));
             let distance = (node.0 - from.0).hypot(node.1 - from.1);
-            if distance <= radius && grid_walkable(&mut cache, nx, ny) {
+            if distance <= radius && grid_walkable(cache, nx, ny) {
                 nodes.push((distance, node));
             }
         }
@@ -464,9 +488,7 @@ pub fn walkable_spot(
     nodes
         .into_iter()
         .take(MAX_CLEAR_CHECKS)
-        .map(|(_, node)| node)
-        .find(|&node| clear(node))
-        .unwrap_or(end)
+        .find_map(|(_, node)| check(node))
 }
 
 /// Returns (waypoints, expansions, reached_goal); `None` means no usable leg.

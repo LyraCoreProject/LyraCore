@@ -525,8 +525,14 @@ pub(crate) trait IdleSink {
     fn follow_step(&self, guid: u64, to: (f32, f32), max_step: f32) -> (f32, f32) {
         self.navigate(guid, to, max_step, 0.0)
     }
-    /// The complete route, or None when this tick's search budget is spent.
-    fn chase_path(&self, guid: u64, from: Point, to: Point) -> Option<Vec<(f32, f32, f32)>> {
+    /// Only melee may substitute ground near its victim. None defers the chase to a later tick.
+    fn chase_path(
+        &self,
+        guid: u64,
+        from: Point,
+        to: Point,
+        _victim: Option<Point>,
+    ) -> Option<Vec<(f32, f32, f32)>> {
         // A detour can be longer than the straight line to contact.
         let (x, y) = self.navigate(guid, (to.x, to.y), f32::MAX, 0.0);
         Some(if (x, y) == (from.x, from.y) {
@@ -2465,7 +2471,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
                         y,
                         z: c.victim_at.z,
                     },
-                    0.0,
+                    None,
                 );
             }
             return ChaseResult::Clear;
@@ -2486,7 +2492,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         if dist_sq(c.at, aim) <= RANGED_HOLD_ARRIVED_SQ {
             stand_and_face(w, c);
         } else {
-            return commit_chase_leg(w, c, aim, 0.0);
+            return commit_chase_leg(w, c, aim, None);
         }
         return ChaseResult::Clear;
     }
@@ -2565,7 +2571,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     let Some(aim) = w.attack_point(c, future, aim) else {
         return ChaseResult::Unreachable;
     };
-    match commit_chase_leg(w, c, aim, 0.0) {
+    match commit_chase_leg(w, c, aim, Some(c.victim_at)) {
         ChaseResult::Unreachable
             if posture.is_some()
                 || (in_chase_reach(c)
@@ -2601,7 +2607,8 @@ fn hold_at_chase_distance<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
     } else {
         CHASE_CONTACT_YD
     };
-    commit_chase_leg(w, c, c.victim_at, stop)
+    let aim = chase_math::contact(c.at, c.victim_at, c.victim_at, stop, 0.0);
+    commit_chase_leg(w, c, aim, None)
 }
 
 // Creature::Update keeps the generator's failed route distinct from
@@ -2647,18 +2654,12 @@ fn can_reach(c: &Pursuit, at: Point, target: Point) -> bool {
 fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(
     w: &mut W,
     c: &Pursuit,
-    target: Point,
-    stop_dist: f32,
+    to: Point,
+    victim: Option<Point>,
 ) -> ChaseResult {
-    let gap = dist_sq(c.at, target).sqrt();
-    if gap <= stop_dist {
+    if c.at == to {
         return ChaseResult::Clear;
     }
-    let to = if stop_dist == 0.0 {
-        target
-    } else {
-        chase_math::contact(c.at, target, target, stop_dist, 0.0)
-    };
     if c.motion
         .leg
         .as_ref()
@@ -2681,7 +2682,7 @@ fn commit_chase_leg<W: MotionSink + IdleSink + PursuitSink>(
             },
         );
     } else {
-        let Some(points) = w.chase_path(c.guid, c.at, to) else {
+        let Some(points) = w.chase_path(c.guid, c.at, to, victim) else {
             return ChaseResult::Deferred;
         };
         if points.is_empty() {

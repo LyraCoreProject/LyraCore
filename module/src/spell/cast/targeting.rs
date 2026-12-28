@@ -4792,25 +4792,35 @@ fn mana_burn_damage(drained: u32, ratio_bp: i32) -> u32 {
     (drained as u64 * ratio_bp as u64 / 100) as u32
 }
 
-// PathInfo::UpdateForMelee cuts the first segment that reaches the victim.
 fn stop_at_reach(
     start: (f32, f32, f32),
     path: &mut Vec<(f32, f32, f32)>,
     target: (f32, f32, f32),
     reach: f32,
+    clear: impl Fn((f32, f32, f32)) -> bool,
 ) {
     use lyracore_shared::movement_path::distance;
     let mut previous = start;
     for i in 0..path.len() {
+        let (x, y, z) = path[i];
         if distance(path[i], target) < reach {
-            let scale = reach / distance(previous, target).max(reach);
-            path[i] = (
-                target.0 + (previous.0 - target.0) * scale,
-                target.1 + (previous.1 - target.1) * scale,
-                target.2 + (previous.2 - target.2) * scale,
-            );
-            path.truncate(i + 1);
-            return;
+            // Intersect the checked segment with the reach sphere, even on a turn.
+            let (dx, dy, dz) = (previous.0 - x, previous.1 - y, previous.2 - z);
+            let (rx, ry, rz) = (target.0 - x, target.1 - y, target.2 - z);
+            let length_sq = dx * dx + dy * dy + dz * dz;
+            let dot = rx * dx + ry * dy + rz * dz;
+            let inside = reach * reach - (rx * rx + ry * ry + rz * rz);
+            let t = if length_sq > 0. {
+                ((dot + (dot * dot + length_sq * inside).max(0.).sqrt()) / length_sq).min(1.)
+            } else {
+                1.
+            };
+            let stop = (x + dx * t, y + dy * t, z + dz * t);
+            if clear(stop) {
+                path[i] = stop;
+                path.truncate(i + 1);
+                return;
+            }
         }
         previous = path[i];
     }
@@ -4899,8 +4909,7 @@ pub(super) fn charge_to_target(
         return;
     }
     // The attack clock uses the current gap. Only the route leads a moving player.
-    let mut to = to;
-    if target.is_player()
+    let projected = if target.is_player()
         && target.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
     {
         let latency = crate::native::world_session(ctx, target_guid).map_or(0, |p| p.latency_ms);
@@ -4914,27 +4923,20 @@ pub(super) fn charge_to_target(
         } else {
             0
         };
-        let projected = crate::creatures::cycle::charge_projection(
-            ctx,
-            &target,
-            to,
-            latency.saturating_add(batch),
-        );
-        if projected != to {
-            let (x, y, z) = projected;
-            to = (
-                x,
-                y,
-                crate::terrain::snap_z(ctx, caster.map_id, caster.instance_id, x, y, z),
-            );
-        }
-    }
-    let mut route = crate::nav::route_path(ctx, caster.map_id, caster.instance_id, from, to, 0.0);
+        crate::creatures::cycle::charge_projection(ctx, &target, to, latency.saturating_add(batch))
+    } else {
+        to
+    };
+    let (to, mut route) = crate::nav::charge_movement(to, projected, |aim| {
+        crate::nav::charge_path(ctx, caster.map_id, caster.instance_id, from, aim)
+    });
     if route.points.is_empty() || route.step.status == crate::nav::RouteStatus::Blocked {
         return;
     }
     let reach = reach::standing_reach_yd(a.combat_reach, b.combat_reach) - 0.5;
-    stop_at_reach(from, &mut route.points, to, reach);
+    stop_at_reach(from, &mut route.points, to, reach, |stop| {
+        crate::nav::clear_contact(ctx, caster.map_id, caster.instance_id, to, stop)
+    });
     let base = crate::modifiers::base_run_speed(ctx, caster_guid);
     let speed = (4.0 * crate::modifiers::effective_move_speed(ctx, caster_guid, base)).min(24.0);
     if speed <= 0.0 {
@@ -5216,8 +5218,15 @@ mod effect_handler_tests {
     #[test]
     fn charge_stops_short_of_the_target() {
         let mut path = vec![(0., 5., 0.), (8., 5., 0.), (10., 5., 0.)];
-        super::stop_at_reach((0., 0., 0.), &mut path, (10., 5., 0.), 4.5);
+        super::stop_at_reach((0., 0., 0.), &mut path, (10., 5., 0.), 4.5, |_| true);
         assert_eq!(path, [(0., 5., 0.), (5.5, 5., 0.)]);
+    }
+
+    #[test]
+    fn charge_stays_on_the_last_clear_segment_when_approaching_beside_a_wall() {
+        let mut path = vec![(5., 3., 0.), (10., 3., 0.)];
+        super::stop_at_reach((0., 3., 0.), &mut path, (10., 0., 0.), 5., |_| true);
+        assert_eq!(path, [(5., 3., 0.), (6., 3., 0.)]);
     }
 
     #[test]
