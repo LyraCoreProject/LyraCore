@@ -10,10 +10,10 @@ files, and players connect with an unmodified client.
 
 > **An early release for people you trust.**
 > Run LyraCore on your own machine, or on a home network of people you trust. Do not host a public
-> Realm: a modified client can cheat its movement, one player can slow the Realm for everyone, and
-> traffic is not encrypted beyond the client's own packet headers. Never expose the HTTP, logon or
-> world port (3000, 3724 and 8085 by default) to the internet. [`SECURITY.md`](./SECURITY.md) says
-> what is and is not safe.
+> Realm: a modified client can cheat its movement, several players together can slow the Realm for
+> everyone, and traffic is not encrypted beyond the client's own packet headers. Never expose the
+> HTTP, logon or world port (3000, 3724 and 8085 by default) to the internet.
+> [`SECURITY.md`](./SECURITY.md) says what is and is not safe.
 
 ## Quickstart
 

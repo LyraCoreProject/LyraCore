@@ -124,11 +124,10 @@ those edits.
   a build before 0.1.0 cannot be carried over, and a 0.1 Realm cannot move to 0.2.
 - **A Realm has one Shard.** Split Realms, with several Shards, are not supported in 0.1.
 - **It is not safe for a public Realm.** A modified client can cheat its movement, because the Module
-  records impossible movement but does not refuse it. One player can slow the Realm for everyone,
-  because only logons and chat have limits. Traffic is not encrypted beyond the client's own
-  packet headers, so others on the network can read chat and mail. Never expose the HTTP, logon or
-  world port to the internet. Read [Security](./lan-play.md#security) before you let another machine
-  in.
+  records impossible movement but does not refuse it. Several clients together can slow the Realm for
+  everyone. Traffic is not encrypted beyond the client's own packet headers, so others on the network
+  can read chat and mail. Never expose the HTTP, logon or world port to the internet. Read
+  [Security](./lan-play.md#security) before you let another machine in.
 - **Debug commands are compiled in.** They can change Characters and the world, and each one requires
   the Operator's identity. The HTTP port they use, 3000 unless you chose another one, listens on your
   own machine only. It refuses web pages on other sites, and every request without the Operator's token.
@@ -173,7 +172,7 @@ those edits.
   and 64 ms at the 95th percentile. We have not tested more players than that.
 - In Orgrimmar, a pet can lose its owner where a walkway crosses a street
   ([#2211](https://github.com/LyraCoreProject/LyraCore/issues/2211)).
-- Charge says "No path" at most targets that stand against a wall, and a creature may not reach them
+- Charge still says "No path" at some targets that stand against a wall, and a creature may not reach them
   ([#2210](https://github.com/LyraCoreProject/LyraCore/issues/2210)).
 - Pets that follow running owners cost much server time, above all in Stormwind
   ([#2051](https://github.com/LyraCoreProject/LyraCore/issues/2051)). 0.1.1 does not improve this.
@@ -303,9 +302,24 @@ steps.
 - Pets keep up with their owners in Stormwind. In 0.1.1 they ran into walls and fell far behind. In
   Orgrimmar they keep up on more streets than before, but [not on
   all](https://github.com/LyraCoreProject/LyraCore/issues/2211). **Action:** most of this needs a new
-  import, which is optional. After it, Charge can say "No path" at a target against a city wall, [as it
-  already does in smaller towns](https://github.com/LyraCoreProject/LyraCore/issues/2210).
+  import, which is optional. After it, Charge can say "No path" at some targets against a city wall, [as
+  in smaller towns](https://github.com/LyraCoreProject/LyraCore/issues/2210).
   ([#2196](https://github.com/LyraCoreProject/LyraCore/pull/2196))
+- Warriors can Charge most targets that stand beside a wall, and creatures reach a player there more often.
+  In 0.1.1 Charge said "No path" at most of them. At [some
+  places](https://github.com/LyraCoreProject/LyraCore/issues/2210) it still does.
+  ([#2223](https://github.com/LyraCoreProject/LyraCore/pull/2223))
+- A Character knows the flight points of its race's capital from the start. A Character that already exists
+  gets the missing ones at its next login. In 0.1.1 you had to visit each flight master first.
+  ([#2222](https://github.com/LyraCoreProject/LyraCore/pull/2222))
+- You can log out right after login. In 0.1.1 the server could refuse until you moved, as if you were in
+  the air. ([#2221](https://github.com/LyraCoreProject/LyraCore/pull/2221))
+- In the last escort of Wailing Caverns, the creatures that appear attack the Disciple of Naralex. In 0.1.1
+  some of them stood beside the Disciple and did nothing.
+  ([#2221](https://github.com/LyraCoreProject/LyraCore/pull/2221))
+- Weapon abilities that you cast, such as Backstab, keep the fraction of a hit through their percentage and
+  the damage bonuses. In 0.1.1 they did slightly less damage on average.
+  ([#2225](https://github.com/LyraCoreProject/LyraCore/pull/2225))
 - A creature that another creature attacks fights back, unless it is passive. In 0.1.1 it stood still,
   so creatures that you escort were safer than they should be.
   ([#2201](https://github.com/LyraCoreProject/LyraCore/pull/2201))
@@ -315,6 +329,11 @@ steps.
 - Entering the world on a slow line is faster, because the Host now compresses what it sends about the
   objects around you. At 50 kbit/s, entering Stormwind takes about 2.4 seconds instead of 5.7. On a fast
   line you notice no difference. ([#1976](https://github.com/LyraCoreProject/LyraCore/pull/1976))
+- One client that floods the Realm no longer slows the other players. The Realm slows down an Account that
+  sends far more than the original client, and the log names it. [The limits](./lan-play.md#logon-and-world-ports-3724-and-8085) are well above
+  what we measured in normal play. ([#2224](https://github.com/LyraCoreProject/LyraCore/pull/2224))
+- One address can hold 100 connections to the world port, and open five more a second. Players behind one
+  router share this limit. ([#2224](https://github.com/LyraCoreProject/LyraCore/pull/2224))
 
 ### Running a Realm
 
