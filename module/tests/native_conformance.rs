@@ -1,3 +1,5 @@
+mod support;
+
 use std::io::Cursor;
 use std::time::Duration;
 

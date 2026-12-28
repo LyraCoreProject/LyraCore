@@ -56,26 +56,7 @@ fn third_looter(stage: &Stage) -> u64 {
         .shard
         .query_rows("SELECT id FROM game_account WHERE username = 'SECOND'")[0]["id"]
         .clone();
-    stage.shard.assert_call(
-        "create_character",
-        &[
-            &account,
-            "\"Third\"",
-            "1",
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    let third: u64 = stage
-        .shard
-        .query_rows("SELECT guid FROM game_character WHERE name = 'Third'")[0]["guid"]
-        .parse()
-        .unwrap();
+    let third = crate::support::create_human_warrior(&stage.shard, &account, "Third");
     stage
         .shard
         .assert_call("debug_spawn_player_entity", &[&third.to_string()]);
@@ -129,6 +110,16 @@ fn stage_roll(shard: &Standalone, corpse: u64, group: &str, voters: &[(u64, Opti
 }
 
 /// A chest with jerky at the feet of the Character.
+fn roll_with_pass(stage: &Stage, second: u64) {
+    let group = group_with(stage, &[second]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[(stage.character, None), (second, Some(vote_kind::PASS))],
+    );
+}
+
 fn spawn_chest(stage: &Stage) -> u64 {
     stage.shard.insert_row(
         "game_gameobject_template",
@@ -437,13 +428,7 @@ fn assert_failed_award(stage: &mut Stage, choice: u8, reason: u8) {
 fn a_need_winner_already_holding_the_unique_item_hears_the_storage_error() {
     let mut stage = stage("group-loot-unique-winner");
     let (second, _other) = stage.second_looter();
-    let group = group_with(&stage, &[second]);
-    stage_roll(
-        &stage.shard,
-        stage.corpse,
-        &group,
-        &[(stage.character, None), (second, Some(vote_kind::PASS))],
-    );
+    roll_with_pass(&stage, second);
     stage.shard.assert_sql(&format!(
         "UPDATE game_item_template SET max_count = 1 WHERE entry = {FIXTURE_JERKY}"
     ));
@@ -469,13 +454,7 @@ fn a_need_winner_already_holding_the_unique_item_hears_the_storage_error() {
 fn a_need_winner_with_full_bags_keeps_the_item_reserved() {
     let mut stage = stage("group-loot-need-winner-full-bags");
     let (second, mut second_connection) = stage.second_looter();
-    let group = group_with(&stage, &[second]);
-    stage_roll(
-        &stage.shard,
-        stage.corpse,
-        &group,
-        &[(stage.character, None), (second, Some(vote_kind::PASS))],
-    );
+    roll_with_pass(&stage, second);
     stage.fill_backpack();
 
     assert_failed_award(&mut stage, vote_kind::NEED, 0x32);
@@ -501,13 +480,7 @@ fn decay_corpse(stage: &Stage) {
 fn a_won_item_that_did_not_fit_comes_by_mail_when_its_corpse_goes() {
     let mut stage = stage("group-loot-won-mail");
     let (second, _other) = stage.second_looter();
-    let group = group_with(&stage, &[second]);
-    stage_roll(
-        &stage.shard,
-        stage.corpse,
-        &group,
-        &[(stage.character, None), (second, Some(vote_kind::PASS))],
-    );
+    roll_with_pass(&stage, second);
     stage.fill_backpack();
     assert_failed_award(&mut stage, vote_kind::NEED, 0x32);
 
@@ -528,13 +501,7 @@ fn a_won_item_that_did_not_fit_comes_by_mail_when_its_corpse_goes() {
 fn a_restart_mails_a_won_item_that_did_not_fit() {
     let mut stage = stage("group-loot-restart-won");
     let (second, _other) = stage.second_looter();
-    let group = group_with(&stage, &[second]);
-    stage_roll(
-        &stage.shard,
-        stage.corpse,
-        &group,
-        &[(stage.character, None), (second, Some(vote_kind::PASS))],
-    );
+    roll_with_pass(&stage, second);
     stage.fill_backpack();
     assert_failed_award(&mut stage, vote_kind::NEED, 0x32);
 
@@ -591,13 +558,7 @@ fn a_restart_ends_a_loot_roll_and_frees_the_item_of_a_chest() {
 fn a_won_item_of_more_than_one_stack_comes_in_a_letter_for_each_stack() {
     let mut stage = stage("group-loot-won-mail-stacks");
     let (second, _other) = stage.second_looter();
-    let group = group_with(&stage, &[second]);
-    stage_roll(
-        &stage.shard,
-        stage.corpse,
-        &group,
-        &[(stage.character, None), (second, Some(vote_kind::PASS))],
-    );
+    roll_with_pass(&stage, second);
     stage.shard.assert_sql(&format!(
         "UPDATE game_corpse_loot SET count = 25 WHERE id = {JERKY_ROW}"
     ));
@@ -627,13 +588,7 @@ fn a_won_item_of_more_than_one_stack_comes_in_a_letter_for_each_stack() {
 fn a_won_item_whose_winner_is_deleted_goes_to_the_other_looters() {
     let mut stage = stage("group-loot-deleted-winner");
     let (second, mut second_connection) = stage.second_looter();
-    let group = group_with(&stage, &[second]);
-    stage_roll(
-        &stage.shard,
-        stage.corpse,
-        &group,
-        &[(stage.character, None), (second, Some(vote_kind::PASS))],
-    );
+    roll_with_pass(&stage, second);
     stage.fill_backpack();
     assert_failed_award(&mut stage, vote_kind::NEED, 0x32);
     assert!(open_corpse_on(&mut second_connection, stage.corpse).is_empty());
@@ -656,13 +611,7 @@ fn a_won_item_whose_winner_is_deleted_goes_to_the_other_looters() {
 fn a_greed_winner_with_full_bags_frees_the_item_to_every_looter() {
     let mut stage = stage("group-loot-greed-winner-full-bags");
     let (second, mut second_connection) = stage.second_looter();
-    let group = group_with(&stage, &[second]);
-    stage_roll(
-        &stage.shard,
-        stage.corpse,
-        &group,
-        &[(stage.character, None), (second, Some(vote_kind::PASS))],
-    );
+    roll_with_pass(&stage, second);
     stage.fill_backpack();
 
     assert_failed_award(&mut stage, vote_kind::GREED, 0x32);
@@ -868,13 +817,7 @@ fn the_master_list_leaves_out_a_member_beyond_loot_reward_reach() {
 fn a_row_under_a_loot_roll_shows_as_roll_ongoing_and_leaves_open_windows_when_won() {
     let mut stage = stage("group-loot-roll-ongoing-window");
     let (second, mut second_connection) = stage.second_looter();
-    let group = group_with(&stage, &[second]);
-    stage_roll(
-        &stage.shard,
-        stage.corpse,
-        &group,
-        &[(stage.character, None), (second, Some(vote_kind::PASS))],
-    );
+    roll_with_pass(&stage, second);
 
     let window = open_window(&mut second_connection, stage.corpse);
     assert_eq!(window.rows, [(0, ROLL_ONGOING)]);
@@ -1128,13 +1071,7 @@ fn current_loot_method_controls_an_already_open_shared_row() {
 fn switching_to_master_loot_cannot_redirect_an_unresolved_roll() {
     let mut stage = stage("group-loot-master-pending-roll");
     let (second, _other) = stage.second_looter();
-    let group = group_with(&stage, &[second]);
-    stage_roll(
-        &stage.shard,
-        stage.corpse,
-        &group,
-        &[(stage.character, None), (second, Some(vote_kind::PASS))],
-    );
+    roll_with_pass(&stage, second);
     set_loot_method(&mut stage.connection, MASTER_LOOT, stage.character);
     stage.open_corpse();
     let refused = master_give(&mut stage.connection, stage.corpse, second);

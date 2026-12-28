@@ -10,6 +10,7 @@ use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
 pub use lyracore_test_support::*;
 use serde_json::json;
 use wire_client::decode;
+use wow_world_messages::vanilla::{ClientMessage, CMSG_AUTH_SESSION};
 
 /// Report a fall from above the Character's current position, then land back there.
 pub fn fall(shard: &Standalone, guid: u64, height: f32, duration: u32, time: u32) {
@@ -67,6 +68,60 @@ pub fn database_identity(shard: &Standalone, database: &str) -> String {
     }
     let hex: String = limbs.iter().map(|limb| format!("{limb:016x}")).collect();
     format!(r#"{{"__identity__":"0x{hex}"}}"#)
+}
+
+// SHA-1 for CONFORMANCE, client seed 0, server seed 42 and key [0x5a; 40].
+pub const CONFORMANCE_PROOF: [u8; 20] = [
+    0, 219, 190, 39, 108, 63, 12, 6, 223, 186, 9, 97, 43, 173, 114, 133, 133, 42, 164, 178,
+];
+const CMSG_AUTH_SESSION_OPCODE: u32 = 0x1ed;
+pub fn provision_conformance_account(shard: &Standalone, database: &str) -> String {
+    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
+    shard.assert_call_database(
+        database,
+        "provision_account",
+        &["\"CONFORMANCE\"", &credentials, &credentials],
+    );
+    shard.query_database_rows(
+        database,
+        "SELECT id FROM game_account WHERE username = 'CONFORMANCE'",
+    )[0]["id"]
+        .clone()
+}
+
+pub fn establish_conformance_session(shard: &Standalone, account: &str) {
+    shard.assert_call(
+        "establish_session",
+        &[
+            account,
+            &serde_json::to_string(&vec![0x5au8; 40]).unwrap(),
+            r#"{"__identity__":"0x1234"}"#,
+        ],
+    );
+}
+
+/// Authenticates a new world connection for the CONFORMANCE Account on the Realm Shard.
+pub fn authenticate_conformance_account(shard: &Standalone, account: &str) -> ReducerConnection {
+    establish_conformance_session(shard, account);
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    let mut frame = Vec::new();
+    CMSG_AUTH_SESSION {
+        build: 5875,
+        server_id: 0,
+        username: "CONFORMANCE".into(),
+        client_seed: 0,
+        client_proof: CONFORMANCE_PROOF,
+        addon_info: vec![],
+    }
+    .write_unencrypted_client(&mut std::io::Cursor::new(&mut frame))
+    .unwrap();
+    wire.call(
+        "native_world_receive",
+        json!([CMSG_AUTH_SESSION_OPCODE, &frame[6..]]),
+    )
+    .unwrap();
+    wire
 }
 
 pub type Row = BTreeMap<String, String>;
@@ -582,6 +637,30 @@ fn enter_viewer_at(
     (guid, connection)
 }
 
+pub fn create_human_warrior(shard: &Standalone, account: &str, name: &str) -> u64 {
+    shard.assert_call(
+        "create_character",
+        &[
+            account,
+            &format!("\"{name}\""),
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_character WHERE name = '{name}'"
+        ))[0],
+        "guid",
+    )
+}
+
 const SMSG_UPDATE_OBJECT: u16 = 0x00a9;
 const SMSG_COMPRESSED_UPDATE_OBJECT: u16 = 0x01f6;
 
@@ -699,6 +778,21 @@ pub fn creatures_beside(
     assert_eq!(guids.len(), offsets.len(), "{guids:?}");
     guids.sort_unstable();
     guids.iter().map(u64::to_string).collect()
+}
+
+pub fn spawn_at_feet(shard: &Standalone, character: u64, entry: u32, distance: &str) -> u64 {
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[&character.to_string(), &entry.to_string(), distance],
+    );
+    shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {entry}"
+        ))
+        .iter()
+        .map(|row| number(row, "guid"))
+        .max()
+        .unwrap()
 }
 
 pub fn lone_wolf(shard: &mut Standalone) -> Row {
