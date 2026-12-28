@@ -1,5 +1,9 @@
 #![allow(dead_code)]
 
+mod character;
+
+pub use character::{create_warrior, enter_test_character, provision_test_account};
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -76,17 +80,7 @@ pub const CONFORMANCE_PROOF: [u8; 20] = [
 ];
 const CMSG_AUTH_SESSION_OPCODE: u32 = 0x1ed;
 pub fn provision_conformance_account(shard: &Standalone, database: &str) -> String {
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call_database(
-        database,
-        "provision_account",
-        &["\"CONFORMANCE\"", &credentials, &credentials],
-    );
-    shard.query_database_rows(
-        database,
-        "SELECT id FROM game_account WHERE username = 'CONFORMANCE'",
-    )[0]["id"]
-        .clone()
+    provision_test_account(shard, database, "CONFORMANCE")
 }
 
 pub fn establish_conformance_session(shard: &Standalone, account: &str) {
@@ -589,16 +583,7 @@ fn enter_viewer_at(
     name: &str,
     beside: Option<u64>,
 ) -> (u64, ReducerConnection) {
-    let username = name.to_uppercase();
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &[&format!("\"{username}\""), &credentials, &credentials],
-    );
-    let account = shard.query_rows(&format!(
-        "SELECT id FROM game_account WHERE username = '{username}'"
-    ))[0]["id"]
-        .clone();
+    let account = provision_test_account(shard, shard.shard_name(), &name.to_uppercase());
     let guid = create_warrior(shard, &account, name, "1");
     if let Some(beside) = beside {
         let at = &shard.query_rows(&format!(
@@ -611,39 +596,6 @@ fn enter_viewer_at(
     }
     let connection = enter_test_character(shard, guid);
     (guid, connection)
-}
-
-pub fn create_warrior(shard: &Standalone, account: &str, name: &str, race: &str) -> u64 {
-    shard.assert_call(
-        "create_character",
-        &[
-            account,
-            &format!("\"{name}\""),
-            race,
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    )
-}
-
-pub fn enter_test_character(shard: &Standalone, guid: u64) -> ReducerConnection {
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([guid]))
-        .unwrap();
-    connection
 }
 
 pub fn entity_position(shard: &Standalone, guid: u64) -> (u32, f32, f32, f32) {
@@ -781,6 +733,79 @@ pub fn newest_creature(shard: &Standalone, entry: u32) -> u64 {
         .map(|row| number(row, "guid"))
         .max()
         .expect("the spawned creature must exist")
+}
+
+pub fn virtual_clock_player(name: &str) -> Standalone {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard
+}
+
+pub fn seed_wolf_hostility(shard: &Standalone) {
+    for (id, faction, group, friends, enemies) in [(1, 1, 3, 2, 12), (14, 16, 8, 0, 1)] {
+        shard.assert_sql(&format!(
+            "DELETE FROM game_faction_template WHERE id = {id}"
+        ));
+        shard.insert_row(
+            "game_faction_template",
+            &[
+                ("id", &id),
+                ("faction", &faction),
+                ("faction_group", &group),
+                ("friend_group", &friends),
+                ("enemy_group", &enemies),
+            ],
+        );
+    }
+}
+
+pub fn import_entry_script(shard: &Standalone, entry: u32, rules: &str) {
+    let subject = &format!("entry:{entry}");
+    shard.assert_call(
+        "import_creature_ai_definitions",
+        &[&lyracore_shared::eventai::encode_definition(subject, rules)],
+    );
+}
+
+pub fn world_entity(shard: &Standalone, guid: u64) -> Row {
+    shard
+        .query_rows(&format!(
+            "SELECT * FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .pop()
+        .unwrap_or_else(|| panic!("unit {guid} must be in the world"))
+}
+
+pub fn swings_by(events: &TableSubscription, attacker: u64) -> Vec<Row> {
+    event_rows(events, "game_combat_event_live")
+        .into_iter()
+        .filter(|row| row["attacker_guid"] == attacker.to_string())
+        .collect()
+}
+
+pub fn spell_go_row(events: &TableSubscription, spell_id: u32) -> Option<Row> {
+    event_rows(events, "game_spell_cast_event_live")
+        .into_iter()
+        .find(|row| row["spell_id"] == spell_id.to_string() && row["kind"] == "2")
+}
+
+pub fn packets_until(
+    wire: &mut ReducerConnection,
+    timeout: std::time::Duration,
+    matches: impl Fn(&NativePacket) -> bool,
+) -> Vec<NativePacket> {
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + timeout;
+    let mut packets = wire.wait_for_packets(Duration::from_secs(1)).unwrap();
+    while !packets.iter().any(&matches) && Instant::now() < deadline {
+        packets.extend(wire.wait_for_packets(Duration::from_secs(1)).unwrap());
+    }
+    packets
 }
 
 const SMSG_UPDATE_OBJECT: u16 = 0x00a9;

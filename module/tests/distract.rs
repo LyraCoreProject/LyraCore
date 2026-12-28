@@ -1,8 +1,11 @@
 mod support;
 
+use support::{number, Row};
+
+use support::world_entity as entity;
+
 use lyracore_shared::spell::taxonomy::{A_STEALTH, E_DISTRACT, T_AREA_ENEMY, T_SELF};
 
-use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_4, TAU};
 use std::time::Duration;
 
@@ -10,8 +13,6 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::unit_flags;
 use support::{poll_until, Standalone};
-
-type Row = BTreeMap<String, String>;
 
 const PLAYER: u64 = 1;
 const DISTRACT: u32 = 1725;
@@ -41,12 +42,6 @@ impl Line {
             self.z,
         )
     }
-}
-
-fn number<T: std::str::FromStr>(row: &Row, column: &str) -> T {
-    row[column]
-        .parse()
-        .unwrap_or_else(|_| panic!("{column} is not a number in {row:?}"))
 }
 
 fn same_angle(a: f32, b: f32) -> bool {
@@ -90,7 +85,7 @@ fn shard(name: &str) -> (Standalone, Line) {
         u32::from(T_AREA_ENEMY),
         10.0,
     );
-    seed_hostile_factions(&shard);
+    support::seed_wolf_hostility(&shard);
     let player = entity(&shard, PLAYER);
     let line = Line {
         x: number(&player, "x"),
@@ -155,50 +150,8 @@ fn insert_effect(
     );
 }
 
-fn seed_hostile_factions(shard: &Standalone) {
-    for (id, faction, group, friends, enemies) in [(1, 1, 3, 2, 12), (14, 16, 8, 0, 1)] {
-        shard.assert_sql(&format!(
-            "DELETE FROM game_faction_template WHERE id = {id}"
-        ));
-        shard.insert_row(
-            "game_faction_template",
-            &[
-                ("id", &id),
-                ("faction", &faction),
-                ("faction_group", &group),
-                ("friend_group", &friends),
-                ("enemy_group", &enemies),
-            ],
-        );
-    }
-}
-
 fn spawn_wolf(shard: &Standalone, ahead: f32) -> u64 {
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &[
-            &PLAYER.to_string(),
-            &TEST_WOLF_ENTRY.to_string(),
-            &ahead.to_string(),
-        ],
-    );
-    shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist")
-}
-
-fn entity(shard: &Standalone, guid: u64) -> Row {
-    shard
-        .query_rows(&format!(
-            "SELECT * FROM game_world_entity WHERE guid = {guid}"
-        ))
-        .pop()
-        .expect("the entity must be live")
+    support::spawn_at_feet(shard, PLAYER, TEST_WOLF_ENTRY, &ahead.to_string())
 }
 
 fn distraction(shard: &Standalone, guid: u64) -> Option<u64> {

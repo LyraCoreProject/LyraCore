@@ -29,18 +29,7 @@ fn stage_finisher(name: &str) -> (Standalone, u64) {
     standalone.clear_schedule("game_creature_move_schedule");
     standalone.clear_schedule("game_melee_schedule");
     standalone.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &[&CHARACTER.to_string(), &TEST_WOLF_ENTRY.to_string(), "5.0"],
-    );
-    let wolf = standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .map(|row| number::<u64>(row, "guid"))
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(&standalone, CHARACTER, TEST_WOLF_ENTRY, "5.0");
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, armor = 0, health = 100000, \
          max_health = 100000 WHERE guid = {wolf}"
@@ -90,14 +79,7 @@ fn a_finisher_adds_its_per_point_damage_and_spends_the_points() {
         let events = standalone.subscribe(&[&format!(
             "SELECT * FROM game_spell_cast_event_live WHERE spell_id = {FINISHER} AND kind = 2"
         )]);
-        standalone.assert_call(
-            "debug_cast_at",
-            &[
-                &CHARACTER.to_string(),
-                &FINISHER.to_string(),
-                &wolf.to_string(),
-            ],
-        );
+        cast(&standalone, FINISHER, wolf);
         let go = wait_for_event_rows(&events, "game_spell_cast_event_live")
             .pop()
             .expect("the finisher must report its GO");
@@ -157,14 +139,7 @@ fn a_finisher_that_a_mechanic_immunity_refuses_keeps_its_combo_points() {
     let events = standalone.subscribe(&[&format!(
         "SELECT * FROM game_spell_cast_event_live WHERE spell_id = {FINISHER} AND kind = 2"
     )]);
-    standalone.assert_call(
-        "debug_cast_at",
-        &[
-            &CHARACTER.to_string(),
-            &FINISHER.to_string(),
-            &wolf.to_string(),
-        ],
-    );
+    cast(&standalone, FINISHER, wolf);
     let go = wait_for_event_rows(&events, "game_spell_cast_event_live")
         .pop()
         .expect("the finisher must report its GO");

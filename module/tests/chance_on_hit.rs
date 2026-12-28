@@ -1,12 +1,12 @@
 mod support;
 
+use support::spell_go_row as go_of;
+
 use lyracore_shared::item_property::COMBAT_SPELL;
 use lyracore_shared::spell::taxonomy::{
     A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_WEAPON_PROCS, E_ADD_EXTRA_ATTACKS, E_DAMAGE,
     E_HEAL, E_TRIGGER, E_WEAPON_STRIKE, P_NONE, P_RAW, T_SELF, T_TARGET_ENEMY,
 };
-
-use std::collections::BTreeMap;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
@@ -14,8 +14,6 @@ use support::{
     event_rows, fence_subscription, poll_until, subscribe_with_fence, Standalone,
     TableSubscription, POLL_TIMEOUT,
 };
-
-type SqlRow = BTreeMap<String, String>;
 
 const PLAYER: u64 = 1;
 const WOLF_HEALTH: u32 = 100_000;
@@ -207,18 +205,7 @@ fn a_helpful_enchantment_spell_casts_on_the_wielder() {
 fn an_extra_attack_chance_on_hit_swings_twice_and_grants_no_more() {
     let mut standalone = Standalone::start("chance-on-hit-extra-attacks");
     let wolf = stage(&mut standalone);
-    stage_spell(
-        &standalone,
-        FURY_OF_FORGEWRIGHT,
-        "Fury of Forgewright",
-        0,
-        (E_ADD_EXTRA_ATTACKS, T_SELF),
-        (0, P_NONE),
-    );
-    standalone.assert_sql(&format!(
-        "UPDATE game_spell_effect SET base_points = {IRONFOE_EXTRA_ATTACKS} \
-         WHERE spell_id = {FURY_OF_FORGEWRIGHT}"
-    ));
+    stage_fury(&standalone);
     standalone.assert_sql(&format!(
         "UPDATE game_item_template SET spellid_1 = {FURY_OF_FORGEWRIGHT}, \
          delay_ms = {SLOW_SWING_MS} WHERE entry = {FIXTURE_BLADE}"
@@ -270,18 +257,7 @@ fn extra_attacks_a_spell_grants_between_swings_swing_on_the_next_melee_tick() {
     let wolf = stage(&mut standalone);
     standalone.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     set_level(&standalone, wolf, 1);
-    stage_spell(
-        &standalone,
-        FURY_OF_FORGEWRIGHT,
-        "Fury of Forgewright",
-        0,
-        (E_ADD_EXTRA_ATTACKS, T_SELF),
-        (0, P_NONE),
-    );
-    standalone.assert_sql(&format!(
-        "UPDATE game_spell_effect SET base_points = {IRONFOE_EXTRA_ATTACKS} \
-         WHERE spell_id = {FURY_OF_FORGEWRIGHT}"
-    ));
+    stage_fury(&standalone);
     standalone.assert_sql(&format!(
         "UPDATE game_item_template SET spellid_1 = 0, delay_ms = {SLOW_SWING_MS} \
          WHERE entry = {FIXTURE_BLADE}"
@@ -474,6 +450,21 @@ fn set_level(standalone: &Standalone, guid: u64, level: u32) {
     ));
 }
 
+fn stage_fury(standalone: &Standalone) {
+    stage_spell(
+        standalone,
+        FURY_OF_FORGEWRIGHT,
+        "Fury of Forgewright",
+        0,
+        (E_ADD_EXTRA_ATTACKS, T_SELF),
+        (0, P_NONE),
+    );
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell_effect SET base_points = {IRONFOE_EXTRA_ATTACKS} \
+         WHERE spell_id = {FURY_OF_FORGEWRIGHT}"
+    ));
+}
+
 fn stage_sinister_strike(standalone: &Standalone) {
     stage_spell(
         standalone,
@@ -528,12 +519,6 @@ fn gos_of(events: &TableSubscription, spell_id: u32) -> usize {
         .into_iter()
         .filter(|row| row["spell_id"] == spell_id.to_string() && row["kind"] == "2")
         .count()
-}
-
-fn go_of(events: &TableSubscription, spell_id: u32) -> Option<SqlRow> {
-    event_rows(events, "game_spell_cast_event_live")
-        .into_iter()
-        .find(|row| row["spell_id"] == spell_id.to_string() && row["kind"] == "2")
 }
 
 fn swings(events: &TableSubscription) -> usize {

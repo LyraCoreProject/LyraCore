@@ -1,6 +1,6 @@
 mod support;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use lyracore_package_delta::fixture_ids::FIXTURE_JERKY;
 use lyracore_package_delta::packed_spell_effect_id;
@@ -42,11 +42,7 @@ fn a_drink_makes_the_character_drunk_and_player_bytes_3_carries_it() {
     let carries_drunk_value = |packet: &NativePacket| {
         packet.opcode == Some(SMSG_UPDATE_OBJECT) && packet.body == expected
     };
-    let deadline = Instant::now() + PACKET_WAIT;
-    let mut packets = wire.wait_for_packets(Duration::from_secs(1)).unwrap();
-    while !packets.iter().any(carries_drunk_value) && Instant::now() < deadline {
-        packets.extend(wire.wait_for_packets(Duration::from_secs(1)).unwrap());
-    }
+    let packets = support::packets_until(&mut wire, PACKET_WAIT, carries_drunk_value);
     assert!(
         packets.iter().any(carries_drunk_value),
         "the Character's VALUES update carries PLAYER_BYTES_3 with the drunk value"

@@ -29,37 +29,7 @@ const DISPEL_STEALTH: u32 = 5;
 // vmangos SharedDefines.h MECHANIC_BANDAGE.
 const MECHANIC_BANDAGE: u8 = 16;
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_soulstone_used_on_a_friendly_player_places_the_aura_on_that_player() {
-    let mut shard = Standalone::start("item-use-friendly-target");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("install_guid_range", &["0"]);
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &["\"SOULSTONE\"", &credentials, &credentials],
-    );
-    let account = shard.query_rows("SELECT id FROM game_account WHERE username = 'SOULSTONE'")[0]
-        ["id"]
-        .clone();
-    let warlock = create_warlock(&shard, &account, "Warlock");
-    let ally = create_character(&shard, &account, "Ally", "1");
-    shard.assert_call("debug_spawn_player_entity", &[&ally.to_string()]);
-
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([warlock]))
-        .unwrap();
-    soulstone_item(&shard, warlock);
-    connection.drain_packets();
-    let slot: u8 = shard.query_rows(&format!(
-        "SELECT slot FROM game_item_instance WHERE owner_guid = {warlock} AND entry = {HEARTHSTONE}"
-    ))[0]["slot"]
-        .parse()
-        .unwrap();
+fn use_item_frame(slot: u8, ally: u64) -> Vec<u8> {
     let mut frame = Vec::new();
     CMSG_USE_ITEM {
         bag_index: 255,
@@ -75,6 +45,30 @@ fn a_soulstone_used_on_a_friendly_player_places_the_aura_on_that_player() {
     }
     .write_unencrypted_client(&mut Cursor::new(&mut frame))
     .unwrap();
+    frame
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_soulstone_used_on_a_friendly_player_places_the_aura_on_that_player() {
+    let mut shard = Standalone::start("item-use-friendly-target");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    let account = support::provision_test_account(&shard, shard.shard_name(), "SOULSTONE");
+    let warlock = create_warlock(&shard, &account, "Warlock");
+    let ally = create_character(&shard, &account, "Ally", "1");
+    shard.assert_call("debug_spawn_player_entity", &[&ally.to_string()]);
+
+    let mut connection = support::enter_test_character(&shard, warlock);
+    soulstone_item(&shard, warlock);
+    connection.drain_packets();
+    let slot: u8 = shard.query_rows(&format!(
+        "SELECT slot FROM game_item_instance WHERE owner_guid = {warlock} AND entry = {HEARTHSTONE}"
+    ))[0]["slot"]
+        .parse()
+        .unwrap();
+    let frame = use_item_frame(slot, ally);
     // A client frame is a two-byte size and a four-byte opcode before the body.
     // The same ally is inadmissible while this item requires a living quest creature.
     shard.assert_load_rows(
@@ -118,22 +112,12 @@ fn a_helpful_item_spell_on_an_ally_immune_to_its_mechanic_is_refused_and_keeps_t
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &["\"IMMUNE\"", &credentials, &credentials],
-    );
-    let account =
-        shard.query_rows("SELECT id FROM game_account WHERE username = 'IMMUNE'")[0]["id"].clone();
+    let account = support::provision_test_account(&shard, shard.shard_name(), "IMMUNE");
     let warlock = create_warlock(&shard, &account, "Healer");
     let ally = create_character(&shard, &account, "Patient", "1");
     shard.assert_call("debug_spawn_player_entity", &[&ally.to_string()]);
 
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([warlock]))
-        .unwrap();
+    let mut connection = support::enter_test_character(&shard, warlock);
     soulstone_item(&shard, warlock);
     shard.assert_call(
         "debug_grant_item",
@@ -173,21 +157,7 @@ fn a_helpful_item_spell_on_an_ally_immune_to_its_mechanic_is_refused_and_keeps_t
         .parse()
         .unwrap();
     let use_on_ally = |connection: &mut lyracore_test_support::ReducerConnection| {
-        let mut frame = Vec::new();
-        CMSG_USE_ITEM {
-            bag_index: 255,
-            bag_slot: slot,
-            spell_index: 0,
-            targets: SpellCastTargets {
-                target_flags: SpellCastTargets_SpellCastTargetFlags::new_unit(
-                    SpellCastTargets_SpellCastTargetFlags_Unit {
-                        unit_target: Guid::new(ally),
-                    },
-                ),
-            },
-        }
-        .write_unencrypted_client(&mut Cursor::new(&mut frame))
-        .unwrap();
+        let frame = use_item_frame(slot, ally);
         connection.call("native_world_receive", json!([0x0abu32, &frame[6..]]))
     };
     let held = |shard: &Standalone| {
@@ -256,19 +226,9 @@ fn a_refused_first_slot_still_ends_item_use_auras_and_runs_the_later_slot() {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &["\"SLOTS\"", &credentials, &credentials],
-    );
-    let account =
-        shard.query_rows("SELECT id FROM game_account WHERE username = 'SLOTS'")[0]["id"].clone();
+    let account = support::provision_test_account(&shard, shard.shard_name(), "SLOTS");
     let warlock = create_warlock(&shard, &account, "Slotter");
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([warlock]))
-        .unwrap();
+    let mut connection = support::enter_test_character(&shard, warlock);
     // Slot one costs more mana than any level 1 Warlock has; slot two applies an Aura.
     shard.insert_row(
         "game_spell",

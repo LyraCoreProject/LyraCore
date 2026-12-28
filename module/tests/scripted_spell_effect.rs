@@ -25,13 +25,18 @@ const FAILING_SCRIPT: u32 = 100_903;
 const HEAL_SCRIPT_COST: u32 = 30;
 const GATE_SPELL_COST: u32 = 40;
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_enabled_scripted_effect_heals_the_resolved_target_and_credits_xp_to_the_caster() {
-    let mut standalone = Standalone::start("scripted-effect-heal");
+fn scripted_effect_shard(name: &str) -> Standalone {
+    let mut standalone = Standalone::start(name);
     standalone.publish_module();
     standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
+    standalone
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_enabled_scripted_effect_heals_the_resolved_target_and_credits_xp_to_the_caster() {
+    let standalone = scripted_effect_shard("scripted-effect-heal");
     prevent_scheduled_regeneration(&standalone, PLAYER);
     give_mana_pool(&standalone, PLAYER);
     standalone.assert_call("debug_set_power", &[&PLAYER.to_string(), "1000"]);
@@ -95,10 +100,7 @@ fn an_enabled_scripted_effect_heals_the_resolved_target_and_credits_xp_to_the_ca
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_scripted_effect_with_script_id_zero_stays_the_vanilla_no_op() {
-    let mut standalone = Standalone::start("scripted-effect-noop");
-    standalone.publish_module();
-    standalone.assert_call("claim_operator", &[]);
-    standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
+    let standalone = scripted_effect_shard("scripted-effect-noop");
 
     insert_spell(
         &standalone,
@@ -143,10 +145,7 @@ fn a_scripted_effect_with_script_id_zero_stays_the_vanilla_no_op() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_missing_or_disabled_script_refuses_the_cast_before_any_cost_is_spent() {
-    let mut standalone = Standalone::start("scripted-effect-gate");
-    standalone.publish_module();
-    standalone.assert_call("claim_operator", &[]);
-    standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
+    let standalone = scripted_effect_shard("scripted-effect-gate");
     prevent_scheduled_regeneration(&standalone, PLAYER);
     give_mana_pool(&standalone, PLAYER);
     standalone.assert_call("debug_set_power", &[&PLAYER.to_string(), "1000"]);
@@ -237,10 +236,7 @@ fn a_missing_or_disabled_script_refuses_the_cast_before_any_cost_is_spent() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_failing_scripted_effect_discards_only_its_own_staged_effects() {
-    let mut standalone = Standalone::start("scripted-effect-partial-failure");
-    standalone.publish_module();
-    standalone.assert_call("claim_operator", &[]);
-    standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
+    let standalone = scripted_effect_shard("scripted-effect-partial-failure");
 
     insert_spell(
         &standalone,
@@ -309,10 +305,7 @@ fn a_failing_scripted_effect_discards_only_its_own_staged_effects() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn cooldown_resets_clear_only_eligible_spells_and_start_their_own_timers() {
-    let mut shard = Standalone::start("spell-cooldown-resets");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let shard = scripted_effect_shard("spell-cooldown-resets");
     let cast = |id: u32, family: u8, school: u8| {
         insert_spell(&shard, id, "Cooldown fixture", 0);
         insert_effect(&shard, id, 0, E_SCRIPTED.into(), 0, T_SELF.into(), 0);
@@ -425,10 +418,7 @@ fn wyvern_sting_removal_casts_the_matching_damage_aura_from_the_player() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn zero_mana_full_health_sets_both_vitals_on_the_caster() {
-    let mut shard = Standalone::start("zero-mana-full-health");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let shard = scripted_effect_shard("zero-mana-full-health");
     prevent_scheduled_regeneration(&shard, PLAYER);
     give_mana_pool(&shard, PLAYER);
     shard.assert_sql(
@@ -509,10 +499,7 @@ fn hate_to_zero_resets_only_the_hit_units_threat() {
 fn dummy_auras_link_full_trinket_stacks_and_replace_transient_visuals() {
     use lyracore_shared::spell::taxonomy::A_FLAG;
 
-    let mut shard = Standalone::start("linked-dummy-auras");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let shard = scripted_effect_shard("linked-dummy-auras");
     let define = |id: u32, stacks: u8| {
         let name = match id {
             24658 | 24659 => "Unstable Power",
@@ -569,10 +556,7 @@ fn dummy_auras_link_full_trinket_stacks_and_replace_transient_visuals() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_multi_effect_hex_fires_each_removal_spell_once() {
     use lyracore_shared::spell::taxonomy::A_FLAG;
-    let mut shard = Standalone::start("hex-removal");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let shard = scripted_effect_shard("hex-removal");
     for spell in [12479, 12480, 12483] {
         insert_spell(&shard, spell, "Hex", 0);
         insert_effect(&shard, spell, 0, A_FLAG.into(), 0, T_SELF.into(), 0);
@@ -604,10 +588,7 @@ fn a_multi_effect_hex_fires_each_removal_spell_once() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn snowball_accepts_self_without_a_group_until_resistant() {
-    let mut shard = Standalone::start("snowball-resistance");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let shard = scripted_effect_shard("snowball-resistance");
     insert_spell(&shard, 21343, "Snowball", 0);
     insert_effect(&shard, 21343, 0, E_SCRIPTED.into(), 0, T_SELF.into(), 0);
     insert_spell(&shard, 21167, "Knockdown", 0);
@@ -642,10 +623,7 @@ fn snowball_accepts_self_without_a_group_until_resistant() {
 fn both_dragon_auras_trigger_both_marks_and_strip_bandage_and_stealth() {
     use lyracore_shared::spell::taxonomy::A_STEALTH;
 
-    let mut shard = Standalone::start("dragon-marks");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let shard = scripted_effect_shard("dragon-marks");
     // SpellEffects.cpp 1297: the dragon casts on a seated victim who triggers the marks.
     let dragon = spawn_wolf(&shard).to_string();
     for id in [23185, 25044] {
@@ -689,10 +667,7 @@ fn both_dragon_auras_trigger_both_marks_and_strip_bandage_and_stealth() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn wondervolt_clears_all_old_forms_and_rolls_one_self_cast() {
-    let mut shard = Standalone::start("winter-wondervolt");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let shard = scripted_effect_shard("winter-wondervolt");
     insert_spell(&shard, 26275, "Winter Wondervolt", 0);
     insert_effect(
         &shard,
@@ -737,10 +712,7 @@ fn wondervolt_clears_all_old_forms_and_rolls_one_self_cast() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn raid_drains_restore_twice_the_actual_loss_except_on_self() {
-    let mut shard = Standalone::start("raid-drains");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let shard = scripted_effect_shard("raid-drains");
     let wolf = spawn_wolf(&shard);
     for guid in [PLAYER, wolf] {
         prevent_scheduled_regeneration(&shard, guid);
@@ -776,10 +748,7 @@ fn summon_template(shard: &Standalone, entry: u32) {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn wild_ice_block_is_unowned_and_placed_at_the_caster() {
-    let mut shard = Standalone::start("ice-block");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let shard = scripted_effect_shard("ice-block");
     summon_template(&shard, 181247);
     insert_spell(&shard, 28535, "Summon Ice Block", 0);
     insert_effect(&shard, 28535, 0, E_SCRIPTED.into(), 0, T_SELF.into(), 0);
@@ -920,18 +889,7 @@ fn insert_script(standalone: &Standalone, script_id: u32, name: &str, enabled: b
 }
 
 fn spawn_wolf(standalone: &Standalone) -> u64 {
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &[&PLAYER.to_string(), &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist")
+    support::spawn_at_feet(standalone, PLAYER, TEST_WOLF_ENTRY, "1.0")
 }
 
 fn entity(standalone: &Standalone, guid: u64) -> SqlRow {
@@ -1028,10 +986,7 @@ fn world_summons_spawn_wild_guardian_and_demon_with_distinct_ownership() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_wild_object_is_removed_only_by_an_activation_whose_effect_mask_allows_it() {
     use lyracore_shared::spell::taxonomy::{P_GAMEOBJECT_ENTRY, P_RAW};
-    let mut shard = Standalone::start("world-object-activation");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let shard = scripted_effect_shard("world-object-activation");
     summon_template(&shard, 181247);
     world_effect(&shard, 10772, 76, 181247, P_GAMEOBJECT_ENTRY);
     world_effect(&shard, 5094001, 86, 15, P_RAW);

@@ -1,14 +1,12 @@
 mod support;
 
-use lyracore_shared::spell::taxonomy::{E_WEAPON_STRIKE, T_TARGET_ENEMY};
+use support::spell_go_row as go_of;
 
-use std::collections::BTreeMap;
+use lyracore_shared::spell::taxonomy::{E_WEAPON_STRIKE, T_TARGET_ENEMY};
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
-use support::{event_rows, poll_until, Standalone, TableSubscription, POLL_TIMEOUT};
-
-type SqlRow = BTreeMap<String, String>;
+use support::{poll_until, Standalone, POLL_TIMEOUT};
 
 const PLAYER: u64 = 1;
 const WOLF_HEALTH: u32 = 100_000;
@@ -227,12 +225,6 @@ fn strike_until_hit(standalone: &Standalone, spell_id: u32, wolf: u64) -> (u32, 
         return (attempt, damage);
     }
     panic!("no strike landed in {ATTEMPTS} attempts");
-}
-
-fn go_of(events: &TableSubscription, spell_id: u32) -> Option<SqlRow> {
-    event_rows(events, "game_spell_cast_event_live")
-        .into_iter()
-        .find(|row| row["spell_id"] == spell_id.to_string() && row["kind"] == "2")
 }
 
 fn health(standalone: &Standalone, guid: u64) -> u32 {

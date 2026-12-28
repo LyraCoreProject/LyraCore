@@ -95,9 +95,7 @@ fn set_race(shard: &Standalone, race: u8) {
 }
 
 fn open_world(shard: &Standalone) -> support::ReducerConnection {
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([42])).unwrap();
-    wire.call("debug_native_enter_world", json!([1])).unwrap();
+    let mut wire = support::enter_test_character(shard, 1);
     wire.drain_packets();
     wire
 }
@@ -132,11 +130,7 @@ fn knows(shard: &Standalone, spell: u32) -> bool {
 fn refused_buy(shard: &Standalone, npc: &str) {
     let money_before = money(shard);
     let output = shard.call("gw_trainer_buy", &[&actor("1"), npc, &OFFER.to_string()]);
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let text = support::output_text(&output);
     assert!(!output.status.success(), "{text}");
     assert!(
         text.contains(TrainerRefusal::Unavailable.as_tag()),

@@ -37,11 +37,7 @@ fn begin(revision: &str) -> [&str; 10] {
 fn assert_begin_refused(realm: &Standalone, args: &[&str], reason: &str) {
     let before = locator(realm);
     let output = realm.call("begin_character_shard_transfer", args);
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let text = support::output_text(&output);
     assert!(
         !output.status.success() && text.contains(reason),
         "the Transfer must be refused with {reason}: {text}"

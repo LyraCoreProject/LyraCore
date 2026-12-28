@@ -1,5 +1,7 @@
 mod support;
 
+use support::spell_go_row as go_of;
+
 use lyracore_shared::item_property::COMBAT_SPELL;
 use lyracore_shared::spell::taxonomy::{
     E_DAMAGE, E_ENCHANT_HELD_ITEM, E_ENCHANT_ITEM_TEMPORARY, P_ENCHANT_ID, P_NONE, T_SELF,
@@ -10,7 +12,7 @@ use std::collections::BTreeMap;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
-use support::{event_rows, poll_until, Standalone, TableSubscription, POLL_TIMEOUT};
+use support::{poll_until, Standalone, POLL_TIMEOUT};
 
 type SqlRow = BTreeMap<String, String>;
 
@@ -208,18 +210,7 @@ fn stage(standalone: &mut Standalone, seconds: i32) -> u64 {
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET godmode = true WHERE guid = {PLAYER}"
     ));
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(standalone, 1, TEST_WOLF_ENTRY, "1.0");
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, armor = 0, \
          health = {WOLF_HEALTH}, max_health = {WOLF_HEALTH} WHERE guid = {wolf}"
@@ -338,10 +329,4 @@ fn coating(standalone: &Standalone, item_guid: u64) -> Option<SqlRow> {
 
 fn charges(row: &SqlRow) -> u32 {
     row["charges"].parse().unwrap()
-}
-
-fn go_of(events: &TableSubscription, spell_id: u32) -> Option<SqlRow> {
-    event_rows(events, "game_spell_cast_event_live")
-        .into_iter()
-        .find(|row| row["spell_id"] == spell_id.to_string() && row["kind"] == "2")
 }

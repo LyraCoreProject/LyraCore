@@ -5,12 +5,10 @@ use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{A_DAMAGE_SHIELD, T_SELF};
 use lyracore_test_support::NativePacket;
 use serde_json::json;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use support::{
     event_rows, fence_subscription, subscribe_with_fence, Standalone, TableSubscription,
 };
-
-type SqlRow = std::collections::BTreeMap<String, String>;
 
 const PLAYER: u64 = 1;
 const PLAYER_HEALTH: u32 = 10_000;
@@ -41,7 +39,7 @@ fn a_connecting_white_swing_takes_the_bearers_shield_damage_and_an_avoided_one_d
     for count in 1..=AVOIDED_SWINGS {
         swing(&standalone);
         fence_subscription(&standalone, &events);
-        let outcomes = player_swings(&events);
+        let outcomes = support::swings_by(&events, PLAYER);
         assert_eq!(outcomes.len(), count);
         assert_eq!(outcomes[count - 1]["hit_info"], "2");
     }
@@ -56,7 +54,7 @@ fn a_connecting_white_swing_takes_the_bearers_shield_damage_and_an_avoided_one_d
         .assert_sql("UPDATE game_conformance_swing_random SET state = 1 WHERE character_guid = 1");
     swing(&standalone);
     fence_subscription(&standalone, &events);
-    let outcomes = player_swings(&events);
+    let outcomes = support::swings_by(&events, PLAYER);
     assert_eq!(outcomes.len(), AVOIDED_SWINGS + 1);
     assert!(outcomes[AVOIDED_SWINGS]["damage"].parse::<u32>().unwrap() > 0);
     assert_eq!(
@@ -114,11 +112,7 @@ fn a_creature_whose_template_is_immune_to_the_shields_school_takes_no_shield_dam
     let reports_immunity = |packet: &NativePacket| {
         packet.opcode == Some(SMSG_SPELLORDAMAGE_IMMUNE) && packet.body.starts_with(&immune)
     };
-    let deadline = Instant::now() + PACKET_WAIT;
-    let mut packets = wire.wait_for_packets(Duration::from_secs(1)).unwrap();
-    while !packets.iter().any(reports_immunity) && Instant::now() < deadline {
-        packets.extend(wire.wait_for_packets(Duration::from_secs(1)).unwrap());
-    }
+    let packets = support::packets_until(&mut wire, PACKET_WAIT, reports_immunity);
     assert!(
         packets.iter().any(reports_immunity),
         "the bearer reports the immunity with SMSG_SPELLORDAMAGE_IMMUNE"
@@ -135,18 +129,7 @@ fn stage(standalone: &mut Standalone) -> u64 {
         "UPDATE game_world_entity SET health = {PLAYER_HEALTH}, max_health = {PLAYER_HEALTH} \
          WHERE guid = {PLAYER}"
     ));
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(standalone, 1, TEST_WOLF_ENTRY, "1.0");
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, armor = 0, \
          health = {WOLF_HEALTH}, max_health = {WOLF_HEALTH} WHERE guid = {wolf}"
@@ -187,13 +170,6 @@ fn set_level(standalone: &Standalone, guid: u64, level: u32) {
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET level = {level} WHERE guid = {guid}"
     ));
-}
-
-fn player_swings(events: &TableSubscription) -> Vec<SqlRow> {
-    event_rows(events, "game_combat_event_live")
-        .into_iter()
-        .filter(|row| row["attacker_guid"] == PLAYER.to_string())
-        .collect()
 }
 
 fn wolf_damage(events: &TableSubscription, wolf: u64) -> u32 {
