@@ -31,7 +31,7 @@ the runs held every request and every reply that the entry lists.
 | `inventory/equipment_display` | Hide and show the helm and the cloak. The other Character receives each change. |
 | `mail/mail_delivery` | Send money, an item, an item with a price on delivery, and words only. Collect the money and the item, pay the price, copy the words into the bags, return a letter. |
 | `mail/mailbox` | List, read and delete letters. The client asks for the next delivery time by itself. |
-| `social/who_search` | Search by name, zone, class, race, guild and level. Filters that match find the Character. Filters that do not match hide it. |
+| `social/who_search` | Search by name, zone, class, race and level. A filter that matches finds the Character, and a class, race, level or guild that does not match hides it. Neither Character had a guild, so no guild filter matched. |
 | `support/gm_tickets` | Ask for the ticket status. Submit, read and update a ticket, read it after a new login, delete it. |
 | `trade/direct_trade` | Trade five cloth for money. Take an accept back and accept again. Cancel a trade: nothing changes hands. Trade with a Character that ignores the other or blocks trades: the client shows the refusal. |
 | `world/time_and_played` | Ask for the time played. The answer holds the total and the time at this level. |
