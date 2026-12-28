@@ -15,7 +15,8 @@ not made for a public Realm.
 A public Realm is not safe for three reasons:
 
 - The Module trusts the client's movement, so a modified client can cheat.
-- One player can slow the Realm for everyone. Only logons and chat have limits.
+- Several players or devices together can slow the Realm for everyone. The Realm limits what
+  [each Account and each address](./docs/lan-play.md#logon-and-world-ports-3724-and-8085) can ask of it.
 - Traffic is not encrypted beyond the client's own packet headers. Others on the network can read
   chat and mail.
 
