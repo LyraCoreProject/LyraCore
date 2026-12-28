@@ -7,31 +7,14 @@ use serde_json::json;
 use support::{actor, number, Standalone};
 
 fn stage(name: &str) -> Standalone {
-    let mut shard = Standalone::start(name);
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("install_guid_range", &["0"]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
-    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let shard = support::virtual_clock_player(name);
     shard.assert_sql("UPDATE game_world_entity SET godmode = true WHERE guid = 1");
 
     shard
 }
 
 fn creature(shard: &Standalone, reaction: u8) -> String {
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "2"],
-    );
-    let target = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .into_iter()
-        .map(|row| row["guid"].parse::<u64>().unwrap())
-        .max()
-        .unwrap()
-        .to_string();
+    let target = support::spawn_at_feet(shard, 1, TEST_WOLF_ENTRY, "2").to_string();
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = true, health = 1000, \
          max_health = 1000 WHERE guid = {target}"
@@ -290,12 +273,7 @@ fn natural_escape_from_passive_combat_restores_mounting_and_logout() {
         &["1", &FIXTURE_MOUNT_SPELL.to_string(), "1"],
     );
     assert!(!refused.status.success());
-    assert!(format!(
-        "{}{}",
-        String::from_utf8_lossy(&refused.stdout),
-        String::from_utf8_lossy(&refused.stderr)
-    )
-    .contains("combat"));
+    assert!(support::output_text(&refused).contains("combat"));
     let refused = wire
         .call("native_world_receive", json!([0x4bu32, Vec::<u8>::new()]))
         .unwrap();
@@ -446,11 +424,7 @@ fn taxi_takeoff_clears_a_passive_creatures_threat_only_combat() {
 fn a_passive_creature_runs_its_script_once_on_each_combat_entry() {
     let shard = stage("passive-combat-script");
     let rules = "900001,aggro,100,4294967295,once,all,ordinary,any-posture,phase:1+help:20";
-    let subject = &format!("entry:{TEST_WOLF_ENTRY}");
-    shard.assert_call(
-        "import_creature_ai_definitions",
-        &[&lyracore_shared::eventai::encode_definition(subject, rules)],
-    );
+    support::import_entry_script(&shard, TEST_WOLF_ENTRY, rules);
     let target = creature(&shard, 0);
     let ally = creature(&shard, 2);
     let phase = || {
@@ -519,19 +493,11 @@ fn escape(shard: &Standalone, distance: f32) {
     );
 }
 
-fn script(shard: &Standalone, rules: &str) {
-    let subject = &format!("entry:{TEST_WOLF_ENTRY}");
-    shard.assert_call(
-        "import_creature_ai_definitions",
-        &[&lyracore_shared::eventai::encode_definition(subject, rules)],
-    );
-}
-
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn passive_combat_suppresses_out_of_combat_timers_without_running_victim_events() {
     let shard = stage("passive-eventai-timers");
-    script(&shard, "900001,aggro,100,4294967295,once,all,ordinary,any-posture,phase:1~900002,timer-ooc:0:0,100,4294967295,once,all,ordinary,any-posture,phase:2~900003,timer-combat:0:0,100,4294967295,once,all,ordinary,any-posture,phase:3~900004,health:0:100,100,4294967295,once,all,ordinary,any-posture,phase:4");
+    support::import_entry_script(&shard, TEST_WOLF_ENTRY, "900001,aggro,100,4294967295,once,all,ordinary,any-posture,phase:1~900002,timer-ooc:0:0,100,4294967295,once,all,ordinary,any-posture,phase:2~900003,timer-combat:0:0,100,4294967295,once,all,ordinary,any-posture,phase:3~900004,health:0:100,100,4294967295,once,all,ordinary,any-posture,phase:4");
     let target = creature(&shard, 0);
     shard.assert_call(
         "debug_stage_virtual_spell_impact",
@@ -662,21 +628,7 @@ fn set_pose(shard: &Standalone, guid: &str, (x, y): (f32, f32)) {
 
 fn arrival_fixture(name: &str) -> (Standalone, String) {
     let shard = stage(name);
-    for (id, faction, group, friends, enemies) in [(1, 1, 3, 2, 12), (14, 16, 8, 0, 1)] {
-        shard.assert_sql(&format!(
-            "DELETE FROM game_faction_template WHERE id = {id}"
-        ));
-        shard.insert_row(
-            "game_faction_template",
-            &[
-                ("id", &id),
-                ("faction", &faction),
-                ("faction_group", &group),
-                ("friend_group", &friends),
-                ("enemy_group", &enemies),
-            ],
-        );
-    }
+    support::seed_wolf_hostility(&shard);
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET aggro_range = 60 WHERE entry = {TEST_WOLF_ENTRY}"
     ));
@@ -693,8 +645,9 @@ fn arrival_fixture(name: &str) -> (Standalone, String) {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn arrival_aggro_turns_a_stationary_creature_only_on_its_movement_update() {
     let (shard, wolf) = arrival_fixture("arrival-facing");
-    script(
+    support::import_entry_script(
         &shard,
+        TEST_WOLF_ENTRY,
         "900001,select-attacking:0:30,100,4294967295,once,all,ordinary,any-posture,phase:1",
     );
     let player = shard

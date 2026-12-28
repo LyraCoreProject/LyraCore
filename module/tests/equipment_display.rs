@@ -1,5 +1,7 @@
 mod support;
 
+use support::enter_viewer as enter;
+
 use lyracore_shared::constants::player_flags::{HIDE_CLOAK, HIDE_HELM};
 use lyracore_test_support::{NativeAudience, NativePacket};
 use serde_json::json;
@@ -17,47 +19,6 @@ fn realm(name: &str) -> Standalone {
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard
-}
-
-/// Enters the world as a new human on its own Account; an Account holds one World Session.
-fn enter(shard: &Standalone, name: &str) -> (u64, ReducerConnection) {
-    let username = name.to_uppercase();
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &[&format!("\"{username}\""), &credentials, &credentials],
-    );
-    let account = shard.query_rows(&format!(
-        "SELECT id FROM game_account WHERE username = '{username}'"
-    ))[0]["id"]
-        .clone();
-    shard.assert_call(
-        "create_character",
-        &[
-            &account,
-            &format!("\"{name}\""),
-            "1",
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    let guid: u64 = number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    );
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([guid]))
-        .unwrap();
-    (guid, connection)
 }
 
 fn toggle(connection: &mut ReducerConnection, opcode: u32) -> Vec<NativePacket> {

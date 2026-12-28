@@ -2,14 +2,16 @@ use std::time::Instant;
 
 use anyhow::{ensure, Context, Result};
 use lyracore_test_support::{NativePacket, ReducerConnection, Standalone};
-use serde_json::json;
 use wire_client::compare::Difference;
 use wire_client::decode::{decode, Field, Packet};
 use wire_client::rolls::PUBLIC_SEEDS;
-use wire_client::scenario::{FixtureVerb, Scenario};
+use wire_client::scenario::Scenario;
 
 use super::properties::Packet as RoutedPacket;
-use super::strike_collector::{cast_request, Measurement, Preparation, Sample, CMSG_CAST_SPELL};
+use super::strike_collector::{
+    advance_and_drain, cast_at, decode_strike_packets, prepare_strike_sessions, Measurement,
+    Preparation, Sample, StrikeFixture,
+};
 use super::strike_rolls::{SAMPLES_PER_LEVEL, TARGET_LEVELS};
 use super::transport::{prepare_combat_character, Delivery};
 use super::weapon_strike_spec::{self as spec, Counts};
@@ -23,38 +25,11 @@ struct Character {
 }
 
 fn cast(character: &mut Character) -> std::result::Result<(), String> {
-    character
-        .connection
-        .call(
-            "native_world_receive",
-            json!([
-                CMSG_CAST_SPELL,
-                cast_request(spec::SPELL_ID, character.target)
-            ]),
-        )
-        .map(|_| ())
+    cast_at(&mut character.connection, spec::SPELL_ID, character.target)
 }
 
 fn own_packets(character: &mut Character, rows: &[NativePacket]) -> Result<Vec<Packet>> {
-    decoded(&character.delivery.route_rows(rows)?)
-}
-
-fn decoded(routed: &[RoutedPacket]) -> Result<Vec<Packet>> {
-    routed
-        .iter()
-        .filter(|packet| matches!(packet.opcode, 0x132 | 0x14a | 0x24b | 0x250))
-        .map(|packet| match packet.opcode {
-            spec::SPELL_LOG_MISS => spec::spell_log_miss(&packet.body),
-            opcode => decode(opcode, &packet.body),
-        })
-        .collect()
-}
-
-fn advance_and_drain(receiver: &mut ReducerConnection) -> Result<Vec<NativePacket>> {
-    receiver
-        .call("debug_advance_roll_batch", json!([1]))
-        .map_err(anyhow::Error::msg)?;
-    Ok(receiver.drain_packets())
+    decode_strike_packets(&character.delivery.route_rows(rows)?)
 }
 
 // Unretained readiness.
@@ -62,7 +37,7 @@ fn ready_casts(receiver: &mut ReducerConnection, characters: &mut [Character]) -
     for character in characters.iter_mut() {
         cast(character).map_err(anyhow::Error::msg)?;
     }
-    let rows = advance_and_drain(receiver)?;
+    let rows = advance_and_drain(receiver, 1)?;
     for character in characters.iter_mut() {
         let packets = own_packets(character, &rows)?;
         ensure!(
@@ -83,100 +58,32 @@ fn prepare(
     level_index: usize,
     part: usize,
 ) -> Result<(ReducerConnection, Vec<Character>)> {
-    shard.assert_call_database(shard_name, "claim_operator", &[]);
-    shard.assert_call_database(shard_name, "install_guid_range", &["0"]);
-    super::tier1::seed_home_continents(shard, shard_name);
-    shard.assert_call_database(
+    let (mut receiver, sessions) = prepare_strike_sessions(
+        shard,
         shard_name,
-        "debug_start_virtual_clock",
-        &["1800000000000000"],
-    );
-    shard.insert_row_database(
-        shard_name,
-        "game_creature_template",
-        &[
-            ("entry", &38),
-            ("name", &"Weapon strike target"),
-            ("display_id", &1),
-            ("level", &60),
-            ("health", &1000000000),
-            ("faction_template", &7),
-            ("creature_type", &7),
-            ("scale", &1),
-            ("base_attack_time_ms", &2000),
-            ("max_level", &60),
-            ("max_level_health", &1000000000),
-        ],
-    );
-    let FixtureVerb::Character { at, .. } = &scenario.fixtures[0] else {
-        anyhow::bail!("weapon strike Character fixture")
-    };
-    let mut participants = Vec::new();
-    for (index, name) in super::rolls::NAMES
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| index / 8 == level_index && index % 8 / 4 == part)
-    {
-        let mut at = at.clone();
-        at.y -= index as f32 * 200.0;
-        let fixture = FixtureVerb::Character {
-            name: (*name).into(),
-            race: "human".into(),
-            class: "warrior".into(),
-            level: 60,
-            at,
-        };
-        let guid =
-            prepare_combat_character(shard, shard_name, &format!("WEAPON{index}"), &fixture)?;
-        shard.assert_call_database(
-            shard_name,
-            "debug_spawn_at_feet",
-            &[&guid.to_string(), "38", "2"],
-        );
-        let target = shard
-            .query_database_rows(
-                shard_name,
-                "SELECT guid FROM game_world_entity WHERE entry = 38",
-            )
-            .iter()
-            .map(|row| row["guid"].parse::<u64>())
-            .collect::<std::result::Result<Vec<_>, _>>()?
-            .into_iter()
-            .max()
-            .context("weapon strike target")?;
-        participants.push((index, guid, target));
-    }
-    let mut receiver =
-        shard.connect_shard_reducers(shard_name, &["SELECT * FROM game_native_packet"]);
+        scenario,
+        (seed, level_index, part),
+        StrikeFixture {
+            label: "weapon strike",
+            target_name: "Weapon strike target",
+            account: "WEAPON",
+            class: "warrior",
+            distance: 2.0,
+            create_character: prepare_combat_character,
+            prepare_reducer: "debug_prepare_weapon_strike_character",
+        },
+    )?;
     let mut characters = Vec::new();
-    for (index, guid, target) in participants {
-        let mut connection = shard.connect_shard_reducers(shard_name, &[]);
-        connection
-            .call("native_world_open", json!([42]))
-            .map_err(anyhow::Error::msg)?;
-        connection
-            .call("debug_native_enter_world", json!([guid]))
-            .map_err(anyhow::Error::msg)?;
-        shard.assert_call_database(
-            shard_name,
-            "debug_prepare_weapon_strike_character",
-            &[
-                &guid.to_string(),
-                &target.to_string(),
-                &TARGET_LEVELS[level_index].to_string(),
-                &seed.to_string(),
-                &(index as u64).to_string(),
-            ],
-        );
+    for session in sessions {
         characters.push(Character {
-            delivery: Delivery::new(connection.connection_id()),
-            connection,
-            guid,
-            target,
+            delivery: session.delivery,
+            connection: session.connection,
+            guid: session.guid,
+            target: session.target,
             counts: Counts::default(),
         });
     }
-    let opening = advance_and_drain(&mut receiver)?;
+    let opening = advance_and_drain(&mut receiver, 1)?;
     for character in &mut characters {
         character.delivery.route_rows(&opening)?;
     }
@@ -258,7 +165,7 @@ fn collect(
                 });
             }
         }
-        let rows = advance_and_drain(&mut receiver)?;
+        let rows = advance_and_drain(&mut receiver, 1)?;
         for character in &mut characters {
             let packets = own_packets(character, &rows)?;
             if let Err(gap) = character
@@ -379,7 +286,7 @@ fn cast_round(
     for &index in casting {
         cast(&mut characters[index]).map_err(anyhow::Error::msg)?;
     }
-    let rows = advance_and_drain(receiver)?;
+    let rows = advance_and_drain(receiver, 1)?;
     characters
         .iter_mut()
         .map(|character| character.delivery.route_rows(&rows))
@@ -387,7 +294,7 @@ fn cast_round(
 }
 
 fn observe(character: &mut Character, routed: &[RoutedPacket]) -> Result<()> {
-    let packets = decoded(routed)?;
+    let packets = decode_strike_packets(routed)?;
     character
         .counts
         .observe(&packets, character.guid, character.target)
@@ -451,7 +358,7 @@ fn a_cast_weapon_strike_reaches_its_caster_as_one_go_that_names_its_outcome() ->
         force(&shard, &shard_name, character.guid, caster_aura);
         force(&shard, &shard_name, character.target, target_aura);
     }
-    let forced = advance_and_drain(&mut receiver)?;
+    let forced = advance_and_drain(&mut receiver, 1)?;
     for character in &mut characters {
         character.delivery.route_rows(&forced)?;
     }

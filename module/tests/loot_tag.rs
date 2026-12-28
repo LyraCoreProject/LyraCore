@@ -2,6 +2,10 @@
 mod skinning;
 mod support;
 
+use support::{
+    create_warrior, entity_position, insert_test_group, kill_wolf, spawn_character_beside,
+};
+
 use lyracore_package_delta::fixture_ids::{FIXTURE_JERKY, TEST_WOLF_ENTRY};
 use lyracore_shared::loot_roll::{decode_won, event_kind, vote_kind};
 use support::{number, Standalone};
@@ -28,11 +32,11 @@ fn loot_tag_owns_threat_lifetime_rewards_and_corpse_eligibility() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_lone_tagger_gets_quest_credit_dead_and_out_of_reward_range() {
     let (shard, account) = realm("loot-tag-lone-quest");
-    let tagger = character(&shard, &account, "Tagger");
+    let tagger = create_warrior(&shard, &account, "Tagger", HUMAN);
     spawn(&shard, tagger);
     kill_quest(&shard, tagger);
     tagged_wolf(&shard, tagger);
-    let (_, x, _, _) = position(&shard, tagger);
+    let (_, x, _, _) = entity_position(&shard, tagger);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET x = {}, dead = true WHERE guid = {tagger}",
         x + OUT_OF_REWARD_RANGE
@@ -52,10 +56,10 @@ fn a_lone_tagger_gets_quest_credit_dead_and_out_of_reward_range() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_lone_tagger_out_of_reward_range_gets_experience_while_alive() {
     let (shard, account) = realm("loot-tag-lone-xp");
-    let tagger = character(&shard, &account, "Tagger");
+    let tagger = create_warrior(&shard, &account, "Tagger", HUMAN);
     spawn(&shard, tagger);
     tagged_wolf(&shard, tagger);
-    let (_, x, _, _) = position(&shard, tagger);
+    let (_, x, _, _) = entity_position(&shard, tagger);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET x = {} WHERE guid = {tagger}",
         x + OUT_OF_REWARD_RANGE
@@ -73,13 +77,13 @@ fn a_lone_tagger_out_of_reward_range_gets_experience_while_alive() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_group_its_tagger_joins_after_a_lone_tag_shares_the_kill() {
     let (shard, account) = realm("loot-tag-joined-group");
-    let tagger = character(&shard, &account, "Tagger");
-    let friend = character(&shard, &account, "Friend");
+    let tagger = create_warrior(&shard, &account, "Tagger", HUMAN);
+    let friend = create_warrior(&shard, &account, "Friend", HUMAN);
     spawn(&shard, tagger);
-    spawn_beside(&shard, friend, tagger, 3.0);
+    spawn_character_beside(&shard, friend, tagger, 3.0);
     kill_quest(&shard, friend);
     let wolf = tagged_wolf(&shard, tagger);
-    group(&shard, &[tagger, friend]);
+    insert_test_group(&shard, GROUP, &[tagger, friend]);
 
     kill_wolf(&shard, tagger);
 
@@ -92,13 +96,7 @@ fn a_group_its_tagger_joins_after_a_lone_tag_shares_the_kill() {
         xp(&shard, friend) > 0,
         "the late Group shares the experience"
     );
-    let mut eligible: Vec<u64> = shard
-        .query_rows(&format!(
-            "SELECT eligible_guid FROM game_corpse_loot_eligible WHERE corpse_guid = {wolf}"
-        ))
-        .iter()
-        .map(|row| number(row, "eligible_guid"))
-        .collect();
+    let mut eligible: Vec<u64> = corpse_eligible(&shard, wolf);
     eligible.sort_unstable();
     let mut expected = vec![tagger, friend];
     expected.sort_unstable();
@@ -119,12 +117,12 @@ fn a_group_its_tagger_joins_after_a_lone_tag_shares_the_kill() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_dead_member_in_reach_gets_quest_credit_until_it_releases_its_spirit() {
     let (shard, account) = realm("loot-tag-dead-member-quest");
-    let tagger = character(&shard, &account, "Tagger");
-    let body = character(&shard, &account, "Body");
-    let ghost = character(&shard, &account, "Ghost");
+    let tagger = create_warrior(&shard, &account, "Tagger", HUMAN);
+    let body = create_warrior(&shard, &account, "Body", HUMAN);
+    let ghost = create_warrior(&shard, &account, "Ghost", HUMAN);
     spawn(&shard, tagger);
-    spawn_beside(&shard, body, tagger, 3.0);
-    spawn_beside(&shard, ghost, tagger, 4.0);
+    spawn_character_beside(&shard, body, tagger, 3.0);
+    spawn_character_beside(&shard, ghost, tagger, 4.0);
     for guid in [tagger, body, ghost] {
         kill_quest(&shard, guid);
     }
@@ -133,7 +131,7 @@ fn a_dead_member_in_reach_gets_quest_credit_until_it_releases_its_spirit() {
     shard.assert_call("debug_set_health", &[&body.to_string(), "0"]);
     release_spirit(&shard, ghost);
     move_beside(&shard, ghost, tagger, 4.0);
-    group(&shard, &[tagger, body, ghost]);
+    insert_test_group(&shard, GROUP, &[tagger, body, ghost]);
 
     kill_wolf(&shard, tagger);
 
@@ -156,16 +154,16 @@ fn a_dead_member_in_reach_gets_quest_credit_until_it_releases_its_spirit() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn dead_members_in_reach_may_loot_and_roll_unless_only_their_corpse_is_in_reach() {
     let (shard, account) = realm("loot-tag-dead-member-loot");
-    let tagger = character(&shard, &account, "Tagger");
-    let body = character(&shard, &account, "Body");
-    let ghost = character(&shard, &account, "Ghost");
-    let wanderer = character(&shard, &account, "Wanderer");
-    let far = character(&shard, &account, "Far");
+    let tagger = create_warrior(&shard, &account, "Tagger", HUMAN);
+    let body = create_warrior(&shard, &account, "Body", HUMAN);
+    let ghost = create_warrior(&shard, &account, "Ghost", HUMAN);
+    let wanderer = create_warrior(&shard, &account, "Wanderer", HUMAN);
+    let far = create_warrior(&shard, &account, "Far", HUMAN);
     spawn(&shard, tagger);
-    spawn_beside(&shard, body, tagger, 3.0);
-    spawn_beside(&shard, ghost, tagger, 4.0);
-    spawn_beside(&shard, wanderer, tagger, 5.0);
-    spawn_beside(&shard, far, tagger, OUT_OF_REWARD_RANGE);
+    spawn_character_beside(&shard, body, tagger, 3.0);
+    spawn_character_beside(&shard, ghost, tagger, 4.0);
+    spawn_character_beside(&shard, wanderer, tagger, 5.0);
+    spawn_character_beside(&shard, far, tagger, OUT_OF_REWARD_RANGE);
     jerky_drop(&shard);
     let wolf = tagged_wolf(&shard, tagger);
     shard.assert_call("debug_set_health", &[&body.to_string(), "0"]);
@@ -173,19 +171,13 @@ fn dead_members_in_reach_may_loot_and_roll_unless_only_their_corpse_is_in_reach(
     move_beside(&shard, ghost, tagger, 4.0);
     release_spirit(&shard, wanderer);
     move_beside(&shard, wanderer, tagger, OUT_OF_REWARD_RANGE);
-    group(&shard, &[tagger, body, ghost, wanderer, far]);
+    insert_test_group(&shard, GROUP, &[tagger, body, ghost, wanderer, far]);
     group_loot(&shard);
 
     kill_wolf(&shard, tagger);
 
     assert_eq!(
-        sorted(guids(
-            &shard,
-            &format!(
-                "SELECT eligible_guid FROM game_corpse_loot_eligible WHERE corpse_guid = {wolf}"
-            ),
-            "eligible_guid",
-        )),
+        sorted(corpse_eligible(&shard, wolf)),
         sorted(vec![tagger, body, ghost, wanderer]),
         "vmangos Loot::FillPlayerDependentLoot admits a dead member at its body or its Corpse"
     );
@@ -213,28 +205,22 @@ fn dead_members_in_reach_may_loot_and_roll_unless_only_their_corpse_is_in_reach(
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_lone_looter_beside_a_member_reached_only_by_its_corpse_loots_without_a_roll() {
     let (shard, account) = realm("loot-tag-corpse-only-member");
-    let tagger = character(&shard, &account, "Tagger");
-    let wanderer = character(&shard, &account, "Wanderer");
+    let tagger = create_warrior(&shard, &account, "Tagger", HUMAN);
+    let wanderer = create_warrior(&shard, &account, "Wanderer", HUMAN);
     spawn(&shard, tagger);
-    spawn_beside(&shard, wanderer, tagger, 5.0);
+    spawn_character_beside(&shard, wanderer, tagger, 5.0);
     jerky_drop(&shard);
     let wolf = tagged_wolf(&shard, tagger);
     release_spirit(&shard, wanderer);
     move_beside(&shard, wanderer, tagger, OUT_OF_REWARD_RANGE);
-    group(&shard, &[tagger, wanderer]);
+    insert_test_group(&shard, GROUP, &[tagger, wanderer]);
     group_loot(&shard);
 
     let before = jerky_held(&shard, tagger);
     kill_wolf(&shard, tagger);
 
     assert_eq!(
-        sorted(guids(
-            &shard,
-            &format!(
-                "SELECT eligible_guid FROM game_corpse_loot_eligible WHERE corpse_guid = {wolf}"
-            ),
-            "eligible_guid",
-        )),
+        sorted(corpse_eligible(&shard, wolf)),
         sorted(vec![tagger, wanderer])
     );
     assert!(
@@ -274,16 +260,16 @@ fn jerky_held(shard: &Standalone, guid: u64) -> u32 {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn need_before_greed_awards_only_the_member_who_meets_the_level_requirement() {
     let (shard, account) = realm("loot-tag-need-before-greed");
-    let tagger = character(&shard, &account, "Tagger");
-    let veteran = character(&shard, &account, "Veteran");
+    let tagger = create_warrior(&shard, &account, "Tagger", HUMAN);
+    let veteran = create_warrior(&shard, &account, "Veteran", HUMAN);
     spawn(&shard, tagger);
-    spawn_beside(&shard, veteran, tagger, 3.0);
+    spawn_character_beside(&shard, veteran, tagger, 3.0);
     jerky_drop(&shard);
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET money_min = 0, money_max = 0 WHERE entry = {TEST_WOLF_ENTRY}"
     ));
     let wolf = tagged_wolf(&shard, tagger);
-    group(&shard, &[tagger, veteran]);
+    insert_test_group(&shard, GROUP, &[tagger, veteran]);
     shard.assert_sql(&format!(
         "UPDATE game_group SET loot_method = 4, loot_threshold = 2 WHERE group_id = {GROUP}"
     ));
@@ -318,13 +304,13 @@ fn need_before_greed_awards_only_the_member_who_meets_the_level_requirement() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn master_loot_holds_the_item_even_with_one_eligible_member() {
     let (shard, account) = realm("loot-tag-sole-master");
-    let tagger = character(&shard, &account, "Tagger");
-    let master = character(&shard, &account, "Master");
+    let tagger = create_warrior(&shard, &account, "Tagger", HUMAN);
+    let master = create_warrior(&shard, &account, "Master", HUMAN);
     spawn(&shard, tagger);
-    spawn_beside(&shard, master, tagger, OUT_OF_REWARD_RANGE);
+    spawn_character_beside(&shard, master, tagger, OUT_OF_REWARD_RANGE);
     jerky_drop(&shard);
     let wolf = tagged_wolf(&shard, tagger);
-    group(&shard, &[tagger, master]);
+    insert_test_group(&shard, GROUP, &[tagger, master]);
     shard.assert_sql(&format!(
         "UPDATE game_group SET loot_method = 2, loot_threshold = 0, master_looter_guid = {master} WHERE group_id = {GROUP}"
     ));
@@ -373,56 +359,8 @@ fn prepare_kill_target(shard: &Standalone) {
     }
 }
 
-fn character(shard: &Standalone, account: &str, name: &str) -> u64 {
-    shard.assert_call(
-        "create_character",
-        &[
-            account,
-            &format!("\"{name}\""),
-            HUMAN,
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    )
-}
-
 fn spawn(shard: &Standalone, guid: u64) {
     shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
-}
-
-fn position(shard: &Standalone, guid: u64) -> (u32, f32, f32, f32) {
-    let row = shard
-        .query_rows(&format!(
-            "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}"
-        ))
-        .remove(0);
-    (
-        number(&row, "map_id"),
-        number(&row, "x"),
-        number(&row, "y"),
-        number(&row, "z"),
-    )
-}
-
-/// Brings `guid` into the world `offset` yards along +x from `anchor`, whatever its race's start.
-fn spawn_beside(shard: &Standalone, guid: u64, anchor: u64, offset: f32) {
-    let (map_id, x, y, z) = position(shard, anchor);
-    shard.assert_sql(&format!(
-        "UPDATE game_character SET map_id = {map_id}, x = {}, y = {y}, z = {z} WHERE guid = {guid}",
-        x + offset
-    ));
-    spawn(shard, guid);
 }
 
 /// Kills `guid` where it stands and releases its spirit, which leaves its Corpse there.
@@ -432,11 +370,29 @@ fn release_spirit(shard: &Standalone, guid: u64) {
 }
 
 fn move_beside(shard: &Standalone, guid: u64, anchor: u64, offset: f32) {
-    let (map_id, x, y, z) = position(shard, anchor);
+    let (map_id, x, y, z) = entity_position(shard, anchor);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET map_id = {map_id}, x = {}, y = {y}, z = {z} WHERE guid = {guid}",
         x + offset
     ));
+}
+
+fn ping(wire: &mut support::ReducerConnection) {
+    wire.call(
+        "native_world_receive",
+        serde_json::json!([0x1dcu32, vec![0u8; 8]]),
+    )
+    .unwrap();
+}
+
+fn corpse_eligible(shard: &Standalone, corpse: u64) -> Vec<u64> {
+    guids(
+        shard,
+        &format!(
+            "SELECT eligible_guid FROM game_corpse_loot_eligible WHERE corpse_guid = {corpse}"
+        ),
+        "eligible_guid",
+    )
 }
 
 fn guids(shard: &Standalone, sql: &str, column: &str) -> Vec<u64> {
@@ -473,25 +429,6 @@ fn group_loot(shard: &Standalone) {
     shard.assert_sql(&format!(
         "UPDATE game_group SET loot_method = {GROUP_LOOT}, loot_threshold = 0 WHERE group_id = {GROUP}"
     ));
-}
-
-fn group(shard: &Standalone, members: &[u64]) {
-    shard.insert_row(
-        "game_group",
-        &[("group_id", &GROUP), ("leader_guid", &members[0])],
-    );
-    let no_identity = format!("0x{}", "00".repeat(32));
-    for (id, character_guid) in (GROUP * 1_000..).zip(members) {
-        shard.insert_row(
-            "game_group_member",
-            &[
-                ("id", &id),
-                ("group_id", &GROUP),
-                ("character_guid", character_guid),
-                ("owner_identity", &no_identity),
-            ],
-        );
-    }
 }
 
 /// A quest asking `guid` for four test wolves.
@@ -568,23 +505,16 @@ fn tagged_wolf(shard: &Standalone, tagger: u64) -> u64 {
     wolf
 }
 
-fn kill_wolf(shard: &Standalone, killer: u64) {
-    shard.assert_call(
-        "debug_kill_nearest",
-        &[&killer.to_string(), &TEST_WOLF_ENTRY.to_string()],
-    );
-}
-
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_offline_master_hands_the_kill_to_the_online_leader() {
     let (shard, account) = realm("loot-tag-master-replaced");
-    let leader = character(&shard, &account, "Leader");
-    let master = character(&shard, &account, "Master");
+    let leader = create_warrior(&shard, &account, "Leader", HUMAN);
+    let master = create_warrior(&shard, &account, "Master", HUMAN);
     spawn(&shard, leader);
     jerky_drop(&shard);
     let wolf = tagged_wolf(&shard, leader);
-    group(&shard, &[leader, master]);
+    insert_test_group(&shard, GROUP, &[leader, master]);
     shard.assert_sql(&format!(
         "UPDATE game_group SET loot_method = 2, loot_threshold = 0, master_looter_guid = {master} WHERE group_id = {GROUP}"
     ));
@@ -611,12 +541,12 @@ fn an_offline_master_hands_the_kill_to_the_online_leader() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_offline_master_without_a_replacement_switches_to_uncommon_group_loot() {
     let (shard, account) = realm("loot-tag-master-fallback");
-    let leader = character(&shard, &account, "Leader");
-    let tagger = character(&shard, &account, "Tagger");
+    let leader = create_warrior(&shard, &account, "Leader", HUMAN);
+    let tagger = create_warrior(&shard, &account, "Tagger", HUMAN);
     spawn(&shard, tagger);
     jerky_drop(&shard);
     let wolf = tagged_wolf(&shard, tagger);
-    group(&shard, &[leader, tagger]);
+    insert_test_group(&shard, GROUP, &[leader, tagger]);
     shard.assert_sql(&format!(
         "UPDATE game_group SET loot_method = 2, loot_threshold = 0, master_looter_guid = {leader} WHERE group_id = {GROUP}"
     ));
@@ -638,13 +568,13 @@ fn an_offline_master_without_a_replacement_switches_to_uncommon_group_loot() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn need_before_greed_uses_stored_armor_skill_even_for_two_of_the_same_class() {
     let (shard, account) = realm("loot-tag-armor-skill");
-    let tagger = character(&shard, &account, "Tagger");
-    let trained = character(&shard, &account, "Trained");
+    let tagger = create_warrior(&shard, &account, "Tagger", HUMAN);
+    let trained = create_warrior(&shard, &account, "Trained", HUMAN);
     spawn(&shard, tagger);
-    spawn_beside(&shard, trained, tagger, 3.0);
+    spawn_character_beside(&shard, trained, tagger, 3.0);
     jerky_drop(&shard);
     tagged_wolf(&shard, tagger);
-    group(&shard, &[tagger, trained]);
+    insert_test_group(&shard, GROUP, &[tagger, trained]);
     shard.assert_sql(&format!(
         "UPDATE game_group SET loot_method = 4, loot_threshold = 2 WHERE group_id = {GROUP}"
     ));
@@ -723,8 +653,7 @@ fn instant_kill_logs_the_tap_once_for_solo_party_and_only_the_taps_raid_subgroup
             "debug_force_cast_at",
             &[&finisher.to_string(), "18761", &victim.to_string()],
         );
-        wire.call("native_world_receive", json!([0x1dcu32, vec![0u8; 8]]))
-            .unwrap();
+        ping(&mut wire);
         let packets = wire.drain_packets();
         assert!(
             packets.iter().any(|p| p.opcode == Some(815)),
@@ -752,8 +681,7 @@ fn instant_kill_logs_the_tap_once_for_solo_party_and_only_the_taps_raid_subgroup
             outsider.connection_id()
         );
         shard.assert_call("debug_set_health", &[&other.to_string(), "0"]);
-        wire.call("native_world_receive", json!([0x1dcu32, vec![0u8; 8]]))
-            .unwrap();
+        ping(&mut wire);
         assert!(
             !wire.drain_packets().iter().any(|p| p.opcode == Some(501)),
             "uncredited death"
@@ -813,11 +741,7 @@ fn lethal_spell_damage_precedes_the_kill_and_attack_stop() {
         "debug_force_cast_at",
         &[&tap.to_string(), "26667", &victim.to_string()],
     );
-    wire.call(
-        "native_world_receive",
-        serde_json::json!([0x1dcu32, vec![0u8; 8]]),
-    )
-    .unwrap();
+    ping(&mut wire);
     let packets = wire.drain_packets();
     let opcodes: Vec<_> = packets.iter().filter_map(|p| p.opcode).collect();
     let index = |opcode| {
@@ -867,18 +791,10 @@ fn a_full_stack_merge_destroys_only_the_temporary_item() {
     grant();
     let before = stacks();
     assert_eq!(before.len(), 1);
-    wire.call(
-        "native_world_receive",
-        serde_json::json!([0x1dcu32, vec![0u8; 8]]),
-    )
-    .unwrap();
+    ping(&mut wire);
     wire.drain_packets();
     grant();
-    wire.call(
-        "native_world_receive",
-        serde_json::json!([0x1dcu32, vec![0u8; 8]]),
-    )
-    .unwrap();
+    ping(&mut wire);
     let packets = wire.drain_packets();
     let destroy: Vec<_> = packets
         .iter()

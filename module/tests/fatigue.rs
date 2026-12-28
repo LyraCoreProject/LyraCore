@@ -72,13 +72,7 @@ fn fatigue_rows(shard: &Standalone) -> Vec<support::Row> {
 }
 
 fn enter_world(shard: &Standalone) -> ReducerConnection {
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([42])).unwrap();
-    wire.call(
-        "debug_native_enter_world",
-        json!([PLAYER.parse::<u64>().unwrap()]),
-    )
-    .unwrap();
+    let mut wire = support::enter_test_character(shard, PLAYER.parse::<u64>().unwrap());
     wire.drain_packets();
     wire
 }

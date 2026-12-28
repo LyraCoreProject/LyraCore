@@ -105,12 +105,13 @@ pub(super) fn spawn_roll_target(
     shard: &Standalone,
     shard_name: &str,
     guid: u64,
-    missing_target: &'static str,
+    distance: f32,
+    missing_target: &str,
 ) -> Result<u64> {
     shard.assert_call_database(
         shard_name,
         "debug_spawn_at_feet",
-        &[&guid.to_string(), "38", "2"],
+        &[&guid.to_string(), "38", &distance.to_string()],
     );
     shard
         .query_database_rows(
@@ -122,7 +123,7 @@ pub(super) fn spawn_roll_target(
         .collect::<std::result::Result<Vec<_>, _>>()?
         .into_iter()
         .max()
-        .context(missing_target)
+        .with_context(|| missing_target.to_owned())
 }
 
 fn prepare(
@@ -163,7 +164,7 @@ fn prepare(
             at,
         };
         let guid = prepare_combat_character(shard, shard_name, &format!("ROLL{index}"), &fixture)?;
-        let target = spawn_roll_target(shard, shard_name, guid, "roll target")?;
+        let target = spawn_roll_target(shard, shard_name, guid, 2.0, "roll target")?;
         prepared.push((index, guid, target));
     }
     let mut collector =

@@ -1,5 +1,7 @@
 mod support;
 
+use support::set_entity_faction as set_faction;
+
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::item::weapon_subclass::THROWN;
@@ -134,10 +136,7 @@ fn multi_shot_strikes_its_target_and_two_more_enemies_for_one_thrown_weapon() {
 fn a_chain_lightning_go_lists_its_hits_in_jump_order_and_the_unit_that_evaded() {
     let (shard, wolves) = stage("enemy-chain-go");
     shard.assert_call("debug_stage_creature_return", &[&wolves[1].to_string()]);
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([42])).unwrap();
-    wire.call("debug_native_enter_world", json!([CHARACTER]))
-        .unwrap();
+    let mut wire = support::enter_test_character(&shard, CHARACTER);
     // Keep the visibility grants from login, but inspect only the subsequent cast.
     let mut session = WorldSessionObserver::new(wire.connection_id());
     session.received(&wire.drain_packets());
@@ -211,31 +210,7 @@ fn stage(name: &str) -> (Standalone, [u64; 4]) {
 
 // The bare Standalone has no faction rows; the wolves are the Character's enemies.
 fn factions(shard: &Standalone) {
-    shard.insert_rows(
-        "game_faction_template",
-        &[
-            &[
-                ("id", &CHARACTER_FACTION),
-                ("faction", &CHARACTER_FACTION),
-                ("faction_group", &1),
-                ("friend_group", &1),
-                ("enemy_group", &2),
-            ],
-            &[
-                ("id", &WOLF_FACTION),
-                ("faction", &WOLF_FACTION),
-                ("faction_group", &2),
-                ("friend_group", &2),
-                ("enemy_group", &1),
-            ],
-        ],
-    );
-}
-
-fn set_faction(shard: &Standalone, guid: u64, faction: u32) {
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
-    ));
+    support::insert_hostile_faction_templates(shard, CHARACTER_FACTION, WOLF_FACTION);
 }
 
 /// A hostile wolf `offset` yards ahead of the Character, facing away from it.

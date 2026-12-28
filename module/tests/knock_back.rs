@@ -259,10 +259,7 @@ fn insert_knock_back(shard: &Standalone, spell_id: u32, target: u8, out: i32, up
 }
 
 fn enter_world(shard: &Standalone) -> ReducerConnection {
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([42])).unwrap();
-    wire.call("debug_native_enter_world", json!([CHARACTER]))
-        .unwrap();
+    let mut wire = support::enter_test_character(shard, CHARACTER);
     wire.drain_packets();
     wire
 }

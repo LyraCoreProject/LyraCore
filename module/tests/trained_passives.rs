@@ -90,11 +90,7 @@ fn stage(name: &str) -> Standalone {
 }
 
 fn enter_world(shard: &Standalone) -> ReducerConnection {
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([42])).unwrap();
-    wire.call("debug_native_enter_world", json!([PLAYER]))
-        .unwrap();
-    wire
+    support::enter_test_character(shard, PLAYER)
 }
 
 fn learn(shard: &Standalone, spell: u32) {

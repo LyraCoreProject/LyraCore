@@ -180,18 +180,7 @@ fn stage(standalone: &mut Standalone, wolf_at: WolfAt) -> u64 {
     standalone.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
     standalone.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     standalone.clear_schedule("game_melee_schedule");
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(standalone, 1, TEST_WOLF_ENTRY, "1.0");
     let wolf_x = match wolf_at {
         WolfAt::InFront => 1,
         WolfAt::Behind => -1,

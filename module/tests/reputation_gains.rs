@@ -2,6 +2,8 @@
 //! `Player::CalculateReputationGain` and `Spell::EffectReputation`.
 mod support;
 
+use support::{create_warrior, entity_position, insert_test_group, spawn_character_beside};
+
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{A_FLAG, E_REPUTATION, P_FLAG, P_RAW, T_SELF};
@@ -36,7 +38,7 @@ const NOTHING: Side = (0, 0, 0, 0);
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_kill_pays_its_reputation_until_the_rank_passes_the_cap() {
     let (shard, account) = realm("reputation-kill-cap");
-    let killer = character(&shard, &account, "Killer", HUMAN);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
     spawn(&shard, killer);
     reward(
         &shard,
@@ -68,10 +70,10 @@ fn a_kill_pays_its_reputation_until_the_rank_passes_the_cap() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_team_dependent_kill_pays_the_killers_side_and_its_team_faction_half() {
     let (shard, account) = realm("reputation-kill-team");
-    let human = character(&shard, &account, "Human", HUMAN);
-    let orc = character(&shard, &account, "Orc", ORC);
+    let human = create_warrior(&shard, &account, "Human", HUMAN);
+    let orc = create_warrior(&shard, &account, "Orc", ORC);
     spawn(&shard, human);
-    spawn_beside(&shard, orc, human, 2.0);
+    spawn_character_beside(&shard, orc, human, 2.0);
     reward(
         &shard,
         true,
@@ -94,19 +96,19 @@ fn a_team_dependent_kill_pays_the_killers_side_and_its_team_faction_half() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_group_kill_pays_a_dead_member_whose_corpse_is_in_reach() {
     let (shard, account) = realm("reputation-kill-group");
-    let killer = character(&shard, &account, "Killer", HUMAN);
-    let near = character(&shard, &account, "Near", HUMAN);
-    let fallen = character(&shard, &account, "Fallen", HUMAN);
-    let far = character(&shard, &account, "Far", HUMAN);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
+    let near = create_warrior(&shard, &account, "Near", HUMAN);
+    let fallen = create_warrior(&shard, &account, "Fallen", HUMAN);
+    let far = create_warrior(&shard, &account, "Far", HUMAN);
     spawn(&shard, killer);
-    spawn_beside(&shard, near, killer, 3.0);
-    spawn_beside(&shard, fallen, killer, 4.0);
-    spawn_beside(&shard, far, killer, 500.0);
+    spawn_character_beside(&shard, near, killer, 3.0);
+    spawn_character_beside(&shard, fallen, killer, 4.0);
+    spawn_character_beside(&shard, far, killer, 500.0);
     reward(&shard, false, (FIRST, 40, EXALTED, 0), NOTHING);
-    group(&shard, &[killer, near, fallen, far]);
+    insert_test_group(&shard, GROUP, &[killer, near, fallen, far]);
     shard.assert_call("debug_set_health", &[&fallen.to_string(), "0"]);
     shard.assert_call("debug_repop", &[&fallen.to_string()]);
-    let (map_id, x, _, _) = position(&shard, killer);
+    let (map_id, x, _, _) = entity_position(&shard, killer);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET map_id = {map_id}, x = {} WHERE guid = {fallen}",
         x + 500.0
@@ -124,12 +126,12 @@ fn a_group_kill_pays_a_dead_member_whose_corpse_is_in_reach() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_group_with_no_one_alive_in_reach_is_paid_only_while_its_tagger_is_there() {
     let (shard, account) = realm("reputation-kill-no-living");
-    let tagger = character(&shard, &account, "Tagger", HUMAN);
-    let friend = character(&shard, &account, "Friend", HUMAN);
+    let tagger = create_warrior(&shard, &account, "Tagger", HUMAN);
+    let friend = create_warrior(&shard, &account, "Friend", HUMAN);
     spawn(&shard, tagger);
-    spawn_beside(&shard, friend, tagger, 3.0);
+    spawn_character_beside(&shard, friend, tagger, 3.0);
     reward(&shard, false, (FIRST, 40, EXALTED, 0), NOTHING);
-    group(&shard, &[tagger, friend]);
+    insert_test_group(&shard, GROUP, &[tagger, friend]);
 
     let wolf = tagged_wolf(&shard, tagger, &[tagger, friend], Some(GROUP));
     for guid in [tagger, friend] {
@@ -143,7 +145,7 @@ fn a_group_with_no_one_alive_in_reach_is_paid_only_while_its_tagger_is_there() {
     assert_eq!(standing(&shard, friend, FIRST), Some(40));
 
     let wolf = tagged_wolf(&shard, tagger, &[tagger, friend], Some(GROUP));
-    let (_, x, _, _) = position(&shard, tagger);
+    let (_, x, _, _) = entity_position(&shard, tagger);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET dead = false, x = {} WHERE guid = {tagger}",
         x + 500.0
@@ -158,7 +160,7 @@ fn a_group_with_no_one_alive_in_reach_is_paid_only_while_its_tagger_is_there() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_grey_kill_pays_a_fifth_of_its_reputation() {
     let (shard, account) = realm("reputation-kill-grey");
-    let killer = character(&shard, &account, "Killer", HUMAN);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
     spawn(&shard, killer);
     reward(&shard, false, (FIRST, 100, EXALTED, 0), NOTHING);
     shard.assert_call("debug_set_level", &[&killer.to_string(), "60"]);
@@ -172,7 +174,7 @@ fn a_grey_kill_pays_a_fifth_of_its_reputation() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn both_reputation_gain_auras_raise_a_kill() {
     let (shard, account) = realm("reputation-kill-auras");
-    let killer = character(&shard, &account, "Killer", HUMAN);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
     spawn(&shard, killer);
     reward(
         &shard,
@@ -196,7 +198,7 @@ fn both_reputation_gain_auras_raise_a_kill() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn faction_rates_scale_kills_and_spell_losses_once_before_spillover() {
     let (shard, account) = realm("reputation-source-rates");
-    let killer = character(&shard, &account, "Killer", HUMAN);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
     spawn(&shard, killer);
     for faction in [FIRST, RELATED] {
         shard.insert_row(
@@ -241,7 +243,7 @@ fn faction_rates_scale_kills_and_spell_losses_once_before_spillover() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_kill_spills_a_share_over_to_each_related_faction_whose_rank_allows_it() {
     let (shard, account) = realm("reputation-kill-spillover");
-    let killer = character(&shard, &account, "Killer", HUMAN);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
     spawn(&shard, killer);
     spillover(
         &shard,
@@ -282,7 +284,7 @@ fn a_kill_spills_a_share_over_to_each_related_faction_whose_rank_allows_it() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_reputation_spell_spills_over_and_the_debug_grant_does_not() {
     let (shard, account) = realm("reputation-spell-spillover");
-    let caster = character(&shard, &account, "Caster", HUMAN);
+    let caster = create_warrior(&shard, &account, "Caster", HUMAN);
     spawn(&shard, caster);
     spillover(&shard, FIRST, [(RELATED, 0.5, EXALTED), (0, 0.0, 0)]);
     spell(
@@ -314,7 +316,7 @@ fn a_reputation_spell_spills_over_and_the_debug_grant_does_not() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_reputation_spell_takes_the_general_gain_aura_only_and_its_loss_none() {
     let (shard, account) = realm("reputation-spell");
-    let caster = character(&shard, &account, "Caster", HUMAN);
+    let caster = create_warrior(&shard, &account, "Caster", HUMAN);
     spawn(&shard, caster);
     gain_auras(&shard, caster);
     for (spell_id, points) in [(GRANT, 100), (LOSS, -50)] {
@@ -371,75 +373,8 @@ fn realm(name: &str) -> (Standalone, String) {
     (shard, account)
 }
 
-fn character(shard: &Standalone, account: &str, name: &str, race: &str) -> u64 {
-    shard.assert_call(
-        "create_character",
-        &[
-            account,
-            &format!("\"{name}\""),
-            race,
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    )
-}
-
 fn spawn(shard: &Standalone, guid: u64) {
     shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
-}
-
-fn position(shard: &Standalone, guid: u64) -> (u32, f32, f32, f32) {
-    let row = shard
-        .query_rows(&format!(
-            "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}"
-        ))
-        .remove(0);
-    (
-        number(&row, "map_id"),
-        number(&row, "x"),
-        number(&row, "y"),
-        number(&row, "z"),
-    )
-}
-
-/// Brings `guid` into the world `offset` yards along +x from `anchor`, whatever its race's start.
-fn spawn_beside(shard: &Standalone, guid: u64, anchor: u64, offset: f32) {
-    let (map_id, x, y, z) = position(shard, anchor);
-    shard.assert_sql(&format!(
-        "UPDATE game_character SET map_id = {map_id}, x = {}, y = {y}, z = {z} WHERE guid = {guid}",
-        x + offset
-    ));
-    spawn(shard, guid);
-}
-
-fn group(shard: &Standalone, members: &[u64]) {
-    shard.insert_row(
-        "game_group",
-        &[("group_id", &GROUP), ("leader_guid", &members[0])],
-    );
-    let no_identity = format!("0x{}", "00".repeat(32));
-    for (id, character_guid) in (GROUP * 1_000..).zip(members) {
-        shard.insert_row(
-            "game_group_member",
-            &[
-                ("id", &id),
-                ("group_id", &GROUP),
-                ("character_guid", character_guid),
-                ("owner_identity", &no_identity),
-            ],
-        );
-    }
 }
 
 /// The test wolf's `game_creature_onkill_reputation` row: an Alliance half and a Horde half.
@@ -600,14 +535,14 @@ fn a_raid_corpse_pays_distant_group_members_only_in_the_same_dungeon_copy() {
     use lyracore_shared::constants::creature_traits::CORPSE_RAID;
 
     let (shard, account) = realm("reputation-raid-corpse");
-    let killer = character(&shard, &account, "Killer", HUMAN);
-    let far = character(&shard, &account, "Far", HUMAN);
-    let other = character(&shard, &account, "Other", HUMAN);
+    let killer = create_warrior(&shard, &account, "Killer", HUMAN);
+    let far = create_warrior(&shard, &account, "Far", HUMAN);
+    let other = create_warrior(&shard, &account, "Other", HUMAN);
     spawn(&shard, killer);
-    spawn_beside(&shard, far, killer, 500.0);
-    spawn_beside(&shard, other, killer, 3.0);
+    spawn_character_beside(&shard, far, killer, 500.0);
+    spawn_character_beside(&shard, other, killer, 3.0);
     reward(&shard, false, (FIRST, 40, EXALTED, 0), NOTHING);
-    group(&shard, &[killer, far, other]);
+    insert_test_group(&shard, GROUP, &[killer, far, other]);
     let wolf = tagged_wolf(&shard, killer, &[killer, far, other], Some(GROUP));
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET traits = {CORPSE_RAID} WHERE entry = {TEST_WOLF_ENTRY}"

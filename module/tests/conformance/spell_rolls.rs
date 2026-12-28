@@ -90,7 +90,7 @@ fn prepare(
             at,
         };
         let guid = prepare_character(shard, shard_name, &format!("SPELL{index}"), &fixture)?;
-        let target = spawn_roll_target(shard, shard_name, guid, "spell target")?;
+        let target = spawn_roll_target(shard, shard_name, guid, 2.0, "spell target")?;
         participants.push((index, guid, target));
     }
     let mut receiver =

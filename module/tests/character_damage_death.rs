@@ -510,30 +510,7 @@ fn start_duel(shard: &Standalone, rival: u64) {
 
 // An enemy area effect picks only hostile units, and the bare Standalone has no faction rows.
 fn hostile_factions(shard: &Standalone, wolf: u64) {
-    shard.insert_rows(
-        "game_faction_template",
-        &[
-            &[
-                ("id", &CHARACTER_FACTION),
-                ("faction", &CHARACTER_FACTION),
-                ("faction_group", &1),
-                ("friend_group", &1),
-                ("enemy_group", &2),
-            ],
-            &[
-                ("id", &WOLF_FACTION),
-                ("faction", &WOLF_FACTION),
-                ("faction_group", &2),
-                ("friend_group", &2),
-                ("enemy_group", &1),
-            ],
-        ],
-    );
-    for (guid, faction) in [(CHARACTER, CHARACTER_FACTION), (wolf, WOLF_FACTION)] {
-        shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
-        ));
-    }
+    support::assign_hostile_factions(shard, (CHARACTER, CHARACTER_FACTION), (wolf, WOLF_FACTION));
 }
 
 fn equip_blade(shard: &Standalone) {

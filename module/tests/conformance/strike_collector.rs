@@ -1,12 +1,18 @@
 use std::sync::Barrier;
 
 use anyhow::{ensure, Context, Result};
-use lyracore_test_support::{core_root, Standalone};
+use lyracore_test_support::{core_root, NativePacket, ReducerConnection, Standalone};
+use serde_json::json;
 use wire_client::compare::Difference;
+use wire_client::decode::{decode, Packet};
 use wire_client::rolls::PUBLIC_SEEDS;
-use wire_client::scenario::Scenario;
+use wire_client::scenario::{FixtureVerb, Scenario};
 
-use super::strike_rolls::{Counts, StrikeContext};
+use super::properties::Packet as RoutedPacket;
+use super::rolls::{seed_roll_world, spawn_roll_target};
+use super::strike_rolls::{Counts, StrikeContext, TARGET_LEVELS};
+use super::transport::Delivery;
+use super::weapon_strike_spec;
 
 pub(super) const CMSG_CAST_SPELL: u32 = 0x12e;
 
@@ -50,6 +56,125 @@ pub(super) fn cast_request(spell: u32, target: u64) -> Vec<u8> {
     );
     body.extend(guid.iter().filter(|byte| **byte != 0));
     body
+}
+
+pub(super) struct StrikeFixture<'a> {
+    pub(super) label: &'a str,
+    pub(super) target_name: &'a str,
+    pub(super) account: &'a str,
+    pub(super) class: &'a str,
+    pub(super) distance: f32,
+    pub(super) create_character: fn(&Standalone, &str, &str, &FixtureVerb) -> Result<u64>,
+    pub(super) prepare_reducer: &'a str,
+}
+
+pub(super) struct StrikeSession {
+    pub(super) connection: ReducerConnection,
+    pub(super) delivery: Delivery,
+    pub(super) guid: u64,
+    pub(super) target: u64,
+}
+
+pub(super) fn prepare_strike_sessions(
+    shard: &Standalone,
+    shard_name: &str,
+    scenario: &Scenario,
+    (seed, level_index, part): (u64, usize, usize),
+    fixture: StrikeFixture<'_>,
+) -> Result<(ReducerConnection, Vec<StrikeSession>)> {
+    seed_roll_world(shard, shard_name, fixture.target_name);
+    let FixtureVerb::Character { at, .. } = &scenario.fixtures[0] else {
+        anyhow::bail!("{} Character fixture", fixture.label)
+    };
+    let mut participants = Vec::new();
+    for (index, name) in super::rolls::NAMES
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| index / 8 == level_index && index % 8 / 4 == part)
+    {
+        let mut at = at.clone();
+        at.y -= index as f32 * 200.0;
+        let character = FixtureVerb::Character {
+            name: (*name).into(),
+            race: "human".into(),
+            class: fixture.class.into(),
+            level: 60,
+            at,
+        };
+        let account = format!("{}{index}", fixture.account);
+        let guid = (fixture.create_character)(shard, shard_name, &account, &character)?;
+        let target = spawn_roll_target(
+            shard,
+            shard_name,
+            guid,
+            fixture.distance,
+            &format!("{} target", fixture.label),
+        )?;
+        participants.push((index, guid, target));
+    }
+    let receiver = shard.connect_shard_reducers(shard_name, &["SELECT * FROM game_native_packet"]);
+    let mut sessions = Vec::new();
+    for (index, guid, target) in participants {
+        let mut connection = shard.connect_shard_reducers(shard_name, &[]);
+        connection
+            .call("native_world_open", json!([42]))
+            .map_err(anyhow::Error::msg)?;
+        connection
+            .call("debug_native_enter_world", json!([guid]))
+            .map_err(anyhow::Error::msg)?;
+        shard.assert_call_database(
+            shard_name,
+            fixture.prepare_reducer,
+            &[
+                &guid.to_string(),
+                &target.to_string(),
+                &TARGET_LEVELS[level_index].to_string(),
+                &seed.to_string(),
+                &(index as u64).to_string(),
+            ],
+        );
+        sessions.push(StrikeSession {
+            delivery: Delivery::new(connection.connection_id()),
+            connection,
+            guid,
+            target,
+        });
+    }
+    Ok((receiver, sessions))
+}
+
+pub(super) fn advance_and_drain(
+    receiver: &mut ReducerConnection,
+    ticks: u32,
+) -> Result<Vec<NativePacket>> {
+    receiver
+        .call("debug_advance_roll_batch", json!([ticks]))
+        .map_err(anyhow::Error::msg)?;
+    Ok(receiver.drain_packets())
+}
+
+pub(super) fn decode_strike_packets(routed: &[RoutedPacket]) -> Result<Vec<Packet>> {
+    routed
+        .iter()
+        .filter(|packet| matches!(packet.opcode, 0x132 | 0x14a | 0x24b | 0x250))
+        .map(|packet| match packet.opcode {
+            weapon_strike_spec::SPELL_LOG_MISS => weapon_strike_spec::spell_log_miss(&packet.body),
+            opcode => decode(opcode, &packet.body),
+        })
+        .collect()
+}
+
+pub(super) fn cast_at(
+    connection: &mut ReducerConnection,
+    spell: u32,
+    target: u64,
+) -> std::result::Result<(), String> {
+    connection
+        .call(
+            "native_world_receive",
+            json!([CMSG_CAST_SPELL, cast_request(spell, target)]),
+        )
+        .map(|_| ())
 }
 
 /// Runs one shard of a level's Characters; every collector reaches the barrier once.

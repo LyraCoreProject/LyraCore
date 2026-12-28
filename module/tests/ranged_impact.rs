@@ -1,5 +1,7 @@
 mod support;
 
+use support::entity_health as health;
+
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::item::weapon_subclass::{BOW, THROWN, WAND};
@@ -7,7 +9,7 @@ use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_INERT, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT, CAST_FLAG_RANGED_AUTO_REPEAT,
     E_WEAPON_STRIKE, P_NONE, P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
-use support::{actor, event_rows, fence_subscription, subscribe_with_fence, Row, Standalone};
+use support::{actor, event_rows, fence_subscription, subscribe_with_fence, Standalone};
 
 const PLAYER: u64 = 1;
 const PLAYER_HEALTH: u32 = 10_000;
@@ -95,15 +97,21 @@ fn a_landed_auto_shot_is_partly_blocked_by_a_facing_creature_and_reports_it() {
     assert_eq!(logs.len(), 2, "each landed shot logs its damage: {logs:?}");
     let (blocked, unblocked) = (&logs[0], &logs[1]);
     assert_eq!(unblocked["blocked_amount"], "0");
-    assert!(number(blocked, "blocked_amount") > 0, "{blocked:?}");
+    assert!(
+        support::number::<u32>(blocked, "blocked_amount") > 0,
+        "{blocked:?}"
+    );
     assert_eq!(
-        number(blocked, "damage") + number(blocked, "blocked_amount"),
-        number(unblocked, "damage"),
+        support::number::<u32>(blocked, "damage")
+            + support::number::<u32>(blocked, "blocked_amount"),
+        support::number::<u32>(unblocked, "damage"),
         "the same shot loses exactly the blocked amount"
     );
     assert_eq!(
         health(&standalone, wolf),
-        WOLF_HEALTH - number(blocked, "damage") - number(unblocked, "damage")
+        WOLF_HEALTH
+            - support::number::<u32>(blocked, "damage")
+            - support::number::<u32>(unblocked, "damage")
     );
 }
 
@@ -122,7 +130,7 @@ fn a_wand_shot_is_never_partly_blocked() {
 
     let logs = event_rows(&events, "game_spell_cast_event_live");
     assert_eq!(logs.len(), 1, "{logs:?}");
-    assert!(number(&logs[0], "damage") > 0);
+    assert!(support::number::<u32>(&logs[0], "damage") > 0);
     assert_eq!(logs[0]["blocked_amount"], "0");
     assert_eq!(
         standalone
@@ -158,7 +166,10 @@ fn a_partly_resisted_wand_shot_reports_the_resisted_amount() {
 
     let logs = event_rows(&events, "game_spell_cast_event_live");
     assert_eq!(logs.len(), 1, "{logs:?}");
-    let (damage, resisted) = (number(&logs[0], "damage"), number(&logs[0], "resisted"));
+    let (damage, resisted) = (
+        support::number::<u32>(&logs[0], "damage"),
+        support::number::<u32>(&logs[0], "resisted"),
+    );
     assert!(
         resisted > damage,
         "a roll of 0 resists three quarters of the shot: {logs:?}"
@@ -196,7 +207,7 @@ fn a_fully_resisted_wand_shot_keeps_the_victims_default_proc_charge() {
     let logs = event_rows(&events, "game_spell_cast_event_live");
     assert_eq!(logs.len(), 1, "{logs:?}");
     assert_eq!(logs[0]["damage"], "0", "the resist takes the whole shot");
-    assert!(number(&logs[0], "resisted") > 0, "{logs:?}");
+    assert!(support::number::<u32>(&logs[0], "resisted") > 0, "{logs:?}");
     assert_eq!(health(&standalone, wolf), WOLF_HEALTH);
     assert_eq!(
         watch_charges(&standalone, wolf),
@@ -211,8 +222,8 @@ fn a_cast_ranged_strike_is_partly_blocked_by_a_facing_creature_and_reports_it() 
     let mut standalone = Standalone::start("ranged-impact-strike-block");
     let wolf = stage(&mut standalone);
     stage_strike(&standalone, 40);
-    face_each_other(&standalone, wolf);
-    seed_caster(&standalone, wolf, BLOCKING_CASTER_STATE);
+    support::face_each_other(&standalone, PLAYER, wolf, 15.0);
+    support::seed_caster(&standalone, PLAYER, wolf, BLOCKING_CASTER_STATE);
     let events = subscribe_with_fence(&standalone, &[DAMAGE_LOG_EVENTS]);
 
     throw(&standalone, wolf);
@@ -231,16 +242,22 @@ fn a_cast_ranged_strike_is_partly_blocked_by_a_facing_creature_and_reports_it() 
     );
     let (blocked, unblocked) = (&logs[0], &logs[1]);
     assert_eq!(unblocked["blocked_amount"], "0");
-    assert!(number(blocked, "blocked_amount") > 0, "{blocked:?}");
-    assert!(number(blocked, "damage") > 0, "{blocked:?}");
+    assert!(
+        support::number::<u32>(blocked, "blocked_amount") > 0,
+        "{blocked:?}"
+    );
+    assert!(support::number::<u32>(blocked, "damage") > 0, "{blocked:?}");
     assert_eq!(
-        number(blocked, "damage") + number(blocked, "blocked_amount"),
-        number(unblocked, "damage"),
+        support::number::<u32>(blocked, "damage")
+            + support::number::<u32>(blocked, "blocked_amount"),
+        support::number::<u32>(unblocked, "damage"),
         "the same strike loses exactly the blocked amount"
     );
     assert_eq!(
         health(&standalone, wolf),
-        WOLF_HEALTH - number(blocked, "damage") - number(unblocked, "damage")
+        WOLF_HEALTH
+            - support::number::<u32>(blocked, "damage")
+            - support::number::<u32>(unblocked, "damage")
     );
 }
 
@@ -250,8 +267,8 @@ fn a_cast_ranged_strike_lands_when_its_own_speed_carries_it_to_the_target() {
     let mut standalone = Standalone::start("ranged-impact-strike-travel");
     let wolf = stage(&mut standalone);
     stage_strike(&standalone, 40);
-    face_each_other(&standalone, wolf);
-    seed_caster(&standalone, wolf, CLEAR_CASTER_STATE);
+    support::face_each_other(&standalone, PLAYER, wolf, 15.0);
+    support::seed_caster(&standalone, PLAYER, wolf, CLEAR_CASTER_STATE);
 
     standalone.assert_call(
         "debug_cast_at",
@@ -409,9 +426,9 @@ fn assert_full_block_charges(name: &str, proc_ex: Option<u32>) {
     let mut standalone = Standalone::start(name);
     let wolf = stage(&mut standalone);
     stage_strike(&standalone, 5);
-    face_each_other(&standalone, wolf);
+    support::face_each_other(&standalone, PLAYER, wolf, 15.0);
     stage_proc_watch(&standalone, wolf, TAKEN_RANGED_ABILITY, proc_ex);
-    seed_caster(&standalone, wolf, BLOCKING_CASTER_STATE);
+    support::seed_caster(&standalone, PLAYER, wolf, BLOCKING_CASTER_STATE);
     let events = subscribe_with_fence(&standalone, &[DAMAGE_LOG_EVENTS]);
     assert_eq!(watch_charges(&standalone, wolf), Some(WATCH_CHARGES));
 
@@ -421,7 +438,10 @@ fn assert_full_block_charges(name: &str, proc_ex: Option<u32>) {
     let logs = event_rows(&events, "game_spell_cast_event_live");
     assert_eq!(logs.len(), 1, "{logs:?}");
     assert_eq!(logs[0]["damage"], "0", "the wolf blocks the whole strike");
-    assert!(number(&logs[0], "blocked_amount") > 0, "{logs:?}");
+    assert!(
+        support::number::<u32>(&logs[0], "blocked_amount") > 0,
+        "{logs:?}"
+    );
     assert_eq!(health(&standalone, wolf), WOLF_HEALTH);
     standalone.assert_call("debug_advance_roll_batch", &[VICTIM_PROC_TICKS]);
     assert_eq!(
@@ -437,7 +457,7 @@ fn a_cast_ranged_strike_that_an_absorb_takes_whole_fires_the_victims_absorb_proc
     let mut standalone = Standalone::start("ranged-impact-strike-absorb");
     let wolf = stage(&mut standalone);
     stage_strike(&standalone, 40);
-    face_each_other(&standalone, wolf);
+    support::face_each_other(&standalone, PLAYER, wolf, 15.0);
     stage_absorb_shield(&standalone, wolf);
     stage_proc_watch(
         &standalone,
@@ -445,7 +465,7 @@ fn a_cast_ranged_strike_that_an_absorb_takes_whole_fires_the_victims_absorb_proc
         TAKEN_RANGED_ABILITY,
         Some(PROC_EX_ABSORB),
     );
-    seed_caster(&standalone, wolf, CLEAR_CASTER_STATE);
+    support::seed_caster(&standalone, PLAYER, wolf, CLEAR_CASTER_STATE);
 
     throw(&standalone, wolf);
 
@@ -565,7 +585,7 @@ fn the_chosen_arrows_damage_per_second_joins_the_sheet_an_auto_shot_and_a_ranged
     }
     assert_eq!(fired[1].1 - fired[0].1, 160);
 
-    seed_caster(&standalone, wolf, CLEAR_CASTER_STATE);
+    support::seed_caster(&standalone, PLAYER, wolf, CLEAR_CASTER_STATE);
     for (arrows, shot) in fired {
         choose(arrows);
         standalone.assert_sql(&format!(
@@ -610,10 +630,6 @@ fn sheet_ranged_damage(standalone: &Standalone) -> (f32, f32) {
         column("sheet_ranged_dmg_min") + column("sheet_ranged_dmg_min_fraction"),
         column("sheet_ranged_dmg_max") + column("sheet_ranged_dmg_max_fraction"),
     )
-}
-
-fn number(row: &Row, column: &str) -> u32 {
-    row[column].parse().unwrap()
 }
 
 fn stage(standalone: &mut Standalone) -> u64 {
@@ -690,24 +706,7 @@ fn aim(standalone: &Standalone, wolf: u64, spell_id: u32) {
     standalone.assert_sql(&format!(
         "UPDATE game_melee_attack SET ranged_spell_id = {spell_id}, swing_check_ms = 0 WHERE attacker_guid = {PLAYER}"
     ));
-    face_each_other(standalone, wolf);
-}
-
-// The shooter stands 15 yards east of the wolf, and both face each other.
-fn face_each_other(standalone: &Standalone, wolf: u64) {
-    let wolf_row = standalone.query_rows(&format!(
-        "SELECT x, y FROM game_world_entity WHERE guid = {wolf}"
-    ));
-    let wolf_x: f32 = wolf_row[0]["x"].parse().unwrap();
-    let wolf_y: f32 = wolf_row[0]["y"].parse().unwrap();
-    standalone.assert_sql(&format!(
-        "UPDATE game_world_entity SET orientation = 0 WHERE guid = {wolf}"
-    ));
-    standalone.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {}, y = {wolf_y}, orientation = {} WHERE guid = {PLAYER}",
-        wolf_x + 15.0,
-        std::f32::consts::PI
-    ));
+    support::face_each_other(standalone, PLAYER, wolf, 15.0);
 }
 
 // Fires one shot from scripted swing draws (table, weapon, partial block) and lets it land.
@@ -867,17 +866,6 @@ fn watch_charges(standalone: &Standalone, wolf: u64) -> Option<u8> {
         .map(|row| row["proc_charges"].parse().unwrap())
 }
 
-fn seed_caster(standalone: &Standalone, wolf: u64, state: u64) {
-    standalone.insert_row(
-        "game_conformance_spell_random",
-        &[
-            ("character_guid", &PLAYER),
-            ("target_guid", &wolf),
-            ("state", &state),
-        ],
-    );
-}
-
 // Casts the strike and lets it land. vmangos Player::AddCooldown gives a ranged slot spell such as
 // Throw a recovery of the ranged attack time, so each throw here first clears it.
 fn throw(standalone: &Standalone, wolf: u64) {
@@ -889,14 +877,6 @@ fn throw(standalone: &Standalone, wolf: u64) {
         &[&PLAYER.to_string(), &STRIKE.to_string(), &wolf.to_string()],
     );
     standalone.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
-}
-
-fn health(standalone: &Standalone, guid: u64) -> u32 {
-    standalone.query_rows(&format!(
-        "SELECT health FROM game_world_entity WHERE guid = {guid}"
-    ))[0]["health"]
-        .parse()
-        .unwrap()
 }
 
 #[test]
@@ -927,7 +907,7 @@ fn changing_to_ordinary_arrows_stops_an_exotic_repeat_before_spending() {
         let rows = shard.query_rows(&format!(
             "SELECT stack_count FROM game_item_instance WHERE owner_guid = {PLAYER} AND entry = {entry}"
         ));
-        assert_eq!(number(&rows[0], "stack_count"), expected);
+        assert_eq!(support::number::<u32>(&rows[0], "stack_count"), expected);
     }
 }
 
@@ -937,7 +917,7 @@ fn a_thrown_strike_requires_an_available_copy_of_the_weapon() {
     let mut standalone = Standalone::start("ranged-empty-thrown-stack");
     let wolf = stage(&mut standalone);
     stage_strike(&standalone, 40);
-    face_each_other(&standalone, wolf);
+    support::face_each_other(&standalone, PLAYER, wolf, 15.0);
     standalone.assert_sql(&format!("UPDATE game_item_instance SET stack_count = 0 WHERE owner_guid = {PLAYER} AND entry = {FIXTURE_BLADE}"));
     let result = standalone.call(
         "debug_begin_cast",

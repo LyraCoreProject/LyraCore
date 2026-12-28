@@ -1,6 +1,22 @@
 use super::buy_in_slot::{request, stage};
+use crate::support::{spawn_at_feet, Standalone};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{A_FLAG, P_FLAG, T_SELF};
+
+fn learn_self_flag(shard: &Standalone, guid: u64, id: u32) {
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(id, 0)),
+            ("spell_id", &id),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_0_kind", &P_FLAG),
+            ("p_1", &17),
+        ],
+    );
+    shard.assert_call("debug_learn_spell", &[&guid.to_string(), &id.to_string()]);
+}
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -21,18 +37,7 @@ fn preparation_strength_and_location_refusals_precede_launch_and_leave_the_first
                 ("visual_id", &1),
             ],
         );
-        shard.insert_row(
-            "game_spell_effect",
-            &[
-                ("id", &packed_spell_effect_id(id, 0)),
-                ("spell_id", &id),
-                ("kind", &A_FLAG),
-                ("target", &T_SELF),
-                ("p_0_kind", &P_FLAG),
-                ("p_1", &17),
-            ],
-        );
-        shard.assert_call("debug_learn_spell", &[&guid.to_string(), &id.to_string()]);
+        learn_self_flag(&shard, guid, id);
     }
     shard.insert_row(
         "game_spell_area",
@@ -115,9 +120,7 @@ fn a_rooted_charge_is_refused_before_start_and_never_moves_the_player() {
         ))
     };
     let before = location();
-    let mut body = id.to_le_bytes().to_vec();
-    body.extend(2u16.to_le_bytes());
-    lyracore_protocol::codec::values::write_packed_guid_u64(&mut body, vendor);
+    let body = super::strike_collector::cast_request(id, vendor);
     let packets = request(&mut connection, 0x12e, body);
     assert_eq!(
         packets,
@@ -150,18 +153,7 @@ fn target_masks_and_focus_report_the_first_missing_requirement() {
             ("spell_focus", &focus),
         ],
     );
-    shard.insert_row(
-        "game_spell_effect",
-        &[
-            ("id", &packed_spell_effect_id(id, 0)),
-            ("spell_id", &id),
-            ("kind", &A_FLAG),
-            ("target", &T_SELF),
-            ("p_0_kind", &P_FLAG),
-            ("p_1", &17),
-        ],
-    );
-    shard.assert_call("debug_learn_spell", &[&guid.to_string(), &id.to_string()]);
+    learn_self_flag(&shard, guid, id);
     let mut body = id.to_le_bytes().to_vec();
     body.extend(0u16.to_le_bytes());
     assert_eq!(
@@ -171,9 +163,7 @@ fn target_masks_and_focus_report_the_first_missing_requirement() {
             lyracore_protocol::codec::build_cast_result_failed(id, 10)
         )]
     );
-    let mut body = id.to_le_bytes().to_vec();
-    body.extend(2u16.to_le_bytes());
-    lyracore_protocol::codec::values::write_packed_guid_u64(&mut body, guid);
+    let body = super::strike_collector::cast_request(id, guid);
     let mut expected = lyracore_protocol::codec::build_cast_result_failed(id, 94);
     expected.extend(focus.to_le_bytes());
     assert_eq!(request(&mut connection, 0x12e, body), [(0x130, expected)]);
@@ -201,21 +191,8 @@ fn family_and_aura_target_refusals_leave_no_launch_or_aura() {
                 ("duration_ms", &60000u32),
             ],
         );
-        shard.insert_row(
-            "game_spell_effect",
-            &[
-                ("id", &packed_spell_effect_id(id, 0)),
-                ("spell_id", &id),
-                ("kind", &A_FLAG),
-                ("target", &T_SELF),
-                ("p_0_kind", &P_FLAG),
-                ("p_1", &17),
-            ],
-        );
-        shard.assert_call("debug_learn_spell", &[&guid.to_string(), &id.to_string()]);
-        let mut body = id.to_le_bytes().to_vec();
-        body.extend(2u16.to_le_bytes());
-        lyracore_protocol::codec::write_packed_guid_u64(&mut body, guid);
+        learn_self_flag(&shard, guid, id);
+        let body = super::strike_collector::cast_request(id, guid);
         assert_eq!(
             request(&mut connection, 0x12e, body),
             [(
@@ -311,18 +288,7 @@ fn releasing_a_held_spell_announces_the_original_category_owner_first() {
                 ("cooldown_ms", &2000u32),
             ],
         );
-        shard.insert_row(
-            "game_spell_effect",
-            &[
-                ("id", &packed_spell_effect_id(id, 0)),
-                ("spell_id", &id),
-                ("kind", &A_FLAG),
-                ("target", &T_SELF),
-                ("p_0_kind", &P_FLAG),
-                ("p_1", &17),
-            ],
-        );
-        shard.assert_call("debug_learn_spell", &[&guid.to_string(), &id.to_string()]);
+        learn_self_flag(&shard, guid, id);
         let mut body = id.to_le_bytes().to_vec();
         body.extend([0, 0]);
         let packets = request(&mut connection, 0x12e, body);
@@ -456,18 +422,7 @@ fn missing_equipment_reports_the_class_and_subclass_for_each_hand() {
                 ("equipped_item_subclass_mask", &subclass),
             ],
         );
-        shard.insert_row(
-            "game_spell_effect",
-            &[
-                ("id", &packed_spell_effect_id(id, 0)),
-                ("spell_id", &id),
-                ("kind", &A_FLAG),
-                ("target", &T_SELF),
-                ("p_0_kind", &P_FLAG),
-                ("p_1", &17),
-            ],
-        );
-        shard.assert_call("debug_learn_spell", &[&guid.to_string(), &id.to_string()]);
+        learn_self_flag(&shard, guid, id);
         let mut cast = id.to_le_bytes().to_vec();
         cast.extend(0u16.to_le_bytes());
         let mut expected = lyracore_protocol::codec::build_cast_result_failed(id, code);
@@ -543,18 +498,7 @@ fn intimidating_shout_names_the_source_and_fears_the_primary_before_the_next_bat
         T_TARGET_ENEMY,
     };
     let (shard, mut connection, guid, _) = stage("intimidating-shout");
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &[&guid.to_string(), &TEST_WOLF_ENTRY.to_string(), "2.0"],
-    );
-    let wolf = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .map(|r| r["guid"].parse::<u64>().unwrap())
-        .max()
-        .unwrap();
+    let wolf = spawn_at_feet(&shard, guid, TEST_WOLF_ENTRY, "2.0");
     for spell in [5246u32, 20511] {
         shard.insert_row(
             "game_spell",
@@ -666,9 +610,7 @@ fn a_channel_starts_once_before_announcing_the_chain() {
         "debug_learn_spell",
         &[&guid.to_string(), &spell.to_string()],
     );
-    let mut body = spell.to_le_bytes().to_vec();
-    body.extend(2u16.to_le_bytes());
-    lyracore_protocol::codec::write_packed_guid_u64(&mut body, target);
+    let body = super::strike_collector::cast_request(spell, target);
     let packets = request(&mut connection, 0x12e, body);
     assert_eq!(
         packets
@@ -826,9 +768,7 @@ fn a_downranked_buff_reports_the_requested_rank_on_cancel_and_success() {
         );
     }
     shard.assert_call("debug_learn_spell", &[&guid.to_string(), &high.to_string()]);
-    let mut cast = high.to_le_bytes().to_vec();
-    cast.extend(2u16.to_le_bytes());
-    write_packed_guid_u64(&mut cast, target);
+    let cast = super::strike_collector::cast_request(high, target);
     let mut prefix = vec![];
     write_packed_guid_u64(&mut prefix, guid);
     write_packed_guid_u64(&mut prefix, guid);

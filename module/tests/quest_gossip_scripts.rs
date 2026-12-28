@@ -688,9 +688,7 @@ fn a_gossip_menu_script_runs_when_the_menu_opens_with_its_greeting() {
     let (shard, npc) = stage("gossip-script-greeting");
     install_greeting(&shard);
     load_scripts(&shard, &[(ScriptTable::Gossip, GREETING_SCRIPT, stand(5))]);
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([42])).unwrap();
-    wire.call("debug_native_enter_world", json!([1])).unwrap();
+    let mut wire = support::enter_test_character(&shard, 1);
     assert_eq!(runs_of(&shard, ScriptTable::Gossip, GREETING_SCRIPT), 0);
 
     wire.call(
@@ -741,10 +739,7 @@ fn quest_hello_runs_the_greeting_for_gossip_and_lists_but_skips_a_single_quest()
         stand(5)
     );
     load_scripts(&shard, &[(ScriptTable::Gossip, GREETING_SCRIPT, steps)]);
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([42])).unwrap();
-    wire.call("debug_native_enter_world", json!([1])).unwrap();
-    wire.drain_packets();
+    let mut wire = scripted_quest_session(&shard);
     let mut hello = |extra: u32| {
         shard.assert_sql(&format!(
             "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
@@ -868,10 +863,7 @@ fn a_hello_that_only_teaches_a_flight_path_starts_no_greeting_script() {
         stand(5)
     );
     load_scripts(&shard, &[(ScriptTable::Gossip, GREETING_SCRIPT, steps)]);
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([42])).unwrap();
-    wire.call("debug_native_enter_world", json!([1])).unwrap();
-    wire.drain_packets();
+    let mut wire = scripted_quest_session(&shard);
     let mut hello = || {
         wire.call(
             "native_world_receive",
@@ -1171,9 +1163,7 @@ fn a_shard_start_clears_an_untimed_temporary_summon() {
 }
 
 fn scripted_quest_session(shard: &Standalone) -> support::ReducerConnection {
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([42])).unwrap();
-    wire.call("debug_native_enter_world", json!([1])).unwrap();
+    let mut wire = support::enter_test_character(shard, 1);
     wire.drain_packets();
     wire
 }

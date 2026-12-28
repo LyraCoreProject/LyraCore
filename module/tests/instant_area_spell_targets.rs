@@ -1,5 +1,7 @@
 mod support;
 
+use support::entity_health as health;
+
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spatial::{grid_cell, grid_cell_id, GRID_CELL_SIZE, MAP_COORD_MAX};
@@ -58,7 +60,7 @@ const HOSTILE_STANDING: i32 = -6_000;
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_instant_area_spell_hits_a_neutral_beast_and_draws_it_into_combat() {
     let (shard, wolf) = stage("instant-area-neutral-beast");
-    set_faction(&shard, wolf, NEUTRAL_FACTION);
+    support::set_entity_faction(&shard, wolf, NEUTRAL_FACTION);
 
     cast(&shard, AREA_BURST);
 
@@ -80,8 +82,8 @@ fn an_instant_area_spell_hits_a_neutral_beast_and_draws_it_into_combat() {
 fn an_instant_area_spell_spares_a_neutral_town_guard_and_hits_a_faction_at_war() {
     let (shard, guard) = stage("instant-area-reputation");
     let enemy = spawn_wolf(&shard, 2.0);
-    set_faction(&shard, guard, NEUTRAL_REPUTATION_FACTION);
-    set_faction(&shard, enemy, HOSTILE_REPUTATION_FACTION);
+    support::set_entity_faction(&shard, guard, NEUTRAL_REPUTATION_FACTION);
+    support::set_entity_faction(&shard, enemy, HOSTILE_REPUTATION_FACTION);
 
     cast(&shard, AREA_BURST);
 
@@ -268,7 +270,7 @@ fn holy_nova_heals_the_party_once_with_zero_or_multiple_enemies() {
     assert!(healed > 0);
     assert_eq!(health(&shard, wolf), WOLF_HEALTH / 2);
 
-    set_faction(&shard, wolf, WOLF_FACTION);
+    support::set_entity_faction(&shard, wolf, WOLF_FACTION);
     let second = spawn_wolf(&shard, 2.0);
     shard.assert_call("debug_force_cast_at", &["1", "15237", &wolf.to_string()]);
     assert!(health(&shard, wolf) < WOLF_HEALTH / 2);
@@ -282,8 +284,8 @@ fn a_party_area_spell_heals_the_casters_group_and_spares_every_other_unit() {
     let (shard, wolf) = stage("party-area-group");
     let member = provision_group_member(&shard);
     let friend = spawn_wolf(&shard, 2.0);
-    set_faction(&shard, friend, CHARACTER_FACTION);
-    set_faction(&shard, wolf, NEUTRAL_FACTION);
+    support::set_entity_faction(&shard, friend, CHARACTER_FACTION);
+    support::set_entity_faction(&shard, wolf, NEUTRAL_FACTION);
     for guid in [member, friend, wolf] {
         wound(&shard, guid);
     }
@@ -307,8 +309,8 @@ fn a_party_area_spell_heals_the_casters_group_and_spares_every_other_unit() {
 fn a_friendly_area_spell_heals_a_friendly_unit_and_spares_a_neutral_one() {
     let (shard, wolf) = stage("friendly-area-neutral");
     let friend = spawn_wolf(&shard, 2.0);
-    set_faction(&shard, friend, CHARACTER_FACTION);
-    set_faction(&shard, wolf, NEUTRAL_FACTION);
+    support::set_entity_faction(&shard, friend, CHARACTER_FACTION);
+    support::set_entity_faction(&shard, wolf, NEUTRAL_FACTION);
     wound(&shard, friend);
     wound(&shard, wolf);
 
@@ -619,7 +621,7 @@ fn stage(name: &str) -> (Standalone, u64) {
         "UPDATE game_world_entity SET level = 60 WHERE guid = {CHARACTER}"
     ));
     factions(&shard);
-    set_faction(&shard, CHARACTER, CHARACTER_FACTION);
+    support::set_entity_faction(&shard, CHARACTER, CHARACTER_FACTION);
     let wolf = spawn_wolf(&shard, 1.0);
     insert_burst(&shard, AREA_BURST, T_AREA_ENEMY, &[]);
     insert_burst(
@@ -669,7 +671,7 @@ fn provision_group_member(shard: &Standalone) -> u64 {
         caster["z"]
     ));
     shard.assert_call("debug_spawn_player_entity", &[&member.to_string()]);
-    set_faction(shard, member, CHARACTER_FACTION);
+    support::set_entity_faction(shard, member, CHARACTER_FACTION);
     shard.insert_row(
         "game_group",
         &[("group_id", &PARTY), ("leader_guid", &CHARACTER)],
@@ -725,25 +727,7 @@ fn insert_heal(shard: &Standalone, spell_id: u32, target: u8) {
 
 // The bare Standalone has no faction rows; the wolves are the Character's enemies.
 fn factions(shard: &Standalone) {
-    shard.insert_rows(
-        "game_faction_template",
-        &[
-            &[
-                ("id", &CHARACTER_FACTION),
-                ("faction", &CHARACTER_FACTION),
-                ("faction_group", &1),
-                ("friend_group", &1),
-                ("enemy_group", &2),
-            ],
-            &[
-                ("id", &WOLF_FACTION),
-                ("faction", &WOLF_FACTION),
-                ("faction_group", &2),
-                ("friend_group", &2),
-                ("enemy_group", &1),
-            ],
-        ],
-    );
+    support::insert_hostile_faction_templates(shard, CHARACTER_FACTION, WOLF_FACTION);
     for id in [
         NEUTRAL_FACTION,
         NEUTRAL_REPUTATION_FACTION,
@@ -775,12 +759,6 @@ fn factions(shard: &Standalone) {
     }
 }
 
-fn set_faction(shard: &Standalone, guid: u64, faction: u32) {
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
-    ));
-}
-
 /// A hostile wolf `offset` yards ahead of the Character, well inside the area.
 fn spawn_wolf(shard: &Standalone, offset: f32) -> u64 {
     let wolves = |shard: &Standalone| -> Vec<u64> {
@@ -809,7 +787,7 @@ fn spawn_wolf(shard: &Standalone, offset: f32) -> u64 {
         "UPDATE game_world_entity SET simulation_indexed = false, level = 60, \
          health = {WOLF_HEALTH}, max_health = {WOLF_HEALTH} WHERE guid = {wolf}"
     ));
-    set_faction(shard, wolf, WOLF_FACTION);
+    support::set_entity_faction(shard, wolf, WOLF_FACTION);
     wolf
 }
 
@@ -931,24 +909,13 @@ fn cast(shard: &Standalone, spell_id: u32) {
     );
 }
 
-fn health(shard: &Standalone, guid: u64) -> u32 {
-    number(
-        &shard
-            .query_rows(&format!(
-                "SELECT health FROM game_world_entity WHERE guid = {guid}"
-            ))
-            .remove(0),
-        "health",
-    )
-}
-
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn direct_harm_preserves_unaffiliated_targets_and_creature_initiative() {
     let (shard, wolf) = stage("direct-neutral-initiative");
-    set_faction(&shard, wolf, NEUTRAL_FACTION);
+    support::set_entity_faction(&shard, wolf, NEUTRAL_FACTION);
     let guard = spawn_wolf(&shard, 2.0);
-    set_faction(&shard, guard, NEUTRAL_REPUTATION_FACTION);
+    support::set_entity_faction(&shard, guard, NEUTRAL_REPUTATION_FACTION);
     let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES;
     shard.assert_sql(&format!(
         "UPDATE game_spell SET cast_flags = {flags} WHERE spell_id = {SINGLE_BOLT}"

@@ -186,12 +186,7 @@ fn transfer_refuses_legacy_collision_then_preserves_both_formats_on_round_trip()
     let operator = r#"{"guid":0,"ownership":null}"#;
     let refusal = destination.call("import_character_blob", &["5090171", &blob, operator]);
     assert!(!refusal.status.success());
-    assert!(format!(
-        "{}{}",
-        String::from_utf8_lossy(&refusal.stdout),
-        String::from_utf8_lossy(&refusal.stderr)
-    )
-    .contains("ITEM_GUID_CONFLICT"));
+    assert!(support::output_text(&refusal).contains("ITEM_GUID_CONFLICT"));
     assert_eq!(
         destination.query_rows("SELECT * FROM game_item_instance WHERE owner_guid = 16777217"),
         foreign
@@ -549,12 +544,7 @@ fn a_local_legacy_collision_refuses_without_replacing_either_owners_items() {
     let before = shard.query_rows("SELECT * FROM game_item_instance");
     let refusal = shard.call("debug_grant_item", &["1", &FIXTURE_BLADE.to_string(), "1"]);
     assert!(!refusal.status.success());
-    assert!(format!(
-        "{}{}",
-        String::from_utf8_lossy(&refusal.stdout),
-        String::from_utf8_lossy(&refusal.stderr)
-    )
-    .contains("ITEM_GUID_CONFLICT"));
+    assert!(support::output_text(&refusal).contains("ITEM_GUID_CONFLICT"));
     assert_eq!(shard.query_rows("SELECT * FROM game_item_instance"), before);
     assert_eq!(
         shard.query_rows("SELECT high_water FROM game_guid_allocator")[0]["high_water"],

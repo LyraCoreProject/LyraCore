@@ -44,12 +44,7 @@ impl Slot {
 }
 
 fn stage(name: &str) -> Standalone {
-    let mut shard = Standalone::start(name);
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("install_guid_range", &["0"]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
-    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let shard = support::virtual_clock_player(name);
     shard.assert_sql("UPDATE game_world_entity SET godmode = true WHERE guid = 1");
     shard
 }
@@ -112,19 +107,8 @@ fn aura_spell(shard: &Standalone, spell_id: u32, effect_target: u8, range_yd: u3
 }
 
 fn wolf(shard: &Standalone, offset_yd: f32) -> String {
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), &offset_yd.to_string()],
-    );
-    let guid = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .into_iter()
-        .map(|row| row["guid"].parse::<u64>().unwrap())
-        .max()
-        .unwrap()
-        .to_string();
+    let guid =
+        support::spawn_at_feet(shard, 1, TEST_WOLF_ENTRY, &offset_yd.to_string()).to_string();
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = true, health = 1000, \
          max_health = 1000 WHERE guid = {guid}"
@@ -525,13 +509,7 @@ fn a_creature_with_an_eventai_cast_rule_still_casts_its_spell_list() {
         "900101,timer-combat:0:0,100,4294967295,once,all,ordinary,any-posture,\
          cast:{SECOND_SPELL}:self:0:1:0:0:0"
     );
-    shard.assert_call(
-        "import_creature_ai_definitions",
-        &[&lyracore_shared::eventai::encode_definition(
-            &format!("entry:{TEST_WOLF_ENTRY}"),
-            &rules,
-        )],
-    );
+    support::import_entry_script(&shard, TEST_WOLF_ENTRY, &rules);
     give_wolves_the_list(&shard, &[Slot::at_once(1, FIRST_SPELL, TARGET_CASTER)]);
     let creature = wolf(&shard, 2.0);
     pull(&shard, &creature);
@@ -586,13 +564,7 @@ fn an_aggro_script_replaces_or_clears_the_template_list_until_combat_stops() {
         let rules = format!(
             "900101,aggro,100,4294967295,once,all,ordinary,any-posture,spell-list:{choices}"
         );
-        shard.assert_call(
-            "import_creature_ai_definitions",
-            &[&lyracore_shared::eventai::encode_definition(
-                &format!("entry:{TEST_WOLF_ENTRY}"),
-                &rules,
-            )],
-        );
+        support::import_entry_script(&shard, TEST_WOLF_ENTRY, &rules);
         let creature = wolf(&shard, 2.0);
         pull(&shard, &creature);
         advance_ms(&shard, 2000);
@@ -623,13 +595,7 @@ fn a_bone_armor_aggro_script_names_its_caster_in_both_spell_packets() {
     aura_spell(&shard, 16431, T_SELF, 0);
     let rules =
         "1040001,aggro,100,4294967295,once,all,ordinary,any-posture,cast:16431:self:0:0:0:0:0";
-    shard.assert_call(
-        "import_creature_ai_definitions",
-        &[&lyracore_shared::eventai::encode_definition(
-            &format!("entry:{TEST_WOLF_ENTRY}"),
-            rules,
-        )],
-    );
+    support::import_entry_script(&shard, TEST_WOLF_ENTRY, rules);
     assert_explicit_creature_target(&shard, 16431);
 }
 

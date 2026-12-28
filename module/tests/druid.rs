@@ -9,13 +9,7 @@ use lyracore_shared::spell::taxonomy::{
 use support::{number, refused, Standalone};
 
 fn stage(name: &str) -> Standalone {
-    let mut shard = Standalone::start(name);
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    shard.assert_call("install_guid_range", &["0"]);
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
-    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-    shard
+    support::virtual_clock_player(name)
 }
 
 fn field(shard: &Standalone, guid: u64, column: &str) -> u32 {
@@ -31,18 +25,7 @@ fn field(shard: &Standalone, guid: u64, column: &str) -> u32 {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn ferocious_bite_converts_only_the_energy_left_after_a_landed_cast() {
     let shard = stage("druid-bite");
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .map(|row| number::<u64>(row, "guid"))
-        .max()
-        .unwrap();
+    let wolf = support::spawn_at_feet(&shard, 1, TEST_WOLF_ENTRY, "1.0");
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, armor = 0, health = 2000, max_health = 2000 WHERE guid = {wolf}"
     ));

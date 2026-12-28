@@ -1,5 +1,7 @@
 mod support;
 
+use support::entity_health as health;
+
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
@@ -106,18 +108,7 @@ fn stage(standalone: &mut Standalone, damage_class: u8, school_mask: u32) -> u64
     standalone.assert_call("install_guid_range", &["0"]);
     standalone.assert_call("debug_spawn_player_entity", &["1"]);
     standalone.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(standalone, 1, TEST_WOLF_ENTRY, "1.0");
     let wolf_row = standalone.query_rows(&format!(
         "SELECT x, y FROM game_world_entity WHERE guid = {wolf}"
     ));
@@ -187,14 +178,6 @@ fn react_until_ms(standalone: &Standalone, guid: u64, column: &str) -> u64 {
     standalone.query_rows(&format!(
         "SELECT {column} FROM game_world_entity WHERE guid = {guid}"
     ))[0][column]
-        .parse()
-        .unwrap()
-}
-
-fn health(standalone: &Standalone, guid: u64) -> u32 {
-    standalone.query_rows(&format!(
-        "SELECT health FROM game_world_entity WHERE guid = {guid}"
-    ))[0]["health"]
         .parse()
         .unwrap()
 }
