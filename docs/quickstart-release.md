@@ -23,8 +23,9 @@ files: you need your own 1.12.1 client.
   are missing.
 - **Early release:**
   - The debug commands are compiled in. Only the Operator can call them.
-  - You can [update a Realm](#update-the-realm) to a later 0.1 Release, such as 0.1.1. A Realm made
-    with 0.1 cannot move to 0.2. The migration guide of 0.2 will say what you can carry over.
+  - You can [update a Realm](#update-the-realm) to a later 0.1 Release, such as 0.1.1. We plan
+    for 0.2 to take over the Accounts and Characters of a 0.1 Realm. It will need a new import of the
+    world. Until then, stay on 0.1.
   - The [0.1 release notes](./release-notes-0.1.md) list what works and what does not.
 - **Local only:** everything binds to `127.0.0.1`. You can let people you trust [play over your home
   network](./lan-play.md). Do not run 0.1 on a rented server or forward its ports to the internet:

@@ -6,8 +6,11 @@ it ships, whoever wrote it.
 
 A patch release, such as 0.1.1, must take over the Realm that an earlier release of its line made,
 so each change to it follows [Changes inside a release line](#changes-inside-a-release-line). A new
-line, such as 0.2, may need a fresh database and a World import. A Realm from before 0.1.0 needs
-both. Then use a new database name and keep the old database intact.
+line, such as 0.2, may change stored tables, and it may need a new database and a World import. We plan for
+0.2 to copy the Accounts and Characters of a 0.1 Realm into its new database. So a change in 0.2 to data
+that players own needs a rule for the old rows
+([#2233](https://github.com/LyraCoreProject/LyraCore/issues/2233)). A Realm from before 0.1.0 needs a new
+database and an import. Then use a new database name and keep the old database intact.
 
 The migration notes below record what each change did, and "this release" in a note means the
 release that carried the change. Most notes are from before 0.1.0, when a new release needed a new
