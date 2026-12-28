@@ -1,5 +1,7 @@
 mod support;
 
+use support::instance::{enter_trigger, insert_area_portal as insert_portal, insert_ghost_spell};
+
 use lyracore_shared::condition::ConditionKind;
 use lyracore_shared::constants::player_flags;
 use lyracore_shared::faction::TEAM_HORDE;
@@ -63,40 +65,6 @@ fn create_character(shard: &Standalone, name: &str) -> u64 {
     ))[0]["guid"]
         .parse()
         .unwrap()
-}
-
-fn insert_ghost_spell(shard: &Standalone) {
-    shard.insert_row(
-        "game_spell",
-        &[
-            ("spell_id", &GHOST_SPELL),
-            ("name", &"Ghost"),
-            ("duration_ms", &4294967295u64),
-            ("school_mask", &1),
-        ],
-    );
-    for (index, (kind, amount, parameter, parameter_kind)) in [
-        (A_FLAG, -20, 0, P_FLAG),
-        (A_MOD_SPEED, 25, i32::from(SPEED_MOVE), P_SPEED_KIND),
-        (A_MOD_SPEED, 25, i32::from(SPEED_SWIM), P_SPEED_KIND),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        shard.insert_row(
-            "game_spell_effect",
-            &[
-                ("id", &(u64::from(GHOST_SPELL) * 4 + index as u64)),
-                ("spell_id", &GHOST_SPELL),
-                ("effect_index", &index),
-                ("kind", &kind),
-                ("base_points", &amount),
-                ("die_sides", &1),
-                ("p_0", &parameter),
-                ("p_0_kind", &parameter_kind),
-            ],
-        );
-    }
 }
 
 fn has_ghost_aura(shard: &Standalone, guid: u64) -> bool {
@@ -167,48 +135,13 @@ fn realm(name: &str) -> Standalone {
 }
 
 fn insert_map(shard: &Standalone, map: u32, map_type: u32, name: &str) {
-    shard.insert_row(
-        "game_map",
-        &[
-            ("id", &map),
-            ("internal_name", &"Fixture"),
-            ("name", &name),
-            ("player_limit", &if map_type == 2 { 40 } else { 10 }),
-            ("map_type", &map_type),
-        ],
-    );
-}
-
-fn insert_portal(shard: &Standalone, trigger: u32, from: u32, to: u32, [x, y, z]: [f32; 3]) {
-    shard.insert_row(
-        "game_area_trigger",
-        &[
-            ("id", &trigger),
-            ("map_id", &from),
-            ("x", &0.0f32),
-            ("y", &0.0f32),
-            ("z", &0.0f32),
-            ("radius", &5.0f32),
-        ],
-    );
-    shard.insert_row(
-        "game_areatrigger_teleport",
-        &[
-            ("trigger_id", &trigger),
-            ("target_map", &to),
-            ("x", &x),
-            ("y", &y),
-            ("z", &z),
-            ("o", &0.0f32),
-            ("name", &"Fixture entrance"),
-        ],
-    );
-}
-
-fn enter_trigger(shard: &Standalone, guid: u64, trigger: u32) {
-    shard.assert_call(
-        "debug_enter_areatrigger",
-        &[&guid.to_string(), &trigger.to_string()],
+    support::instance::insert_instance_map(
+        shard,
+        map,
+        name,
+        map_type,
+        if map_type == 2 { 40 } else { 10 },
+        None,
     );
 }
 
@@ -476,17 +409,11 @@ fn a_ghost_revives_at_the_entrance_of_the_map_holding_its_corpse() {
     }
 
     let max_health = release_with_corpse_on(&shard, DEADMINES_GHOST, DEADMINES);
-    shard.assert_call(
-        "debug_enter_areatrigger",
-        &[&DEADMINES_GHOST.to_string(), &TO_DEADMINES.to_string()],
-    );
+    enter_trigger(&shard, DEADMINES_GHOST, TO_DEADMINES);
     assert_revived_inside_deadmines(&shard, DEADMINES_GHOST, max_health);
 
     let max_health = release_with_corpse_on(&shard, raid_ghost, RAID_MAP);
-    shard.assert_call(
-        "debug_enter_areatrigger",
-        &[&raid_ghost.to_string(), &TO_RAID.to_string()],
-    );
+    enter_trigger(&shard, raid_ghost, TO_RAID);
     assert_revived_outside(&shard, raid_ghost, max_health);
 
     let max_health = release_with_corpse_on(&shard, teleported_ghost, DEADMINES);
@@ -530,10 +457,7 @@ fn a_ghost_whose_dungeon_run_was_reaped_keeps_its_corpse_and_revives_at_the_entr
         "the corpse outlives its Instance"
     );
 
-    shard.assert_call(
-        "debug_enter_areatrigger",
-        &[&DEADMINES_GHOST.to_string(), &TO_DEADMINES.to_string()],
-    );
+    enter_trigger(&shard, DEADMINES_GHOST, TO_DEADMINES);
     assert_revived_inside_deadmines(&shard, DEADMINES_GHOST, max_health);
     let runs = dungeon_runs(&shard);
     assert_eq!(runs.len(), 1, "{runs:?}");

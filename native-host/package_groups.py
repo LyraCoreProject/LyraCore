@@ -1,23 +1,13 @@
 import struct
 
-from headless import creates, packed_guid
+from check_setup import enter_east_character, register_worlds, set_sessionless_consent
+from headless import packed_guid
 
 
 def shards(host):
     east, west = [host.add_database(guid_base=base) for base in (1_000_000_000, 2_000_000_000)]
     worlds = (east, west)
-    for world in worlds:
-        host.call('debug_seed_scenario_fixtures', database=world)
-        host.sql('DELETE FROM game_character WHERE guid = 1', world)
-        host.call('operator_add_peer_shard', [host.identity(world), world])
-        host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=world)
-    host.sql('UPDATE game_start_position SET map_id = 1 WHERE race_class = 257', west)
-    host.call('operator_set_shard_role', [{'some': {'realm': host.identity(east)}}])
-    for world in worlds:
-        host.call('operator_set_shard_role', [{'some': {'world': host.identity()}}], database=world)
-        for peer in worlds:
-            if peer != world:
-                host.call('operator_add_peer_shard', [host.identity(peer), peer], database=world)
+    register_worlds(host, worlds, west_start_map=True)
     for map_id, world in enumerate(worlds):
         for owner in (None, *worlds):
             host.call('operator_set_map_owner', [map_id, host.identity(world)], database=owner)
@@ -94,30 +84,15 @@ def check(host):
     assert all(not host.rows('SELECT connection_id FROM game_native_player', world) for world in worlds)
     leave(west, beta)
 
-    host.call('debug_set_sessionless_action_consent', [beta, False], database=west)
-    host.wait_until(lambda: host.rows(f'SELECT active FROM game_package_party_authority WHERE guid = {beta}') == [[False]],
-                    'revoked consent did not reach Realm')
+    set_sessionless_consent(host, west, beta, False, 'revoked consent did not reach Realm')
     invite(east, alpha, beta)
     host.wait_until(lambda: not host.rows('SELECT id FROM game_peer_call WHERE kind = 7', east), 'refused invite did not settle')
     assert members([])
     assert not host.rows('SELECT id FROM game_group_invite')
-    host.call('debug_set_sessionless_action_consent', [beta, True], database=west)
-    host.wait_until(lambda: host.rows(f'SELECT active FROM game_package_party_authority WHERE guid = {beta}') == [[True]],
-                    'restored consent did not reach Realm')
+    set_sessionless_consent(host, west, beta, True, 'restored consent did not reach Realm')
 
     account = host.account('GROUPPLAYER')
-    client = host.connect(account.username)
-    assert client.read()[0] == 0x1ee
-    host.call('operator_set_character_start_map', [1, 1, 0])
-    client.send(0x36, b'Playername\0' + bytes([1, 1, 0, 0, 0, 0, 0, 0, 0]))
-    assert client.read() == (0x3a, b'\x2e')
-    player = host.rows("SELECT guid FROM game_character WHERE name = 'Playername'", east)[0][0]
-    host.sql(f'UPDATE game_character SET x = 0, y = 0, z = 0 WHERE guid = {player}', east)
-    client.send(0x3d, struct.pack('<Q', player))
-    packets = []
-    while player not in creates(packets):
-        packets.append(client.read())
-    client.collect()
+    client, player = enter_east_character(host, account, east, 'Playername')
     host.wait_until(lambda: host.rows(f'SELECT online FROM game_party_character WHERE guid = {player}') == [[True]],
                     'player presence did not reach Realm')
     client.send(0x6e, b'Beta\0')

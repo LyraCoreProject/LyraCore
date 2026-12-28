@@ -1223,3 +1223,9 @@ impl SplitRealm {
         self.shard.query_database_rows(database, query).len()
     }
 }
+
+pub fn named_test_account(shard: &Standalone, name: &str) -> String {
+    provision_test_account(shard, shard.shard_name(), &name.to_uppercase())
+}
+
+pub mod instance;
