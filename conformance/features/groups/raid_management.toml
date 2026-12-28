@@ -10,6 +10,12 @@ scenarios = ["raid_management"]
 deliberate_deviations = []
 prerequisites = []
 
+[[known_gaps]]
+description = "A Realm restart postpones the Raid Reset. The reset schedule stores the wait as an interval, and SpacetimeDB counts a stored interval from the start again after a restart. After the missed time, a boss kill saves nobody for the client: the raid information is empty, and the welcome in the raid says that it resets in 0 minutes. The reference schedules each reset for a fixed time and catches up when it starts."
+path = "module/src/raid_lockout.rs"
+symbol = "arm"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp#L448-L527"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/GroupHandler.cpp"

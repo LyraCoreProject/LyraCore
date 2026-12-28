@@ -59,10 +59,19 @@ tests = [
     { path = "module/src/mail.rs", function = "a_parcel_in_flight_at_deletion_returns_only_a_priced_item_with_the_account_delay", rung = "unit" },
 ]
 
+[[known_gaps]]
+description = "The letter that returns an item the Character can no longer wear has LyraCore's own English subject. The reference takes the subject from its text table, in the language of the client."
+path = "module/src/items/inventory.rs"
+symbol = "recovery_letter"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L19742-L19743"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/MailHandler.cpp"
 symbol = "WorldSession::HandleSendMail"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-28"
+checked_by = "reviewed script in the original client"
+evidence = "mail.py and letters.py on LyraCore b82d3b3657e1b7fba5cec614c39dc944f283fe31: conformance/reports/2026-12-28-original-client.md"
