@@ -99,6 +99,7 @@ def main():
         'stop': 'crates/standalone/src/native_stop.rs',
         'wire': 'crates/standalone/src/native_wire.rs',
         'update_object': 'crates/standalone/src/native_update_object.rs',
+        'limits': 'crates/standalone/src/native_limits.rs',
         'motion': 'crates/standalone/src/native_motion.rs',
         'motion_opcodes': 'crates/standalone/src/native_motion_opcodes.rs',
         'delivery_rows': 'crates/standalone/src/native_delivery_rows.rs',

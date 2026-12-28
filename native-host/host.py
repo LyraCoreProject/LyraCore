@@ -37,20 +37,30 @@ def free_port():
         return listener.getsockname()[1]
 
 
+def lan_address():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.connect(('10.255.255.255', 9))  # Selects the outgoing address and sends nothing.
+        address = probe.getsockname()[0]
+    assert not address.startswith('127.'), 'this machine has no address other than loopback'
+    return address
+
+
 class Host:
     """A Native Host on free local ports with its own data directory, the Module published and
     the Operator claimed. Use it as a context manager; it stops the process and deletes the data
     on exit. A Host that compiles the Module the same way shares the compiled code through `CACHE_ENV`.
     A development Host, or one with `own_cache`, keeps an empty cache of its own, for checks that depend
-    on compiling or on losing the compiled code."""
+    on compiling or on losing the compiled code. With `lan` the game ports are on this machine's own
+    address, because the Host does not limit the connections of loopback."""
 
-    def __init__(self, binary, module=MODULE, dev=False, seeded=False, config='', own_cache=False):
+    def __init__(self, binary, module=MODULE, dev=False, seeded=False, config='', own_cache=False, lan=False):
         self.binary = Path(binary)
         self.module = Path(module)
         self.dev = dev
         self.seeded = seeded
         self.config = config
         self.own_cache = own_cache
+        self.game_address = lan_address() if lan else '127.0.0.1'
         self.clients = []
         self.restorations = []
         self.identities = 0
@@ -146,8 +156,8 @@ class Host:
         self.directory.cleanup()
 
     def start(self):
-        env = dict(os.environ, LYRACORE_NATIVE_WORLD_ADDR=f'127.0.0.1:{self.world_port}',
-            LYRACORE_NATIVE_LOGON_ADDR=f'127.0.0.1:{self.logon_port}', LYRACORE_NATIVE_DATABASE=self.database,
+        env = dict(os.environ, LYRACORE_NATIVE_WORLD_ADDR=f'{self.game_address}:{self.world_port}',
+            LYRACORE_NATIVE_LOGON_ADDR=f'{self.game_address}:{self.logon_port}', LYRACORE_NATIVE_DATABASE=self.database,
             LYRACORE_NATIVE_OPERATOR_TOKEN=str(self.operator_token))
         if self.dev:
             env['LYRACORE_NATIVE_DEV'] = '1'

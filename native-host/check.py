@@ -13,6 +13,7 @@ import time
 import traceback
 
 import admission
+import client_limits
 import connections
 import crash
 from eventai_speech import check_eventai_speech
@@ -6456,6 +6457,8 @@ ALONE = {
     'recovery': (check_recovery, {'seeded': True}),
     'slow-readers': (check_slow_readers, {'seeded': True}),
     'accept-recovery': (check_accept_recovery, {}),
+    'client-limits': (client_limits.check, {'seeded': True}),
+    'address-limits': (client_limits.check_addresses, {'lan': True}),
     'handoff': (check_handoff, {}),
     'realm-shard': (check_realm_shard, {'seeded': True}),
     'continent-shards': (check_continent_shards, {'seeded': True}),

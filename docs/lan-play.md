@@ -189,8 +189,25 @@ These ports are for players.
   - eight open logon connections per address
 - **Session keys expire.** The Session key stored at logon expires after one hour and then refuses new
   world handshakes. World Sessions that are already open continue.
-- **Most requests are not limited.** Only logons and chat are. One player, or a device on the
-  network without an Account, can slow the Realm or keep others from connecting.
+- **Requests are limited.** The Realm slows down an Account that sends far more than the original
+  client does. It never disconnects an Account for this. Each Account has three limits:
+
+  | Limit | At once | Then |
+  | --- | --- | --- |
+  | Requests, such as a search or a cast | 3,000 | 200 a second |
+  | Movement messages | 400 | 200 a second |
+  | Time that the Realm works on its requests | 2 seconds | a quarter of each second |
+
+  Normal play, also with addons, stays far below them. An addon that looks up more than 3,000 Items at
+  once reaches the first one. The player then sees a delay in everything that they do, until the
+  Realm has caught up. The other players do not.
+- **Connections are limited.** One address can hold 100 connections to each port. It can open 100 at
+  once, and then five a second. Players behind one router or VPN address share these limits.
+  Connections from the Realm's own machine through `127.0.0.1` have no such limit.
+- **A log line names who reached a limit.** The Realm's log (`lyracore logs`) names the Account or the
+  address and the limit, at most once a minute for each.
+- **Several clients together can still slow the Realm.** So can several devices on the network
+  without an Account.
 - **Movement is trusted.** The Module does not refuse or correct movement that looks impossible. It
   notes such movement in a table for about a second and keeps no log. A modified client can cheat.
 
@@ -216,8 +233,7 @@ To remove a player,
 A public Realm needs work that LyraCore has not done:
 
 - checks on movement
-- limits on what each player can send
-- protection against denial of service
+- protection against many clients that flood it together
 - a build without debug commands
 
 For the deployment steps for a private Realm, see [Operate a native Realm](./native-operations.md). To
