@@ -276,7 +276,7 @@ impl AoiViewer {
             && subject.open(ctx)
             && self.looks_from_body(ctx)
             // A leg can carry the viewer farther before its next stored position.
-            && crate::pass::leg(ctx, self.guid).is_none()
+            && crate::creatures::tick::CreatureSpline::find(ctx, self.guid).is_none()
     }
 
     /// Whether the stored cell follows the viewer's own body, and no other eye.

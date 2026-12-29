@@ -1365,7 +1365,7 @@ impl Scenario {
 
     // As production `eventai_on_evade`: select the reset point at the start of the return.
     fn begin_return(&mut self, guid: u64) {
-        let reset = self.formation(guid).and_then(|slot| {
+        let reset = self.formation(&guid).and_then(|slot| {
             let leader = self.formations[&guid].0;
             let unit = self.creatures.borrow().get(&leader).copied()?;
             let member = self.at(guid);
@@ -3507,7 +3507,11 @@ impl EventAiWorld for Scenario {
 }
 
 impl IdleSink for Scenario {
-    fn formation(&self, guid: u64) -> Option<Formation> {
+    type Spawn = u64;
+    fn idle_spawn(&self, guid: u64) -> u64 {
+        guid
+    }
+    fn formation(&self, &guid: &u64) -> Option<Formation> {
         let &(leader, distance, angle) = self.formations.get(&guid)?;
         if self
             .movement_intent(guid)
@@ -3543,7 +3547,7 @@ impl IdleSink for Scenario {
             })
             .collect()
     }
-    fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
+    fn idle_creatures(&self, active: &HashSet<u64>, pass: IdlePass) -> Vec<IdleCreature> {
         let creatures = self.creatures.borrow();
         let routes = self.routes.borrow();
         active
@@ -3564,6 +3568,7 @@ impl IdleSink for Scenario {
                     None => routes.contains_key(guid),
                 },
             })
+            .filter(|c| c.patrols || pass == IdlePass::Movement)
             .collect()
     }
     fn route_of(&self, guid: u64) -> Vec<Waypoint> {
@@ -5390,6 +5395,17 @@ fn a_late_follower_caps_its_speed_and_ignores_a_combat_leg() {
 }
 
 #[test]
+fn the_patrol_pass_skips_a_wanderer_until_it_gets_a_route() {
+    let at = p(0.0, 0.0, 10.0);
+    let w = idle_wolf(at, true);
+    let active = HashSet::from([WOLF]);
+    assert!(idle_order(&w, &active, None).is_empty());
+    assert_eq!(idle_order(&w, &active, Some(&catch_all())).len(), 1);
+    let w = w.route(WOLF, &[(1, at), (2, p(10.0, 0.0, 10.0))]);
+    assert_eq!(idle_order(&w, &active, None).len(), 1);
+}
+
+#[test]
 fn a_patrolling_creature_walks_the_next_segment_of_its_route() {
     let route = [(1, p(0.0, 0.0, 10.0)), (2, p(10.0, 0.0, 10.0))];
     let mut w = Scenario::new(HALF_WAY)
@@ -6569,7 +6585,10 @@ fn kernobee_runs_to_the_follow_offset_and_walks_short_adjustments() {
         let mut w = wolf_and_player(at);
         let mut tick = w.tick(false, catch_all());
         tick.tick_secs = 1.;
-        let escort = w.idle_creatures(&HashSet::from([WOLF])).pop().unwrap();
+        let escort = w
+            .idle_creatures(&HashSet::from([WOLF]), IdlePass::Movement)
+            .pop()
+            .unwrap();
         follow_authored(&mut w, &tick, &escort, FollowTarget::Escort(escort.at));
         assert!(w.effects().is_empty());
         follow_authored(&mut w, &tick, &escort, FollowTarget::Escort(at));
@@ -6609,7 +6628,7 @@ fn ouro_mound_queues_only_visible_players_in_its_run_and_follows_to_zero_gap() {
 
     let mut tick = w.tick(false, catch_all());
     tick.tick_secs = 1.0;
-    let mound = w.idle_creatures(&active).pop().unwrap();
+    let mound = w.idle_creatures(&active, IdlePass::Movement).pop().unwrap();
     follow_authored(&mut w, &tick, &mound, FollowTarget::MoundPlayer(at));
     let legs = w.effects();
     assert_eq!(legs.len(), 1);

@@ -15,6 +15,7 @@ use crate::world::game_creature_tick_cell;
 pub(crate) mod cadence;
 pub(crate) mod critter;
 mod lifecycle;
+pub(super) mod splines;
 
 pub(crate) use lifecycle::{
     cancel_corpse, game_creature_corpse_timer, load_creature, pass_decay, pass_respawn,
@@ -127,6 +128,7 @@ impl CreatureSpline {
         self.stamp_cell();
         // Repairing an index must not restart the client's current spline.
         let leg = ctx.db.game_creature_spline().guid().update(self);
+        leg.remember();
         crate::aoi::held::touched(ctx, leg.guid, None);
     }
 
@@ -151,6 +153,7 @@ impl CreatureSpline {
             crate::pass::leg_started(row.guid);
             row
         };
+        row.remember();
         crate::aoi::held::touched(ctx, row.guid, None);
         // The server retains the destination, inform and clock of the whole route.
         // Only the live movement packet stops at the wire boundary.

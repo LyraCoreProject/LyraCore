@@ -22,7 +22,7 @@ thread_local! {
 
 impl Position {
     pub(crate) fn for_cast(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
-        let leg = crate::pass::leg(ctx, unit.guid);
+        let leg = CreatureSpline::find(ctx, unit.guid);
         let mut at = position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx));
         if let Some(row) = moving_leg(unit, leg.as_ref()) {
             if CAST_TURN.get() == Some((unit.guid, row.spline_id)) {
@@ -46,7 +46,7 @@ impl Position {
                 CAST_TURN.set(self.0);
             }
         }
-        let leg = crate::pass::leg(ctx, unit.guid);
+        let leg = CreatureSpline::find(ctx, unit.guid);
         let _restore = moving_leg(&unit, leg.as_ref())
             .map(|row| Restore(CAST_TURN.replace(Some((unit.guid, row.spline_id)))));
         if unit.orientation != angle {
@@ -94,17 +94,17 @@ impl Position {
     }
 }
 
-/// Where `unit` is at the transaction's time: its Leg Position on a leg, its timetable's place as a
-/// sleeping patrol, else its stored position.
+/// At the transaction's time, use the sleeping patrol's timetable, the current leg or the
+/// stored position. The advance pass supplies the live spline during a creature round.
 pub(crate) fn position(ctx: &ReducerContext, unit: &WorldEntity) -> Position {
     if unit.sleeps() {
         return crate::creatures::patrol_sleep::sleeping_position(ctx, unit);
     }
-    let leg = crate::pass::leg(ctx, unit.guid);
+    let leg = CreatureSpline::find(ctx, unit.guid);
     position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx))
 }
 
-/// Uses the live positions in three dimensions.
+/// The squared 3D distance between where `a` and `b` are.
 pub(crate) fn distance_sq(ctx: &ReducerContext, a: &WorldEntity, b: &WorldEntity) -> f32 {
     position(ctx, a).dist_sq(&position(ctx, b))
 }

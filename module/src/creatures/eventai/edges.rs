@@ -1,3 +1,4 @@
+use crate::creatures::cycle::sparse;
 use std::collections::HashSet;
 
 use spacetimedb::ReducerContext;
@@ -296,8 +297,7 @@ crate::game_hook!(on_aggro, fn creature_ai_on_aggro(ctx, payload) {
 
 /// Whether a script or the way home still moves the creature.
 pub(in crate::creatures) fn acts(ctx: &ReducerContext, guid: u64) -> bool {
-    let returning = ctx.db.game_creature_ai_returning_home();
-    returning.creature_guid().find(guid).is_some() || super::relay::runs_script(ctx, guid)
+    super::movement::returning_home(ctx, guid) || super::relay::runs_script(ctx, guid)
 }
 
 /// vmangos wakes the cells around every active object. In the open world that kept about 5,300
@@ -1420,15 +1420,18 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
 pub(crate) fn await_arrival(ctx: &ReducerContext, creature_guid: u64, formation: Option<Point>) {
     let returning = ctx.db.game_creature_ai_returning_home();
     if returning.creature_guid().find(creature_guid).is_none() {
-        returning.insert(CreatureAiReturningHome {
-            creature_guid,
-            rests: false,
-            formation_reset: formation.map(|at| CreaturePathPoint {
-                x: at.x,
-                y: at.y,
-                z: at.z,
-            }),
-        });
+        sparse::insert!(
+            returning,
+            CreatureAiReturningHome {
+                creature_guid,
+                rests: false,
+                formation_reset: formation.map(|at| CreaturePathPoint {
+                    x: at.x,
+                    y: at.y,
+                    z: at.z,
+                }),
+            }
+        );
     }
 }
 
@@ -1752,11 +1755,7 @@ fn edge_context(
                 .map(|invoker| invoker.is_player())
         }),
         beneficiary_guid: invoker_guid.and_then(|guid| beneficiary_guid(ctx, guid)),
-        spawner_guid: ctx
-            .db
-            .game_creature_ai_summon_origin()
-            .creature_guid()
-            .find(creature_guid)
+        spawner_guid: sparse::find!(ctx.db.game_creature_ai_summon_origin(), creature_guid)
             .map(|origin| origin.summoner_guid),
         event_target_guid,
         current_target_guid,
