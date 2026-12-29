@@ -69,6 +69,7 @@ impl Actor {
             fenced: image.is_none(),
             image,
             world: None,
+            last_writer: Default::default(),
         };
         let writer = Writer::new_native(instance, &module);
         let executor = core.spawn_executor(writer, format!("rules-{}", info.database_identity));
@@ -150,6 +151,7 @@ impl Actor {
 }
 
 pub struct Instance {
+    pub(super) last_writer: spacetimedb_engine::writers::LastWriter,
     pub(super) current: Arc<AtomicU32>,
     pub(super) env: InstanceEnv,
     pub(super) def: Arc<ModuleDef>,
@@ -171,6 +173,12 @@ impl Instance {
                 &self.def,
             )?);
             self.fenced = false;
+        }
+        let writer = self.env.replica_ctx.relational_db().writers.count();
+        if self.last_writer.missed_one_before(writer)
+            && let Some(forget) = self.image.as_ref().and_then(|image| image.forget)
+        {
+            forget();
         }
         let world = self.world.as_mut().unwrap();
         let claims = if *op.caller_connection_id == spacetimedb_lib::ConnectionId::ZERO {

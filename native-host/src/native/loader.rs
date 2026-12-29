@@ -5,7 +5,9 @@ use lyracore_rules_abi as abi;
 use spacetimedb_lib::{RawModuleDef, bsatn};
 use std::path::Path;
 
+#[cfg_attr(test, derive(Clone))]
 pub struct Image {
+    pub(super) forget: Option<extern "C" fn()>,
     pub(super) rules: &'static abi::Rules,
 }
 
@@ -26,8 +28,15 @@ impl Image {
             header.version
         );
         // TLS destructors can outlive the last actor. Keep accepted images mapped.
+        let forget = unsafe {
+            library
+                .get::<extern "C" fn()>(b"lyracore_forget")
+                .ok()
+                .map(|f| *f)
+        };
         std::mem::forget(library);
         Ok(Self {
+            forget,
             rules: unsafe { &*ptr.cast() },
         })
     }

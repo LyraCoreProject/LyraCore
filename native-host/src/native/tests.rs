@@ -31,7 +31,7 @@ fn image(name: &str) -> Result<Image> {
     let name = std::path::Path::new(name);
     let path =
         root.join(name.with_file_name(libloading::library_filename(name.file_name().unwrap())));
-    // The test runner supplies only the two libraries built from the fixture.
+    // The test runner supplies only the libraries built from the fixture.
     unsafe { Image::load(&path) }
 }
 
@@ -44,6 +44,12 @@ struct Shard {
 
 impl Shard {
     fn open(db: Arc<RelationalDB>, fresh: bool) -> Result<Self> {
+        let shard = Self::with_image(db, fresh, "native_module")?;
+        assert_eq!(shard.host.info().module_def.tables().count(), 4);
+        Ok(shard)
+    }
+
+    fn with_image(db: Arc<RelationalDB>, fresh: bool, name: &str) -> Result<Self> {
         let (env, runtime) = instance_env(db.clone())?;
         let _entered = runtime.enter();
         let (scheduler, starter) = Scheduler::open(db.clone());
@@ -54,7 +60,7 @@ impl Shard {
             program_hash: Hash::ZERO,
             energy_monitor: Arc::new(NullEnergyMonitor),
         };
-        let module = image("native_module")?.make_actor(context, Default::default())?;
+        let module = image(name)?.make_actor(context, Default::default())?;
         let ModuleWithInstance::Native(actor) = &module else {
             unreachable!()
         };
@@ -62,7 +68,6 @@ impl Shard {
         let host = ModuleHost::new(module, || panic!("writer failed"), Identity::ZERO);
         if fresh {
             let def = &host.info().module_def;
-            assert_eq!(def.tables().count(), 4);
             with_auto_commit(&db, |tx| -> Result<()> {
                 for table in def.tables() {
                     crate::db::update::create_table_from_def(&db, tx, def, table)?;
@@ -324,4 +329,28 @@ fn rejects_wrong_version_before_reading_the_table() {
         err.to_string().contains("incompatible native rules ABI"),
         "{err}"
     );
+}
+
+#[test]
+#[ignore = "requires handles cdylib"]
+fn generated_table_handles_use_both_stores() -> Result<()> {
+    let shard = Shard::with_image(TestDB::in_memory()?.db, true, "examples/handles")?;
+    shard.call("exercise", None)?;
+    let err = shard.call("refuse", None).unwrap_err();
+    assert!(err.to_string().contains("both go back"), "{err:#}");
+    shard.call("verify", None)?;
+    let row = bsatn::to_vec(&(1u64, 11u32, -2i16, true))?;
+    assert_eq!(shard.engine_rows("saved"), [row.clone()]);
+    assert!(shard.engine_rows("volatile_live").is_empty());
+    assert_eq!(shard.live_row("volatile_live"), Some(row));
+    with_auto_commit(&shard.db, |tx| -> Result<()> {
+        shard.db.writers.count();
+        let id = shard.db.table_id_from_name_mut(tx, "saved")?.unwrap();
+        shard
+            .db
+            .insert(tx, id, &bsatn::to_vec(&(8u64, 23u32, 1i16, false))?)?;
+        Ok(())
+    })?;
+    shard.call("verify", None)?;
+    Ok(())
 }

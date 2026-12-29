@@ -12,6 +12,6 @@ export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' "$here/rust-toolch
 
 python3 "$here/prepare-host.py" --checkout "$checkout"
 cd "$bindings"
-cargo build -j "$jobs" --manifest-path tests/native-module/Cargo.toml --lib --example wrong_version
+cargo build -j "$jobs" --manifest-path tests/native-module/Cargo.toml --lib --example wrong_version --example handles
 cd "$checkout"
 cargo test --locked -j "$jobs" -p spacetimedb-core --lib host::native::tests:: -- --ignored --test-threads=1
