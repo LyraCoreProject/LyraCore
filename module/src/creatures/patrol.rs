@@ -379,30 +379,36 @@ pub(super) fn formation_at(
         let leader = living_peer(ctx, member, slot.leader_guid);
         return Some((slot, leader));
     }
-    if member.entry == 16383 {
-        if let Some(slot) = crate::game_events::scourge::cities::formation(ctx, member.guid) {
-            let leader = slot.leader_guid;
-            return Some((slot, Some(leader)));
-        }
+    if !has_scripted_formation(member.entry) {
+        return None;
     }
-    if matches!(
-        member.entry,
+    if member.entry == SCOURGE_CITY_GUARD {
+        let slot = crate::game_events::scourge::cities::formation(ctx, member.guid)?;
+        let leader = slot.leader_guid;
+        return Some((slot, Some(leader)));
+    }
+    let (slot, _) = summoned_squad(ctx, member.guid)?;
+    let leader = living_peer(ctx, member, slot.leader_guid);
+    Some((slot, leader))
+}
+
+const SCOURGE_CITY_GUARD: u32 = 16383;
+
+/// Entries that a script can put in a formation. Any other member has a row or an import for it.
+pub(super) fn has_scripted_formation(entry: u32) -> bool {
+    matches!(
+        entry,
         1098 | 1099
             | 1101
             | 6215
             | thunderbrew::CRONY
             | 11564
             | 11626
+            | SCOURGE_CITY_GUARD
             | 17647
             | 17996
             | super::demetria::TROOPER
-    ) {
-        if let Some((slot, _)) = summoned_squad(ctx, member.guid) {
-            let leader = living_peer(ctx, member, slot.leader_guid);
-            return Some((slot, leader));
-        }
-    }
-    None
+    )
 }
 
 /// A living copy of this authored spawn in the member's world, excluding the member itself.

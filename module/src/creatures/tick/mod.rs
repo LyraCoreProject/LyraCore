@@ -788,9 +788,9 @@ pub(crate) fn active_cell_creatures(
                 .filter((map, slice.index, first..=last))
                 .shared()
             {
-                if crate::pass::unit(ctx, row.creature_guid).is_some() {
-                    awake.insert(row.creature_guid);
-                }
+                let unit = || crate::pass::unit(ctx, row.creature_guid).is_some();
+                crate::pass::audit("the unit of a tick cell", || true, unit);
+                awake.insert(row.creature_guid);
             }
             continue;
         }

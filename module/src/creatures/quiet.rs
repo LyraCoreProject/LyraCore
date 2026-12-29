@@ -2,7 +2,7 @@
 //!
 //! A pass that finds nothing to do for a creature may note it, with the time when that ends. The note
 //! must follow from that time and the rows that [`watch`] lists. A note never waits for anything
-//! else: a creature that looks for units near it, follows a unit or belongs to a formation gets none.
+//! else: a creature that looks for units near it, or that a script can make follow one, gets none.
 //!
 //! What wakes a creature early is always a write to one of those rows, also by a script, an operator
 //! or a rollback, and [`watch`] is the one place that ends its notes. Writes from outside the Module
@@ -14,6 +14,8 @@ use std::ops::Range;
 
 use rustc_hash::FxHashMap;
 use spacetimedb::{ReducerContext, Table};
+
+use super::cycle::IdleCreature;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Pass {
@@ -28,8 +30,14 @@ pub(crate) const UNTIL_CHANGED: u64 = u64::MAX;
 #[derive(Default)]
 struct Notes {
     watched: bool,
-    /// By creature, for each [`Pass`]. The clock can step back, and a note says nothing about then.
-    quiet_ms: FxHashMap<u64, [Range<u64>; 3]>,
+    of: FxHashMap<u64, Note>,
+}
+
+#[derive(Default)]
+struct Note {
+    /// For each [`Pass`]. The clock can step back, and a note says nothing about then.
+    quiet_ms: [Range<u64>; 3],
+    standing: Option<IdleCreature>,
 }
 
 thread_local! {
@@ -39,15 +47,40 @@ thread_local! {
 pub(crate) fn note(guid: u64, pass: Pass, quiet_ms: Range<u64>) {
     NOTES.with_borrow_mut(|notes| {
         if notes.watched {
-            notes.quiet_ms.entry(guid).or_default()[pass as usize] = quiet_ms;
+            notes.of.entry(guid).or_default().quiet_ms[pass as usize] = quiet_ms;
         }
     });
 }
 
+/// Whether a standing creature can have [`note_standing`]. A script can break up a group without a
+/// write to a row. It cannot put a creature into one.
+pub(crate) fn can_stand<Group>(group: Option<Group>) -> bool {
+    group.is_none()
+}
+
+/// The idle pass leaves this creature alone until one of its rows changes.
+pub(crate) fn note_standing(creature: IdleCreature, now_ms: u64) {
+    note(creature.guid, Pass::Idle, now_ms..UNTIL_CHANGED);
+    NOTES.with_borrow_mut(|notes| {
+        if let Some(note) = notes.of.get_mut(&creature.guid) {
+            note.standing = Some(creature);
+        }
+    });
+}
+
+/// What [`note_standing`] got, which its rows still say.
+pub(crate) fn standing(guid: u64, now_ms: u64) -> Option<IdleCreature> {
+    NOTES.with_borrow(|notes| {
+        let note = notes.of.get(&guid)?;
+        let holds = note.quiet_ms[Pass::Idle as usize].contains(&now_ms);
+        note.standing.filter(|_| holds)
+    })
+}
+
 pub(crate) fn has_nothing_to_do(guid: u64, pass: Pass, now_ms: u64) -> bool {
     NOTES.with_borrow(|notes| {
-        let quiet_ms = notes.quiet_ms.get(&guid);
-        quiet_ms.is_some_and(|quiet_ms| quiet_ms[pass as usize].contains(&now_ms))
+        let note = notes.of.get(&guid);
+        note.is_some_and(|note| note.quiet_ms[pass as usize].contains(&now_ms))
     })
 }
 
@@ -87,7 +120,9 @@ pub(crate) fn watch(ctx: &ReducerContext) {
     use super::eventai::movement::{game_creature_ai_movement_intent, game_creature_script_follow};
     use super::eventai::stored::game_creature_ai_script_policy;
     use super::eventai::tables::*;
+    use super::patrol::game_creature_formation;
     use super::tick::game_creature_spline;
+    use super::u2_b::game_patrol_member;
     use crate::*;
 
     if NOTES.with_borrow(|notes| notes.watched) {
@@ -95,8 +130,8 @@ pub(crate) fn watch(ctx: &ReducerContext) {
     }
     fn changed(guid: Option<u64>) {
         NOTES.with_borrow_mut(|notes| match guid {
-            Some(guid) => drop(notes.quiet_ms.remove(&guid)),
-            None => notes.quiet_ms.clear(),
+            Some(guid) => drop(notes.of.remove(&guid)),
+            None => notes.of.clear(),
         });
     }
     let db = &ctx.db;
@@ -117,11 +152,14 @@ pub(crate) fn watch(ctx: &ReducerContext) {
             .on_change(|row| changed(row.map(|row| row.creature_guid))),
         db.game_creature_distraction()
             .on_change(|row| changed(row.map(|row| row.creature_guid))),
-        // Content. A write names no row and ends all notes.
+        db.game_patrol_member()
+            .on_change(|row| changed(row.map(|row| row.creature_guid))),
         db.game_creature_spawn()
             .on_change(|row| changed(row.map(|row| row.guid))),
         db.game_creature_waypoint()
             .on_change(|row| changed(row.map(|row| row.creature_guid))),
+        // Many creatures share a row of these.
+        db.game_creature_formation().on_change(|_| changed(None)),
         db.game_creature_ai_definition()
             .on_change(|_| changed(None)),
         db.game_creature_ai_script_policy()
