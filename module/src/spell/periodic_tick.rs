@@ -83,9 +83,10 @@ pub(super) fn arm_next_expiry(ctx: &ReducerContext, now: Timestamp) {
         .game_aura()
         .by_expiry()
         .filter(now..=limit)
-        .find_map(|aura| {
+        .filter_map(|aura| {
             expiry_deadline(aura.eff_kind, aura.expires_at, now).filter(|_| !gave(ctx, aura.id))
-        });
+        })
+        .min();
     if let Some(end) = next {
         arm(ctx, end);
     }
@@ -201,7 +202,8 @@ fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
     let next = auras
         .by_next_tick()
         .filter((now_micros + 1)..)
-        .find(|aura| wakes_for(ctx, aura));
+        .filter(|aura| wakes_for(ctx, aura))
+        .min_by_key(|aura| aura.next_tick_micros);
     if let Some(next) = next {
         arm(ctx, next.next_tick_micros);
     }

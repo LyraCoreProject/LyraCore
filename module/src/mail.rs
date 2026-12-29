@@ -604,9 +604,9 @@ pub fn debug_seed_mail(
             ItemSnapshot::default(),
         ),
     );
+    let unread = has_unread(ctx, recipient_guid);
     spacetimedb::log::info!(
-        "debug_seed_mail: mail {id} to {recipient_guid} from {sender_guid} (unread now: {})",
-        has_unread(ctx, recipient_guid)
+        "debug_seed_mail: mail {id} to {recipient_guid} from {sender_guid} (unread now: {unread})"
     );
     Ok(())
 }

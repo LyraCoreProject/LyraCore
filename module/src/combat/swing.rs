@@ -521,7 +521,8 @@ fn resolve_swing(ctx: &ReducerContext) {
         return;
     }
     // An earlier swing in this pass can hasten its defender and wake its check.
-    let attackers: Vec<_> = melee.iter().map(|attack| attack.attacker_guid).collect();
+    let mut attackers: Vec<_> = melee.iter().map(|attack| attack.attacker_guid).collect();
+    attackers.sort_unstable();
     for guid in attackers {
         let Some(atk) = melee.attacker_guid().find(guid) else {
             continue;

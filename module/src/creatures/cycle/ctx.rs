@@ -1237,7 +1237,7 @@ impl MotionSink for CtxWorld<'_> {
         };
         let mut on_leg = HashSet::new();
         let mut movers = HashMap::new();
-        let legs = rows
+        let mut legs: Vec<_> = rows
             .inspect(|s| {
                 on_leg.insert(s.guid);
             })
@@ -1249,6 +1249,7 @@ impl MotionSink for CtxWorld<'_> {
                 as_leg(&s, gone)
             })
             .collect();
+        legs.sort_unstable_by_key(|leg| leg.guid);
         *self.legs.borrow_mut() = Some(LegsInScope {
             scope: scope.clone(),
             on_leg,

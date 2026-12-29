@@ -1034,11 +1034,14 @@ fn creature_loot_rows(
     ctx: &ReducerContext,
     creature_entry: u32,
 ) -> impl Iterator<Item = LootRow> + '_ {
-    ctx.db
+    let mut rows: Vec<_> = ctx
+        .db
         .game_creature_loot()
         .by_creature()
         .filter(creature_entry)
-        .map(LootRow::from)
+        .collect();
+    rows.sort_unstable_by_key(|row| row.id);
+    rows.into_iter().map(LootRow::from)
 }
 
 /// Fills `creature`'s corpse with its body loot: what it rolled as it took its equipment, if it
