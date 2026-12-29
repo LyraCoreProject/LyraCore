@@ -581,12 +581,15 @@ impl Drop for FeedLifetime {
 async fn send_relays(feed: Arc<Feed>) {
     while !feed.closed() {
         feed.2.notified().await;
-        let connections = feed.flush_relays();
-        tokio::time::sleep(match connections {
-            ..CROWD => RELAY_FLUSH,
-            CROWD.. => CROWD_FLUSH,
-        })
-        .await;
+        tokio::time::sleep(relay_pause(feed.flush_relays())).await;
+    }
+}
+
+fn relay_pause(connections: usize) -> Duration {
+    if connections < CROWD {
+        RELAY_FLUSH
+    } else {
+        CROWD_FLUSH
     }
 }
 
@@ -1114,6 +1117,37 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn in_a_crowd_relays_wait_longer_and_an_answer_does_not_wait() {
+        assert_eq!(relay_pause(CROWD - 1), RELAY_FLUSH);
+        assert_eq!(relay_pause(CROWD), CROWD_FLUSH);
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let mut crowd = Vec::new();
+        for viewer in 0..CROWD as u128 {
+            let recipient = Recipient {
+                connection_id: ConnectionId::from_u128(100 + viewer),
+                layer: WORLD_ENTITY,
+                entity_guid: SUBJECT,
+            };
+            crowd.push(feed.register(recipient.connection_id).unwrap());
+            let grant = row(1, Audience::Grant(recipient), None, Vec::new());
+            feed.apply(transaction(grant)).unwrap();
+        }
+        let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        let sending = tokio::spawn(send_relays(feed.clone()));
+        assert!(mover.relay(0x0ee, &[1]));
+        tokio::task::yield_now().await;
+        assert_eq!(ids(take(&deliveries).unwrap()), [0]);
+        assert!(mover.relay(0x0ee, &[2]));
+        let answer = row(7, Audience::Connection(VIEWER), Some(0x1dd), Vec::new());
+        feed.apply(transaction(answer)).unwrap();
+        assert_eq!(ids(take(&deliveries).unwrap()), [7]);
+        tokio::time::sleep(CROWD_FLUSH * 4).await;
+        assert_eq!(ids(take(&deliveries).unwrap()), [0]);
+        sending.abort();
     }
 
     #[tokio::test]
