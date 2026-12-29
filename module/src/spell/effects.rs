@@ -16,10 +16,9 @@ use lyracore_shared::spell::taxonomy::{
 };
 
 pub(crate) fn arm_spell_retaliation(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
-    let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(target)) = (
-        entities.guid().find(caster_guid),
-        entities.guid().find(target_guid),
+        crate::pass::unit(ctx, caster_guid),
+        crate::pass::unit(ctx, target_guid),
     ) else {
         return;
     };

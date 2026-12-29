@@ -251,6 +251,7 @@ fn seed_demo_content(ctx: &ReducerContext) {
         ..crate::world_rows::defaulted(chicken_guid)
     });
 
+    crate::creatures::patrol::forget_imported(ctx.timestamp);
     for (wx, wy) in [(hw::X + 15.0, hw::Y), (hw::X + 15.0, hw::Y + 8.0)] {
         ctx.db.game_creature_waypoint().insert(CreatureWaypoint {
             id: 0,

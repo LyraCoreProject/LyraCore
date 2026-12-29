@@ -60,13 +60,13 @@ fn send_list(
     trainer: &crate::WorldEntity,
 ) -> Result<(), Refusal> {
     let guid = character.guid;
-    let trainee = crate::trainer::Trainee::load(ctx, guid);
+    let mut trainee = crate::trainer::Trainee::load(ctx, character);
     let price_modifier = crate::trainer::trainer_price_modifier(ctx, guid, trainer);
     let spells: Vec<_> = crate::trainer::offers(ctx, trainer.entry)
         .into_iter()
         .filter(|offer| !offer.teaches_pet())
         .filter_map(|offer| {
-            let assessment = trainee.assess(ctx, character, &offer).ok()?;
+            let assessment = trainee.assess(ctx, &offer).ok()?;
             let row = offer.row;
             Some(codec::TrainerSpellView {
                 spell_id: row.spell_id,

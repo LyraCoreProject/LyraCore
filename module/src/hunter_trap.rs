@@ -1,6 +1,9 @@
 //! vmangos `Spell::EffectSummonObject` and `GameObject::Update` for a Hunter Trap: see
 //! docs/schema.md#hunter-traps.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use lyracore_shared::constants::go_type;
 use lyracore_shared::constants::player_flags::FFA_PVP;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
@@ -11,8 +14,9 @@ use spacetimedb::{
 
 use crate::gameobject::{
     game_gameobject, game_gameobject_query, game_gameobject_template, game_gameobject_trap,
-    GameObject, HUNTER_TRAP_BAND,
+    game_gameobject_visibility, GameObject, GameObjectVisibility, HUNTER_TRAP_BAND,
 };
+use crate::outside_writes::Remembered;
 use crate::spell::CastRequest;
 use crate::{game_spell, game_spell_effect, game_world_entity, Aura, WorldEntity};
 
@@ -536,16 +540,44 @@ fn remove(ctx: &ReducerContext, trap: &HunterTrap) {
     }
 }
 
+thread_local! {
+    static VISIBILITY: RefCell<Remembered<HashMap<u32, GameObjectVisibility>>> = RefCell::default();
+}
+
+pub(crate) fn forget_visibility(now: Timestamp) {
+    VISIBILITY.with_borrow_mut(|rows| rows.forget(now));
+}
+
+pub(crate) fn start_over() {
+    VISIBILITY.take();
+}
+
+fn rule(
+    now: Timestamp,
+    entry: u32,
+    all: impl FnOnce() -> HashMap<u32, GameObjectVisibility>,
+) -> Option<GameObjectVisibility> {
+    VISIBILITY.with_borrow_mut(|rows| rows.read(now, all).get(&entry).copied())
+}
+
+fn visibility(ctx: &ReducerContext, entry: u32) -> Option<GameObjectVisibility> {
+    let rules = ctx.db.game_gameobject_visibility();
+    let find = || rules.entry().find(entry);
+    if !VISIBILITY.with_borrow(|rows| rows.can_hold(ctx.timestamp)) {
+        return find();
+    }
+    let row = rule(ctx.timestamp, entry, || {
+        rules.iter().map(|row| (row.entry, row)).collect()
+    });
+    crate::pass::audit("GameObject visibility", || row, find);
+    row
+}
+
 /// Imported stealthed traps use the same detection aura as placed Hunter Traps.
 /// The latter also exist in fixtures without imported template restrictions.
 pub(crate) fn shows_to(ctx: &ReducerContext, object: &GameObject, viewer_guid: u64) -> bool {
-    use crate::gameobject::game_gameobject_visibility;
     let trap_id = crate::gameobject::banded_local_id(HUNTER_TRAP_BAND, object.guid);
-    let rule = ctx
-        .db
-        .game_gameobject_visibility()
-        .entry()
-        .find(object.template_entry);
+    let rule = visibility(ctx, object.template_entry);
     if trap_id.is_none() && rule.is_none() {
         return true;
     }
@@ -611,7 +643,7 @@ pub(crate) fn character_changed(ctx: &ReducerContext, old: &WorldEntity, new: &W
 
 /// Recheck nearby traps for this viewer and the audience of its own trap.
 pub(crate) fn reaction_changed(ctx: &ReducerContext, character_guid: u64) {
-    use crate::gameobject::{game_gameobject_visibility, script::game_script_object};
+    use crate::gameobject::script::game_script_object;
 
     crate::aoi::object_reaction_changed(ctx, character_guid);
     for summon in ctx
@@ -621,13 +653,7 @@ pub(crate) fn reaction_changed(ctx: &ReducerContext, character_guid: u64) {
         .filter(character_guid)
     {
         if let Some(object) = ctx.db.game_gameobject().guid().find(summon.guid) {
-            if ctx
-                .db
-                .game_gameobject_visibility()
-                .entry()
-                .find(object.template_entry)
-                .is_some_and(|r| !r.server_only)
-            {
+            if visibility(ctx, object.template_entry).is_some_and(|r| !r.server_only) {
                 crate::aoi::gameobject_changed(ctx, &object, false);
             }
         }
@@ -646,6 +672,43 @@ pub(crate) fn reaction_changed(ctx: &ReducerContext, character_guid: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_import_can_hide_an_existing_template_and_its_rollback_restores_it() {
+        let ctx = ReducerContext::__dummy();
+        crate::outside_writes::lyracore_forget();
+        let server_only = GameObjectVisibility {
+            entry: 4,
+            server_only: true,
+            faction: 0,
+        };
+        assert_eq!(rule(ctx.timestamp, 4, HashMap::new), None);
+        crate::aoi::held::forget(&ctx);
+        assert_eq!(
+            rule(ctx.timestamp, 4, || [(4, server_only)].into()),
+            Some(server_only)
+        );
+        assert_eq!(rule(ctx.timestamp, 4, HashMap::new), None);
+    }
+
+    #[test]
+    fn an_sql_edit_can_change_a_stealthed_trap_to_server_only() {
+        let now = Timestamp::UNIX_EPOCH;
+        let trap = GameObjectVisibility {
+            entry: 4,
+            server_only: false,
+            faction: 7,
+        };
+        let hidden = GameObjectVisibility {
+            server_only: true,
+            ..trap
+        };
+        crate::outside_writes::lyracore_forget();
+        assert_eq!(rule(now, 4, || [(4, trap)].into()), Some(trap));
+        assert_eq!(rule(now, 5, || unreachable!()), None);
+        crate::outside_writes::lyracore_forget();
+        assert_eq!(rule(now, 4, || [(4, hidden)].into()), Some(hidden));
+    }
 
     #[test]
     fn the_old_freezing_trap_uses_its_visible_five_yard_template() {

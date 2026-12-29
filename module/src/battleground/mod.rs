@@ -333,8 +333,9 @@ pub(crate) fn tick(ctx: &ReducerContext) {
     let now = now_micros(ctx);
     queue::tick(ctx, now);
     let battlegrounds: Vec<Battleground> = ctx.db.game_battleground().iter().collect();
+    let mut buffs = battle::Buffs::default();
     for battleground in battlegrounds {
-        battle::tick(ctx, battleground, now);
+        battle::tick(ctx, battleground, now, &mut buffs);
     }
     if ctx.db.game_battleground().iter().next().is_none()
         && ctx

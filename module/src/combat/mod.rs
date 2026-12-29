@@ -19,6 +19,7 @@ pub(crate) use inactive_grid::{
 mod leash;
 pub(crate) mod queued_strike;
 pub(crate) mod reach;
+pub(crate) mod reads;
 pub(crate) mod swing;
 pub(crate) mod swing_clock;
 pub(crate) use swing_clock::{sweep_delete_game_swing_clock, sweep_transfer_game_swing_clock};
@@ -50,7 +51,7 @@ pub(crate) use tables::PURSUIT_WINDOW_MS;
 pub(crate) use area_target::{
     area_may_harm, area_may_help, faction_reaction, flags_allow_harm, flags_allow_help,
     immune_to_area, is_friendly_to, is_totem, object_may_help, reaction_to, spell_targetable,
-    targetable_by, valid_attack_target,
+    targetable_by, valid_attack_target, AreaAttack,
 };
 pub use engage::AttackStart;
 pub(crate) use engage::{

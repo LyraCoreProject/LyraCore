@@ -55,14 +55,17 @@ thread_local! {
 
 // Static cells are immutable after generation verification; dynamic colliders bypass this cache.
 pub(crate) fn with_query_cache<T>(query: impl FnOnce() -> T) -> T {
-    struct RestoreCache(Option<QueryCache>);
-    impl Drop for RestoreCache {
+    if QUERY_CACHE.with_borrow(Option::is_some) {
+        return query();
+    }
+    struct ClearCache;
+    impl Drop for ClearCache {
         fn drop(&mut self) {
-            QUERY_CACHE.with(|cache| *cache.borrow_mut() = self.0.take());
+            QUERY_CACHE.take();
         }
     }
-    let _restore =
-        RestoreCache(QUERY_CACHE.with(|cache| cache.replace(Some(QueryCache::default()))));
+    QUERY_CACHE.set(Some(QueryCache::default()));
+    let _clear = ClearCache;
     query()
 }
 
@@ -1629,20 +1632,30 @@ mod tests {
     }
 
     #[test]
-    fn query_cache_does_not_carry_static_cells_into_the_next_firing() {
+    fn nested_casts_share_the_generation_and_cells() {
         with_query_cache(|| {
-            QUERY_CACHE.with(|cache| {
-                cache
-                    .borrow_mut()
-                    .as_mut()
-                    .unwrap()
-                    .cell(1, 2, || Some(Vec::new()));
+            QUERY_CACHE.with_borrow_mut(|cache| {
+                let cache = cache.as_mut().unwrap();
+                cache.generations.insert(0, Some(7));
+                cache.cell(7, 2, || Some(Vec::new()));
+            });
+            for _ in 0..10 {
+                with_query_cache(|| {
+                    QUERY_CACHE.with_borrow_mut(|cache| {
+                        let cache = cache.as_mut().unwrap();
+                        assert_eq!(cache.generations[&0], Some(7));
+                        assert!(cache.cell(7, 2, || panic!("reloaded cell")).is_some());
+                    });
+                });
+            }
+        });
+        with_query_cache(|| {
+            QUERY_CACHE.with_borrow(|cache| {
+                let cache = cache.as_ref().unwrap();
+                assert!(cache.generations.is_empty() && cache.cells.is_empty());
             });
         });
-        with_query_cache(|| {
-            QUERY_CACHE.with(|cache| assert!(cache.borrow().as_ref().unwrap().cells.is_empty()));
-        });
-        QUERY_CACHE.with(|cache| assert!(cache.borrow().is_none()));
+        QUERY_CACHE.with_borrow(|cache| assert!(cache.is_none()));
     }
 
     #[test]

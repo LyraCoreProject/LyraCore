@@ -109,7 +109,7 @@ fn open_loot(ctx: &ReducerContext, connection: ConnectionId) -> u64 {
 fn open(ctx: &ReducerContext, connection: ConnectionId, target: u64) {
     if let Some(mut owner) = ctx.db.game_native_player().connection_id().find(connection) {
         owner.open_loot = target;
-        ctx.db.game_native_player().connection_id().update(owner);
+        owner.update(ctx);
     }
 }
 
@@ -809,12 +809,9 @@ pub(super) fn group_event(
 }
 
 /// Group membership changes the viewer's tap rights even if the creature itself never changes.
-pub(super) fn refresh_taps(ctx: &ReducerContext, viewer: u64) {
+pub(super) fn refresh_taps(ctx: &ReducerContext, viewer: u64, connection: ConnectionId) {
     use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
     use crate::loot::tag::game_creature_loot_tag_group;
-    if !super::has_world_session(ctx, viewer) || super::is_world_porting(ctx, viewer) {
-        return;
-    }
     for grant in ctx
         .db
         .game_aoi_grant()
@@ -834,41 +831,60 @@ pub(super) fn refresh_taps(ctx: &ReducerContext, viewer: u64) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(grant.entity_guid) {
             let flags = dynamic_flags(ctx, &unit, viewer);
             let (opcode, body) = codec::build_dynamic_flags_values(unit.guid, flags);
-            super::send_raw_to_character(ctx, viewer, opcode, body);
+            super::send_raw(ctx, connection, opcode, body, false);
         }
     }
 }
 
 pub(super) fn dynamic_flags(ctx: &ReducerContext, entity: &crate::WorldEntity, viewer: u64) -> u32 {
-    loot_bits(ctx, entity, viewer)
-        | super::aura::fields::dynamic(crate::spell::auras_on(ctx, entity.guid), viewer)
+    DynamicFlags::of(ctx, entity).to(ctx, viewer)
 }
 
-fn loot_bits(ctx: &ReducerContext, entity: &crate::WorldEntity, viewer: u64) -> u32 {
-    use lyracore_shared::constants::unit_dynamic_flags::{LOOTABLE, TAPPED, TAPPED_BY_PLAYER};
-    let mut flags = entity.dynamic_flags;
-    // Player::IsAllowedToLoot masks depleted loot immediately. The body
-    // remains until release shortens decay, including while skinning.
-    if entity.dead && crate::loot::corpse_access(ctx, viewer, entity.guid).is_err() {
-        flags &= !LOOTABLE;
+pub(super) struct DynamicFlags<'a> {
+    entity: &'a crate::WorldEntity,
+    rights: Option<crate::loot::tag::LootRights>,
+}
+
+impl<'a> DynamicFlags<'a> {
+    pub(super) fn of(ctx: &ReducerContext, entity: &'a crate::WorldEntity) -> Self {
+        use crate::loot::tag::LootRights;
+        let rights = if entity.dead {
+            Some(LootRights::corpse(ctx, entity.guid))
+        } else if entity.is_player() {
+            None
+        } else {
+            Some(LootRights::live(ctx, entity.guid))
+        };
+        Self { entity, rights }
     }
-    if entity.is_player() {
-        return flags;
+
+    pub(super) fn to(&self, ctx: &ReducerContext, viewer: u64) -> u32 {
+        self.loot_bits(ctx, viewer)
+            | super::aura::fields::dynamic(crate::spell::auras_on(ctx, self.entity.guid), viewer)
     }
-    // Object::BuildValuesUpdate derives both tap bits independently of
-    // LOOTABLE. Live taps are released after the synchronous kill hooks.
-    let tap = if entity.dead {
-        crate::loot::tag::corpse_tap(ctx, entity.guid, viewer)
-    } else {
-        crate::loot::tag::live_tap(ctx, entity.guid, viewer)
-    };
-    flags &= !(TAPPED | TAPPED_BY_PLAYER);
-    flags
-        | match tap {
-            Some(true) => TAPPED | TAPPED_BY_PLAYER,
-            Some(false) => TAPPED,
-            None => 0,
+
+    fn loot_bits(&self, ctx: &ReducerContext, viewer: u64) -> u32 {
+        use lyracore_shared::constants::unit_dynamic_flags::{LOOTABLE, TAPPED, TAPPED_BY_PLAYER};
+        let mut flags = self.entity.dynamic_flags;
+        let Some(rights) = &self.rights else {
+            return flags;
+        };
+        let crate::loot::tag::ViewerRights { allowed, tap } = rights.for_viewer(ctx, viewer);
+        // Loot can run out before the corpse decays. The tap bits remain independent.
+        if !allowed {
+            flags &= !LOOTABLE;
         }
+        if self.entity.is_player() {
+            return flags;
+        }
+        flags &= !(TAPPED | TAPPED_BY_PLAYER);
+        flags
+            | match tap {
+                Some(true) => TAPPED | TAPPED_BY_PLAYER,
+                Some(false) => TAPPED,
+                None => 0,
+            }
+    }
 }
 
 #[cfg(test)]

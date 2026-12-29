@@ -200,6 +200,8 @@ fn kill_creature_with_attribution(
     target_guid: u64,
     attribution: CreatureDeathAttribution,
 ) -> bool {
+    let _recipients = crate::native::hold_recipients();
+    let _reads = crate::pass::hold_reads();
     let killer = attribution.source_guid;
     let reward_source = attribution.reward_guid;
     let entities = ctx.db.game_world_entity();
@@ -468,9 +470,7 @@ pub(crate) fn award_tag_rewards(
         template.is_none_or(crate::CreatureTemplate::gives_kill_xp) && !target.no_kill_reward;
     let recipients = entitlement.recipients.as_slice();
     crate::xp::award_kill_xp(ctx, target, template, gives_xp, entitlement, share);
-    for recipient in entitlement.quest_credited() {
-        crate::quest::credit_kill(ctx, recipient, target.entry, target_guid);
-    }
+    crate::quest::credit_kills(ctx, entitlement.quest_credited(), target.entry, target_guid);
     if !honorless {
         crate::honor::creature_killed(ctx, target, template, recipients);
     }
@@ -553,7 +553,7 @@ fn roll_corpse_loot(
         target.dynamic_flags &= !lyracore_shared::constants::unit_dynamic_flags::LOOTABLE;
         return;
     };
-    crate::loot::tag::record_corpse_kill(ctx, target_guid, entitlement);
+    let mut looters = crate::loot::tag::record_corpse_kill(ctx, target_guid, entitlement);
     // Creature::SetDeathState requires a recipient even when body loot rolls empty.
     if skin_loot_id != 0
         && ctx
@@ -566,9 +566,12 @@ fn roll_corpse_loot(
     {
         target.unit_flags |= unit_flags::SKINNABLE;
     }
-    let dropped = crate::loot::roll_creature_loot(ctx, target);
+    let dropped = crate::loot::roll_creature_loot(ctx, target, &looters);
     let loot = target.money;
-    crate::loot::apply_group_loot_rules(ctx, target_guid, entitlement);
+    if let Some(group) = entitlement.group_id {
+        looters.retain(|&guid| entitlement.takes_turns(guid));
+        crate::loot::apply_group_loot_rules(ctx, target_guid, group, &looters);
+    }
     // A sole roller may already have taken the last item.
     if loot > 0 || (dropped && !crate::loot::corpse_is_looted(ctx, target_guid, loot)) {
         target.dynamic_flags |= lyracore_shared::constants::unit_dynamic_flags::LOOTABLE;

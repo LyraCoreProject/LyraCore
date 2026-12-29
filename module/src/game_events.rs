@@ -384,7 +384,7 @@ fn state_of(ctx: &ReducerContext, event_entry: u32, now_secs: i64) -> GameEventS
     let Some(event) = ctx.db.game_event().event_entry().find(event_entry) else {
         return GameEventState::Unscheduled;
     };
-    resolved_state(ctx, &event, now_secs)
+    resolved_state(ctx, &event, now_secs, operator_hold(ctx, event_entry))
 }
 
 fn operator_hold(ctx: &ReducerContext, entry: u32) -> Option<bool> {
@@ -428,9 +428,13 @@ fn celebration(entry: u32, now: i64, active: impl Fn(u32) -> bool) -> bool {
     }
 }
 
-fn resolved_state(ctx: &ReducerContext, event: &GameEvent, now: i64) -> GameEventState {
+fn resolved_state(
+    ctx: &ReducerContext,
+    event: &GameEvent,
+    now: i64,
+    forced: Option<bool>,
+) -> GameEventState {
     let entry = event.event_entry;
-    let forced = operator_hold(ctx, entry);
     let scheduled = event_state(Some(event), forced, now);
     if event.length_mins == 0 || forced == Some(false) {
         return scheduled;
@@ -665,13 +669,20 @@ impl Calendar {
     fn load(ctx: &ReducerContext) -> Self {
         let now = crate::time::now_secs(ctx) as i64;
         let mut next = DAY_SECS;
+        let holds: BTreeMap<_, _> = ctx
+            .db
+            .game_event_override()
+            .iter()
+            .map(|row| (row.event_entry, row.running))
+            .collect();
         let states = ctx
             .db
             .game_event()
             .iter()
             .map(|event| {
                 next = next.min(next_check(&event, now));
-                (event.event_entry, resolved_state(ctx, &event, now))
+                let forced = holds.get(&event.event_entry).copied();
+                (event.event_entry, resolved_state(ctx, &event, now, forced))
             })
             .collect();
         schedule_campaigns(ctx, next);

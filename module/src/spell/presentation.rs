@@ -1,4 +1,3 @@
-use crate::creatures::catalogue::game_display_combat_reach;
 use crate::{game_aura, game_creature_template, game_spell, game_world_entity, WorldEntity};
 use lyracore_shared::faction::{team_for_race, TEAM_HORDE};
 use lyracore_shared::spell::taxonomy::{A_MOUNTED, A_TRANSFORM, P_ENTRY};
@@ -199,10 +198,7 @@ fn current_transform<K: Ord, T>(transforms: impl Iterator<Item = (K, bool, T)>) 
 
 /// vmangos `Unit::InitPlayerDisplayIds`: the scale of the race's display, such as a tauren's.
 pub(crate) fn native_character_scale(ctx: &ReducerContext, native_display_id: u32) -> f32 {
-    ctx.db
-        .game_display_combat_reach()
-        .display_id()
-        .find(native_display_id)
+    crate::combat::reach::display(ctx, native_display_id)
         .map(|display| display.display_scale)
         .filter(|scale| *scale > 0.0)
         .unwrap_or(1.0)

@@ -328,6 +328,16 @@ pub(crate) fn push_event(
     payload: String,
 ) {
     crate::native::group_event(ctx, recipient_guid, kind, other_guid, &payload);
+    record_event(ctx, recipient_guid, kind, other_guid, payload);
+}
+
+fn record_event(
+    ctx: &ReducerContext,
+    recipient_guid: u64,
+    kind: u8,
+    other_guid: u64,
+    payload: String,
+) {
     ctx.db.game_group_event().insert(GroupEvent {
         id: 0,
         recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
@@ -342,11 +352,12 @@ pub(crate) fn push_event(
 
 pub(crate) fn roster_payload(ctx: &ReducerContext, group_id: u64) -> Option<String> {
     let group = ctx.db.game_group().group_id().find(group_id)?;
+    let name = crate::native::realm_party::names(ctx);
     let members = roster_members(ctx, group_id)
         .into_iter()
         .map(|m| RosterMember {
             guid: m.character_guid,
-            name: crate::native::realm_party::name(ctx, m.character_guid).unwrap_or_default(),
+            name: name(m.character_guid).unwrap_or_default(),
             slot: raid_slot_of(&m),
         })
         .collect();
@@ -418,11 +429,6 @@ pub(crate) fn group_broadcast(
         return;
     };
     for member in members_of(ctx, group_id) {
-        if kind == group_event_kind::LIST
-            && group_of(ctx, member.character_guid).is_none_or(|row| row.group_id != group_id)
-        {
-            continue;
-        }
         if audience.includes(&group, &member) {
             push_event(
                 ctx,
@@ -454,8 +460,72 @@ fn primary_member(rows: impl Iterator<Item = GroupMember>) -> Option<GroupMember
         .min_by_key(|row| row.id)
 }
 
+pub(crate) fn primary_roster(group_id: u64, slots: impl Iterator<Item = GroupMember>) -> bool {
+    primary_member(slots).is_some_and(|member| member.group_id == group_id)
+}
+
 pub(crate) fn memberships(ctx: &ReducerContext, guid: u64) -> impl Iterator<Item = GroupMember> {
     ctx.db.game_group_member().by_character().filter(guid)
+}
+
+/// vmangos `Player::GetGroup`: the Battleground Raid inside a battleground, else the Group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum ActiveGroup {
+    Group(u64),
+    BattlegroundRaid { instance_id: u64, side: u8 },
+}
+
+/// Which tables can supply membership while neither roster changes.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ActiveGroups {
+    original: bool,
+    raids: bool,
+}
+
+impl ActiveGroups {
+    pub(crate) fn read(ctx: &ReducerContext) -> Self {
+        use crate::battleground::tables::game_battleground_player;
+        Self {
+            original: ctx.db.game_group_member().count() != 0,
+            raids: ctx.db.game_battleground_player().count() != 0,
+        }
+    }
+
+    pub(crate) fn of(self, ctx: &ReducerContext, guid: u64) -> Option<ActiveGroup> {
+        let raid = || crate::battleground::raid_of(ctx, guid);
+        let original = || group_of(ctx, guid).map(|member| member.group_id);
+        let group = ActiveGroup::resolve(self.raids.then(raid).flatten(), || {
+            self.original.then(original).flatten()
+        });
+        crate::pass::audit(
+            "active group",
+            || group,
+            || ActiveGroup::resolve(raid(), original),
+        );
+        group
+    }
+}
+
+impl ActiveGroup {
+    fn resolve(raid: Option<(u64, u8)>, original: impl FnOnce() -> Option<u64>) -> Option<Self> {
+        // Entered seats in an older Instance may still have no raid id.
+        if let Some((instance_id, side)) = raid {
+            return Some(Self::BattlegroundRaid { instance_id, side });
+        }
+        original().map(Self::Group)
+    }
+
+    pub(crate) fn members(self, ctx: &ReducerContext) -> Vec<u64> {
+        match self {
+            Self::Group(group_id) => members_of(ctx, group_id)
+                .into_iter()
+                .map(|member| member.character_guid)
+                .collect(),
+            Self::BattlegroundRaid { instance_id, side } => {
+                crate::battleground::raid_members(ctx, instance_id, side)
+            }
+        }
+    }
 }
 
 /// Player::GetGroup while fighting in a battleground. Invitations, queueing and
@@ -1082,14 +1152,18 @@ pub(crate) fn push_list_to_all(ctx: &ReducerContext, group_id: u64) {
         );
         return;
     };
-    group_broadcast(
-        ctx,
-        group_id,
-        GroupAudience::Everyone,
-        group_event_kind::LIST,
-        0,
-        payload,
-    );
+    let members = members_of(ctx, group_id);
+    // A second slot can leave an earlier manual party as the Character's primary group.
+    let only_group = ctx.db.game_group_member().count() == members.len() as u64
+        && members.iter().all(|m| m.raid_slot & SECONDARY_SLOT == 0);
+    let mut deliver = crate::native::party::roster_delivery(ctx, &payload);
+    for member in members {
+        let guid = member.character_guid;
+        if only_group || primary_roster(group_id, memberships(ctx, guid)) {
+            deliver(guid);
+            record_event(ctx, guid, group_event_kind::LIST, 0, payload.clone());
+        }
+    }
 }
 
 fn invite_core_on(
@@ -1799,23 +1873,27 @@ fn disband(ctx: &ReducerContext, group_id: u64, remaining: &[GroupMember], leave
     for r in remaining {
         if leaver.is_none() {
             crate::loot::tag::revoke_group_member(ctx, group_id, r.character_guid);
-            // ObjectMgr::LoadGroups uses Disband(), while RemoveMember
-            // calls Disband(true, guid) to clear both rosters silently.
+        }
+        if primary_roster(group_id, memberships(ctx, r.character_guid)) {
+            if leaver.is_none() {
+                // ObjectMgr::LoadGroups uses Disband(), while RemoveMember
+                // calls Disband(true, guid) to clear both rosters silently.
+                push_event(
+                    ctx,
+                    r.character_guid,
+                    group_event_kind::DISBANDED,
+                    0,
+                    String::new(),
+                );
+            }
             push_event(
                 ctx,
                 r.character_guid,
-                group_event_kind::DISBANDED,
+                group_event_kind::DESTROYED,
                 0,
                 String::new(),
             );
         }
-        push_event(
-            ctx,
-            r.character_guid,
-            group_event_kind::DESTROYED,
-            0,
-            String::new(),
-        );
         crate::quest::share::forget_quest_shares(ctx, r.character_guid);
         ctx.db.game_group_member().id().delete(r.id);
         crate::hunter_trap::reaction_changed(ctx, r.character_guid);
@@ -1842,29 +1920,33 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
 }
 
 fn remove_slot(ctx: &ReducerContext, m: GroupMember, departure: Departure) {
+    let _recipients = crate::native::hold_recipients();
     let character_guid = m.character_guid;
     let group_id = m.group_id;
+    let primary = primary_roster(group_id, memberships(ctx, character_guid));
     crate::loot::tag::revoke_group_member(ctx, group_id, character_guid);
     crate::quest::share::forget_quest_shares(ctx, character_guid);
     ctx.db.game_group_member().id().delete(m.id);
     crate::hunter_trap::reaction_changed(ctx, character_guid);
     let remaining = members_of(ctx, group_id);
-    if departure == Departure::Kicked && remaining.len() >= 2 {
+    if primary {
+        if departure == Departure::Kicked && remaining.len() >= 2 {
+            push_event(
+                ctx,
+                character_guid,
+                group_event_kind::UNINVITED,
+                0,
+                String::new(),
+            );
+        }
         push_event(
             ctx,
             character_guid,
-            group_event_kind::UNINVITED,
+            group_event_kind::DESTROYED,
             0,
             String::new(),
         );
     }
-    push_event(
-        ctx,
-        character_guid,
-        group_event_kind::DESTROYED,
-        0,
-        String::new(),
-    );
 
     let group = ctx.db.game_group().group_id().find(group_id);
     match leader_after_removal_with_presence(
@@ -2784,6 +2866,41 @@ mod tests {
                 .id,
             6
         );
+    }
+
+    #[test]
+    fn the_active_raid_uses_the_entered_side_even_before_a_raid_id_is_assigned() {
+        let raid = |side, original| ActiveGroup::resolve(Some((17, side)), || original);
+        let solo = raid(0, None).unwrap();
+        assert_eq!(Some(solo), raid(0, Some(3)));
+        assert_ne!(Some(solo), raid(1, Some(3)));
+        assert_ne!(Some(solo), ActiveGroup::resolve(Some((18, 0)), || None));
+        assert_eq!(
+            ActiveGroup::resolve(None, || Some(3)),
+            Some(ActiveGroup::Group(3))
+        );
+        assert_eq!(ActiveGroup::resolve(None, || None), None);
+    }
+
+    #[test]
+    fn only_the_manual_party_can_refresh_or_end_its_members_roster() {
+        let matched = |projected| {
+            let mut slot = GroupMember {
+                group_id: 10,
+                ..member_row(if projected { 1 } else { 9 }, 7, false)
+            };
+            if projected {
+                slot.raid_slot |= SECONDARY_SLOT;
+            }
+            slot
+        };
+        for projected in [false, true] {
+            let slots = || [matched(projected), member_row(4, 7, false)].into_iter();
+            assert!(primary_roster(7, slots()));
+            assert!(!primary_roster(10, slots()));
+        }
+        assert!(!primary_roster(10, [matched(true)].into_iter()));
+        assert!(primary_roster(10, [matched(false)].into_iter()));
     }
 
     fn member_row(id: u64, character_guid: u64, assistant: bool) -> GroupMember {

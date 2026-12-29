@@ -184,7 +184,7 @@ fn begin_move(
     let counter = player.teleport_counter;
     let connection_id = player.connection_id;
     schedule_ack(&mut player);
-    ctx.db.game_native_player().connection_id().update(player);
+    player.update(ctx);
     super::motion_permit::withdraw(ctx, connection_id);
     Some(counter)
 }
@@ -355,10 +355,7 @@ pub(super) fn acknowledge(
                 Departure::Local => {}
             }
             // Rebuild without a recipient; a Passenger's Transport, then self CREATE, precede AOI.
-            ctx.db
-                .game_native_player()
-                .connection_id()
-                .delete(player.connection_id);
+            player.delete(ctx);
             super::world::enter_character(
                 ctx,
                 connection,
@@ -472,7 +469,7 @@ fn finish_near(
     player.teleport_started_micros = 0;
     let connection_id = player.connection_id;
     schedule_ack(&mut player);
-    ctx.db.game_native_player().connection_id().update(player);
+    player.update(ctx);
     if send_heartbeat {
         super::send_raw(
             ctx,
@@ -559,7 +556,7 @@ crate::game_tick_pass!(fn expire_near_teleports_pass(ctx) {
             // head here instead of maintaining the index on every ACK.
             Ok(mut player) if player.ack_due_micros <= now => {
                 schedule_ack(&mut player);
-                players.connection_id().update(player);
+                player.update(ctx);
             }
             Ok(_) => {}
             Err(error) => {

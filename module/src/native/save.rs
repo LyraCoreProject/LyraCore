@@ -48,7 +48,7 @@ fn checkpoint(ctx: &ReducerContext, mut player: NativePlayer, now: i64, period: 
         crate::character::checkpoint_entity(ctx, &entity);
     }
     player.next_save_micros = deadline(now, period);
-    ctx.db.game_native_player().connection_id().update(player);
+    player.update(ctx);
 }
 
 pub(super) fn requested(ctx: &ReducerContext, guid: u64) {

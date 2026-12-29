@@ -1,9 +1,12 @@
-use spacetimedb::ReducerContext;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 use lyracore_shared::movement_flags::{BACKWARD, FORWARD, MASK_MOVING, WALK_MODE};
+use spacetimedb::{ReducerContext, Timestamp};
 
 use crate::creatures::catalogue::{game_display_combat_reach, DisplayCombatReach};
-use crate::creatures::tick::{game_creature_spline, CreatureSpline};
+use crate::creatures::tick::CreatureSpline;
+use crate::outside_writes::Remembered;
 use crate::world::Position;
 use crate::WorldEntity;
 
@@ -29,13 +32,8 @@ pub(crate) struct MeleeBody {
 }
 
 impl MeleeBody {
-    /// The unit's body where it is: one seek on its leg.
     pub(crate) fn of(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
-        Self::on_leg(
-            ctx,
-            unit,
-            ctx.db.game_creature_spline().guid().find(unit.guid),
-        )
+        Self::on_leg(ctx, unit, CreatureSpline::find(ctx, unit.guid))
     }
 
     /// The unit's body when the caller already read its leg row.
@@ -54,7 +52,6 @@ impl MeleeBody {
     }
 }
 
-/// A unit's Melee Reach body, its position, and whether a leg is moving it, from one seek.
 pub(crate) struct Placed {
     pub body: MeleeBody,
     pub at: Position,
@@ -62,7 +59,7 @@ pub(crate) struct Placed {
 }
 
 pub(crate) fn placed(ctx: &ReducerContext, unit: &WorldEntity) -> Placed {
-    let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+    let leg = CreatureSpline::find(ctx, unit.guid);
     place_on_leg(
         unit,
         leg.as_ref(),
@@ -112,6 +109,44 @@ pub(crate) const fn leg_movement_flags(dur_ms: u32, run: bool) -> u32 {
     }
 }
 
+thread_local! {
+    static DISPLAYS: RefCell<Remembered<HashMap<u32, DisplayCombatReach>>> = RefCell::default();
+}
+
+pub(crate) fn forget_displays(now: Timestamp) {
+    DISPLAYS.with_borrow_mut(|rows| rows.forget(now));
+}
+
+pub(crate) fn start_over() {
+    DISPLAYS.take();
+}
+
+fn read_display(
+    now: Timestamp,
+    id: u32,
+    find: impl FnOnce() -> Option<DisplayCombatReach>,
+) -> Option<DisplayCombatReach> {
+    DISPLAYS.with_borrow_mut(|held| {
+        if !held.can_hold(now) {
+            return find();
+        }
+        let rows = held.read(now, HashMap::new);
+        if let Some(row) = rows.get(&id) {
+            return Some(*row);
+        }
+        let row = find()?;
+        rows.insert(id, row);
+        Some(row)
+    })
+}
+
+pub(crate) fn display(ctx: &ReducerContext, id: u32) -> Option<DisplayCombatReach> {
+    let find = || ctx.db.game_display_combat_reach().display_id().find(id);
+    let row = read_display(ctx.timestamp, id, find);
+    crate::pass::audit("display reach", || row, find);
+    row
+}
+
 /// vmangos `GetObjectBoundingRadius`, which `IsWithinDist` adds to a distance for each unit.
 pub(crate) fn bounding_radius(ctx: &ReducerContext, unit: &WorldEntity) -> f32 {
     crate::creatures::presentation::model_extents(ctx, unit).bounding_radius
@@ -119,24 +154,12 @@ pub(crate) fn bounding_radius(ctx: &ReducerContext, unit: &WorldEntity) -> f32 {
 
 /// The display's reach scaled by the unit's scale over the display's (`Unit::UpdateModelData`).
 pub(crate) fn combat_reach(ctx: &ReducerContext, unit: &WorldEntity) -> f32 {
-    let reaches = ctx.db.game_display_combat_reach();
-    let Some(display) = reaches
-        .display_id()
-        .find(unit.display_id)
-        .filter(|row| row.bounding_radius > 0.0)
-    else {
-        return DEFAULT_COMBAT_REACH_YD;
-    };
-    scaled_reach(&display, unit)
+    unit_reach_and_scale(ctx, unit).0
 }
 
 /// A unit's combat reach, and its scale over its display's, from one read of the display row.
 pub(crate) fn unit_reach_and_scale(ctx: &ReducerContext, unit: &WorldEntity) -> (f32, f32) {
-    let reaches = ctx.db.game_display_combat_reach();
-    let Some(display) = reaches
-        .display_id()
-        .find(unit.display_id)
-        .filter(|row| row.bounding_radius > 0.0)
+    let Some(display) = display(ctx, unit.display_id).filter(|row| row.bounding_radius > 0.0)
     else {
         return (DEFAULT_COMBAT_REACH_YD, 1.0);
     };
@@ -150,10 +173,7 @@ pub(crate) fn unit_reach_and_scale(ctx: &ReducerContext, unit: &WorldEntity) -> 
 }
 
 pub(crate) fn collision_height(ctx: &ReducerContext, unit: &WorldEntity) -> f32 {
-    ctx.db
-        .game_display_combat_reach()
-        .display_id()
-        .find(unit.display_id)
+    display(ctx, unit.display_id)
         .filter(|display| {
             display.display_scale > 0.0 && display.collision_height > 0.0 && unit.scale_x > 0.0
         })
@@ -238,6 +258,45 @@ mod tests {
             run_speed_rate: 1.0,
             walk_speed_rate: 1.0,
         }
+    }
+
+    #[test]
+    fn an_sql_edit_changes_the_held_displays_reach_at_the_next_call() {
+        let now = Timestamp::UNIX_EPOCH;
+        let mut unit = crate::helpers::tests::entity(1, 0, 0, 0, 0);
+        unit.scale_x = 2.;
+        let reach = |yards| {
+            scaled_reach(
+                &read_display(now, 1, || Some(reach_row(yards, 1.))).unwrap(),
+                &unit,
+            )
+        };
+        crate::outside_writes::lyracore_forget();
+        assert_eq!(reach(1.5), 3.);
+        assert_eq!(reach(4.), 3.);
+        crate::outside_writes::lyracore_forget();
+        assert_eq!(reach(4.), 8.);
+    }
+
+    #[test]
+    fn a_failed_import_cannot_leave_a_display_in_the_next_call() {
+        let ctx = ReducerContext::__dummy();
+        let original = reach_row(1.5, 1.);
+        let edited = reach_row(3., 2.);
+        crate::outside_writes::lyracore_forget();
+        assert_eq!(
+            read_display(ctx.timestamp, 1, || Some(original)),
+            Some(original)
+        );
+        crate::aoi::held::forget(&ctx);
+        assert_eq!(
+            read_display(ctx.timestamp, 1, || Some(edited)),
+            Some(edited)
+        );
+        assert_eq!(
+            read_display(ctx.timestamp, 1, || Some(original)),
+            Some(original)
+        );
     }
 
     #[test]

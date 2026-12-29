@@ -473,28 +473,33 @@ pub(crate) fn visible_on(
     map_id: u32,
     instance_id: u64,
 ) -> impl Iterator<Item = u64> + '_ {
-    let crossings = ctx.db.game_transport_crossing();
-    let staying = ctx
-        .db
-        .game_transport()
-        .by_map()
-        .filter(map_id)
-        .filter(move |transport| crossings.transport_entry().find(transport.entry).is_none());
-    let arrived = ctx
+    let mut visible = Vec::new();
+    if instance_id != 0 {
+        return visible.into_iter();
+    }
+    let transports = ctx.db.game_transport();
+    let mut crossings: std::collections::BTreeMap<_, _> = ctx
         .db
         .game_transport_crossing()
-        .by_map()
-        .filter(map_id)
-        .filter_map(|crossing| {
-            ctx.db
-                .game_transport()
-                .entry()
-                .find(crossing.transport_entry)
-        });
-    staying
-        .chain(arrived)
-        .filter(move |_| instance_id == 0)
-        .map(|transport| guid(transport.entry))
+        .iter()
+        .map(|row| (row.transport_entry, row.map_id))
+        .collect();
+    for transport in transports.by_map().filter(map_id) {
+        let current = crossings
+            .remove(&transport.entry)
+            .unwrap_or(transport.map_id);
+        crate::pass::audit("Transport map", || current, || current_map(ctx, &transport));
+        if current == map_id {
+            visible.push(guid(transport.entry));
+        }
+    }
+    // A Transport whose home map is elsewhere can have crossed onto this one.
+    for (entry, current) in crossings {
+        if current == map_id && transports.entry().find(entry).is_some() {
+            visible.push(guid(entry));
+        }
+    }
+    visible.into_iter()
 }
 
 pub(crate) fn current_map(ctx: &ReducerContext, transport: &Transport) -> u32 {

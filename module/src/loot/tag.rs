@@ -532,15 +532,8 @@ fn current_group_id(ctx: &ReducerContext, character_guid: u64) -> Option<u64> {
     crate::group::active_group_of(ctx, character_guid).map(|membership| membership.group_id)
 }
 
-pub(crate) fn live_tap(ctx: &ReducerContext, creature: u64, player: u64) -> Option<bool> {
-    tagger(ctx, creature).map(|owner| {
-        has_tag_rights(
-            owner,
-            player,
-            living_tag_group(ctx, creature),
-            current_group_id(ctx, player),
-        )
-    })
+fn live_tap(ctx: &ReducerContext, creature: u64, player: u64) -> Option<bool> {
+    LootRights::live(ctx, creature).for_viewer(ctx, player).tap
 }
 
 pub(crate) fn tapped_by(ctx: &ReducerContext, creature: u64, player: u64) -> bool {
@@ -582,7 +575,9 @@ fn loot_recipients(ctx: &ReducerContext, entitlement: &DeathEntitlement) -> Vec<
                 entitlement.tagger_guid,
                 *guid,
                 entitlement.group_id,
-                current_group_id(ctx, *guid),
+                entitlement
+                    .group_id
+                    .and_then(|_| current_group_id(ctx, *guid)),
             )
         })
         .collect()
@@ -592,7 +587,7 @@ pub(crate) fn record_corpse_kill(
     ctx: &ReducerContext,
     corpse_guid: u64,
     entitlement: &DeathEntitlement,
-) {
+) -> Vec<u64> {
     let kill_groups = ctx.db.game_corpse_kill_group();
     kill_groups.corpse_guid().delete(corpse_guid);
     if let Some(group_id) = entitlement.group_id {
@@ -602,7 +597,7 @@ pub(crate) fn record_corpse_kill(
             looter_guid: entitlement.tagger_guid,
         });
     }
-    record_corpse_eligibility(ctx, corpse_guid, &loot_recipients(ctx, entitlement));
+    record_corpse_eligibility(ctx, corpse_guid, &loot_recipients(ctx, entitlement))
 }
 
 // vmangos `Unit::Kill` hands the loot recipient to the Group's looter for that kill.
@@ -618,7 +613,7 @@ pub(crate) fn record_corpse_eligibility(
     ctx: &ReducerContext,
     corpse_guid: u64,
     recipients: &[u64],
-) {
+) -> Vec<u64> {
     let eligible = ctx.db.game_corpse_loot_eligible();
     for id in eligible
         .by_corpse()
@@ -628,7 +623,11 @@ pub(crate) fn record_corpse_eligibility(
     {
         eligible.id().delete(id);
     }
-    for eligible_guid in recipients.iter().copied().collect::<BTreeSet<_>>() {
+    // GUID order breaks roll ties and sets the order of the loot draws.
+    let mut recipients = recipients.to_vec();
+    recipients.sort_unstable();
+    recipients.dedup();
+    for &eligible_guid in &recipients {
         eligible.insert(crate::CorpseLootEligible {
             id: 0,
             corpse_guid,
@@ -646,6 +645,7 @@ pub(crate) fn record_corpse_eligibility(
     {
         crate::native::visibility::loot_flags(ctx, &corpse);
     }
+    recipients
 }
 
 pub(crate) fn corpse_eligible_recipients(ctx: &ReducerContext, corpse_guid: u64) -> Vec<u64> {
@@ -683,13 +683,11 @@ pub(crate) fn corpse_access(
     actor_guid: u64,
     corpse_guid: u64,
 ) -> Result<(), LootRefusal> {
-    let eligible = corpse_eligible_recipients(ctx, corpse_guid);
-    if corpse_eligible_for_access(&eligible, actor_guid)
-        && in_kill_group(ctx, actor_guid, corpse_guid)
-    {
-        return Ok(());
-    }
-    Err(LootRefusal::LootTagIneligible)
+    LootRights::corpse(ctx, corpse_guid)
+        .for_viewer(ctx, actor_guid)
+        .allowed
+        .then_some(())
+        .ok_or(LootRefusal::LootTagIneligible)
 }
 
 pub(super) fn skin_access(
@@ -733,23 +731,75 @@ fn solo_skin_access(recipients: &[u64], actor: u64, public: bool) -> Result<(), 
     .ok_or(LootRefusal::LootTagIneligible)
 }
 
-/// Creature::IsTappedBy follows the looter and its kill group even when
-/// the viewer cannot loot. A solo corpse has one recipient and no group row.
-pub(crate) fn corpse_tap(ctx: &ReducerContext, corpse: u64, viewer: u64) -> Option<bool> {
-    if let Some(kill) = ctx.db.game_corpse_kill_group().corpse_guid().find(corpse) {
-        return Some(has_tag_rights(
-            kill.looter_guid,
-            viewer,
-            Some(kill.group_id),
-            current_group_id(ctx, viewer),
-        ));
+/// Eligibility is fixed at death. A viewer's Group can change between broadcasts.
+pub(crate) struct LootRights {
+    eligible: Option<BTreeSet<u64>>,
+    looter: Option<u64>,
+    group: Option<u64>,
+    disbanded: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct ViewerRights {
+    pub(crate) allowed: bool,
+    pub(crate) tap: Option<bool>,
+}
+
+impl LootRights {
+    pub(crate) fn live(ctx: &ReducerContext, creature: u64) -> Self {
+        let looter = tagger(ctx, creature);
+        Self {
+            eligible: None,
+            looter,
+            group: looter.and_then(|_| living_tag_group(ctx, creature)),
+            disbanded: false,
+        }
     }
-    ctx.db
-        .game_corpse_loot_eligible()
-        .by_corpse()
-        .filter(&corpse)
-        .next()
-        .map(|recipient| recipient.eligible_guid == viewer)
+
+    pub(crate) fn corpse(ctx: &ReducerContext, corpse: u64) -> Self {
+        let mut eligible = ctx
+            .db
+            .game_corpse_loot_eligible()
+            .by_corpse()
+            .filter(corpse)
+            .map(|row| row.eligible_guid)
+            .peekable();
+        let kill = ctx.db.game_corpse_kill_group().corpse_guid().find(corpse);
+        let group = kill.as_ref().map(|kill| kill.group_id);
+        let looter = kill
+            .map(|kill| kill.looter_guid)
+            .or_else(|| eligible.peek().copied());
+        Self {
+            eligible: Some(eligible.collect()),
+            looter,
+            group,
+            disbanded: group.is_some_and(|id| ctx.db.game_group().group_id().find(id).is_none()),
+        }
+    }
+
+    pub(crate) fn for_viewer(&self, ctx: &ReducerContext, viewer: u64) -> ViewerRights {
+        self.rights(
+            viewer,
+            self.group.and_then(|_| current_group_id(ctx, viewer)),
+        )
+    }
+
+    // Creature::IsTappedBy follows the looter even if the viewer can no longer loot.
+    fn rights(&self, viewer: u64, membership: Option<u64>) -> ViewerRights {
+        // Once the kill Group disbands, only its looter can still take the loot.
+        let allowed = self.eligible.as_ref().is_none_or(|eligible| {
+            eligible.contains(&viewer)
+                && if self.disbanded {
+                    self.looter == Some(viewer)
+                } else {
+                    self.group.is_none() || self.group == membership
+                }
+        });
+        let tap = self
+            .looter
+            .map(|owner| has_tag_rights(owner, viewer, self.group, membership));
+        ViewerRights { allowed, tap }
+    }
 }
 
 /// Whether `actor_guid` was eligible for the corpse at the kill, whatever Group it is in now.
@@ -762,24 +812,6 @@ pub(crate) fn corpse_eligibility(
         return Ok(());
     }
     Err(LootRefusal::LootTagIneligible)
-}
-
-// vmangos `Player::SendLoot`: the kill Group's current members; once it disbands, the kill's
-// looter alone. An ineligible looter does not transfer its rights to everyone else.
-fn in_kill_group(ctx: &ReducerContext, actor_guid: u64, corpse_guid: u64) -> bool {
-    let Some(kill) = ctx
-        .db
-        .game_corpse_kill_group()
-        .corpse_guid()
-        .find(corpse_guid)
-    else {
-        return true;
-    };
-    if ctx.db.game_group().group_id().find(kill.group_id).is_some() {
-        current_group_id(ctx, actor_guid) == Some(kill.group_id)
-    } else {
-        actor_guid == kill.looter_guid
-    }
 }
 
 pub(crate) fn clear(ctx: &ReducerContext, creature_guid: u64) {
@@ -1786,6 +1818,30 @@ mod tests {
             after_departure.into_iter().collect::<Vec<_>>(),
             [TAGGER, OTHER, 4]
         );
+    }
+
+    #[test]
+    fn corpse_tap_and_loot_permission_follow_different_rules() {
+        let mut corpse = super::LootRights {
+            eligible: Some([TAGGER, OTHER].into()),
+            looter: Some(TAGGER),
+            group: Some(GROUP),
+            disbanded: false,
+        };
+        let rights = |corpse: &super::LootRights, viewer, group| {
+            let rights = corpse.rights(viewer, group);
+            (rights.allowed, rights.tap)
+        };
+        assert_eq!(rights(&corpse, TAGGER, None), (false, Some(true)));
+        assert_eq!(rights(&corpse, OTHER, Some(GROUP)), (true, Some(true)));
+        assert_eq!(rights(&corpse, OTHER, None), (false, Some(false)));
+        assert_eq!(rights(&corpse, 999, Some(GROUP)), (false, Some(true)));
+        corpse.disbanded = true;
+        assert_eq!(rights(&corpse, TAGGER, None), (true, Some(true)));
+        assert_eq!(rights(&corpse, OTHER, None), (false, Some(false)));
+        corpse.group = None;
+        corpse.disbanded = false;
+        assert_eq!(rights(&corpse, OTHER, None), (true, Some(false)));
     }
 
     #[test]

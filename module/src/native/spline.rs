@@ -3,7 +3,7 @@ use lyracore_protocol::codec::ClientMovement;
 use lyracore_shared::opcodes::movement::{MSG_MOVE_HEARTBEAT, MSG_MOVE_STOP};
 use spacetimedb::{ReducerContext, SpacetimeType};
 
-use super::{game_native_player, NativePlayer};
+use super::NativePlayer;
 
 pub(super) const DONE: u32 = 0x02C9;
 
@@ -26,7 +26,7 @@ pub(super) fn launched(
     if let Some(mut player) = super::world_session(ctx, controller) {
         if player.teleport.is_none() {
             player.pending_spline = Some(PendingSpline { mover, id, x, y, z });
-            ctx.db.game_native_player().connection_id().update(player);
+            player.update(ctx);
         }
     }
 }
@@ -78,7 +78,7 @@ pub(super) fn done(
         return Ok(());
     }
     let opcode = consume(&mut player.pending_spline, mover, id, &movement);
-    ctx.db.game_native_player().connection_id().update(player);
+    player.update(ctx);
     if let Some(opcode) = opcode {
         let entity = crate::helpers::live_entity(ctx, mover)?;
         let relay = crate::world::RelayedMotion {

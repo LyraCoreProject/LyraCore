@@ -1145,9 +1145,18 @@ mod equipped_summary_tripwire {
     }
 
     fn writes_without(clears: &[&str], source: &str, table: &'static str) -> Vec<usize> {
+        changes_without(clears, source, table, super::writes_row)
+    }
+
+    fn changes_without(
+        clears: &[&str],
+        source: &str,
+        table: &'static str,
+        changes: impl Fn(&str, usize) -> bool,
+    ) -> Vec<usize> {
         let code = crate::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
-        crate::test_scan::raw_table_reads(&code, &[table], super::writes_row)
+        crate::test_scan::raw_table_reads(&code, &[table], changes)
             .into_iter()
             .map(|(line, _)| line)
             .filter(|&line| {
@@ -1233,6 +1242,46 @@ mod equipped_summary_tripwire {
             let source = std::fs::read_to_string(root.join(file)).expect("readable Module source");
             let lines = writes_without(&SIGHT, &source, table);
             assert!(lines.is_empty(), "{file}:{lines:?} writes {table} silently");
+        }
+    }
+
+    #[test]
+    fn a_new_leg_or_a_change_in_camera_count_drops_the_pass_read() {
+        let root = crate::test_scan::repo_root().join("module/src");
+        for (file, table, notice) in [
+            (
+                "creatures/tick/mod.rs",
+                "game_creature_spline",
+                "pass::leg_started(",
+            ),
+            ("spell/charm/mod.rs", "game_charm", "Count::Charms.changed("),
+            (
+                "spell/ground_area.rs",
+                "game_ground_area",
+                "Count::GroundAreas.changed(",
+            ),
+        ] {
+            let source = std::fs::read_to_string(root.join(file)).unwrap();
+            let check = |source: &str| {
+                changes_without(&[notice], source, table, |code, offset| {
+                    let tail = super::tail(code, offset);
+                    super::calls(
+                        &tail,
+                        &["insert(", "try_insert("],
+                        &["insert_or_update(", "try_insert_or_update("],
+                    ) || table != "game_creature_spline"
+                        && super::calls(&tail, &["delete(", "clear("], &["delete("])
+                })
+            };
+            let lines = check(&source);
+            assert!(
+                lines.is_empty(),
+                "{file}:{lines:?} changes {table} silently"
+            );
+            assert!(
+                !check(&source.replace(notice, "")).is_empty(),
+                "missed a silent write in {file}"
+            );
         }
     }
 
@@ -1330,7 +1379,7 @@ mod equipped_summary_tripwire {
         tables.dedup();
         assert_eq!(
             tables,
-            ["game_aura", "game_world_entity"],
+            ["game_aura", "game_creature_spline", "game_world_entity"],
             "the pass memo reads a new table"
         );
         let units = std::fs::read_to_string(root.join(UNIT_ROWS)).expect("readable Module source");
@@ -1451,7 +1500,7 @@ mod partition_discipline_tripwire {
         ("module/src/gameobject/script.rs", 1, "a Shard Start removes every summoned object; only the guid band tells one from a placement"),
         ("module/src/package_import/creatures.rs", 1, "a Package Delta apply clears the whole Package creature range before it writes, so a Package that left the enabled set takes its spawns with it — realm-wide reconciliation, and the band has no index"),
         ("module/src/package_import/gameobjects.rs", 1, "the same whole-band clear for the Package gameobject range"),
-        ("module/src/instance.rs", 3, "instance population reads creature and gameobject copy GUID high-water marks and selects source gameobjects for the new instance"),
+        ("module/src/instance.rs", 2, "Snapshot creature GUID reservations before spawn events change entries. GameObject copies also need global IDs and table order."),
         ("module/src/operator_content.rs", 2, "Operator Spawn Range high-water marks over spawn and gameobject rows when allocating a spawn identifier, not live-world reads"),
         ("module/src/encounter.rs", 2, "guid high-water marks over spawn/gameobject TEMPLATE rows when allocating a wave guid, not live-world reads"),
         ("packages/deadmines/src/choreography.rs", 1, "single instance-scoped boss-liveness check inside one encounter"),
@@ -2600,7 +2649,10 @@ mod creature_teardown_architecture_test {
                 ("module/src/creatures/silithus/march.rs", "forget"),
             ],
         ),
-        ("game_creature_spline", &[]),
+        (
+            "game_creature_spline",
+            &[("module/src/creatures/tick/splines.rs", "remove")],
+        ),
         (
             "game_creature_tick_cell",
             &[
@@ -3426,7 +3478,8 @@ mod combat_rows_forget_tripwire {
         "stopped",       // Only advances CreatureSpread.next_leash_ms on the local copy.
         "store_list_timers",
         "teleport_facing",
-        "turn", // Only changes orientation, like face without a spline.
+        "try_wander_step", // Starts a leg with no previous leg and writes a pause without a script.
+        "turn",            // Only changes orientation, like face without a spline.
         "watch_autocast",
     ];
 

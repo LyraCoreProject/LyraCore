@@ -618,6 +618,11 @@ pub(crate) fn check_postage(
 ) -> Result<u32, MailRefusal> {
     let sender = crate::helpers::acting_entity_by_guid(ctx, sender_guid)
         .ok_or_else(|| lyracore_shared::mail::NOT_IN_WORLD.to_string())?;
+    postage(&sender, money)
+}
+
+fn postage(sender: &crate::WorldEntity, money: u32) -> Result<u32, MailRefusal> {
+    let sender_guid = sender.guid;
     let Some(cost) = lyracore_shared::mail::total_cost(money) else {
         spacetimedb::log::warn!(
             "[MailCheck] Character {sender_guid} attempted to send {money} copper, overflowing postage"
@@ -727,11 +732,9 @@ fn spam_excerpt(body: &str) -> String {
 
 fn check_sender_level(
     ctx: &ReducerContext,
-    sender_guid: u64,
+    sender: &crate::WorldEntity,
     mail: &OutgoingMail,
 ) -> Result<(), MailRefusal> {
-    let sender = crate::helpers::acting_entity_by_guid(ctx, sender_guid)
-        .ok_or_else(|| lyracore_shared::mail::NOT_IN_WORLD.to_string())?;
     if mail.item_guid == 0
         && sender.level < mail_setting(ctx, "MailSpam.Level", 1)
         && mail.money < mail_setting(ctx, "MailSpam.Money", 0)
@@ -902,7 +905,9 @@ pub(crate) fn validate_current_send(
     if crate::auth::trial_restricted(ctx, sender_guid) {
         return Err(MailRefusal::TrialRestricted);
     }
-    let cost = check_postage(ctx, sender_guid, mail.money)?;
+    let sender = crate::helpers::acting_entity_by_guid(ctx, sender_guid)
+        .ok_or_else(|| lyracore_shared::mail::NOT_IN_WORLD.to_string())?;
+    let cost = postage(&sender, mail.money)?;
     if mailbox_is_full(ctx, mail.recipient_guid) {
         return Err(MailRefusal::RecipientMailboxFull);
     }
@@ -917,7 +922,7 @@ pub(crate) fn validate_current_send(
     {
         return Err(MailRefusal::TrialRestricted);
     }
-    check_sender_level(ctx, sender_guid, mail)?;
+    check_sender_level(ctx, &sender, mail)?;
     Ok((cost, item))
 }
 
@@ -927,8 +932,9 @@ pub(crate) fn apply_send(
     mut mail: OutgoingMail,
 ) -> Result<(), MailRefusal> {
     let (cost, item) = validate_send(ctx, sender_guid, &mail)?;
-    let account = crate::helpers::character_account(ctx, sender_guid).unwrap_or_default();
-    let recipient = crate::helpers::character_account(ctx, mail.recipient_guid).unwrap_or_default();
+    let accounts = crate::helpers::character_accounts(ctx);
+    let account = accounts(sender_guid).unwrap_or_default();
+    let recipient = accounts(mail.recipient_guid).unwrap_or_default();
     let policy = MailPolicy::read(ctx, mail.cod);
     if policy.threshold != 0 {
         mail.subject = tag_cod_subject(

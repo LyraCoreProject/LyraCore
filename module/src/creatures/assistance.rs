@@ -1,3 +1,4 @@
+use crate::creatures::cycle::sparse;
 use spacetimedb::{table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use crate::combat::reach::bounding_radius;
@@ -437,13 +438,15 @@ pub(crate) fn arrived(ctx: &ReducerContext, mut caller: WorldEntity) {
     caller.update(ctx);
     call_assistance(ctx, guid, fight.target_guid);
     super::distraction::clear(ctx, guid);
-    ctx.db
-        .game_creature_distraction()
-        .insert(CreatureDistraction {
+    let table = ctx.db.game_creature_distraction();
+    sparse::insert!(
+        table,
+        CreatureDistraction {
             creature_guid: guid,
             assistance: true,
             ends_ms: crate::time::now_ms(ctx) + (ASSISTANCE_DELAY_MICROS / 1000) as u64,
-        });
+        }
+    );
 }
 
 #[test]

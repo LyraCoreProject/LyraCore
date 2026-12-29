@@ -4,7 +4,7 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use super::ground_area::{gave, PASS_MICROS as MAP_UPDATE_MICROS};
 use super::scheduler::{needs_tick_wake, tick_due, ticks_at};
-use crate::{game_aura, game_spell, Aura};
+use crate::{game_aura, Aura};
 
 /// The first 100 ms map update due for a periodic tick, Aura expiry or channel range check.
 #[table(
@@ -37,15 +37,10 @@ crate::outside_table_catalog!(game_periodic_tick_schedule, game_channel_range);
 pub(crate) fn arm_for(ctx: &ReducerContext, aura: &Aura) {
     if super::source_behavior::channel_range_target(aura)
         .is_some_and(|target| target != aura.caster_guid)
-        && ctx
-            .db
-            .game_spell()
-            .spell_id()
-            .find(aura.spell_id)
-            .is_some_and(|spell| {
-                spell.channelled()
-                    && spell.custom_flags & lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT == 0
-            })
+        && crate::combat::reads::spell(ctx, aura.spell_id).is_some_and(|spell| {
+            spell.channelled()
+                && spell.custom_flags & lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT == 0
+        })
     {
         let checks = ctx.db.game_channel_range();
         if checks.aura_id().find(aura.id).is_none() {
@@ -74,19 +69,18 @@ fn expiry_deadline(kind: u8, expires: Timestamp, now: Timestamp) -> Option<i64> 
 }
 
 pub(super) fn arm_next_expiry(ctx: &ReducerContext, now: Timestamp) {
-    let limit = Timestamp::from_micros_since_unix_epoch(
-        now.to_micros_since_unix_epoch()
-            .saturating_add(i64::from(u32::MAX) * 1000),
-    );
-    let next = ctx
-        .db
-        .game_aura()
-        .by_expiry()
-        .filter(now..=limit)
-        .filter_map(|aura| {
-            expiry_deadline(aura.eff_kind, aura.expires_at, now).filter(|_| !gave(ctx, aura.id))
-        })
-        .min();
+    let auras = ctx.db.game_aura();
+    let limit = now
+        .to_micros_since_unix_epoch()
+        .saturating_add(i64::from(u32::MAX) * 1000 + 1);
+    let next = earliest(limit, |before| {
+        auras
+            .by_expiry()
+            .filter(now..Timestamp::from_micros_since_unix_epoch(before))
+            .find_map(|aura| {
+                expiry_deadline(aura.eff_kind, aura.expires_at, now).filter(|_| !gave(ctx, aura.id))
+            })
+    });
     if let Some(end) = next {
         arm(ctx, end);
     }
@@ -118,6 +112,19 @@ pub(super) fn start_visual(ctx: &ReducerContext, caster: u64, spell: &crate::Spe
         checks.insert(timer);
     }
     arm(ctx, next_visual_micros);
+}
+
+/// The earliest time that `first_before` finds, below `limit`. A range scan yields the rows this call
+/// wrote before the saved rows, so its first match alone can hide an earlier saved time.
+pub(crate) fn earliest(
+    limit: i64,
+    mut first_before: impl FnMut(i64) -> Option<i64>,
+) -> Option<i64> {
+    let mut found = first_before(limit)?;
+    while let Some(earlier) = first_before(found) {
+        found = earlier;
+    }
+    Some(found)
 }
 
 /// Ground Areas have their own pass for the Auras they grant.
@@ -174,6 +181,7 @@ pub(crate) fn tick_periodic_effects(ctx: &ReducerContext, wake: PeriodicTickSche
 // No owed tick falls due before the wake, so the Aura pass alone deals what an Operator's SQL or an
 // older Module left overdue.
 fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
+    let _reads = crate::pass::hold_reads();
     let now = crate::time::now(ctx);
     let now_micros = now.to_micros_since_unix_epoch();
     crate::native::aura::finish_resets(ctx, now_micros);
@@ -199,13 +207,15 @@ fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
         return;
     }
     arm_next_expiry(ctx, now);
-    let next = auras
-        .by_next_tick()
-        .filter((now_micros + 1)..)
-        .filter(|aura| wakes_for(ctx, aura))
-        .min_by_key(|aura| aura.next_tick_micros);
+    let next = earliest(i64::MAX, |before| {
+        auras
+            .by_next_tick()
+            .filter((now_micros + 1)..before)
+            .find(|aura| wakes_for(ctx, aura))
+            .map(|aura| aura.next_tick_micros)
+    });
     if let Some(next) = next {
-        arm(ctx, next.next_tick_micros);
+        arm(ctx, next);
     }
 }
 
@@ -230,8 +240,8 @@ fn check_channel_ranges(ctx: &ReducerContext, now: Timestamp) {
             checks.aura_id().delete(id);
             continue;
         };
-        let spell = ctx.db.game_spell().spell_id().find(aura.spell_id);
-        if !super::source_behavior::channel_target_in_range(ctx, &aura, spell.as_ref())
+        let spell = crate::combat::reads::spell(ctx, aura.spell_id);
+        if !super::source_behavior::channel_target_in_range(ctx, &aura, spell.as_deref())
             && (!channel_target_gone(ctx, &aura) || channel_aims_an_aura_away(ctx, aura.spell_id))
         {
             checks.aura_id().delete(id);
@@ -281,6 +291,19 @@ mod tests {
         assert_eq!(wake(A_MOD_STAT, 1_000_000), None);
         assert_eq!(wake(A_MOD_STAT, i64::MAX), None);
         assert_eq!(wake(A_STEALTH, 1_200_001), None);
+    }
+
+    #[test]
+    fn the_earliest_time_is_found_behind_later_rows_of_the_same_call() {
+        let written_then_saved = [6_500, 9_000, 3_800, 4_100, 7_000];
+        let mut scans = 0;
+        let found = earliest(i64::MAX, |before| {
+            scans += 1;
+            written_then_saved.into_iter().find(|time| *time < before)
+        });
+        assert_eq!(found, Some(3_800));
+        assert_eq!(scans, 3);
+        assert_eq!(earliest(3_800, |_| None), None);
     }
 
     #[test]

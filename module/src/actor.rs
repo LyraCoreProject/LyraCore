@@ -277,7 +277,7 @@ pub(crate) fn restore_sessionless_body(
     character_guid: u64,
 ) -> Option<crate::tables::WorldEntity> {
     use crate::game_character;
-    use crate::tables::{game_creature_spline, game_world_entity};
+    use crate::tables::game_world_entity;
 
     if let Ok(entity) = crate::helpers::live_entity(ctx, character_guid) {
         return Some(entity);
@@ -315,7 +315,7 @@ pub(crate) fn restore_sessionless_body(
     crate::world::restore_vitals(ctx, &character);
     crate::creatures::restore_hunter_pet(ctx, character_guid);
     crate::creatures::current_summon::restore(ctx, character_guid);
-    ctx.db.game_creature_spline().guid().delete(character_guid);
+    crate::CreatureSpline::remove(ctx, character_guid);
     crate::pvp::landed(ctx, character_guid);
     let entity = ctx.db.game_world_entity().guid().find(character_guid)?;
     // The clocks above run from now on, so a restart must count from here.
@@ -339,7 +339,7 @@ pub(crate) fn stop_movement(ctx: &ReducerContext, actor_guid: u64) {
         crate::creatures::leg::stop(ctx, &mut entity);
         entity.update(ctx);
     } else {
-        ctx.db.game_creature_spline().guid().delete(actor_guid);
+        crate::CreatureSpline::remove(ctx, actor_guid);
     }
 }
 

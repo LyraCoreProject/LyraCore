@@ -168,6 +168,33 @@ fn a_party_member_holds_the_aura_in_range_and_loses_it_out_of_range() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_duel_between_subgroup_members_ends_a_copy_they_already_share() {
+    const ACTIVE: u8 = 2;
+    let shard = stage("party-aura-duel");
+    let member = character(&shard, "Member", 5.0);
+    group(&shard, &[CHARACTER, member]);
+    cast(&shard, CHARACTER, PARTY_AURA);
+    pass(&shard);
+    assert_eq!(auras(&shard, member).len(), 1);
+
+    shard.insert_row(
+        "game_duel",
+        &[
+            ("id", &1),
+            ("initiator_guid", &CHARACTER),
+            ("challenged_guid", &member),
+            ("state", &ACTIVE),
+        ],
+    );
+    pass(&shard);
+    assert!(auras(&shard, member).is_empty());
+    shard.assert_sql("DELETE FROM game_duel WHERE id = 1");
+    pass(&shard);
+    assert_eq!(auras(&shard, member).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_copy_goes_when_its_holder_dies_and_returns_with_life() {
     let shard = stage("party-aura-death");
     let member = character(&shard, "Member", 5.0);
@@ -675,6 +702,45 @@ fn a_sleeping_creature_spreads_its_party_aura_when_it_wakes() {
         auras(&shard, PACKMATE),
         vec![(PARTY_AURA, PACK_LEADER, PARTY_AURA_POINTS)]
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_formation_aura_follows_a_spawn_copy_and_its_summon_until_a_scripted_leave() {
+    let shard = stage("creature-aura-formation");
+    pack(&shard);
+    let source = guid::compose(guid::UNIT, 13_746);
+    let summon = creature(&shard, guid::compose(guid::UNIT, 13_747), PACKMATE, 7.0);
+    shard.insert_row(
+        "game_patrol_member",
+        &[
+            ("creature_guid", &PACK_LEADER),
+            ("leader_guid", &PACK_LEADER),
+        ],
+    );
+    // SQL cannot insert a time, so the seeded wolf gives its spawn.
+    let wolf = &shard.query_rows("SELECT guid FROM game_creature_spawn")[0]["guid"];
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET guid = {PACKMATE}, source_guid = {source} WHERE guid = {wolf}"
+    ));
+    shard.insert_row(
+        "game_creature_formation",
+        &[("source_guid", &source), ("leader_guid", &PACK_LEADER)],
+    );
+    cast(&shard, PACK_LEADER, PARTY_AURA);
+    pass(&shard);
+    let copy = vec![(PARTY_AURA, PACK_LEADER, PARTY_AURA_POINTS)];
+    assert_eq!(auras(&shard, PACKMATE), copy);
+    assert_eq!(auras(&shard, summon), copy);
+    assert!(auras(&shard, CHARACTER).is_empty());
+
+    shard.insert_row(
+        "game_patrol_member",
+        &[("creature_guid", &PACKMATE), ("leader_guid", &0)],
+    );
+    pass(&shard);
+    assert!(auras(&shard, PACKMATE).is_empty());
+    assert!(auras(&shard, summon).is_empty());
 }
 
 #[test]

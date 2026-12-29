@@ -1,4 +1,4 @@
-//! What the viewer scan asks of the units in a cell, held in Module memory between calls.
+//! Unit and leg data for viewer scans and active objects, held in Module memory between calls.
 //!
 //! The tables stay the record. [`Held`] never computes a value: it copies rows, and it copies them
 //! again when they can have changed. A write only names its unit ([`touched`]). The next scan reads
@@ -12,6 +12,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use spacetimedb::Timestamp;
 
@@ -41,12 +42,15 @@ struct HeldCell {
     units: Vec<Footprint>,
 }
 
+type ActiveObject = (WorldEntity, Option<CreatureSpline>);
+
 /// Calls are told apart by their timestamps. Two calls can share one, and a queued call can carry
 /// an older one than the call before it. Calls that share one count as one call, which only reads
 /// more: the units they wrote stay in `touched`, and what `forget` dropped stays dropped.
 #[derive(Default)]
 struct Held {
     cells: HashMap<CellKey, HeldCell>,
+    active: BTreeMap<u64, (Timestamp, Rc<ActiveObject>)>,
     /// The cell and slot of each held unit.
     at: HashMap<u64, (CellKey, usize)>,
     /// The last call that wrote, and every unit it wrote: whether a held cell had the unit before
@@ -55,7 +59,7 @@ struct Held {
     touched: HashMap<u64, bool>,
     /// The units of held cells that earlier calls wrote since the last scan. At most one entry for
     /// each unit, and none once the last held cell expires.
-    /// Read them in GUID order so both builds refresh the same cells in the same order.
+    /// Read in GUID order, so that a hash seed never picks the first one.
     unsettled: BTreeSet<u64>,
     forgotten: Option<Timestamp>,
     swept: Option<Timestamp>,
@@ -68,17 +72,13 @@ thread_local! {
 }
 
 impl Footprint {
-    fn of(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
+    fn of(ctx: &ReducerContext, unit: &WorldEntity, radius: f32) -> Self {
         Self {
             guid: unit.guid,
             x: unit.x,
             y: unit.y,
-            radius: bounding_radius(ctx, unit),
-            leg: ctx
-                .db
-                .game_creature_spline()
-                .guid()
-                .find(unit.guid)
+            radius,
+            leg: CreatureSpline::find(ctx, unit.guid)
                 .filter(|leg| leg.dur_ms > 0)
                 .map(|leg| circle(&leg)),
             open: !may_hide(unit)
@@ -132,6 +132,7 @@ fn within(now: Timestamp, then: Timestamp, micros: u64) -> bool {
 impl Held {
     fn touch(&mut self, call: Timestamp, guid: u64, cell: Option<CellKey>) {
         self.sweep(call);
+        self.active.remove(&guid);
         if self.call != Some(call) {
             // `drain` would keep the capacity of the largest call.
             let earlier = std::mem::take(&mut self.touched).into_iter();
@@ -181,6 +182,7 @@ impl Held {
 
     fn drop_cells(&mut self) {
         self.cells.clear();
+        self.active.clear();
         self.at.clear();
         self.unsettled.clear();
     }
@@ -204,6 +206,8 @@ impl Held {
             return;
         }
         self.swept = Some(now);
+        self.active
+            .retain(|_, (at, _)| within(now, *at, HOLD_MICROS));
         let expired: Vec<_> = self
             .cells
             .iter()
@@ -264,6 +268,43 @@ impl Held {
             .get(slot)
             .filter(|body| body.leg.is_none() && body.open)
     }
+
+    fn active_object(
+        &mut self,
+        now: Timestamp,
+        guid: u64,
+        load: impl FnOnce() -> Option<ActiveObject>,
+    ) -> Option<Rc<ActiveObject>> {
+        if !self.host_reports
+            || self.forgotten == Some(now)
+            || (self.call == Some(now) && self.touched.contains_key(&guid))
+        {
+            return load().map(Rc::new);
+        }
+        if let Some((last, rows)) = self.active.get_mut(&guid) {
+            *last = now;
+            return Some(rows.clone());
+        }
+        let rows = Rc::new(load()?);
+        self.active.insert(guid, (now, rows.clone()));
+        Some(rows)
+    }
+}
+
+/// Keep the leg between writes, sampling it again at the time of each pass.
+pub(crate) fn active_object(ctx: &ReducerContext, guid: u64) -> Option<Rc<ActiveObject>> {
+    let load = || {
+        let unit = ctx.db.game_world_entity().guid().find(guid)?;
+        let leg = CreatureSpline::find(ctx, guid);
+        Some((unit, leg))
+    };
+    let held = HELD.with_borrow_mut(|rows| rows.active_object(ctx.timestamp, guid, load));
+    #[cfg(feature = "conformance_test_fixture")]
+    {
+        let encode = |rows: &ActiveObject| spacetimedb::sats::bsatn::to_vec(rows).unwrap();
+        assert_eq!(held.as_deref().map(encode), load().as_ref().map(encode));
+    }
+    held
 }
 
 /// The shortest sight radius applies even to a flyer with no Grant.
@@ -283,6 +324,8 @@ pub(crate) fn touched(ctx: &ReducerContext, guid: u64, unit: Option<&WorldEntity
 /// For a change that names no unit, such as an import.
 pub(crate) fn forget(ctx: &ReducerContext) {
     grants::forget(ctx.timestamp);
+    crate::combat::reach::forget_displays(ctx.timestamp);
+    crate::hunter_trap::forget_visibility(ctx.timestamp);
     HELD.with_borrow_mut(|held| held.forget(ctx.timestamp));
 }
 
@@ -303,7 +346,12 @@ pub(crate) fn host_reports() -> bool {
 fn read(ctx: &ReducerContext, guid: u64) -> Option<(CellKey, Footprint)> {
     let unit = ctx.db.game_world_entity().guid().find(guid)?;
     // The scan reads the rows of the few units with a sight range of their own.
-    (unit.visibility_milliyards == 0).then(|| (cell_of(&unit), Footprint::of(ctx, &unit)))
+    (unit.visibility_milliyards == 0).then(|| {
+        (
+            cell_of(&unit),
+            Footprint::of(ctx, &unit, bounding_radius(ctx, &unit)),
+        )
+    })
 }
 
 /// Every unit in the cells, without those that have a sight range of their own.
@@ -317,6 +365,7 @@ pub(super) fn units_in(
         HELD.with_borrow_mut(|held| held.settle(guid, unit));
     }
     let mut found = Vec::new();
+    let mut radii = HashMap::new();
     for (map, instance, cells) in ranges {
         let mut missing: BTreeMap<i64, Vec<Footprint>> = BTreeMap::new();
         HELD.with_borrow(|held| {
@@ -340,7 +389,12 @@ pub(super) fn units_in(
             .filter(|unit| unit.visibility_milliyards == 0)
         {
             if let Some(units) = missing.get_mut(&unit.cell) {
-                units.push(Footprint::of(ctx, &unit));
+                // model_extents uses separate display tables for Characters and creatures.
+                let model = (unit.is_player(), unit.display_id, unit.scale_x.to_bits());
+                let radius = radii
+                    .entry(model)
+                    .or_insert_with(|| bounding_radius(ctx, &unit));
+                units.push(Footprint::of(ctx, &unit, *radius));
             }
         }
         HELD.with_borrow_mut(|held| {
@@ -497,6 +551,31 @@ mod tests {
         held.load(HOME, call(0), vec![at(0.)]);
         held.load(AWAY, call(0), Vec::new());
         held
+    }
+
+    #[test]
+    fn an_active_objects_wake_cells_follow_a_write_and_its_rollback() {
+        let mut held = holding();
+        let read = |held: &mut Held, time, instance| {
+            let load = || Some((WorldEntity::blank(7, 0, instance, [0.; 4]), None));
+            held.active_object(call(time), 7, load)
+                .unwrap()
+                .0
+                .instance_id
+        };
+        let mut unreported = Held::default();
+        assert_eq!(read(&mut unreported, 1, 1), 1);
+        assert_eq!(read(&mut unreported, 2, 2), 2);
+        assert_eq!(read(&mut held, 1, 1), 1);
+        assert!(held.active.contains_key(&7));
+        held.touch(call(2), 7, None);
+        assert_eq!(read(&mut held, 2, 2), 2);
+        assert_eq!(read(&mut held, 3, 1), 1);
+        held.touch(call(4), 7, Some(AWAY));
+        assert_eq!(read(&mut held, 5, 3), 3);
+        held.forget(call(6));
+        assert_eq!(read(&mut held, 6, 4), 4);
+        assert_eq!(read(&mut held, 7, 3), 3);
     }
 
     fn camera(guid: u64) -> AoiViewer {

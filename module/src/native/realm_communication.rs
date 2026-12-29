@@ -2163,8 +2163,8 @@ pub(super) mod fixture_parts {
             game_native_conformance_connection, NativeConformanceConnection,
         };
         use crate::native::{
-            game_native_player, game_native_world_connection, NativeActive, NativePlayer,
-            NativeWorldConnection, NativeWorldState,
+            game_native_world_connection, NativeActive, NativePlayer, NativeWorldConnection,
+            NativeWorldState,
         };
         use crate::{game_account, Account};
         use spacetimedb::{ConnectionId, Table};
@@ -2196,7 +2196,7 @@ pub(super) mod fixture_parts {
                     addon_limit: None,
                     proven: None,
                 });
-            ctx.db.game_native_player().insert(NativePlayer {
+            NativePlayer {
                 locale: 0,
                 connection_id,
                 character_guid: guid,
@@ -2220,7 +2220,8 @@ pub(super) mod fixture_parts {
                 invisibility_rank: None,
                 ack_due_micros: u64::MAX,
                 latency_ms: 0,
-            });
+            }
+            .insert(ctx);
             ctx.db
                 .game_native_conformance_connection()
                 .insert(NativeConformanceConnection {

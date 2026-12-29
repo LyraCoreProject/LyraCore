@@ -482,11 +482,14 @@ fn xp_capped(ctx: &ReducerContext, player: &WorldEntity) -> bool {
 }
 
 fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u32) {
+    if base == 0 {
+        return;
+    }
     let entities = ctx.db.game_world_entity();
     let Some(mut p) = entities.guid().find(attacker_guid) else {
         return;
     };
-    if p.dead || base == 0 || xp_capped(ctx, &p) {
+    if p.dead || xp_capped(ctx, &p) {
         return;
     }
     let base = u32::try_from(adjusted_xp(

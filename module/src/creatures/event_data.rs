@@ -50,18 +50,13 @@ fn shows_model(entity: &WorldEntity, data: &GameEventCreatureData) -> bool {
 }
 
 fn addon_scale(ctx: &ReducerContext, display_id: u32) -> Option<f32> {
-    use super::catalogue::game_display_combat_reach;
-    ctx.db
-        .game_display_combat_reach()
-        .display_id()
-        .find(display_id)
-        .map(|addon| {
-            if addon.display_scale > 0.0 {
-                addon.display_scale
-            } else {
-                1.0
-            }
-        })
+    crate::combat::reach::display(ctx, display_id).map(|addon| {
+        if addon.display_scale > 0.0 {
+            addon.display_scale
+        } else {
+            1.0
+        }
+    })
 }
 
 /// Creature::InitEntry chooses scale before rolling the alternate gender.

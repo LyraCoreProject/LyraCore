@@ -17,7 +17,8 @@ fn full_sight(ctx: &ReducerContext, sight: &Sight, entity: &WorldEntity, held: b
     if viewer.guid == entity.guid {
         return true;
     }
-    let living = !viewer.dead && viewer.player_flags & GHOST == 0 && !sight.gm;
+    let gm = crate::gm::in_mode(ctx, viewer.guid);
+    let living = !viewer.dead && viewer.player_flags & GHOST == 0 && !gm;
     if hidden_from_viewers(ctx, entity)
         || (living && !entity.dead && crate::npc_interaction::invisible_to_living(ctx, entity))
     {
@@ -41,12 +42,11 @@ fn full_sight(ctx: &ReducerContext, sight: &Sight, entity: &WorldEntity, held: b
             let rank = crate::auth::gm_level(ctx, viewer.account_id);
             return rank > 0 && rank >= crate::auth::gm_level(ctx, entity.account_id);
         }
-        if !sight.grid_visible(ctx, entity, at) {
+        if !sight.grid_visible(ctx, entity, at, None) {
             return false;
         }
     }
-    sight.gm
-        || viewer.guid == entity.owner_guid
+    gm || viewer.guid == entity.owner_guid
         || !crate::spell::hidden_by_auras(ctx, viewer, entity, || {
             sight.detects_stealth(ctx, entity, at, held)
         })
@@ -138,9 +138,10 @@ pub(super) fn viewer(
     for key in cells(OBJECT_RADIUS) {
         for object in ctx.db.game_gameobject().by_cell().filter(key) {
             if sight(ctx, &object).is_none()
-                && view.object(ctx, &object, 0., || {
+                && view.in_object_range(object.x, object.y, 0., || {
                     view.holds(ctx, GAME_OBJECT, object.guid)
                 })
+                && ViewerWorld::new(viewer.guid).sees(ctx, &object)
             {
                 full.insert((GAME_OBJECT, object.guid));
             }

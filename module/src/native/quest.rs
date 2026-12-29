@@ -981,9 +981,9 @@ pub(super) fn receive(
                 return Ok(());
             }
             let before = super::view::quests(ctx, guid, super::view::QuestProjection::Live);
-            let mut entries = quest_log_entries(ctx, guid);
-            entries.swap(usize::from(q.slot1), usize::from(q.slot2));
-            save_quest_log(ctx, guid, entries);
+            edit_quest_log(ctx, guid, |entries| {
+                entries.swap(usize::from(q.slot1), usize::from(q.slot2));
+            });
             send_log_changes(
                 ctx,
                 guid,
@@ -1115,6 +1115,7 @@ pub(crate) fn changed(
     new: Option<&CharacterQuest>,
     slot: u8,
     target_guid: u64,
+    chests: &mut super::object::QuestChests,
 ) {
     let Some(row) = new.or(old) else {
         return;
@@ -1125,6 +1126,7 @@ pub(crate) fn changed(
     {
         return;
     }
+    let view = std::cell::LazyCell::new(|| QuestLogView::read(ctx, row));
     if let Some((old, row)) = old.zip(new) {
         if old.counts == row.counts
             && old.rewarded == row.rewarded
@@ -1133,11 +1135,9 @@ pub(crate) fn changed(
         {
             return;
         }
-        let mut objectives: Vec<_> = ctx
-            .db
-            .game_quest_objective()
-            .by_quest()
-            .filter(row.quest_entry)
+        let mut objectives: Vec<_> = view
+            .objectives
+            .iter()
             .map(|o| (o.kind, o.obj_index, o.target_entry, o.required_count))
             .collect();
         objectives.sort_unstable_by_key(|obj| obj.1);
@@ -1173,7 +1173,14 @@ pub(crate) fn changed(
         quest
             .filter(|quest| !quest.rewarded && usize::from(slot) < MAX_QUEST_LOG_SIZE)
             .map(|quest| {
-                super::view::quest_slot(ctx, quest, slot, super::view::QuestProjection::Live)
+                let projection = super::view::QuestProjection::Live;
+                if quest.quest_entry == row.quest_entry
+                    && quest.character_guid == row.character_guid
+                {
+                    super::view::project_slot(ctx, quest, slot, projection, &view)
+                } else {
+                    super::view::quest_slot(ctx, quest, slot, projection)
+                }
             })
     };
     let before: Vec<_> = in_slot(old).into_iter().collect();
@@ -1211,7 +1218,7 @@ pub(crate) fn changed(
         &after,
         crate::gameobject::is_gameobject_guid(target_guid),
     );
-    super::object::refresh_quest_chests(ctx, row.character_guid);
+    chests.refresh(ctx, row.character_guid);
 }
 
 fn send_log_fields(ctx: &ReducerContext, guid: u64, fields: &codec::update_mask::UpdateMaskValues) {
