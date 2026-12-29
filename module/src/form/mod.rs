@@ -28,7 +28,8 @@ fn shapeshift_auras(ctx: &ReducerContext, guid: u64) -> impl Iterator<Item = Aur
 /// The Form the unit's one shapeshift Aura names.
 pub(crate) fn active_form(ctx: &ReducerContext, guid: u64) -> Option<Form> {
     let aura = shapeshift_auras(ctx, guid).max_by_key(|aura| aura.id)?;
-    let form = ctx.db.game_form().form_id().find(aura.eff_p0.max(0) as u32);
+    let form = crate::combat::reads::form(ctx, aura.eff_p0.max(0) as u32)
+        .map(std::rc::Rc::unwrap_or_clone);
     if form.is_none() && first_warning_for(aura.id) {
         log::warn!(
             "unit {guid} holds shapeshift Aura {} for Form {} with no game_form row",
@@ -344,9 +345,8 @@ fn end_form_bound(ctx: &ReducerContext, guid: u64) {
 
 /// Whether the unit holds an Aura whose spell locks it in its Form, as Nefarian's Berserk does.
 pub(crate) fn locked(ctx: &ReducerContext, guid: u64) -> bool {
-    let spells = ctx.db.game_spell();
     auras_on(ctx, guid).any(|aura| {
-        spells.spell_id().find(aura.spell_id).is_some_and(|spell| {
+        crate::combat::reads::spell(ctx, aura.spell_id).is_some_and(|spell| {
             spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_LOCKS_FORM != 0
         })
     })

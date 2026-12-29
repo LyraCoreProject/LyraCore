@@ -298,8 +298,7 @@ pub(super) fn channel_view(ctx: &ReducerContext, caster_guid: u64) -> Option<cod
 }
 
 fn channel(ctx: &ReducerContext, aura: &Aura, removed: bool) {
-    use crate::game_spell;
-    let Some(header) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+    let Some(header) = crate::combat::reads::spell(ctx, aura.spell_id) else {
         return;
     };
     if !lyracore_shared::spell::is_channel_aura(aura.eff_kind, header.cast_flags) {

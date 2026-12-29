@@ -2,7 +2,6 @@ use lyracore_shared::spell::taxonomy::{A_MOD_HEALING, A_SEAL, COMBAT_SPELL_POWER
 use spacetimedb::ReducerContext;
 
 use super::auras_on;
-use crate::game_world_entity;
 
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn spell_crit_bp(ctx: &ReducerContext, caster_guid: u64) -> u32 {
@@ -10,7 +9,7 @@ pub(crate) fn spell_crit_bp(ctx: &ReducerContext, caster_guid: u64) -> u32 {
 }
 
 pub(crate) fn spell_crit_chance(ctx: &ReducerContext, caster_guid: u64) -> f32 {
-    let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
+    let Some(caster) = crate::pass::unit(ctx, caster_guid) else {
         return 0.0;
     };
     if !caster.crits_with_spells() {

@@ -4,7 +4,7 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use super::ground_area::{gave, PASS_MICROS as MAP_UPDATE_MICROS};
 use super::scheduler::{needs_tick_wake, tick_due, ticks_at};
-use crate::{game_aura, game_spell, Aura};
+use crate::{game_aura, Aura};
 
 /// The first 100 ms map update due for a periodic tick, Aura expiry or channel range check.
 #[table(
@@ -37,15 +37,10 @@ crate::outside_table_catalog!(game_periodic_tick_schedule, game_channel_range);
 pub(crate) fn arm_for(ctx: &ReducerContext, aura: &Aura) {
     if super::source_behavior::channel_range_target(aura)
         .is_some_and(|target| target != aura.caster_guid)
-        && ctx
-            .db
-            .game_spell()
-            .spell_id()
-            .find(aura.spell_id)
-            .is_some_and(|spell| {
-                spell.channelled()
-                    && spell.custom_flags & lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT == 0
-            })
+        && crate::combat::reads::spell(ctx, aura.spell_id).is_some_and(|spell| {
+            spell.channelled()
+                && spell.custom_flags & lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT == 0
+        })
     {
         let checks = ctx.db.game_channel_range();
         if checks.aura_id().find(aura.id).is_none() {
@@ -173,6 +168,7 @@ pub(crate) fn tick_periodic_effects(ctx: &ReducerContext, wake: PeriodicTickSche
 // No owed tick falls due before the wake, so the Aura pass alone deals what an Operator's SQL or an
 // older Module left overdue.
 fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
+    let _reads = crate::pass::hold_reads();
     let now = crate::time::now(ctx);
     let now_micros = now.to_micros_since_unix_epoch();
     crate::native::aura::finish_resets(ctx, now_micros);
@@ -228,8 +224,8 @@ fn check_channel_ranges(ctx: &ReducerContext, now: Timestamp) {
             checks.aura_id().delete(id);
             continue;
         };
-        let spell = ctx.db.game_spell().spell_id().find(aura.spell_id);
-        if !super::source_behavior::channel_target_in_range(ctx, &aura, spell.as_ref())
+        let spell = crate::combat::reads::spell(ctx, aura.spell_id);
+        if !super::source_behavior::channel_target_in_range(ctx, &aura, spell.as_deref())
             && (!channel_target_gone(ctx, &aura) || channel_aims_an_aura_away(ctx, aura.spell_id))
         {
             checks.aura_id().delete(id);

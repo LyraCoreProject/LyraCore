@@ -732,10 +732,9 @@ pub(crate) fn spell_targeted(
     if e.kind == lyracore_shared::spell::taxonomy::E_DUEL {
         return;
     }
-    let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(target)) = (
-        entities.guid().find(caster_guid),
-        entities.guid().find(target_guid),
+        crate::pass::unit(ctx, caster_guid),
+        crate::pass::unit(ctx, target_guid),
     ) else {
         return;
     };

@@ -910,7 +910,7 @@ pub(crate) fn eventai_on_spell_hit(
 ) {
     crate::creatures::spirit_shade::hit(ctx, caster_guid, spell_id);
     crate::creatures::ouro::hit(ctx, caster_guid, target_guid, spell_id);
-    if let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) {
+    if let Some(target) = crate::pass::unit(ctx, target_guid) {
         crate::creatures::training_dummy::hit(ctx, &target, caster_guid);
         crate::creatures::minion_casts::spell_hit(ctx, &target, spell_id);
         crate::creatures::silithus::hit(ctx, caster_guid, &target, spell_id);
@@ -971,7 +971,7 @@ pub(crate) fn eventai_on_spell_hit(
             super::evaluate_context(ctx, EventAiRequest::Edge(context));
         }
     }
-    if let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) {
+    if let Some(caster) = crate::pass::unit(ctx, caster_guid) {
         if !caster.is_player() && super::spell_hit::despawn_after_hit(caster.entry, spell_id) {
             crate::creatures::despawn_creature_entity(ctx, caster_guid);
             return;
@@ -1766,16 +1766,10 @@ fn edge_context(
 }
 
 fn beneficiary_guid(ctx: &ReducerContext, guid: u64) -> Option<u64> {
-    let invoker = ctx.db.game_world_entity().guid().find(guid)?;
-    (invoker.owner_guid != 0
-        && ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(invoker.owner_guid)
-            .is_some())
-    .then_some(invoker.owner_guid)
-    .or(Some(invoker.guid))
+    let invoker = crate::pass::unit(ctx, guid)?;
+    (invoker.owner_guid != 0 && crate::pass::unit(ctx, invoker.owner_guid).is_some())
+        .then_some(invoker.owner_guid)
+        .or(Some(invoker.guid))
 }
 
 pub(crate) fn reset_creature_lifecycle(ctx: &ReducerContext, creature_guid: u64) {
