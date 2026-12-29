@@ -197,7 +197,8 @@ impl Queue {
         match &mut self.line {
             Some(line) if empty => {
                 self.unsent = line.encode(&relays);
-                true
+                self.bytes = self.unsent.len();
+                self.bytes <= OUTPUT_BYTES
             }
             _ => self.push(None, relays.into_iter().cloned().collect()),
         }
@@ -246,7 +247,10 @@ impl Outbox {
             let line = queue.line.as_mut().expect("nobody else takes the line");
             match line.try_send(unsent, packets) {
                 Ok(unsent) if unsent.is_empty() => return,
-                Ok(unsent) => queue.unsent = unsent,
+                Ok(unsent) => {
+                    queue.bytes = unsent.len();
+                    queue.unsent = unsent;
+                }
                 Err(error) => {
                     log::debug!("native world output: {error:#}");
                     queue.closed = true;
@@ -1275,6 +1279,23 @@ mod tests {
             assert_eq!(body[..8], id.to_le_bytes());
         }
         task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn what_the_socket_refused_counts_toward_the_byte_limit() {
+        const LARGE: usize = 60_000;
+        let feed = Arc::new(Feed::default());
+        let (_registration, deliveries) = feed.register(VIEWER).unwrap();
+        let (line, _client, _) = line().await;
+        while line.socket.try_write(&[0; LARGE]).is_ok() {}
+        deliveries.0.lock().line = Some(line);
+        for id in 0..200 {
+            let to = Audience::Connection(VIEWER);
+            feed.apply(transaction(row(id, to, Some(0x1dd), vec![0; LARGE])))
+                .unwrap();
+            assert!(deliveries.0.lock().unsent.len() <= OUTPUT_BYTES);
+        }
+        assert!(closed(&deliveries));
     }
 
     #[tokio::test]
