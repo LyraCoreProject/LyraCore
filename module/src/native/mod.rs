@@ -568,7 +568,7 @@ fn send_raw_with_id(
 ) -> u64 {
     ctx.db
         .game_native_packet()
-        .insert(direct_packet(connection_id, opcode, body, close_after))
+        .insert_shared(direct_packet(connection_id, opcode, body, close_after))
         .id
 }
 
