@@ -362,6 +362,8 @@ impl Sight {
 #[spacetimedb::reducer]
 pub fn debug_forget_sight(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    crate::rest::forget_taverns(ctx);
+    crate::spell::movement::forget(ctx);
     forget(ctx);
     Ok(())
 }

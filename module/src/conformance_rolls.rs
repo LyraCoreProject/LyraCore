@@ -270,6 +270,7 @@ mod fixture {
         spell.damage_class = 1;
         ctx.db.game_spell().spell_id().delete(2948);
         ctx.db.game_spell().insert(spell);
+        crate::spell::movement::forget(ctx);
         let effects = ctx.db.game_spell_effect();
         for effect in effects.by_spell().filter(&2948u32).collect::<Vec<_>>() {
             effects.id().delete(effect.id);
@@ -608,6 +609,7 @@ mod fixture {
         let spell_id = spell.spell_id;
         ctx.db.game_spell().spell_id().delete(spell_id);
         ctx.db.game_spell().insert(spell);
+        crate::spell::movement::forget(ctx);
         let effects = ctx.db.game_spell_effect();
         for effect in effects.by_spell().filter(&spell_id).collect::<Vec<_>>() {
             effects.id().delete(effect.id);
@@ -670,6 +672,7 @@ mod fixture {
         spell.damage_class = 2;
         ctx.db.game_spell().spell_id().delete(78);
         ctx.db.game_spell().insert(spell);
+        crate::spell::movement::forget(ctx);
         let effects = ctx.db.game_spell_effect();
         for effect in effects.by_spell().filter(&78u32).collect::<Vec<_>>() {
             effects.id().delete(effect.id);
@@ -718,6 +721,7 @@ mod fixture {
         spell.damage_class = 2;
         ctx.db.game_spell().spell_id().delete(12294);
         ctx.db.game_spell().insert(spell);
+        crate::spell::movement::forget(ctx);
         let effects = ctx.db.game_spell_effect();
         for effect in effects.by_spell().filter(&12294u32).collect::<Vec<_>>() {
             effects.id().delete(effect.id);

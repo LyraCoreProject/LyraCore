@@ -4,6 +4,7 @@ use lyracore_shared::spell::taxonomy::{
     A_TRANSFORM, ELEMENTAL_TYPE, E_THREAT, MECHANICAL_TYPE, P_RAW, P_SCHOOL_MASK,
 };
 
+use super::movement::MovementSpell;
 use super::tables::DamageResponse;
 use super::*;
 use crate::{
@@ -271,12 +272,7 @@ pub(crate) fn buff_status(
 }
 
 pub(crate) fn is_channel_aura(ctx: &ReducerContext, aura: &Aura) -> bool {
-    let flags = ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(aura.spell_id)
-        .map_or(0, |spell| spell.cast_flags);
+    let flags = MovementSpell::get(ctx, aura.spell_id).cast_flags;
     lyracore_shared::spell::is_channel_aura(aura.eff_kind, flags)
 }
 
@@ -561,9 +557,12 @@ fn break_matching_auras(
 }
 
 pub(crate) fn break_auras_on_move(ctx: &ReducerContext, mover_guid: u64) {
-    break_flagged_auras(ctx, mover_guid, 0, |spell| {
-        breaks_on_move(spell.aura_interrupt)
-    });
+    let now = crate::time::now(ctx);
+    let ended = auras_on(ctx, mover_guid)
+        .filter(|aura| aura.applied_at != now && aura.spell_id != 0)
+        .filter(|aura| MovementSpell::get(ctx, aura.spell_id).breaks_on_move)
+        .collect();
+    shed_auras(ctx, ended);
 }
 
 // `game_spell.aura_interrupt` bits 3 to 7: docs/schema.md#aura-interrupt-bits.
@@ -758,9 +757,12 @@ pub(crate) fn interrupt_for_water(ctx: &ReducerContext, guid: u64, swimming_dept
     interrupt_channels(ctx, guid, |spell| {
         spell.channel_interrupt_flags & channel != 0
     });
-    break_matching_auras(ctx, auras_on(ctx, guid), 0, |spell| {
-        spell.custom_flags & aura != 0
-    });
+    let ended = auras_on(ctx, guid)
+        .filter(|held| {
+            held.spell_id != 0 && MovementSpell::get(ctx, held.spell_id).custom_flags & aura != 0
+        })
+        .collect();
+    shed_auras(ctx, ended);
 }
 
 pub(crate) fn interrupt_on_animation(ctx: &ReducerContext, unit_guid: u64) {

@@ -1,5 +1,9 @@
+use std::cell::RefCell;
+
 use spacetimedb::{table, ReducerContext, Table, Timestamp};
 
+use crate::areatrigger::AreaTriggerVolume;
+use crate::outside_writes::Remembered;
 use crate::world::WorldEntity;
 use crate::{
     game_area, game_area_trigger, game_character, game_tavern_area_trigger, game_world_entity,
@@ -27,25 +31,61 @@ fn is_rest_city(zone: &GameArea, pvp_enforced: bool) -> bool {
     zone.flags & crate::pvp::AREA_FLAG_CAPITAL != 0 && !pvp_enforced
 }
 
+struct Tavern {
+    map_id: u32,
+    origin: [f32; 3],
+    volume: AreaTriggerVolume,
+}
+
+impl Tavern {
+    fn of(trigger: &crate::config::GameAreaTrigger) -> Self {
+        Self {
+            map_id: trigger.map_id,
+            origin: [trigger.x, trigger.y, trigger.z],
+            volume: AreaTriggerVolume::of(trigger),
+        }
+    }
+
+    fn contains(&self, map_id: u32, point: [f32; 3]) -> bool {
+        self.map_id == map_id && self.volume.contains(self.origin, point)
+    }
+}
+
+thread_local! {
+    static TAVERNS: RefCell<Remembered<Vec<Tavern>>> = RefCell::default();
+}
+
+/// Every write to an area trigger or a tavern in the Module calls this.
+pub(crate) fn forget_taverns(ctx: &ReducerContext) {
+    TAVERNS.with_borrow_mut(|held| held.forget(ctx.timestamp));
+}
+
+pub(crate) fn start_over() {
+    TAVERNS.take();
+}
+
+fn taverns(ctx: &ReducerContext) -> Vec<Tavern> {
+    let triggers = ctx.db.game_area_trigger();
+    ctx.db
+        .game_tavern_area_trigger()
+        .iter()
+        .filter_map(|tavern| triggers.id().find(tavern.trigger_id))
+        .map(|trigger| Tavern::of(&trigger))
+        .collect()
+}
+
 /// A taxi flyer enters no tavern.
 fn in_tavern(ctx: &ReducerContext, mover: &WorldEntity) -> bool {
-    !mover.is_flying()
-        && ctx.db.game_tavern_area_trigger().iter().any(|tavern| {
-            ctx.db
-                .game_area_trigger()
-                .id()
-                .find(tavern.trigger_id)
-                .is_some_and(|trigger| {
-                    trigger.map_id == mover.map_id
-                        && crate::areatrigger::AreaTriggerVolume::of(&trigger).contains(
-                            [trigger.x, trigger.y, trigger.z],
-                            {
-                                let at = crate::world::position(ctx, mover);
-                                [at.x, at.y, at.z]
-                            },
-                        )
-                })
-        })
+    if mover.is_flying() {
+        return false;
+    }
+    let at = crate::world::position(ctx, mover);
+    let inside = |tavern: &Tavern| tavern.contains(mover.map_id, [at.x, at.y, at.z]);
+    let resting = TAVERNS
+        .with_borrow_mut(|held| held.read(ctx.timestamp, || taverns(ctx)).iter().any(inside));
+    #[cfg(feature = "conformance_test_fixture")]
+    assert_eq!(resting, taverns(ctx).iter().any(inside));
+    resting
 }
 
 #[table(accessor = game_rest_state_event, name = "volatile_game_rest_state_event", public)]
@@ -76,7 +116,7 @@ pub(crate) fn check_rest_state(
     let zone = area.and_then(|area| ctx.db.game_area().id().find(crate::terrain::zone_of(area)));
     let pvp_enforced = crate::pvp::update_zone(ctx, mover, zone.as_ref());
     let resting =
-        in_tavern(ctx, mover) || zone.is_some_and(|zone| is_rest_city(&zone, pvp_enforced));
+        zone.is_some_and(|zone| is_rest_city(&zone, pvp_enforced)) || in_tavern(ctx, mover);
     set_resting(ctx, mover, resting);
     crate::pvp::update_area(ctx, mover, area);
 }
@@ -257,8 +297,33 @@ pub(crate) fn sweep_expired(ctx: &ReducerContext) {
 
 #[cfg(test)]
 mod tests {
-    use super::rest_state_after_bonus;
+    use super::{rest_state_after_bonus, Tavern};
     use lyracore_shared::packing::{REST_STATE_NORMAL, REST_STATE_RESTED};
+
+    #[test]
+    fn tavern_rest_ends_at_the_volume_edge_even_in_the_same_cell() {
+        let trigger = crate::config::GameAreaTrigger {
+            map_id: 1,
+            x: 12.,
+            y: 12.,
+            z: 6.,
+            radius: 3.,
+            id: 7,
+            box_length: 0.,
+            box_width: 0.,
+            box_height: 0.,
+            box_yaw: 0.,
+            cooldown: 0,
+            condition_id: 0,
+            script_id: 0,
+            script_name: String::new(),
+        };
+        let tavern = Tavern::of(&trigger);
+        assert!(tavern.contains(1, [15., 12., 6.]));
+        assert!(!tavern.contains(1, [15.01, 12., 6.]));
+        assert!(!tavern.contains(1, [12., 12., 9.01]));
+        assert!(!tavern.contains(0, [12., 12., 6.]));
+    }
 
     #[test]
     fn inn_clock_follows_the_character_and_fractional_thresholds() {

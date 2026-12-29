@@ -58,6 +58,7 @@ pub fn operator_apply_spell_edits(
         check_edit(ctx, edit, &ids)
             .map_err(|reason| format!("spell {}: {reason}", edit.spell.spell_id))?;
     }
+    crate::spell::movement::forget(ctx);
     for edit in edits {
         let id = edit.spell.spell_id;
         ctx.db.game_spell_effect().by_spell().delete(id);
