@@ -1,21 +1,17 @@
 #!/usr/bin/env python3
-"""Run release WASM and the Native Host against synthetic cases or an existing recording."""
+"""Run the same rules as WASM and in the Native Host against cases or a recording."""
 
 import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
-import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST = ROOT / 'tests/native-replay'
 WORK = Path(os.environ.get('LYRACORE_REPLAY_DIR',
                             Path.home() / '.cache/lyracore-scratch/native-build/replay')).resolve()
-# Freeze the release/0.1.2 rules even when the checked-out rules change.
-REFERENCE = '547fb11d322c94c5e24d02c3685e67abcd9c45bc'
 JOBS = os.environ.get('CARGO_BUILD_JOBS', '4')
 
 
@@ -64,35 +60,19 @@ def driver():
                 if a.get('executable') and a['target']['name'] == 'spacetimedb')
 
 
-def reference():
-    checkout = WORK / 'release'
-    if checkout.exists():
-        shutil.rmtree(checkout)
-    checkout.mkdir()
-    with subprocess.Popen(['git', 'archive', REFERENCE], cwd=ROOT, stdout=subprocess.PIPE) as git:
-        with tarfile.open(fileobj=git.stdout, mode='r|') as archive:
-            archive.extractall(checkout, filter='data')
-        if git.wait():
-            sys.exit(f'fetch release/0.1.2 commit {REFERENCE} before running replay')
-    return checkout
-
-
 def build(target):
     work = WORK / target
     stamp = WORK / (target + '-inputs')
-    sources = [Path(__file__), *TEST.glob('fixtures/*')]
-    if target == 'native':
-        sources += [ROOT / 'Cargo.toml', ROOT / 'Cargo.lock', ROOT / 'rust-toolchain.toml',
-                    *(ROOT / 'module').rglob('*')]
-    digest = hashlib.sha256((str(ROOT) + REFERENCE).encode())
+    sources = [Path(__file__), *TEST.glob('fixtures/*'), ROOT / 'Cargo.toml', ROOT / 'Cargo.lock',
+               ROOT / 'rust-toolchain.toml', *(ROOT / 'module').rglob('*')]
+    digest = hashlib.sha256(str(ROOT).encode())
     for source in sorted(sources):
         if source.is_file():
             digest.update(str(source.relative_to(ROOT)).encode())
             digest.update(hashlib.sha256(source.read_bytes()).digest())
     if not stamp.exists() or stamp.read_bytes() != digest.digest():
         stamp.unlink(missing_ok=True)
-        root = ROOT if target == 'native' else reference()
-        subprocess.run([sys.executable, TEST / 'fixtures/build.py', root, work, target], check=True)
+        subprocess.run([sys.executable, TEST / 'fixtures/build.py', ROOT, work, target], check=True)
         stamp.write_bytes(digest.digest())
     command = ['cargo', 'build', '-j', JOBS, '--lib', '-p', 'lyracore-module',
                '--features', 'conformance_test_fixture,package_test_fixture']

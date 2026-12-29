@@ -24,7 +24,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-host-toolchain
       - run: rustup target add --toolchain "$HOST_TOOLCHAIN" wasm32-unknown-unknown
@@ -37,7 +36,6 @@ jobs:
             ~/.cargo/git
             ~/.cache/lyracore-scratch/native-build/replay/engine
             ~/.cache/lyracore-scratch/native-build/replay/*-inputs
-            ~/.cache/lyracore-scratch/native-build/replay/release
             ~/.cache/lyracore-scratch/native-build/replay/wasm
             ~/.cache/lyracore-scratch/native-build/replay/native
             ~/.cache/lyracore-scratch/native-build/replay/target

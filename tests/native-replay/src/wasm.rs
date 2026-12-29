@@ -32,28 +32,33 @@ impl State {
         let tx = self.database.tx.as_mut().unwrap();
         let row = slice(m, p, read(m, n));
         let table = TableId(tid);
-        let (cols, r) = match idx {
+        let (cols, r, outbox) = match idx {
             Some(i) => {
                 let (c, r, _) = self
                     .database
                     .db
                     .update_mut_tx(tx, table, IndexId(i), row)
                     .unwrap();
-                (c, r)
+                (c, r, false)
             }
             None => {
                 use spacetimedb_datastore::error::{DatastoreError, IndexError};
-                let (c, r, _) = match self.database.db.insert_mut_tx(tx, table, row) {
+                let (c, r, flags) = match self.database.db.insert_mut_tx(tx, table, row) {
                     Ok(v) => v,
                     Err(DatastoreError::Index(IndexError::UniqueConstraintViolation(_))) => {
                         return 12;
                     }
                     Err(_) => panic!("insert failed on table {tid}"),
                 };
-                (c, r)
+                (c, r, flags.is_outbox_table)
             }
         };
         let b = r.project_product(&cols).unwrap().to_bsatn_vec().unwrap();
+        if outbox {
+            // InstanceEnv also advances the outbound stream in this transaction.
+            let pointer = r.pointer();
+            tx.record_outbox_insert(table, pointer).unwrap();
+        }
         if !b.is_empty() {
             assert!(b.len() <= 8 && cols.len() == 1);
             let mut bytes = [0; 8];
