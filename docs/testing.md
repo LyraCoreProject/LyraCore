@@ -228,15 +228,16 @@ unit-cost run and what each value means.
 
 `native-host/unit_bench.py --host <binary> --check-reads` creates 80 Characters and 200 creatures.
 The limits reflect 54 Characters in the world. The other 26 names have three consecutive identical
-letters and require a rename. It counts index lookups and rows read by a creature round and what a move adds to
-them. It fails above a limit in [`native-host/read-limits.json`](../native-host/read-limits.json). The
-counts hardly depend on the speed of the machine. The run takes about a minute after the Host starts, and
-the Native Host workflow makes it with the native checks.
+letters and require a rename. The check counts index lookups and rows read per creature round while the
+Characters stand still. To estimate the cost of a move, it subtracts that cost for each round in the
+movement window and divides the remaining reads by the number of moves. The estimate varies with the
+work that the creatures do during movement. The Native Host workflow runs this check alone.
 
 When the check fails, find the new read first. Raise a limit only when the rule needs that read, and name
 the rule and the old and new count in the pull request. Lower the limit in a change that saves reads.
-Keep a limit 3% to 5% above the highest count of three runs, because the count of the same build varies
-by about 2%. This catches an extra lookup per nearby player. One extra lookup per move fits in the margin.
+Set each limit in the `crowd` section of [`native-host/read-limits.json`](../native-host/read-limits.json)
+3% to 5% above the highest count of three runs. One extra lookup per move fits in this margin.
+The separate check below measures individual calls.
 
 #### Reads in one reducer call
 
