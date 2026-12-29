@@ -305,7 +305,7 @@ fn check_bell(ctx: &ReducerContext, object: &GameObject, now: u64) {
     // already be present when event 78 starts, including an Operator start.
     if crate::game_events::running(ctx, 78) {
         let area = crate::terrain::area_at_height(ctx, object.map_id, object.x, object.y, object.z);
-        let zone = area.as_ref().map_or(0, crate::terrain::zone_of);
+        let zone = area.as_deref().map_or(0, crate::terrain::zone_of);
         if let Some(sound) = bell_sound(
             object.template_entry,
             zone,

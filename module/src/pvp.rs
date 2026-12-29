@@ -1,6 +1,8 @@
 pub(crate) mod plaguelands;
 pub(crate) mod silithyst;
 
+use std::rc::Rc;
+
 use lyracore_shared::constants::{player_flags, realm_type, unit_flags};
 use lyracore_shared::faction;
 use spacetimedb::{table, ReducerContext, ScheduleAt, Table, Timestamp};
@@ -300,7 +302,7 @@ fn set_flag(ctx: &ReducerContext, character: &mut WorldEntity, flagged: bool) {
     }
     if changed && is_ffa_realm(ctx) {
         let area = area_at(ctx, character);
-        update_area(ctx, character, area.as_ref());
+        update_area(ctx, character, area.as_deref());
     }
     let owned: Vec<WorldEntity> = ctx
         .db
@@ -587,20 +589,24 @@ pub(crate) fn recheck_zone(ctx: &ReducerContext, character_guid: u64) {
         .as_ref()
         .and_then(|area| ctx.db.game_area().id().find(crate::terrain::zone_of(area)));
     update_zone(ctx, &mut character, zone.as_ref());
-    update_area(ctx, &mut character, area.as_ref());
+    update_area(ctx, &mut character, area.as_deref());
     if (character.unit_flags, character.player_flags) != flags {
         character.update(ctx);
     }
 }
 
-fn area_at(ctx: &ReducerContext, character: &WorldEntity) -> Option<GameArea> {
+fn area_at(ctx: &ReducerContext, character: &WorldEntity) -> Option<Rc<GameArea>> {
     let at = crate::world::position(ctx, character);
     crate::terrain::area_at_height(ctx, character.map_id, at.x, at.y, at.z)
 }
 
-fn zone_at(ctx: &ReducerContext, character: &WorldEntity) -> Option<GameArea> {
-    area_at(ctx, character)
-        .and_then(|area| ctx.db.game_area().id().find(crate::terrain::zone_of(&area)))
+fn zone_at(ctx: &ReducerContext, character: &WorldEntity) -> Option<Rc<GameArea>> {
+    area_at(ctx, character).and_then(|area| {
+        ctx.db
+            .game_area()
+            .id()
+            .find_shared(crate::terrain::zone_of(&area))
+    })
 }
 
 /// vmangos `Player::UpdateZone`: an enemy capital enforces PvP, a battleground does for its
