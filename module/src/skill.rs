@@ -554,6 +554,14 @@ const MONO_VALUE: i32 = 0x400;
 // Player::UpdateSpellTrainedSkills uses the first matching SkillRaceClassInfo row.
 // The exact flag pair denotes a class specialization with a level-based rank.
 fn skill_flags(ctx: &ReducerContext, owner: SkillOwner, line: u32) -> Option<i32> {
+    crate::combat::reads::value(
+        (owner.race, owner.class, line),
+        |c| &mut c.skill_flags,
+        || read_skill_flags(ctx, owner, line),
+    )
+}
+
+fn read_skill_flags(ctx: &ReducerContext, owner: SkillOwner, line: u32) -> Option<i32> {
     ctx.db
         .game_skill_availability()
         .by_skill_line()
@@ -690,14 +698,14 @@ impl SkillOwner {
         let mut linked = std::collections::BTreeMap::<u32, bool>::new();
         // Imported characters may have only raw skill values. Restore the
         // highest taught tier when loading their saved spellbook.
-        let mut missing: std::collections::BTreeMap<_, _> = ctx
-            .db
-            .game_player_skill()
-            .by_character()
-            .filter(self.guid)
-            .filter(|r| r.step == 0 && tiered_line(r.skill_line))
-            .map(|r| (r.skill_line, r))
-            .collect();
+        let mut missing = std::collections::BTreeMap::new();
+        let mut trained = std::collections::BTreeSet::new();
+        for row in ctx.db.game_player_skill().by_character().filter(self.guid) {
+            trained.insert(row.skill_line);
+            if row.step == 0 && tiered_line(row.skill_line) {
+                missing.insert(row.skill_line, row);
+            }
+        }
         for spell in ctx.db.game_player_spell().by_character().filter(self.guid) {
             if let Some(line) = rogue_skill(spell.spell_id) {
                 grant_rogue_line(ctx, self.guid, line, self.level);
@@ -723,13 +731,15 @@ impl SkillOwner {
             row.update(ctx);
         }
         for (line, acquired) in linked {
-            self.grant(ctx, line, acquired, start);
+            if !trained.contains(&line) {
+                self.grant(ctx, line, acquired, start);
+            }
         }
     }
 }
 
 /// First grant of each skill from the character's starting spellbook.
-pub(crate) fn starting_lines(ctx: &ReducerContext, entity: &WorldEntity) -> Vec<u32> {
+fn starting_lines(ctx: &ReducerContext, entity: &WorldEntity) -> Vec<u32> {
     use crate::spell::spellbook::{createinfo_row_matches, game_createinfo_spell};
     let owner = SkillOwner::from(entity);
     let mut spells: Vec<_> = ctx
@@ -1419,9 +1429,9 @@ pub(crate) fn ensure_player_skills(
     level: u32,
     class: u8,
     start: SkillStart,
-) {
+) -> Vec<u32> {
     let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
-        return;
+        return Vec::new();
     };
     let owner = SkillOwner::from(&entity);
     // Every race and class starts with Unarmed. Its absence distinguishes
@@ -1448,7 +1458,8 @@ pub(crate) fn ensure_player_skills(
     owner.grant_known(ctx, start);
     // Player::UpdateSkillTrainedSpells also teaches abilities absent from
     // playercreateinfo_spell, such as the extra spell on the Troll racial line.
-    for line in starting_lines(ctx, &entity) {
+    let starting = starting_lines(ctx, &entity);
+    for &line in &starting {
         let Some(skill) = ctx
             .db
             .game_player_skill()
@@ -1484,6 +1495,7 @@ pub(crate) fn ensure_player_skills(
         }
     }
     sync_level_caps(ctx, guid, owner.race, class, level);
+    starting
 }
 
 #[cfg(feature = "debug_reducers")]
@@ -1535,7 +1547,7 @@ pub fn debug_reseed_skills(ctx: &ReducerContext, character_guid: u64) -> Result<
     // Refuse after Transfer begins because a reseed would miss the exported skill snapshot.
     let ch = crate::helpers::require_character(ctx, character_guid)
         .map_err(|_| format!("no game_character row for guid {character_guid}"))?;
-    ensure_player_skills(
+    let _ = ensure_player_skills(
         ctx,
         ch.guid,
         ch.level as u32,

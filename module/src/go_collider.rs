@@ -1,3 +1,7 @@
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
 use crate::gameobject::{game_gameobject, game_gameobject_template, GameObject};
 use crate::go_model::game_go_model;
 use lyracore_shared::constants::go_type;
@@ -13,6 +17,7 @@ const LOCAL_RADIUS: f32 = 8.0;
     index(accessor = by_partition, btree(columns = [map_id, instance_id])),
     index(accessor = by_cell, btree(columns = [map_id, instance_id, cell]))
 )]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GoCollider {
     #[primary_key]
     pub go_guid: u64,
@@ -25,6 +30,52 @@ pub struct GoCollider {
     pub radius_world: f32,
     #[default(0i64)]
     pub cell: i64,
+}
+
+type Cells = BTreeMap<i64, Vec<GoCollider>>;
+type Partition = (u32, u64);
+
+thread_local! {
+    static PLACING: RefCell<Option<BTreeMap<Partition, Rc<Cells>>>> = const { RefCell::new(None) };
+}
+
+/// Placement rays share a map’s colliders. Door and chest state can change between rays.
+pub(crate) fn placing() -> impl Drop {
+    struct Scope(bool);
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            if self.0 {
+                PLACING.take();
+            }
+        }
+    }
+    PLACING.with_borrow_mut(|held| {
+        let first = held.is_none();
+        held.get_or_insert_with(BTreeMap::new);
+        Scope(first)
+    })
+}
+
+fn changed() {
+    PLACING.with_borrow_mut(|held| {
+        if let Some(held) = held {
+            held.clear();
+        }
+    });
+}
+
+fn placement_cells(ctx: &ReducerContext, partition: Partition) -> Option<Rc<Cells>> {
+    PLACING.with_borrow_mut(|held| {
+        let cells = held.as_mut()?.entry(partition).or_insert_with(|| {
+            let mut cells = Cells::new();
+            // Use the same index as an individual ray so each cell keeps its visit order.
+            for row in ctx.db.game_go_collider().by_cell().filter(partition) {
+                cells.entry(row.cell).or_default().push(row);
+            }
+            Rc::new(cells)
+        });
+        Some(cells.clone())
+    })
 }
 
 pub(crate) fn register(ctx: &ReducerContext, go: &GameObject) {
@@ -64,6 +115,7 @@ pub(crate) fn register(ctx: &ReducerContext, go: &GameObject) {
     {
         return;
     }
+    changed();
     ctx.db.game_go_collider().insert(GoCollider {
         go_guid: go.guid,
         map_id: go.map_id,
@@ -82,7 +134,9 @@ pub(crate) fn register(ctx: &ReducerContext, go: &GameObject) {
 }
 
 pub(crate) fn remove(ctx: &ReducerContext, guid: u64) {
-    ctx.db.game_go_collider().go_guid().delete(guid);
+    if ctx.db.game_go_collider().go_guid().delete(guid) {
+        changed();
+    }
 }
 
 #[reducer]
@@ -218,10 +272,26 @@ fn cast(
     let wide = cells
         .is_none()
         .then(|| colliders.by_partition().filter((map_id, instance_id)));
-    let local = cells
-        .into_iter()
-        .flatten()
-        .flat_map(|cell| colliders.by_cell().filter((map_id, instance_id, cell)));
+    let held = cells
+        .as_ref()
+        .and_then(|_| placement_cells(ctx, (map_id, instance_id)));
+    let local = cells.into_iter().flatten().flat_map(|cell| {
+        let read = || colliders.by_cell().filter((map_id, instance_id, cell));
+        let cached = held
+            .as_ref()
+            .and_then(|rows| rows.get(&cell))
+            .into_iter()
+            .flatten()
+            .cloned();
+        if held.is_some() {
+            crate::pass::audit(
+                "placement colliders",
+                || cached.clone().collect::<Vec<_>>(),
+                || read().collect(),
+            );
+        }
+        cached.chain(held.is_none().then(read).into_iter().flatten())
+    });
     for collider in local.chain(wide.into_iter().flatten()) {
         if !overlaps_sphere(
             a,

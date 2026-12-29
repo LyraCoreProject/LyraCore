@@ -982,6 +982,8 @@ fn relocate(
     aboard: Option<crate::transport::Aboard>,
     mode: Relocation,
 ) -> Result<(), crate::actor::ActionRefusal> {
+    let _reads = crate::pass::hold_reads();
+    let _recipients = crate::native::hold_recipients();
     let keep_combat = !matches!(mode, Relocation::Teleport);
     let destination = travel_gate(ctx, player_guid, map_id, instance_id)?;
     crate::corpse::revive_ghost_bound_for_corpse_map(ctx, player_guid, map_id);

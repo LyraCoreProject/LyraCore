@@ -100,7 +100,10 @@ pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
     // The runs that held an old script catalogue ended with their Volatile Tables.
     crate::creatures::eventai::relay::reap_unused_definitions(ctx);
     timed("events", || crate::game_events::restart(ctx));
-    let placed = timed("creatures", || crate::creatures::place_all(ctx));
+    let placed = timed("creatures", || {
+        let _colliders = crate::go_collider::placing();
+        crate::creatures::place_all(ctx)
+    });
     timed("services", || start_services(ctx));
     timed("packages", || {
         for settle in crate::GAME_HOOKS_ON_SHARD_START {

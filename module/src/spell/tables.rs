@@ -452,6 +452,14 @@ pub(crate) struct FormRequirement {
 
 impl FormRequirement {
     pub(crate) fn of(ctx: &ReducerContext, spell_id: u32, form_id: Option<u32>) -> Self {
+        crate::combat::reads::value(
+            (spell_id, form_id),
+            |c| &mut c.spell_forms,
+            || Self::read(ctx, spell_id, form_id),
+        )
+    }
+
+    fn read(ctx: &ReducerContext, spell_id: u32, form_id: Option<u32>) -> Self {
         let mut requirement = Self::default();
         for row in ctx.db.game_spell_form().by_spell().filter(spell_id) {
             let this = Some(row.form_id) == form_id;

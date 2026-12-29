@@ -26,8 +26,8 @@ use crate::{game_dynamic_object, game_ground_area, DynamicObject};
 mod audit;
 #[path = "aoi/grants.rs"]
 mod grants;
-pub(crate) use grants::sees_unit;
 use grants::Seen;
+pub(crate) use grants::{populating, sees_unit};
 #[path = "aoi/held.rs"]
 pub(crate) mod held;
 
@@ -930,6 +930,13 @@ pub(crate) fn entity_changed(
         follow_cameras(ctx, entity.guid, Some(entity));
     }
     match old {
+        None if !entity.is_player()
+            && grants::unwatched(
+                ctx,
+                entity.map_id,
+                entity.instance_id,
+                (WORLD_ENTITY, entity.guid),
+            ) => {}
         Some(old)
             if !moved
                 && old.npc_flags == entity.npc_flags
@@ -1086,6 +1093,16 @@ fn map_visibility(map: u32) -> f32 {
 }
 
 pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newly_added: bool) {
+    if newly_added
+        && grants::unwatched(
+            ctx,
+            object.map_id,
+            object.instance_id,
+            (GAME_OBJECT, object.guid),
+        )
+    {
+        return;
+    }
     if ctx.db.game_aoi_viewer().count() == 0 {
         return;
     }
@@ -1481,7 +1498,8 @@ fn settle_subject(
     if seen.new.is_empty() {
         return;
     }
-    crate::native::visibility::with_shared_creates(|| {
+    let player = layer == WORLD_ENTITY && lyracore_shared::guid::high(entity_guid) == 0;
+    crate::native::visibility::with_shared_creates(ctx, player && seen.new.len() > 1, || {
         for viewer_guid in seen.new {
             grant(ctx, viewer_guid, layer, entity_guid, newly_added);
         }

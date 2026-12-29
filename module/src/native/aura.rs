@@ -914,7 +914,7 @@ pub(super) fn replay(
     guid: u64,
     entry: Option<crate::character::WorldEntry>,
 ) {
-    let auras: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
+    let auras: Vec<_> = crate::spell::auras_on(ctx, guid).collect();
     let mut packets = movement(ctx, guid, &auras, &auras.iter().collect::<Vec<_>>(), true);
     if let Some(timer) = crate::spell::feign_timer(&auras) {
         packets.push(feign_mirror(ctx, Some(timer)));
@@ -945,7 +945,7 @@ pub(super) fn replay(
 
 /// The Aura packets every other viewer receives after a unit's CREATE.
 pub(super) fn seen(ctx: &ReducerContext, guid: u64) -> Vec<Packet> {
-    let auras: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
+    let auras: Vec<_> = crate::spell::auras_on(ctx, guid).collect();
     movement(ctx, guid, &auras, &auras.iter().collect::<Vec<_>>(), false)
 }
 

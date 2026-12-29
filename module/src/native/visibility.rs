@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use lyracore_protocol::codec;
@@ -12,6 +12,7 @@ use crate::aoi::{AoiGrant, CORPSE, DYNAMIC_OBJECT, GAME_OBJECT, TRANSPORT, WORLD
 use crate::{game_corpse, game_dynamic_object, game_gameobject, game_world_entity, WorldEntity};
 
 thread_local! {
+    static EMPTY: Cell<Empty> = const { Cell::new(Empty { rosters: false, duels: false }) };
     static SHOWN: RefCell<Option<HashMap<(u8, u64), Shown>>> = const { RefCell::new(None) };
 }
 
@@ -45,8 +46,43 @@ pub fn debug_regrant_unit(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+struct Empty {
+    rosters: bool,
+    duels: bool,
+}
+
+/// CREATE packets cannot change the rosters or duels. Check once per batch.
+pub(super) fn with_rosters<T>(ctx: &ReducerContext, many: bool, send: impl FnOnce() -> T) -> T {
+    use crate::battleground::tables::game_battleground_player;
+    use crate::group::game_group_member;
+    if !many {
+        return send();
+    }
+    struct Restore(Empty);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            EMPTY.set(self.0);
+        }
+    }
+    let _restore = Restore(EMPTY.replace(Empty {
+        rosters: ctx.db.game_group_member().count() == 0
+            && ctx.db.game_battleground_player().count() == 0,
+        duels: !crate::duel::has_duels(ctx),
+    }));
+    send()
+}
+
+pub(super) fn rosters_empty() -> bool {
+    EMPTY.get().rosters
+}
+
 /// Each subject that fans out inside `fan_out` is read and encoded once for all its viewers.
-pub(crate) fn with_shared_creates<T>(fan_out: impl FnOnce() -> T) -> T {
+pub(crate) fn with_shared_creates<T>(
+    ctx: &ReducerContext,
+    many: bool,
+    fan_out: impl FnOnce() -> T,
+) -> T {
     struct Restore(Option<HashMap<(u8, u64), Shown>>);
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -54,7 +90,7 @@ pub(crate) fn with_shared_creates<T>(fan_out: impl FnOnce() -> T) -> T {
         }
     }
     let _restore = Restore(SHOWN.with(|shown| shown.replace(Some(HashMap::new()))));
-    fan_out()
+    with_rosters(ctx, many, fan_out)
 }
 
 /// One subject's CREATE and replays as every viewer but itself receives them.
@@ -119,7 +155,7 @@ impl Unit {
             npc_flags: visible_services(ctx, &self.entity, viewer),
             health: self.health.to(viewer),
             player_flags: self.flags.to(viewer),
-            duel: if self.entity.is_player() {
+            duel: if self.entity.is_player() && !EMPTY.get().duels {
                 super::duel::player_fields(ctx, viewer, self.entity.guid)
             } else {
                 None
@@ -396,7 +432,7 @@ impl Shown {
                 for packet in &unit.auras {
                     super::send_raw(ctx, connection, packet.opcode, packet.body.clone(), false);
                 }
-                if unit.entity.is_player() {
+                if unit.entity.is_player() && !rosters_empty() {
                     super::quest::show_party_log(ctx, unit.entity.guid, viewer);
                 }
             }

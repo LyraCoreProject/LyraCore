@@ -194,7 +194,9 @@ fn raw_viewers(
     change: Change,
 ) -> Vec<u64> {
     let membership = |owner| {
-        if matches!(change, Change::Regeneration { groups: false }) {
+        if super::visibility::rosters_empty()
+            || matches!(change, Change::Regeneration { groups: false })
+        {
             crate::pass::audit(
                 "ungrouped health",
                 || None,
