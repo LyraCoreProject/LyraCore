@@ -41,7 +41,7 @@ index 8651e8c..268e9a8 100644
      fn call(&mut self, ctx: &mut Context<'_>, id: u32, args: &[u8]) -> Result<Option<Vec<u8>>, CallError> {
          self.begin();
 +        if let Some(peer) = (id as usize).checked_sub(REDUCERS.len()) {
-+            self.peer_call(ctx, peer, args).map_err(CallError::User)?;
++            self.peer_call(ctx, peer, args).map_err(|e| CallError::User(e.into()))?;
 +            return Ok(None);
 +        }
          match REDUCERS[id as usize] {
