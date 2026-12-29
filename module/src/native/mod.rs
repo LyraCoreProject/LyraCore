@@ -1219,13 +1219,11 @@ fn current_account(
         .find_shared(account_id)
         .ok_or("Account no longer exists")?;
     #[cfg(feature = "conformance_test_fixture")]
-    let account = {
-        let mut account = Rc::unwrap_or_clone(account);
+    if let Some(mut account) = ctx.db.game_account().id().find(account_id) {
         if debug::account(ctx, connection.connection_id, &mut account)? {
             return Ok(Rc::new(account));
         }
-        Rc::new(account)
-    };
+    }
     let session = ctx
         .db
         .game_session()
