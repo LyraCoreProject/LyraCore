@@ -216,16 +216,9 @@ fn set_replacement(group: &mut Group, replacement: Option<u64>) {
 pub(crate) fn apply_group_loot_rules(
     ctx: &ReducerContext,
     corpse_guid: u64,
-    entitlement: &super::tag::DeathEntitlement,
+    group_id: u64,
+    members: &[u64],
 ) {
-    let Some(group_id) = entitlement.group_id else {
-        return;
-    };
-    // Preserve GUID order for roll ties.
-    let members: Vec<u64> = super::tag::corpse_eligible_recipients(ctx, corpse_guid)
-        .into_iter()
-        .filter(|guid| entitlement.takes_turns(*guid))
-        .collect();
     let Some(mut group) = ctx.db.game_group().group_id().find(group_id) else {
         return;
     };
@@ -244,7 +237,7 @@ pub(crate) fn apply_group_loot_rules(
             .into_iter()
             .map(|member| member.character_guid)
             .collect();
-        corpse_turn(&roster, &members, group.rr_cursor).map(|(guid, next)| {
+        corpse_turn(&roster, members, group.rr_cursor).map(|(guid, next)| {
             rr_cursor_dirty = group.rr_cursor != next;
             group.rr_cursor = next;
             guid

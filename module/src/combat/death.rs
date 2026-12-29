@@ -200,6 +200,8 @@ fn kill_creature_with_attribution(
     target_guid: u64,
     attribution: CreatureDeathAttribution,
 ) -> bool {
+    let _recipients = crate::native::hold_recipients();
+    let _auras = crate::pass::hold_auras();
     let killer = attribution.source_guid;
     let reward_source = attribution.reward_guid;
     let entities = ctx.db.game_world_entity();
@@ -553,7 +555,7 @@ fn roll_corpse_loot(
         target.dynamic_flags &= !lyracore_shared::constants::unit_dynamic_flags::LOOTABLE;
         return;
     };
-    crate::loot::tag::record_corpse_kill(ctx, target_guid, entitlement);
+    let mut looters = crate::loot::tag::record_corpse_kill(ctx, target_guid, entitlement);
     // Creature::SetDeathState requires a recipient even when body loot rolls empty.
     if skin_loot_id != 0
         && ctx
@@ -566,9 +568,12 @@ fn roll_corpse_loot(
     {
         target.unit_flags |= unit_flags::SKINNABLE;
     }
-    let dropped = crate::loot::roll_creature_loot(ctx, target);
+    let dropped = crate::loot::roll_creature_loot(ctx, target, &looters);
     let loot = target.money;
-    crate::loot::apply_group_loot_rules(ctx, target_guid, entitlement);
+    if let Some(group) = entitlement.group_id {
+        looters.retain(|&guid| entitlement.takes_turns(guid));
+        crate::loot::apply_group_loot_rules(ctx, target_guid, group, &looters);
+    }
     // A sole roller may already have taken the last item.
     if loot > 0 || (dropped && !crate::loot::corpse_is_looted(ctx, target_guid, loot)) {
         target.dynamic_flags |= lyracore_shared::constants::unit_dynamic_flags::LOOTABLE;

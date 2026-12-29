@@ -1043,10 +1043,13 @@ fn creature_loot_rows(
 
 /// Fills `creature`'s corpse with its body loot: what it rolled as it took its equipment, if it
 /// wields its loot, else a roll now.
-pub(crate) fn roll_creature_loot(ctx: &ReducerContext, creature: &mut WorldEntity) -> bool {
+pub(crate) fn roll_creature_loot(
+    ctx: &ReducerContext,
+    creature: &mut WorldEntity,
+    looters: &[u64],
+) -> bool {
     let corpse_guid = creature.guid;
-    let looters = corpse_eligible_recipients(ctx, corpse_guid);
-    let mut conditions = LootConditions::for_body(ctx, corpse_guid, &looters);
+    let mut conditions = LootConditions::for_body(ctx, corpse_guid, looters);
     let winners =
         if let Some(row) = wielded::take_wielded_loot(ctx, creature).filter(|row| !row.empty()) {
             creature.money = row.money;
@@ -1064,7 +1067,7 @@ pub(crate) fn roll_creature_loot(ctx: &ReducerContext, creature: &mut WorldEntit
         ctx,
         corpse_guid,
         winners,
-        &looters,
+        looters,
         UnneededQuestDrop::Drop,
         &mut conditions,
     )
@@ -1559,6 +1562,8 @@ pub(crate) fn claim_money(
     looter_guid: u64,
     source_guid: u64,
 ) -> Result<(), LootRefusal> {
+    let _recipients = crate::native::hold_recipients();
+    let _auras = crate::pass::hold_auras();
     let (looter, source) = reach(ctx, looter_guid, source_guid)?;
     let (amount, recipients) = match source {
         LootSource::Corpse(corpse) => {
@@ -1638,6 +1643,7 @@ fn nearby_group_members(ctx: &ReducerContext, looter: &WorldEntity) -> Vec<u64> 
     };
     let entities = ctx.db.game_world_entity();
     let looter_at = crate::world::position(ctx, looter);
+    let radius = crate::creatures::presentation::model_extents(ctx, looter).bounding_radius;
     crate::group::members_of(ctx, member.group_id)
         .into_iter()
         .filter(|member| {
@@ -1645,15 +1651,14 @@ fn nearby_group_members(ctx: &ReducerContext, looter: &WorldEntity) -> Vec<u64> 
                 .guid()
                 .find(member.character_guid)
                 .is_some_and(|e| {
-                    let radius = |unit: &WorldEntity| {
-                        crate::creatures::presentation::model_extents(ctx, unit).bounding_radius
-                    };
                     shares_loot_money(
                         looter,
                         &looter_at,
                         &e,
                         &crate::world::position(ctx, &e),
-                        radius(looter) + radius(&e),
+                        radius
+                            + crate::creatures::presentation::model_extents(ctx, &e)
+                                .bounding_radius,
                     )
                 })
         })

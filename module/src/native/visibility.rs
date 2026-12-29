@@ -1117,6 +1117,9 @@ pub(crate) fn loot_flags(ctx: &ReducerContext, entity: &WorldEntity) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
+    let _recipients = super::hold_recipients();
+    let _auras = crate::pass::hold_auras();
+    let mut dynamic_flags = None;
     for grant in ctx
         .db
         .game_aoi_grant()
@@ -1124,7 +1127,9 @@ pub(crate) fn loot_flags(ctx: &ReducerContext, entity: &WorldEntity) {
         .filter((WORLD_ENTITY, entity.guid))
     {
         if super::has_world_session(ctx, grant.viewer_guid) {
-            let flags = super::loot::dynamic_flags(ctx, entity, grant.viewer_guid);
+            let flags = dynamic_flags
+                .get_or_insert_with(|| super::loot::DynamicFlags::of(ctx, entity))
+                .to(ctx, grant.viewer_guid);
             let (opcode, body) = codec::build_dynamic_flags_values(entity.guid, flags);
             super::send_raw_to_character(ctx, grant.viewer_guid, opcode, body);
         }
