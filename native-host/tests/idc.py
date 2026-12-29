@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from life import HERE, Shard, refused
+from unit_bench import parse_metrics
 
 A, B = 'north', 'south'
 
@@ -80,6 +81,7 @@ def ordered(host):
     host.call('put', [100], A)
     host.call('put', [200], B)
     refused(lambda: host.call('send', [[5, 6], True], A), 'undo send')
+    refused(lambda: host.call('erase', database=A))
     for table in ['outgoing', 'history', 'st_outbound_msg', 'st_outbound_stream']:
         assert not host.rows(f'SELECT * FROM {table}', A), table
     host.call('verify', [100], A)
@@ -107,7 +109,10 @@ def ordered(host):
 
 
 def callbacks(host):
-    expected = []
+    sender = host.identity(A)['__identity__'].removeprefix('0x')
+    counter = ('spacetime_idc_callback_failures_total', (('database_identity', sender), ('table_name', 'outgoing')))
+    sent, answered = [], []
+    failures = 0
     for kind, fault in enumerate(['fail', 'prepare', 'panic', 'finish'], 21):
         marker = host.data.parent / fault
         marker.touch()
@@ -115,43 +120,31 @@ def callbacks(host):
         host.call('send', [pair, False], A)
         host.wait_until(lambda: not marker.exists(), f'missed {fault}')
         drain(host, A)
-        expected.extend(pair)
-        assert history(host, A, 'answer') == history(host, B, 'receive') == expected, fault
-        # A panic reopens only the sender. A failed finish happens after commit.
-        live = {'panic': 2, 'finish': 1}.get(fault, len(expected))
+        sent.extend(pair)
+        if fault == 'finish':
+            # A failed finish fences the writer after the callback has committed.
+            answered.extend(pair)
+        else:
+            answered.append(pair[1])
+            failures += 1
+        assert history(host, A, 'send') == history(host, B, 'receive') == sent, fault
+        assert history(host, A, 'answer') == answered, fault
+        metrics = parse_metrics(host.request('/v1/metrics').decode())
+        assert metrics[counter] == failures, fault
+        assert host.log_text().count('on_result answered failed') == failures, fault
+        live = 1 if fault in ('panic', 'finish') else len(answered)
         host.call('verify', [live], A)
-    host.call('verify', [len(expected)], B)
+        host.call('verify', [len(sent)], B)
 
 
 def pending_reply(host):
-    hold = host.data.parent / 'hold'
-    first = host.data.parent / 'fail'
-    hold.touch()
-    first.touch()
-    host.call('send', [[1, 2], False], A)
-    host.wait_until(lambda: not first.exists(), 'callback did not run')
-    refused(lambda: host.call('erase', database=A))
-
-    def pending():
-        assert history(host, A, 'send') == [1, 2]
-        assert history(host, B, 'receive') == [1]
-        assert history(host, A, 'answer') == []
-        assert not host.rows('SELECT * FROM saved', A)
-        assert sorted(host.rows('SELECT kind FROM outgoing', A)) == [[1], [2]]
-        assert host.rows('SELECT next_seq, ack_prefix FROM st_outbound_stream', A) == [[3, 0]]
-        rows = dict(host.rows('SELECT seq, result_status FROM st_outbound_msg', A))
-        assert rows.keys() == {1, 2} and rows[1] != rows[2], rows
-        return rows
-
-    saved = pending()
-    kill_at(host, A, 20, 'send-20')
-    assert pending() == saved
-    host.call('hello', database=A)
-    host.wait_until(lambda: not host.rows('SELECT id FROM greeting', A), 'other stream blocked')
-    assert history(host, B, 'hello') == [0]
-    hold.unlink()
+    (host.data.parent / 'fail').touch()
+    kill_at(host, A, 1, 'rollback')
+    host.call('send', [[2], False], A)
     drain(host, A)
     assert history(host, A, 'answer') == history(host, B, 'receive') == [1, 2]
+    host.call('verify', [2], A)
+    host.call('verify', [1], B)
 
 
 def transfer(host):
@@ -199,7 +192,6 @@ def transfer(host):
         assert (recovered(source), recovered(target)) == (source_state, target_state), stage
         source, target = target, source
 
-    (host.data.parent / 'prepare').touch()
     host.call('send', [[13], False], source)
     arrived(source, target)
     kill_at(host, B, 20, 'send-20')

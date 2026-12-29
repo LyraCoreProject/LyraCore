@@ -127,8 +127,8 @@ fn marker(name: &str) -> PathBuf {
     PathBuf::from(env::var_os("LYRACORE_RULES_DIR").unwrap()).join(name)
 }
 
-fn pause(stage: &str, kind: u16) {
-    if fs::remove_file(marker(&format!("{stage}-{kind}"))).is_ok() {
+pub(super) fn pause(stage: &str) {
+    if fs::remove_file(marker(stage)).is_ok() {
         fs::write(marker("paused"), std::process::id().to_string()).unwrap();
         loop {
             thread::park();
@@ -160,7 +160,7 @@ impl Peer {
         };
         insert(ctx, self.outgoing, (0u64, target, kind, payload, 0u32));
         insert(ctx, self.history, (0u64, "send", kind));
-        pause("send", kind);
+        pause(&format!("send-{kind}"));
     }
 }
 
@@ -201,7 +201,7 @@ impl Sample {
                 {
                     self.peer.reply = None;
                     // The IDC route disconnects between confirming durability and sending the reply.
-                    pause("reply", kind);
+                    pause(&format!("reply-{kind}"));
                 }
                 return Ok(());
             }
@@ -226,6 +226,7 @@ impl Sample {
                 }
             }
             "erase" => {
+                peer.queue(ctx, target, 1);
                 ctx.edit(peer.outgoing, abi::CLEAR, Scan::All, &[])
                     .map_err(|_| "outbox protected")?;
             }
@@ -257,7 +258,7 @@ impl Sample {
                     assert_eq!(released, 1);
                 }
                 self.put(ctx, self.rows.value.unwrap_or_default() + 1);
-                pause("receive", kind);
+                pause(&format!("receive-{kind}"));
                 if kind == REFUSE {
                     return Err("peer_refusal:full".into());
                 }
@@ -283,8 +284,8 @@ impl Sample {
                     peer.queue(ctx, target, RELEASE);
                 }
                 self.put(ctx, self.rows.value.unwrap_or_default() + 1);
-                pause("answer", kind);
-                if fs::remove_file(marker("fail")).is_ok() || marker("hold").exists() {
+                pause(&format!("answer-{kind}"));
+                if fs::remove_file(marker("fail")).is_ok() {
                     return Err("callback failed".into());
                 }
                 if fs::remove_file(marker("prepare")).is_ok() {

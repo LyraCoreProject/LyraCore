@@ -1,5 +1,5 @@
 diff --git a/src/lib.rs b/src/lib.rs
-index 8651e8c..db8600f 100644
+index 8651e8c..268e9a8 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -2,6 +2,9 @@ use spacetimedb::native::{abi, rules, Context, Module, Row, Scan, Table};
@@ -47,3 +47,11 @@ index 8651e8c..db8600f 100644
          match REDUCERS[id as usize] {
              "put" => self.put(ctx, bsatn::from_slice(args).unwrap()),
              "verify" => {
+@@ -273,6 +283,7 @@ impl Module for Sample {
+         }
+         self.events.clear();
+         self.bad_delta = false;
++        idc::pause("rollback");
+     }
+
+     fn scan(
