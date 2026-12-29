@@ -19,7 +19,7 @@ use super::{
 use crate::{
     chat::{game_character_contact, ContactRefusal},
     game_area, game_world_entity,
-    guild::game_guild,
+    guild::{game_guild, game_guild_member},
     Character,
 };
 
@@ -679,6 +679,8 @@ pub(super) fn who_matches(
     } else {
         0
     };
+    let character_by_guid = crate::helpers::characters_by_guid(ctx);
+    let has_guilds = ctx.db.game_guild_member().count() != 0;
     let mut matches = Vec::new();
     for player in ctx.db.game_native_player().iter() {
         if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
@@ -703,10 +705,12 @@ pub(super) fn who_matches(
         {
             continue;
         }
-        let Some(character) = crate::helpers::character_by_guid(ctx, player.character_guid) else {
+        let Some(character) = character_by_guid(player.character_guid) else {
             continue;
         };
-        let guild = crate::guild::member(ctx, character.guid)
+        let guild = has_guilds
+            .then(|| crate::guild::member(ctx, character.guid))
+            .flatten()
             .and_then(|member| ctx.db.game_guild().guild_id().find(member.guild_id))
             .map_or_else(String::new, |guild| guild.name);
         let zone_name = if reads_zones {

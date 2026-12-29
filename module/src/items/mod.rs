@@ -42,12 +42,10 @@ pub(crate) use buyback::{
 pub(crate) use dynflags::{sweep_delete_game_item_dynflags, sweep_transfer_game_item_dynflags};
 #[cfg(feature = "debug_reducers")]
 pub(crate) use economy::apply_repair_item;
-#[cfg(feature = "debug_reducers")]
-pub(crate) use economy::vendor_price_modifier;
 pub(crate) use economy::{
     apply_buy_bank_slot, apply_buy_item, apply_buy_item_to, apply_buyback_item, apply_item_sell,
     apply_item_sell_count, apply_player_repair, check_banker, repair_all_free, vendor_offers,
-    vendor_purchase_price, BankSlotRefusal, BuyRefusal, BuybackRefusal, SellRefusal,
+    vendor_price_modifier, BankSlotRefusal, BuyRefusal, BuybackRefusal, SellRefusal,
     MAX_BANK_BAG_SLOTS,
 };
 pub(crate) use equipped::{
