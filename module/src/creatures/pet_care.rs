@@ -143,6 +143,10 @@ pub fn tick_pet_care(ctx: &ReducerContext, schedule: PetCareSchedule) {
     super::pet::expire_corpses(ctx);
     let pets = ctx.db.game_hunter_pet();
     for live in ctx.db.game_live_pet_kind().iter() {
+        // A summon has no Hunter Pet record.
+        if live.hunter_pet_id == 0 {
+            continue;
+        }
         if let Some(pet) = pets.pet_id().find(live.hunter_pet_id) {
             update_care(ctx, pet, live.pet_guid, now);
         }

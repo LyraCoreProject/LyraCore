@@ -4858,11 +4858,10 @@ impl FearSink for CtxWorld<'_> {
 
 impl PetSink for CtxWorld<'_> {
     fn pets(&self, scope: &TickScope, candidates: &[u64]) -> Vec<Pet> {
-        let entities = self.ctx.db.game_world_entity();
         let melee = self.ctx.db.game_melee_attack();
         candidates
             .iter()
-            .filter_map(|guid| entities.guid().find(guid))
+            .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
             .filter(|p| scope.owns(p.guid, p.instance_id))
             // npc_target_dummyAI never follows the owner or starts an attack.
             .filter(|p| !crate::creatures::target_dummy::is_dummy(p.entry))
@@ -4953,9 +4952,7 @@ impl PetSink for CtxWorld<'_> {
                     at: pet_at,
                     map_id: p.map_id,
                     instance_id: p.instance_id,
-                    owner: entities
-                        .guid()
-                        .find(p.owner_guid)
+                    owner: crate::pass::unit(self.ctx, p.owner_guid)
                         .filter(|o| !o.dead || (guardian && attack_target != 0))
                         .and_then(|o| {
                             let (at, mut orientation, moving) = self.follow_pose(&o);
