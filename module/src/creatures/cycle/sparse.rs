@@ -22,21 +22,33 @@ pub(super) fn begin() -> impl Drop {
     End
 }
 
+// A non-unique index can have several rows for each creature.
+pub(in crate::creatures) fn index<Row: 'static>(load: impl FnOnce() -> Option<BTreeSet<u64>>) {
+    ROUND.with_borrow_mut(|round| {
+        if let Some(tables) = round {
+            tables.entry(TypeId::of::<Row>()).or_insert_with(load);
+        }
+    });
+}
+
+pub(in crate::creatures) fn possible<Row: 'static>(guid: u64) -> bool {
+    ROUND.with_borrow(|round| {
+        round
+            .as_ref()
+            .and_then(|tables| tables.get(&TypeId::of::<Row>()))
+            .and_then(Option::as_ref)
+            .is_none_or(|guids| guids.contains(&guid))
+    })
+}
+
 // Only misses skip the lookup. Updates and deletes always reach the live row.
 pub(in crate::creatures) fn lookup<Row: 'static>(
     guid: u64,
     load: impl FnOnce() -> Option<BTreeSet<u64>>,
     read: impl FnOnce() -> Option<Row>,
 ) -> Option<Row> {
-    let possible = ROUND.with_borrow_mut(|round| {
-        let Some(tables) = round else { return true };
-        tables
-            .entry(TypeId::of::<Row>())
-            .or_insert_with(load)
-            .as_ref()
-            .is_none_or(|guids| guids.contains(&guid))
-    });
-    if possible {
+    index::<Row>(load);
+    if possible::<Row>(guid) {
         read()
     } else {
         crate::pass::audit(std::any::type_name::<Row>(), || false, || read().is_some());
