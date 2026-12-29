@@ -39,7 +39,6 @@ pub(in crate::host) struct Session {
     nonce: String,
     generation: u64,
     revision: u64,
-    load_address: Option<usize>,
     patches: usize,
     receipts: HashMap<String, (Request, Result<Value, String>)>,
 }
@@ -56,7 +55,6 @@ impl Session {
             let mut bytes = [0; 16];
             openssl::rand::rand_bytes(&mut bytes)?;
             self.nonce = bytes.iter().map(|b| format!("{b:02x}")).collect();
-            self.load_address = actor.run(patch::load_address).await?;
         }
         let current = actor.info();
         let shard = current.database_identity.to_string();
@@ -68,7 +66,7 @@ impl Session {
             return Ok(json!({
                 "protocol": 1, "kinds": patch::KINDS, "shard": shard, "session": self.nonce,
                 "generation": self.generation, "patch_revision": self.revision,
-                "load_address": self.load_address, "patch_abi": 2, "program": current.module_hash.to_string()
+                "patch_abi": 2, "program": current.module_hash.to_string()
             }));
         };
         ensure!(
@@ -114,7 +112,7 @@ impl Session {
         }
         let common = actor.module.clone();
         let digest = request.artifact.clone();
-        let mut candidate = tokio::task::spawn_blocking(move || {
+        let candidate = tokio::task::spawn_blocking(move || {
             let (program, raw, image) = publish::candidate(&digest, true)?;
             let context = ModuleCreationContext {
                 replica_ctx: common.replica_ctx().clone(),
@@ -164,7 +162,6 @@ impl Session {
         let prepare_us = started.elapsed().as_micros();
         let watch = actor.watch.clone();
         let module = module.clone();
-        let load_address = patch::load_address(&mut candidate.writer);
         let (pause_us, offset) = actor
             .run(move |writer| {
                 let start = Instant::now();
@@ -176,7 +173,6 @@ impl Session {
             })
             .await??;
         self.generation += 1;
-        self.load_address = load_address;
         self.revision = 0;
         let info = actor.info();
         if let Some(mut durable) = info.relational_db().durable_tx_offset() {
@@ -190,7 +186,7 @@ impl Session {
         }
         Ok(json!({
             "request_id": request.request_id, "session": self.nonce, "shard": request.shard,
-            "generation": self.generation, "patch_revision": 0, "load_address": load_address, "program": info.module_hash.to_string(),
+            "generation": self.generation, "patch_revision": 0, "program": info.module_hash.to_string(),
             "artifact": request.artifact, "source": request.source, "columns_changed": columns_changed,
             "prepare_us": prepare_us, "pause_us": pause_us, "total_us": started.elapsed().as_micros()
         }))

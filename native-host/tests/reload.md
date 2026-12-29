@@ -53,14 +53,14 @@ is separate and reusable.
 ## Single functions
 
 On supported Hosts the handshake offers `replace` and `clear` and reports `patch_abi` 2.
-Status and whole receipts include the load address of the running development image on Linux,
-or null when unavailable. Like the other reload state it is visible only to the local Operator.
-Use only the address for the acknowledged Host session, generation and program.
 
-A replace stages an immutable library. Its exported `lyracore_base_v1` must hold the SHA-256
-of the exact program string from the handshake. The writer passes `lyracore_lookup_v1` to the
-Module's `lyracore_dispatch_v2` between calls. The lookup returns the new address for each slot,
-or null to restore its original body. A clear sends an empty artifact and resets every slot.
+A replace stages an immutable library that is linked to the development image by its unique
+name. The patch reads and writes the statics and thread-locals of that image, and brings none of
+its own copies. Its exported `lyracore_base_v1` holds the address of `lyracore_dispatch_v2` as
+the patch sees it. The Host refuses the patch when that is not the running image. The writer
+passes `lyracore_lookup_v1` to the Module's `lyracore_dispatch_v2` between calls. The lookup
+returns the new address for each slot, or null to restore its original body. A clear sends an
+empty artifact and resets every slot.
 Both operations advance the revision. A whole install resets it to zero.
 
 A panic unwinding through a replacement marks the call for rollback. The Module catches the
