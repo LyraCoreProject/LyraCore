@@ -1,4 +1,6 @@
+pub(in crate::host) mod one_off;
 mod ranges;
+mod rows;
 
 use super::{
     Instance, callbacks,
@@ -8,28 +10,23 @@ use crate::host::module_host::{EventStatus, ModuleEvent, RefInstance, WasmInstan
 use crate::subscription::{module_subscription_actor::CommitAndBroadcastEventSuccess, tx::DeltaTx};
 use anyhow::{Result, bail, ensure};
 use lyracore_rules_abi as abi;
+use rows::Rows;
 use spacetimedb_datastore::locking_tx_datastore::{MutTxId, NumDistinctValues};
-use spacetimedb_execution::{Datastore, Row, dml::MutDatastore};
+use spacetimedb_execution::{Datastore, dml::MutDatastore};
 use spacetimedb_expr::statement::DML;
 use spacetimedb_lib::{
-    AlgebraicValue, ProductType, ProductValue, bsatn, identity::AuthCtx, metrics::ExecutionMetrics,
+    AlgebraicValue, ProductValue, bsatn, identity::AuthCtx, metrics::ExecutionMetrics,
 };
 use spacetimedb_primitives::{ColList, IndexId, TableId};
 use spacetimedb_sats::{i256, u256};
 use std::borrow::Cow;
-use std::cell::Cell;
 use std::collections::HashSet;
 use std::num::NonZeroU64;
 use std::ops::{Bound, Deref, RangeBounds};
-use std::time::{Duration, Instant};
-
-const SQL_TIME: Duration = Duration::from_millis(2);
 
 #[derive(Default)]
 pub(crate) struct Live<'a> {
     writer: Option<&'a Instance>,
-    deadline: Option<Instant>,
-    work: Cell<usize>,
 }
 
 impl<'a> Live<'a> {
@@ -40,18 +37,7 @@ impl<'a> Live<'a> {
     }
 
     pub(crate) fn read(writer: Option<&'a Instance>) -> Self {
-        Self {
-            writer,
-            deadline: writer.map(|_| Instant::now() + SQL_TIME),
-            work: Cell::new(0),
-        }
-    }
-
-    pub(crate) fn committed(writer: Option<&'a Instance>) -> Self {
-        Self {
-            writer,
-            ..Default::default()
-        }
+        Self { writer }
     }
 
     fn world(&self, id: TableId) -> Option<&World> {
@@ -72,35 +58,21 @@ impl<'a> Live<'a> {
         Ok(())
     }
 
-    fn checkpoint(&self) -> Result<()> {
-        if let Some(end) = self.deadline {
-            let n = self.work.get().wrapping_add(1);
-            self.work.set(n);
-            if n.is_multiple_of(64) && Instant::now() >= end {
-                bail!(
-                    "SQL exceeded the Shard writer time limit. Use an indexed filter or a smaller range"
-                );
-            }
-        }
-        Ok(())
-    }
-
     fn count(&self, world: &World, id: TableId) -> Result<u64> {
         let mut n = 0;
         self.check(unsafe { (world.rules.count)(world.handle, id.0, &mut n) })?;
         Ok(n)
     }
 
-    fn scan(
-        &self,
-        world: &World,
+    fn scan<'w>(
+        &'w self,
+        world: &'w World,
         scan: abi::Scan,
         limit: Option<u64>,
-    ) -> Result<Vec<ProductValue>> {
+    ) -> Result<Rows<'w>> {
         struct Output<'a> {
             live: &'a Live<'a>,
-            ty: &'a ProductType,
-            rows: Vec<ProductValue>,
+            rows: rows::Batch<'a>,
             limit: Option<u64>,
             error: Option<anyhow::Error>,
         }
@@ -115,18 +87,8 @@ impl<'a> Live<'a> {
                 if out.limit == Some(out.rows.len() as u64) {
                     return abi::MISSING;
                 }
-                let mut input = unsafe { bytes.get() };
-                let mut decode = || -> Result<ProductValue> {
-                    out.live.checkpoint()?;
-                    let row = ProductValue::decode(out.ty, &mut input)?;
-                    ensure!(input.is_empty(), "trailing live row bytes");
-                    Ok(row)
-                };
-                match decode() {
-                    Ok(row) => {
-                        out.rows.push(row);
-                        abi::OK
-                    }
+                match out.rows.push(unsafe { bytes.get() }) {
+                    Ok(()) => abi::OK,
                     Err(e) => {
                         out.error = Some(e);
                         abi::FAILURE
@@ -140,10 +102,14 @@ impl<'a> Live<'a> {
             status
         }
 
+        let id = TableId(scan.table);
+        let mut rows = rows::Batch::new(&world.tables.live(id)?.schema.row_type);
+        if scan.kind == abi::ALL {
+            rows.reserve(self.count(world, id)?.min(limit.unwrap_or(u64::MAX)) as usize)?;
+        }
         let mut out = Output {
             live: self,
-            ty: &world.tables.live(TableId(scan.table))?.schema.row_type,
-            rows: Vec::new(),
+            rows,
             limit,
             error: None,
         };
@@ -160,14 +126,8 @@ impl<'a> Live<'a> {
         if status != abi::MISSING || limit != Some(out.rows.len() as u64) {
             self.check(status)?;
         }
-        Ok(out.rows)
+        Ok(out.rows.into_rows())
     }
-}
-
-type Rows<'a> = Box<dyn Iterator<Item = Row<'a>> + 'a>;
-
-fn owned<'a>(rows: Vec<ProductValue>) -> Rows<'a> {
-    Box::new(rows.into_iter().map(|row| Row::Ref(Cow::Owned(row))))
 }
 
 impl<T: Deref<Target: Datastore>> Datastore for DeltaTx<'_, T> {
@@ -183,10 +143,6 @@ impl<T: Deref<Target: Datastore>> Datastore for DeltaTx<'_, T> {
         = Rows<'a>
     where
         Self: 'a;
-
-    fn checkpoint(&self) -> Result<()> {
-        self.live.checkpoint()
-    }
 
     fn row_count(&self, id: TableId) -> u64 {
         self.try_row_count(id).unwrap_or(u64::MAX)
@@ -205,8 +161,8 @@ impl<T: Deref<Target: Datastore>> Datastore for DeltaTx<'_, T> {
 
     fn limited_scan(&self, id: TableId, limit: Option<u64>) -> Result<Rows<'_>> {
         match self.live.world(id) {
-            Some(w) => Ok(owned(self.live.scan(w, all(id), limit)?)),
-            None => Ok(Box::new(self.tx.table_scan(id)?.map(Into::into))),
+            Some(w) => self.live.scan(w, all(id), limit),
+            None => Ok(Rows::other(self.tx.table_scan(id)?.map(Into::into))),
         }
     }
 
@@ -227,7 +183,7 @@ impl<T: Deref<Target: Datastore>> Datastore for DeltaTx<'_, T> {
         limit: Option<u64>,
     ) -> Result<Rows<'_>> {
         let Some(w) = self.live.world(id) else {
-            return Ok(Box::new(
+            return Ok(Rows::other(
                 self.tx.index_scan_point(id, index, point)?.map(Into::into),
             ));
         };
@@ -238,7 +194,7 @@ impl<T: Deref<Target: Datastore>> Datastore for DeltaTx<'_, T> {
             key: key.as_slice().into(),
             ..all(id)
         };
-        Ok(owned(self.live.scan(w, scan, limit)?))
+        self.live.scan(w, scan, limit)
     }
 
     fn index_scan_range(
@@ -258,7 +214,7 @@ impl<T: Deref<Target: Datastore>> Datastore for DeltaTx<'_, T> {
         limit: Option<u64>,
     ) -> Result<Rows<'_>> {
         let Some(w) = self.live.world(id) else {
-            return Ok(Box::new(
+            return Ok(Rows::other(
                 self.tx.index_scan_range(id, index, range)?.map(Into::into),
             ));
         };
@@ -270,21 +226,20 @@ impl<T: Deref<Target: Datastore>> Datastore for DeltaTx<'_, T> {
             }
         };
         if empty {
-            return Ok(Box::new(std::iter::empty()));
+            return Ok(Rows::other(std::iter::empty()));
         }
         let columns = w.tables.live(id)?.schema.col_list_for_index_id(index);
         if columns.len() > 1 {
             // SQL bounds cover whole tuples. The ABI ranges over one column after a fixed prefix.
             let mut matches = Vec::new();
             for row in self.live.scan(w, all(id), None)? {
-                self.checkpoint()?;
-                let key = row.project(&columns)?;
+                let key = row.to_product_value().project(&columns)?;
                 if range.contains(&key) {
                     matches.push((key, row));
                 }
             }
             matches.sort_by(|a, b| a.0.cmp(&b.0));
-            return Ok(owned(matches.into_iter().map(|(_, row)| row).collect()));
+            return Ok(Rows::other(matches.into_iter().map(|(_, row)| row)));
         }
         let lower = bsatn::to_vec(&range.start_bound())?;
         let upper = bsatn::to_vec(&range.end_bound())?;
@@ -295,7 +250,7 @@ impl<T: Deref<Target: Datastore>> Datastore for DeltaTx<'_, T> {
             upper: upper.as_slice().into(),
             ..all(id)
         };
-        Ok(owned(self.live.scan(w, scan, limit)?))
+        self.live.scan(w, scan, limit)
     }
 }
 
@@ -314,8 +269,7 @@ impl DeltaTx<'_> {
             }
             let mut keys = HashSet::new();
             for row in self.live.scan(world, all(id), None)? {
-                self.checkpoint()?;
-                keys.insert(row.project(cols)?);
+                keys.insert(row.to_product_value().project(cols)?);
             }
             Ok(keys.len() as u64)
         };
@@ -329,7 +283,6 @@ impl DeltaTx<'_> {
 
 impl MutDatastore for DeltaTx<'_, &mut MutTxId> {
     fn insert_product_value(&mut self, id: TableId, row: &ProductValue) -> Result<bool> {
-        self.checkpoint()?;
         let Some(world) = self.live.world(id) else {
             return self.tx.insert_product_value(id, row);
         };
@@ -348,7 +301,6 @@ impl MutDatastore for DeltaTx<'_, &mut MutTxId> {
     }
 
     fn delete_product_value(&mut self, id: TableId, row: &ProductValue) -> Result<bool> {
-        self.checkpoint()?;
         let Some(world) = self.live.world(id) else {
             return self.tx.delete_product_value(id, row);
         };

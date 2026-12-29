@@ -27,4 +27,4 @@ manifest.write_text(text + '\n[workspace]\n')
 PY
 cargo build -j "$jobs" --lib --example wrong_version
 cd "$checkout"
-cargo test --locked -j "$jobs" -p spacetimedb-core --lib host::native::tests:: -- --ignored --test-threads=1
+cargo test --locked -j "$jobs" -p spacetimedb-core --lib host::native:: -- --include-ignored --test-threads=1

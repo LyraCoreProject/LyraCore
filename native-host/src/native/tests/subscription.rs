@@ -2,6 +2,7 @@ use super::*;
 use crate::client::DurableOffsetSupply;
 use crate::host::NoSuchModule;
 use crate::subscription::row_list_builder_pool::BsatnRowListBuilderPool;
+use spacetimedb_client_api_messages::websocket::common::RowListLen;
 use spacetimedb_durability::{DurableOffset, TxOffset};
 use tokio::sync::watch;
 
@@ -182,26 +183,61 @@ fn mixed_join_reads_both_bases_and_both_deltas() -> Result<()> {
     Ok(())
 }
 
+pub(super) fn subscribe_and_delete_all(shard: &Shard, count: usize) -> Result<()> {
+    let mut reader = Reader::new(shard);
+    let rows = reader.subscribe("SELECT * FROM volatile_live")?;
+    let [table] = &rows.tables[..] else {
+        panic!("expected one table")
+    };
+    assert_eq!(table.rows.len(), count);
+    let delete = shard.sql("DELETE FROM volatile_live")?;
+    assert_eq!(delete.metrics.rows_deleted, count as u64);
+    let v2::ServerMessage::TransactionUpdate(update) = reader.next()? else {
+        panic!("expected a delete update")
+    };
+    let [v2::TableUpdateRows::PersistentTable(rows)] = &update.query_sets[0].tables[0].rows[..]
+    else {
+        panic!("expected persistent rows")
+    };
+    assert_eq!(rows.deletes.len(), count);
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires native-module cdylib"]
-fn one_off_query_reads_the_live_world() -> Result<()> {
+fn one_off_queries_only_need_the_writer_for_live_rows() -> Result<()> {
     let shard = Shard::new()?;
     shard.call("put", Some(37))?;
+    shard.sql("INSERT INTO ordinary (id, value) VALUES (7, 37)")?;
     let mut reader = Reader::new(&shard);
-    shard.runtime.block_on(shard.host.one_off_query_v2(
-        AuthCtx::for_current(Identity::ZERO),
-        "SELECT * FROM volatile_live".into(),
-        reader.sender.clone(),
-        3,
-        Instant::now(),
-        BsatnRowListBuilderPool::new(),
-    ))?;
-    let msg = reader.next()?;
-    let v2::ServerMessage::OneOffQueryResult(answer) = msg else {
-        panic!("{msg:?}")
+    let mut query = |sql: &str, table: &str| -> Result<()> {
+        shard.runtime.block_on(shard.host.one_off_query_v2(
+            AuthCtx::for_current(Identity::ZERO),
+            sql.into(),
+            reader.sender.clone(),
+            3,
+            Instant::now(),
+            BsatnRowListBuilderPool::new(),
+        ))?;
+        let msg = reader.next()?;
+        let v2::ServerMessage::OneOffQueryResult(answer) = msg else {
+            panic!("{msg:?}")
+        };
+        initial(answer.result.unwrap(), table, 37);
+        Ok(())
     };
-    initial(answer.result.unwrap(), "volatile_live", 37);
-    Ok(())
+    let paused = shard.runtime.block_on(shard.actor.pause())?;
+    query("SELECT * FROM saved", "saved")?;
+    query(
+        "SELECT s.* FROM saved s JOIN ordinary volatile_live ON s.id = volatile_live.id",
+        "saved",
+    )?;
+    drop(paused);
+    query("SELECT * FROM volatile_live", "volatile_live")?;
+    query(
+        "SELECT s.* FROM saved s JOIN volatile_live l ON s.id = l.id",
+        "saved",
+    )
 }
 
 #[test]

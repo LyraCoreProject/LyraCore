@@ -313,17 +313,10 @@ diff --git a/crates/core/src/subscription/tx.rs b/crates/core/src/subscription/t
 +impl<T> DeltaStore for DeltaTx<'_, T> {
      fn num_inserts(&self, table_id: TableId) -> usize {
          self.data
-@@ -204,5 +175,5 @@
-                         .flat_map(|(_, positions)| positions)
-                         .filter_map(move |i| get_ith_row(data, table_id, *i))
--                        .map(Row::Ref)
-+                        .map(|row| Row::Ref(std::borrow::Cow::Borrowed(row)))
-                 })
-             })
 diff --git a/crates/execution/src/lib.rs b/crates/execution/src/lib.rs
 --- a/crates/execution/src/lib.rs
 +++ b/crates/execution/src/lib.rs
-@@ -61,18 +61,50 @@
+@@ -61,18 +61,46 @@
  pub trait Datastore {
      /// Iterator type for table scans
 -    type TableIter<'a>: Iterator<Item = RowRef<'a>> + 'a
@@ -343,10 +336,6 @@ diff --git a/crates/execution/src/lib.rs b/crates/execution/src/lib.rs
      where
          Self: 'a;
 
-+    fn checkpoint(&self) -> Result<()> {
-+        Ok(())
-+    }
-+
 +    fn try_row_count(&self, table_id: TableId) -> Result<u64> {
 +        Ok(self.row_count(table_id))
 +    }
@@ -377,23 +366,32 @@ diff --git a/crates/execution/src/lib.rs b/crates/execution/src/lib.rs
 +
      /// Returns the number of rows in this table
      fn row_count(&self, table_id: TableId) -> u64;
-@@ -81,5 +113,4 @@
+@@ -81,5 +109,4 @@
      fn table_scan<'a>(&'a self, table_id: TableId) -> Result<Self::TableIter<'a>>;
 
 -    /// Scans a range of keys from an index returning a [`RowRef`] iterator.
      fn index_scan_range<'a>(
          &'a self,
-@@ -89,5 +120,4 @@
+@@ -89,5 +116,4 @@
      ) -> Result<Self::RangeIndexIter<'a>>;
 
 -    /// Scans a key from an index returning a [`RowRef`] iterator.
      fn index_scan_point<'a>(
          &'a self,
-@@ -144,5 +174,11 @@
+@@ -141,8 +167,21 @@
+ }
+
++pub trait RowBatch: std::fmt::Debug {
++    fn bytes(&self, row: usize) -> &[u8];
++    fn field(&self, row: usize, column: usize) -> AlgebraicValue;
++    fn product(&self, row: usize) -> ProductValue;
++}
++
+ #[derive(Clone, Debug)]
  pub enum Row<'a> {
      Ptr(RowRef<'a>),
--    Ref(&'a ProductValue),
-+    Ref(std::borrow::Cow<'a, ProductValue>),
+     Ref(&'a ProductValue),
++    Packed(std::rc::Rc<dyn RowBatch + 'a>, usize),
 +}
 +
 +impl<'a> From<RowRef<'a>> for Row<'a> {
@@ -402,84 +400,142 @@ diff --git a/crates/execution/src/lib.rs b/crates/execution/src/lib.rs
 +    }
  }
 
-@@ -152,6 +188,6 @@
-             (Self::Ptr(x), Self::Ptr(y)) => x == y,
-             (Self::Ref(x), Self::Ref(y)) => x == y,
--            (Self::Ptr(x), Self::Ref(y)) => x == *y,
--            (Self::Ref(x), Self::Ptr(y)) => y == *x,
-+            (Self::Ptr(x), Self::Ref(y)) => x == y.as_ref(),
-+            (Self::Ref(x), Self::Ptr(y)) => y == x.as_ref(),
+@@ -154,4 +193,5 @@
+             (Self::Ptr(x), Self::Ref(y)) => x == *y,
+             (Self::Ref(x), Self::Ptr(y)) => y == *x,
++            _ => self.to_product_value() == other.to_product_value(),
          }
      }
-@@ -173,5 +209,5 @@
+@@ -165,4 +205,5 @@
+             Self::Ptr(x) => x.hash(state),
+             Self::Ref(x) => x.hash(state),
++            Self::Packed(batch, i) => batch.product(*i).hash(state),
+         }
+     }
+@@ -170,8 +211,10 @@
+
+ impl Row<'_> {
++    #[inline]
+     pub fn to_product_value(&self) -> ProductValue {
          match self {
              Self::Ptr(ptr) => ptr.to_product_value(),
--            Self::Ref(val) => (*val).clone(),
-+            Self::Ref(val) => val.as_ref().clone(),
+             Self::Ref(val) => (*val).clone(),
++            Self::Packed(batch, i) => batch.product(*i),
          }
      }
-@@ -187,5 +223,5 @@
- impl_serialize!(['a] Row<'a>, (self, ser) => match self {
+@@ -181,4 +224,5 @@
+             Self::Ptr(ptr) => ptr.project_product(cols),
+             Self::Ref(val) => val.project_product(cols),
++            Self::Packed(batch, i) => batch.product(i).project_product(cols),
+         }
+     }
+@@ -188,4 +232,5 @@
      Self::Ptr(row) => row.serialize(ser),
--    Self::Ref(row) => row.serialize(ser),
-+    Self::Ref(row) => row.as_ref().serialize(ser),
+     Self::Ref(row) => row.serialize(ser),
++    Self::Packed(batch, i) => batch.product(*i).serialize(ser),
  });
 
-@@ -284,5 +320,5 @@
-         match self {
-             Self::Ptr(ptr) => ptr.project(field),
--            Self::Ref(val) => val.project(field),
-+            Self::Ref(val) => ProjectField::project(&val.as_ref(), field),
+@@ -195,4 +240,5 @@
+             Self::Ptr(ptr) => ptr.static_bsatn_size(),
+             Self::Ref(val) => val.static_bsatn_size(),
++            Self::Packed(..) => None,
          }
      }
+@@ -202,4 +248,8 @@
+             Self::Ptr(ptr) => ptr.to_bsatn_extend(buf),
+             Self::Ref(val) => val.to_bsatn_extend(buf),
++            Self::Packed(batch, i) => {
++                buf.put_slice(batch.bytes(*i));
++                Ok(())
++            }
+         }
+     }
+@@ -209,4 +259,5 @@
+             Self::Ptr(ptr) => ptr.to_bsatn_vec(),
+             Self::Ref(val) => val.to_bsatn_vec(),
++            Self::Packed(batch, i) => Ok(batch.bytes(*i).to_vec()),
+         }
+     }
+@@ -281,8 +332,10 @@
+
+ impl ProjectField for Row<'_> {
++    #[inline]
+     fn project(&self, field: &TupleField) -> AlgebraicValue {
+         match self {
+             Self::Ptr(ptr) => ptr.project(field),
+             Self::Ref(val) => val.project(field),
++            Self::Packed(batch, i) => batch.field(*i, field.field_pos),
+         }
+     }
+@@ -301,4 +354,5 @@
+
+ impl ProjectField for Tuple<'_> {
++    #[inline]
+     fn project(&self, field: &TupleField) -> AlgebraicValue {
+         match self {
 diff --git a/crates/execution/src/pipelined.rs b/crates/execution/src/pipelined.rs
 --- a/crates/execution/src/pipelined.rs
 +++ b/crates/execution/src/pipelined.rs
-@@ -135,5 +135,5 @@
+@@ -1,9 +1,7 @@
+-use std::{
+-    collections::{HashMap, HashSet},
+-    ops::Bound,
+-};
++use std::ops::Bound;
+
+ use anyhow::Result;
+ use itertools::Either;
++use spacetimedb_data_structures::map::{HashCollectionExt as _, HashMap, HashSet};
+ use spacetimedb_expr::expr::AggType;
+ use spacetimedb_lib::{metrics::ExecutionMetrics, query::Delta, sats::size_of::SizeOf, AlgebraicValue, ProductValue};
+@@ -135,5 +133,5 @@
                          // There should be no optimizations performed during execution.
                          PipelinedExecutor::TableScan(table_scan) => {
 -                            n += tx.row_count(table_scan.table) as usize;
 +                            n += tx.try_row_count(table_scan.table)? as usize;
                          }
                          _ => {
-@@ -401,4 +401,8 @@
-         f: &mut dyn FnMut(Tuple<'a>) -> Result<()>,
-     ) -> Result<()> {
-+        let f = &mut |tuple| {
-+            tx.checkpoint()?;
-+            f(tuple)
-+        };
-         match self {
-             Self::TableScan(scan) => scan.execute(tx, metrics, f),
-@@ -438,5 +442,5 @@
+@@ -188,19 +186,10 @@
+         let mut n = 0;
+         let mut bytes_scanned = 0;
+-        self.inner.execute(tx, params, metrics, &mut |row| match row {
+-            Row::Ptr(ptr) => {
+-                n += 1;
+-                let col_list = ColList::from_iter(self.num_private_cols..self.num_cols);
+-                let row = ptr.project_product(&col_list)?;
+-                bytes_scanned += row.size_of();
+-                f(row)
+-            }
+-            Row::Ref(val) => {
+-                n += 1;
+-                let col_list = ColList::from_iter(self.num_private_cols..self.num_cols);
+-                let row = val.project_product(&col_list)?;
+-                bytes_scanned += row.size_of();
+-                f(row)
+-            }
++        let col_list = ColList::from_iter(self.num_private_cols..self.num_cols);
++        self.inner.execute(tx, params, metrics, &mut |row| {
++            n += 1;
++            let row = row.project_product(&col_list)?;
++            bytes_scanned += row.size_of();
++            f(row)
+         })?;
+         metrics.rows_scanned += n;
+@@ -438,5 +427,5 @@
      ) -> Result<()> {
          // A physical table scan
 -        let table_scan = || tx.table_scan(self.table);
 +        let table_scan = || tx.limited_scan(self.table, self.limit);
          // A physical table scan with optional row limit
          let table_limit_scan = |limit| match limit {
-@@ -459,5 +463,5 @@
+@@ -459,5 +448,5 @@
              None => {
                  for tuple in table_limit_scan(self.limit.map(|n| n as usize))?
 -                    .map(Row::Ptr)
 +                    .map(Into::into)
                      .map(Tuple::Row)
                  {
-@@ -467,5 +471,5 @@
-             Some(Delta::Inserts) => {
-                 for tuple in delta_limit_scan(self.limit.map(|n| n as usize), true)
--                    .map(Row::Ref)
-+                    .map(|row| Row::Ref(std::borrow::Cow::Borrowed(row)))
-                     .map(Tuple::Row)
-                 {
-@@ -475,5 +479,5 @@
-             Some(Delta::Deletes) => {
-                 for tuple in delta_limit_scan(self.limit.map(|n| n as usize), false)
--                    .map(Row::Ref)
-+                    .map(|row| Row::Ref(std::borrow::Cow::Borrowed(row)))
-                     .map(Tuple::Row)
-                 {
-@@ -604,14 +608,14 @@
+@@ -604,14 +593,14 @@
      match (source, probe) {
          (IndexSource::Base, EvaluatedIndexProbe::Point(point)) => {
 -            let scan = tx.index_scan_point(table_id, index_id, point)?;
@@ -497,7 +553,7 @@ diff --git a/crates/execution/src/pipelined.rs b/crates/execution/src/pipelined.
 +                        emit(Tuple::Row(row.into()))?;
                      }
                  }
-@@ -619,14 +623,14 @@
+@@ -619,14 +608,14 @@
          }
          (IndexSource::Base, EvaluatedIndexProbe::Range(lower, upper)) => {
 -            let scan = tx.index_scan_range(table_id, index_id, &(lower.as_ref(), upper.as_ref()))?;
@@ -515,14 +571,14 @@ diff --git a/crates/execution/src/pipelined.rs b/crates/execution/src/pipelined.
 +                        emit(Tuple::Row(row.into()))?;
                      }
                  }
-@@ -661,5 +665,5 @@
+@@ -661,5 +650,5 @@
          IndexSource::Base => {
              for row in tx.index_scan_point(table_id, index_id, point)? {
 -                f(Tuple::Row(Row::Ptr(row)))?;
 +                f(Tuple::Row(row.into()))?;
              }
          }
-@@ -684,5 +688,5 @@
+@@ -684,5 +673,5 @@
              .index_scan_point(table_id, index_id, point)?
              .next()
 -            .map(Row::Ptr)
@@ -566,3 +622,44 @@ diff --git a/crates/test-datastore/src/lib.rs b/crates/test-datastore/src/lib.rs
 +                    &spacetimedb_core::subscription::tx::DeltaTx::from(&*tx),
                      |plan, tx| plan.plan_iter().map(|plan| estimate_rows_scanned(tx, plan)).sum(),
                      &auth,
+diff --git a/crates/core/src/subscription/mod.rs b/crates/core/src/subscription/mod.rs
+--- a/crates/core/src/subscription/mod.rs
++++ b/crates/core/src/subscription/mod.rs
+@@ -7,5 +7,5 @@
+ use spacetimedb_client_api_messages::websocket::v1::{self as ws_v1};
+ pub use spacetimedb_engine::metrics::ExecutionCounters;
+-use spacetimedb_execution::{pipelined::PipelinedProject, Datastore, DeltaStore, Row};
++use spacetimedb_execution::{pipelined::PipelinedProject, Datastore, DeltaStore};
+ use spacetimedb_lib::metrics::ExecutionMetrics;
+ use spacetimedb_physical_plan::plan::ParamResolver;
+@@ -44,8 +44,5 @@
+         let col_list = ColList::from_iter(num_private_cols..num_cols);
+         for fragment in plan_fragments {
+-            fragment.execute(tx, params, metrics, &mut |row| match row {
+-                Row::Ptr(ptr) => add(ptr.project_product(&col_list)?),
+-                Row::Ref(val) => add(val.project_product(&col_list)?),
+-            })?;
++            fragment.execute(tx, params, metrics, &mut |row| add(row.project_product(&col_list)?))?;
+         }
+         Ok(())
+diff --git a/crates/execution/Cargo.toml b/crates/execution/Cargo.toml
+--- a/crates/execution/Cargo.toml
++++ b/crates/execution/Cargo.toml
+@@ -10,4 +10,5 @@
+ anyhow.workspace = true
+ itertools.workspace = true
++spacetimedb-data-structures.workspace = true
+ spacetimedb-expr.workspace = true
+ spacetimedb-lib.workspace = true
+diff --git a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -8662,7 +8662,8 @@
+ name = "spacetimedb-execution"
+ version = "2.14.0"
+ dependencies = [
+  "anyhow",
+  "itertools 0.12.1",
++ "spacetimedb-data-structures",
+  "spacetimedb-expr",
+  "spacetimedb-lib",

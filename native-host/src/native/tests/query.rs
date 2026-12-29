@@ -174,7 +174,7 @@ fn sql_keeps_permissions_special_tables_and_scan_limits() -> Result<()> {
 
 #[test]
 #[ignore = "requires native-module cdylib"]
-fn large_reads_yield_the_writer_and_small_ranges_still_work() -> Result<()> {
+fn large_reads_subscriptions_and_deletes_cover_the_whole_table() -> Result<()> {
     use crate::host::module_host::SqlCommand;
     let shard = Shard::new()?;
     shard.call("many", None)?;
@@ -183,9 +183,12 @@ fn large_reads_yield_the_writer_and_small_ranges_still_work() -> Result<()> {
         [product![50_000u64]]
     );
     shard.sql("INSERT INTO saved (id, value) VALUES (7, 9)")?;
-    for text in [
-        "SELECT * FROM volatile_live",
-        "SELECT l.* FROM volatile_live l JOIN saved s ON l.value = s.value",
+    for (text, expected) in [
+        ("SELECT * FROM volatile_live", 50_000),
+        (
+            "SELECT l.* FROM volatile_live l JOIN saved s ON l.value = s.value",
+            1,
+        ),
     ] {
         let mut samples = Vec::new();
         for _ in 0..11 {
@@ -201,8 +204,7 @@ fn large_reads_yield_the_writer_and_small_ranges_still_work() -> Result<()> {
                 (start.elapsed(), result)
             }))?;
             samples.push(elapsed);
-            let err = result.unwrap_err();
-            assert!(err.to_string().contains("writer time limit"), "{err}");
+            assert_eq!(result?.rows.len(), expected);
         }
         samples.sort();
         eprintln!(
@@ -236,6 +238,11 @@ fn large_reads_yield_the_writer_and_small_ranges_still_work() -> Result<()> {
             .sql("SELECT COUNT(*) AS n FROM volatile_live WHERE id > 49997 AND id <= 50000")?
             .rows,
         [product![3u64]]
+    );
+    super::subscription::subscribe_and_delete_all(&shard, 50_000)?;
+    assert_eq!(
+        shard.sql("SELECT COUNT(*) AS n FROM volatile_live")?.rows,
+        [product![0u64]]
     );
     shard.call("put", Some(12))?;
     shard.call("verify", Some(12))
