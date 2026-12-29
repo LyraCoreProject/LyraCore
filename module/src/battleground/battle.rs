@@ -1605,49 +1605,58 @@ fn crosses_buff(from: [f32; 3], to: [f32; 3], center: [f32; 3], reach: f32) -> b
     (x - t * dx).powi(2) + (y - t * dy).powi(2) + (z - t * dz).powi(2) < reach * reach
 }
 
-/// vmangos runs this from the trap GameObject's update; a taken buff hides until its respawn.
-fn take_buffs(ctx: &ReducerContext, instance_id: u64, unit: &WorldEntity, from: Option<[f32; 3]>) {
+type Buffs = std::collections::HashMap<u64, Option<(crate::gameobject::GameObject, u32)>>;
+
+fn available_buff(ctx: &ReducerContext, guid: u64) -> Option<(crate::gameobject::GameObject, u32)> {
+    let buff = ctx
+        .db
+        .game_gameobject()
+        .guid()
+        .find(guid)
+        .filter(|buff| !buff.despawned)?;
+    let trap = ctx
+        .db
+        .game_gameobject_trap()
+        .entry()
+        .find(buff.template_entry)?;
+    // A battleground trap uses its cooldown as its radius.
+    (trap.cooldown_secs == 3).then_some((buff, trap.spell_id))
+}
+
+fn take_buffs(
+    ctx: &ReducerContext,
+    instance_id: u64,
+    unit: &WorldEntity,
+    from: Option<[f32; 3]>,
+    buffs: &mut Buffs,
+) {
     if unit.dead || !unit.is_player() {
         return;
     }
     let stands = crate::world::position(ctx, unit);
     let to = [stands.x, stands.y, stands.z];
+    let reach = std::cell::LazyCell::new(|| {
+        3.0 + (DEFAULT_WORLD_OBJECT_SIZE + crate::combat::reach::bounding_radius(ctx, unit))
+    });
     for object in event_objects(ctx, instance_id, event::NONE) {
         if !object.is_gameobject {
             continue;
         }
-        let Some(mut buff) = ctx
-            .db
-            .game_gameobject()
-            .guid()
-            .find(object.copy)
-            .filter(|buff| !buff.despawned)
-        else {
+        let candidate = buffs
+            .entry(object.copy)
+            .or_insert_with(|| available_buff(ctx, object.copy));
+        let Some((mut buff, spell_id)) = candidate.take_if(|(buff, _)| {
+            crosses_buff(from.unwrap_or(to), to, [buff.x, buff.y, buff.z], *reach)
+        }) else {
             continue;
         };
-        let Some(trap) = ctx
-            .db
-            .game_gameobject_trap()
-            .entry()
-            .find(buff.template_entry)
-        else {
-            continue;
-        };
-        // A battleground trap has no radius of its own; vmangos reads its cooldown as one.
-        if trap.cooldown_secs != 3 {
-            continue;
-        }
-        // AnyPlayerInObjectRangeCheck uses IsWithinDistInMap with both bounding radii.
-        let reach =
-            3.0 + (DEFAULT_WORLD_OBJECT_SIZE + crate::combat::reach::bounding_radius(ctx, unit));
-        if !crosses_buff(from.unwrap_or(to), to, [buff.x, buff.y, buff.z], reach) {
-            continue;
-        }
+        // The cast and the battleground rules can change more than the selected buff.
+        buffs.clear();
         let level = unit.level.min(255) as u8;
         if let Err(refusal) =
-            crate::spell::cast_triggered(ctx, unit.guid, trap.spell_id, level, unit.guid)
+            crate::spell::cast_triggered(ctx, unit.guid, spell_id, level, unit.guid)
         {
-            spacetimedb::log::warn!("battleground buff {} not applied: {refusal}", trap.spell_id);
+            spacetimedb::log::warn!("battleground buff {spell_id} not applied: {refusal}");
         }
         let respawn_secs = match buff.respawn_min_secs {
             0 => BUFF_RESPAWN_SECS,
@@ -1672,7 +1681,7 @@ pub(crate) fn moved(ctx: &ReducerContext, unit: &WorldEntity, from: [f32; 3]) {
     if unit.instance_id == 0 || shared::kind_of_map(unit.map_id).is_none() {
         return;
     }
-    take_buffs(ctx, unit.instance_id, unit, Some(from));
+    take_buffs(ctx, unit.instance_id, unit, Some(from), &mut Buffs::new());
 }
 
 /// The Instance and side of the Battleground Raid the Character is in.
@@ -2067,6 +2076,7 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
             .instance_id()
             .update(battleground);
     }
+    let mut buffs = Buffs::new();
     for player in entered(ctx, instance_id) {
         if let Some(unit) = ctx
             .db
@@ -2074,7 +2084,7 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
             .guid()
             .find(player.character_guid)
         {
-            take_buffs(ctx, instance_id, &unit, None);
+            take_buffs(ctx, instance_id, &unit, None, &mut buffs);
         }
     }
 }
