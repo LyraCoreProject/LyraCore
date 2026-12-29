@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use lyracore_shared::movement_flags::{BACKWARD, FORWARD, MASK_MOVING, WALK_MODE};
 use spacetimedb::{ReducerContext, Timestamp};
@@ -40,11 +41,11 @@ impl MeleeBody {
     pub(crate) fn on_leg(
         ctx: &ReducerContext,
         unit: &WorldEntity,
-        leg: Option<CreatureSpline>,
+        leg: Option<Rc<CreatureSpline>>,
     ) -> Self {
         place_on_leg(
             unit,
-            leg.as_ref(),
+            leg.as_deref(),
             crate::time::now_micros(ctx),
             combat_reach(ctx, unit),
         )
@@ -62,7 +63,7 @@ pub(crate) fn placed(ctx: &ReducerContext, unit: &WorldEntity) -> Placed {
     let leg = CreatureSpline::find(ctx, unit.guid);
     place_on_leg(
         unit,
-        leg.as_ref(),
+        leg.as_deref(),
         crate::time::now_micros(ctx),
         combat_reach(ctx, unit),
     )

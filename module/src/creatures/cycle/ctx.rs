@@ -99,7 +99,6 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext, profile: bool) -> Cyc
         };
     }
     let _round = super::sparse::begin();
-    let _splines = tick::splines::begin();
     distraction::finish_assistance(ctx, &tick.scope);
     let regen_window = crate::combat::RegenWindow::new(
         tick.now_micros / 1_000,
@@ -657,7 +656,7 @@ impl<'a> CtxWorld<'a> {
         scope: &TickScope,
         guid: u64,
         target: u64,
-    ) -> Option<(WorldEntity, Rc<WorldEntity>, Option<CreatureSpline>)> {
+    ) -> Option<(WorldEntity, Rc<WorldEntity>, Option<Rc<CreatureSpline>>)> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
         if crate::instance::molten_core::core_hound::feigning(&c)
             || crate::creatures::smite::holds_attacks(self.ctx, &c)
@@ -703,7 +702,8 @@ impl<'a> CtxWorld<'a> {
         let victim_leg = self.leg_of(victim);
         // Both samples use the same waypoint list. A completed leg can still
         // supply the current endpoint but must not predict further movement.
-        let path = crate::world::moving_leg(victim, victim_leg.as_ref()).map(|s| as_leg(s, false));
+        let path =
+            crate::world::moving_leg(victim, victim_leg.as_deref()).map(|s| as_leg(s, false));
         let victim_at = Position::projected(
             victim,
             path.as_ref().map(|leg| leg.position(victim, now_micros)),
@@ -757,7 +757,7 @@ impl<'a> CtxWorld<'a> {
             spline_until_ms: victim_leg.as_ref().map_or(0, |s| {
                 ((s.start_micros / 1000) as u32).wrapping_add(s.dur_ms)
             }),
-            movement_flags: translation_flags(victim, victim_leg),
+            movement_flags: translation_flags(victim, victim_leg.as_deref()),
             combat_reach: combat_reach(self.ctx, victim),
         }
     }
@@ -968,23 +968,14 @@ impl<'a> CtxWorld<'a> {
     }
 
     /// `unit`'s leg row; `None`, unsought, for a unit that this round knows to be on no leg.
-    fn leg_of(&self, unit: &WorldEntity) -> Option<CreatureSpline> {
-        let scanned = self
-            .legs
-            .borrow()
-            .as_ref()
-            .is_some_and(|legs| legs.scope.covers(unit.instance_id));
-        // A leg that started after the scan, such as a pet's, is on record too.
-        if scanned && !tick::splines::on_leg(unit.guid) {
-            return None;
-        }
+    fn leg_of(&self, unit: &WorldEntity) -> Option<Rc<CreatureSpline>> {
         CreatureSpline::find(self.ctx, unit.guid)
     }
 
     fn position_of(&self, unit: &WorldEntity) -> Position {
         crate::world::position_on_leg(
             unit,
-            self.leg_of(unit).as_ref(),
+            self.leg_of(unit).as_deref(),
             crate::time::now_micros(self.ctx),
         )
     }
@@ -1121,10 +1112,10 @@ impl<'a> CtxWorld<'a> {
     }
 }
 
-pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: CreatureSpline) -> Option<Stop> {
+pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: &CreatureSpline) -> Option<Stop> {
     let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch() as u64;
     let world = CtxWorld::between_ticks(ctx);
-    super::stop_on_leg(&world, &as_leg(&leg, false), now_micros)
+    super::stop_on_leg(&world, &as_leg(leg, false), now_micros)
 }
 
 /// Where the client draws the mover of `leg` at `now_micros`, and its heading when on a path.
@@ -1188,7 +1179,7 @@ fn as_leg(s: &CreatureSpline, mover_gone: bool) -> LegInFlight {
     }
 }
 
-fn translation_flags(unit: &WorldEntity, leg: Option<CreatureSpline>) -> u32 {
+fn translation_flags(unit: &WorldEntity, leg: Option<&CreatureSpline>) -> u32 {
     unit.movement_flags | leg.map_or(0, |l| leg_movement_flags(l.dur_ms, l.run))
 }
 
@@ -1244,29 +1235,20 @@ impl MotionSink for CtxWorld<'_> {
     }
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight> {
         let splines = self.ctx.db.game_creature_spline();
-        let rows: Box<dyn Iterator<Item = CreatureSpline> + '_> = match scope {
-            TickScope::Only(instance_id) => Box::new(splines.by_instance().filter(instance_id)),
-            TickScope::CatchAll { .. } => Box::new(
-                splines
-                    .iter()
-                    .filter(|spline| scope.covers(spline.instance_id)),
-            ),
+        let rows = match scope {
+            TickScope::Only(instance_id) => splines.by_instance().filter(instance_id),
+            TickScope::CatchAll { .. } => splines.iter(),
         };
         let mut movers = HashMap::new();
-        let mut scanned = std::collections::BTreeMap::new();
         let mut legs = Vec::new();
-        for s in rows {
+        for s in rows.shared() {
             if scope.owns(s.guid, s.instance_id) {
                 let mover = crate::pass::unit(self.ctx, s.guid);
                 let gone = mover.is_none();
                 movers.extend(mover.map(|mover| (mover.guid, mover)));
                 legs.push(as_leg(&s, gone));
             }
-            scanned.insert(s.guid, s);
         }
-        let complete =
-            matches!(scope, TickScope::CatchAll { dedicated, .. } if dedicated.is_empty());
-        tick::splines::scanned(scanned, complete);
         legs.sort_unstable_by_key(|leg| leg.guid);
         *self.legs.borrow_mut() = Some(LegsInScope {
             scope: scope.clone(),

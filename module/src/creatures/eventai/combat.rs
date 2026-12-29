@@ -7,13 +7,13 @@ use spacetimedb::{ReducerContext, Table};
 
 use super::engine::EventAiWorld;
 use super::model::{ThreatOrder, ThreatSelection};
+use super::stored::game_creature_ai_script_policy;
 use super::{
     ActionResult, CastInstruction, CreatureInstruction, CycleActor, DefinitionRevision,
     EventAiDefinition, EventAiRule, EventAiSubject, EventAiUnit, EventCondition, EventContext,
     EventKind, FriendlyAuraSelection, InstructionTarget, PostureAdmission, SpawnCondition,
     SpellCastTarget, SpellCasterAdmission, SpellCasterRole, SpellStartMode, SpellTargetRole,
 };
-use super::stored::game_creature_ai_script_policy;
 use crate::creatures::ai::{rout_close_ms, rout_window_open, SCRIPT_FLEE_MS};
 use crate::creatures::TickScope;
 use crate::outside_writes::Derived;

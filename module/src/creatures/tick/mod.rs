@@ -15,7 +15,6 @@ use crate::world::game_creature_tick_cell;
 pub(crate) mod cadence;
 pub(crate) mod critter;
 mod lifecycle;
-pub(super) mod splines;
 
 pub(crate) use lifecycle::{
     cancel_corpse, game_creature_corpse_timer, load_creature, pass_decay, pass_respawn,
@@ -92,6 +91,14 @@ pub struct CreatureSpline {
 }
 
 impl CreatureSpline {
+    pub(crate) fn find(ctx: &ReducerContext, guid: u64) -> Option<Rc<Self>> {
+        ctx.db.game_creature_spline().guid().find_shared(guid)
+    }
+
+    pub(crate) fn remove(ctx: &ReducerContext, guid: u64) {
+        ctx.db.game_creature_spline().guid().delete(guid);
+    }
+
     /// Transform the entire path before sampling it or packing its intermediate points.
     pub(crate) fn relative_to(&mut self, deck: crate::transport::timetable::Pose) {
         self.transform(|point| deck.relative(point));
@@ -128,7 +135,6 @@ impl CreatureSpline {
         self.stamp_cell();
         // Repairing an index must not restart the client's current spline.
         let leg = ctx.db.game_creature_spline().guid().update(self);
-        leg.remember();
         crate::aoi::held::touched(ctx, leg.guid, None);
     }
 
@@ -149,11 +155,8 @@ impl CreatureSpline {
         let row = if replacing {
             table.guid().update(self)
         } else {
-            let row = table.insert(self);
-            crate::pass::leg_started(row.guid);
-            row
+            table.insert(self)
         };
-        row.remember();
         crate::aoi::held::touched(ctx, row.guid, None);
         // The server retains the destination, inform and clock of the whole route.
         // Only the live movement packet stops at the wire boundary.
@@ -629,20 +632,9 @@ impl AwakeCells {
                 .by_active_object()
                 .filter(&true)
                 .filter(|state| state.wakes_cells)
-                .filter_map(|state| crate::aoi::held::active_object(ctx, state.creature_guid))
-                .filter_map(|rows| {
-                    let (unit, leg) = &*rows;
-                    active_object_center(&scope, unit, || {
-                        if unit.sleeps() {
-                            crate::world::position(ctx, unit)
-                        } else {
-                            crate::world::position_on_leg(
-                                unit,
-                                leg.as_ref(),
-                                crate::time::now_micros(ctx),
-                            )
-                        }
-                    })
+                .filter_map(|state| crate::pass::unit(ctx, state.creature_guid))
+                .filter_map(|unit| {
+                    active_object_center(&scope, &unit, || crate::world::position(ctx, &unit))
                 }),
         );
         others.extend(character_centers(ctx, &scope, radius, characters));
@@ -796,7 +788,8 @@ pub(crate) fn active_cell_creatures(
             }
             continue;
         }
-        for creature in entities.by_cell().filter((map, instance, first..=last)) {
+        let cells = entities.by_cell().filter((map, instance, first..=last));
+        for creature in cells.shared() {
             if !creature.is_player() && slice.owns(creature.guid) && awake.insert(creature.guid) {
                 if sense
                     && blackrock_spire::needs_immolate(&creature, |id| {
@@ -805,7 +798,6 @@ pub(crate) fn active_cell_creatures(
                 {
                     beasts.push((creature.guid, creature.level as u8));
                 }
-                crate::pass::hold_unit(creature);
             }
         }
     }

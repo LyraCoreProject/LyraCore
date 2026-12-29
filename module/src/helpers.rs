@@ -199,7 +199,11 @@ pub(crate) fn nearest_entity(
 }
 
 pub(crate) fn live_entity(ctx: &ReducerContext, guid: u64) -> Result<WorldEntity, String> {
-    crate::pass::owned_unit(ctx, guid).ok_or_else(|| format!("no live entity for guid {guid}"))
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .ok_or_else(|| format!("no live entity for guid {guid}"))
 }
 
 #[cfg(feature = "debug_reducers")]

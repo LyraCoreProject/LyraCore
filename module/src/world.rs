@@ -1594,7 +1594,7 @@ fn set_stand_state(ctx: &ReducerContext, mut actor: WorldEntity, state: u32) {
 
 // The client does not stand itself when hit.
 pub(crate) fn stand_up_on_damage(ctx: &ReducerContext, target_guid: u64) {
-    let Some(target) = crate::pass::owned_unit(ctx, target_guid) else {
+    let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return;
     };
     if !target.is_player() || target.mount_display_id != 0 || target.is_standing_up() {

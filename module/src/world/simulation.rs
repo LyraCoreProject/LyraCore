@@ -32,7 +32,6 @@ impl WorldEntity {
             crate::combat::sweep_delete_game_swing_clock(ctx, guid);
         }
         let removed = ctx.db.game_world_entity().guid().delete(guid);
-        crate::pass::forget_unit(guid);
         crate::aoi::held::touched(ctx, guid, None);
         if removed {
             ctx.db
@@ -119,7 +118,6 @@ impl WorldEntity {
         if entity.is_player() {
             crate::doze::wake(ctx);
         }
-        crate::pass::forget_unit(entity.guid);
         CreatureTickCell::sync(ctx, None, &entity);
         crate::aoi::held::touched(ctx, entity.guid, Some(&entity));
         #[cfg(feature = "conformance_test_fixture")]
@@ -163,24 +161,24 @@ impl WorldEntity {
 
     /// Puts a sleeping patrol's unit back in the world. Every other write wakes its unit first.
     pub(crate) fn wake(self, ctx: &ReducerContext) -> Self {
-        let old = ctx.db.game_world_entity().guid().find(self.guid);
-        self.apply(ctx, old, Some(Change::Ordinary))
+        let old = crate::pass::unit(ctx, self.guid);
+        self.apply(ctx, old.as_deref(), Some(Change::Ordinary))
     }
 
     /// Only a Character's pools changed. Its already-read unit still precedes this write.
     pub(crate) fn regenerated(self, ctx: &ReducerContext, old: Self, change: Change) {
         debug_assert!(self.is_player() && self.guid == old.guid);
         debug_assert!(crate::character::owned(&old) == crate::character::owned(&self));
-        self.apply(ctx, Some(old), Some(change));
+        self.apply(ctx, Some(&old), Some(change));
     }
 
     fn write(mut self, ctx: &ReducerContext, show: bool) -> Self {
         let entities = ctx.db.game_world_entity();
-        let mut old = crate::pass::owned_unit(ctx, self.guid);
-        if old.as_ref().is_some_and(Self::sleeps) {
+        let mut old = crate::pass::unit(ctx, self.guid);
+        if old.as_deref().is_some_and(Self::sleeps) {
             crate::creatures::patrol_sleep::awake_unit(ctx, self.guid);
-            old = entities.guid().find(self.guid);
-            if let Some(woken) = old.as_ref().filter(|_| self.sleeps()) {
+            old = crate::pass::unit(ctx, self.guid);
+            if let Some(woken) = old.as_deref().filter(|_| self.sleeps()) {
                 self.stand_where(woken);
             }
         }
@@ -188,7 +186,7 @@ impl WorldEntity {
             && old
                 .as_ref()
                 .is_some_and(|old| crate::character::owned(old) != crate::character::owned(&self));
-        let entity = self.apply(ctx, old, show.then_some(Change::Ordinary));
+        let entity = self.apply(ctx, old.as_deref(), show.then_some(Change::Ordinary));
         if owns_other {
             // The reactions to this change can rewrite the unit.
             if let Some(current) = entities.guid().find(entity.guid) {
@@ -198,26 +196,22 @@ impl WorldEntity {
         entity
     }
 
-    fn apply(mut self, ctx: &ReducerContext, old: Option<Self>, show: Option<Change>) -> Self {
+    fn apply(mut self, ctx: &ReducerContext, old: Option<&Self>, show: Option<Change>) -> Self {
         self.stamp_simulation();
-        if let Some(previous) = old.as_ref().filter(|_| self.is_player()) {
+        if let Some(previous) = old.filter(|_| self.is_player()) {
             crate::pvp::update_contested(ctx, previous, &mut self);
         }
         if self.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
-            && old.as_ref().is_some_and(|before| {
+            && old.is_some_and(|before| {
                 before.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
             })
         {
             crate::transport::creature_moved(ctx, &self);
         }
         let entity = ctx.db.game_world_entity().guid().update(self);
-        // Publish before reactions, which may immediately write a newer row.
-        if crate::pass::forget_unit(entity.guid) {
-            crate::pass::hold_unit(entity.clone());
-        }
-        CreatureTickCell::sync(ctx, old.as_ref(), &entity);
+        CreatureTickCell::sync(ctx, old, &entity);
         crate::aoi::held::touched(ctx, entity.guid, Some(&entity));
-        crate::aoi::entity_changed(ctx, old.as_ref(), &entity);
+        crate::aoi::entity_changed(ctx, old, &entity);
         if let Some(old) = old {
             if !entity.is_player()
                 && ((old.in_combat() && !entity.in_combat()) || (!old.dead && entity.dead))
@@ -228,9 +222,9 @@ impl WorldEntity {
                 if old.in_combat() && !entity.in_combat() {
                     crate::reputation::clear_temporary_wars(ctx, entity.guid);
                 }
-                crate::combat::activate_character_regeneration(ctx, &old, &entity);
-                crate::combat::character_moved(ctx, &old, &entity);
-                crate::hunter_trap::character_changed(ctx, &old, &entity);
+                crate::combat::activate_character_regeneration(ctx, old, &entity);
+                crate::combat::character_moved(ctx, old, &entity);
+                crate::hunter_trap::character_changed(ctx, old, &entity);
             }
             if entity.is_player() && old.dead != entity.dead {
                 crate::items::equip::reconcile(ctx, entity.guid);
@@ -238,20 +232,20 @@ impl WorldEntity {
             if entity.is_player() && (old.level != entity.level || old.zone_id != entity.zone_id) {
                 crate::native::package_guild::details_changed(ctx, entity.guid);
             }
-            if crate::breath::eligible(&old) && !crate::breath::eligible(&entity) {
+            if crate::breath::eligible(old) && !crate::breath::eligible(&entity) {
                 crate::breath::clear(ctx, entity.guid);
             }
-            if crate::fatigue::feels_fatigue(&old) && !crate::fatigue::feels_fatigue(&entity) {
+            if crate::fatigue::feels_fatigue(old) && !crate::fatigue::feels_fatigue(&entity) {
                 crate::fatigue::clear(ctx, entity.guid);
             }
             if let Some(change) = show {
-                crate::native::visibility::entity_changed(ctx, &old, &entity, change);
+                crate::native::visibility::entity_changed(ctx, old, &entity, change);
             }
             // Interruption hooks and equipment removal can both rewrite vitals.
             let departed =
-                !crate::helpers::in_same_partition(&old, entity.map_id, entity.instance_id);
+                !crate::helpers::in_same_partition(old, entity.map_id, entity.instance_id);
             let removed_items = entity.is_player()
-                && check_location_limits(&old, &entity)
+                && check_location_limits(old, &entity)
                 && crate::items::destroy_zone_limited_items(
                     ctx,
                     entity.guid,

@@ -1,12 +1,11 @@
-//! A pass reads each unit's equipped Items, Aura rows and unit row once: ADR 0012 §5 and §11.
+//! A pass reads each unit's equipped Items and Aura rows once: ADR 0012 §5.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use spacetimedb::{ReducerContext, Timestamp};
 
-use crate::creatures::tick::{game_creature_spline, CreatureSpline};
 use crate::items::EquippedSummary;
 use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 
@@ -32,10 +31,8 @@ pub(crate) struct Pass {
 
 #[derive(Default)]
 struct Reads {
-    units: HashMap<u64, Rc<WorldEntity>>,
     auras: HashMap<u64, Rc<[Aura]>>,
     combat: crate::combat::reads::Catalogue,
-    without_leg: HashSet<u64>,
     ground_areas: Option<u64>,
     charms: Option<u64>,
 }
@@ -48,7 +45,6 @@ thread_local! {
 #[cfg(feature = "conformance_test_fixture")]
 thread_local! {
     static KEEP_STALE_AURAS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static KEEP_STALE_UNITS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Runs `body` as a pass, or inside the pass already open in this reducer call.
@@ -264,34 +260,6 @@ impl Count {
     }
 }
 
-/// Only a missing leg is shared. A delete or an update cannot turn a miss into a hit.
-pub(crate) fn leg(ctx: &ReducerContext, guid: u64) -> Option<CreatureSpline> {
-    read_leg(guid, || ctx.db.game_creature_spline().guid().find(guid))
-}
-
-fn read_leg(guid: u64, find: impl FnOnce() -> Option<CreatureSpline>) -> Option<CreatureSpline> {
-    READS.with_borrow_mut(|held| {
-        let Some(reads) = held else { return find() };
-        if reads.without_leg.contains(&guid) {
-            audit("absent leg", || true, || find().is_none());
-            return None;
-        }
-        let leg = find();
-        if leg.is_none() {
-            reads.without_leg.insert(guid);
-        }
-        leg
-    })
-}
-
-pub(crate) fn leg_started(guid: u64) {
-    READS.with_borrow_mut(|held| {
-        if let Some(reads) = held {
-            reads.without_leg.remove(&guid);
-        }
-    });
-}
-
 fn scan(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<Item = Aura> {
     ctx.db.game_aura().by_target().filter(unit_guid)
 }
@@ -383,51 +351,9 @@ pub(crate) fn with_catalogue<T>(
     with_reads(|rows| f(&mut rows.combat))
 }
 
-/// The current unit row, including changes from earlier hits in this pass.
+/// The current unit row, without a copy of it.
 pub(crate) fn unit(ctx: &ReducerContext, guid: u64) -> Option<Rc<WorldEntity>> {
-    let find = || ctx.db.game_world_entity().guid().find(guid);
-    let Some(held) = with_reads(|rows| rows.units.get(&guid).cloned()) else {
-        return find().map(Rc::new);
-    };
-    let row = match held {
-        Some(row) => row,
-        None => {
-            let row = Rc::new(find()?);
-            with_reads(|rows| rows.units.insert(guid, row.clone()));
-            row
-        }
-    };
-    let encoded = |row: Option<&WorldEntity>| {
-        row.map(|row| spacetimedb::sats::bsatn::to_vec(row).unwrap_or_default())
-    };
-    audit(
-        "a unit row",
-        || encoded(Some(&row)),
-        || encoded(find().as_ref()),
-    );
-    Some(row)
-}
-
-pub(crate) fn owned_unit(ctx: &ReducerContext, guid: u64) -> Option<WorldEntity> {
-    if READS.with_borrow(Option::is_some) {
-        unit(ctx, guid).map(Rc::unwrap_or_clone)
-    } else {
-        ctx.db.game_world_entity().guid().find(guid)
-    }
-}
-
-/// Holds a row a pass has just read or written.
-pub(crate) fn hold_unit(row: WorldEntity) {
-    with_reads(|rows| rows.units.insert(row.guid, Rc::new(row)));
-}
-
-/// Drops the previous row and reports whether the pass was holding it.
-pub(crate) fn forget_unit(guid: u64) -> bool {
-    #[cfg(feature = "conformance_test_fixture")]
-    if KEEP_STALE_UNITS.with(std::cell::Cell::get) {
-        return false;
-    }
-    with_reads(|rows| rows.units.remove(&guid).is_some()).unwrap_or(false)
+    ctx.db.game_world_entity().guid().find_shared(guid)
 }
 
 #[cfg(test)]
@@ -446,21 +372,6 @@ mod tests {
         }
         let fresh = read_auras(7, || Rc::from([])).unwrap();
         assert!(!Rc::ptr_eq(&rows, &fresh));
-    }
-
-    #[test]
-    fn starting_a_leg_makes_a_nested_pass_read_it_again() {
-        let _pass = hold_reads();
-        assert!(read_leg(7, || None).is_none());
-        let _nested = hold_reads();
-        leg_started(7);
-        let mut read = false;
-        assert!(read_leg(7, || {
-            read = true;
-            None
-        })
-        .is_none());
-        assert!(read);
     }
 
     #[test]
@@ -583,46 +494,6 @@ mod fixture {
                 return Err("a read after moving an Aura saw the old target".to_string());
             }
             Ok(())
-        })
-    }
-
-    /// Must trap: reads a unit row, writes it through `writer` without its clear, reads again.
-    #[reducer]
-    pub fn debug_audit_missing_unit_clear(
-        ctx: &ReducerContext,
-        unit_guid: u64,
-        writer: String,
-    ) -> Result<(), String> {
-        crate::helpers::require_operator(ctx)?;
-        let write: fn(&ReducerContext, crate::WorldEntity) = match writer.as_str() {
-            "update" => |ctx, row| {
-                crate::WorldEntity {
-                    health: row.health.saturating_sub(1).max(1),
-                    ..row
-                }
-                .update(ctx);
-            },
-            "delete" => |ctx, row| {
-                crate::WorldEntity::delete(ctx, row.guid);
-            },
-            _ => return Err(format!("unknown writer {writer}")),
-        };
-        struct KeepStale;
-        impl Drop for KeepStale {
-            fn drop(&mut self) {
-                super::KEEP_STALE_UNITS.with(|keep| keep.set(false));
-            }
-        }
-        super::run(ctx, || {
-            super::unit(ctx, unit_guid).ok_or("no unit row")?;
-            let row = crate::helpers::live_entity(ctx, unit_guid)?;
-            {
-                super::KEEP_STALE_UNITS.with(|keep| keep.set(true));
-                let _reset = KeepStale;
-                write(ctx, row);
-            }
-            let _ = super::unit(ctx, unit_guid);
-            Err(format!("the audit missed a stale unit row after {writer}"))
         })
     }
 }
