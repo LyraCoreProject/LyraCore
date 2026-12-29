@@ -50,6 +50,7 @@ impl Actor {
         let module = build_common_module_from_raw(context, raw)?;
         let info = module.info();
         let def = &info.module_def;
+        super::idc::validate_outboxes(def)?;
         ensure!(
             def.all_views_with_prefix().is_empty()
                 && def.all_procedures_with_prefix().is_empty()

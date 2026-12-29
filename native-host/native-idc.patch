@@ -1,0 +1,15 @@
+diff --git a/crates/core/src/host/idc_actor.rs b/crates/core/src/host/idc_actor.rs
+index 739bd53..bb5d16c 100644
+--- a/crates/core/src/host/idc_actor.rs
++++ b/crates/core/src/host/idc_actor.rs
+@@ -796,6 +796,10 @@ pub(super) fn run_callback_and_cleanup(
+         info.metrics
+             .record_idc_callback_failure(info.database_identity, &msg.message.table_name);
+
++        if let Some(writer) = inst.native() {
++            writer.fenced |= trapped;
++        }
++
+         // The callback transaction rolled back. Start a new transaction for cleanup.
+         // If cleanup also fails, the message remains pending and a later attempt
+         // can run the failed callback again.

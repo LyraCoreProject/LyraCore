@@ -221,6 +221,7 @@ unsafe extern "C" fn edit(
         let scan = edit.scan;
         let id = TableId(scan.table);
         let table = c.tables.saved(id)?;
+        table.check_outbox_edit(edit.kind)?;
         let index = IndexId(scan.index);
         if matches!(edit.kind, abi::UPDATE | abi::DELETE_SCAN) && scan.kind != abi::ALL {
             ensure!(
