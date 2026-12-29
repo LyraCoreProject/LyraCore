@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Measures what units cost a Shard: reducer time, rows and index entries written, commit log
-growth and Host CPU, per phase. ADR 0012 section 2 specifies it; `--compare a.json b.json` prints
-two results side by side. `--check-reads` compares the database reads of one move and one creature round
-with `read-limits.json`."""
+"""Measures reducer time, writes, commit log growth and Host CPU by phase (ADR 0012 section 2).
+Checks database reads in a crowd and in individual reducer calls against read-limits.json."""
 import argparse
 import asyncio
+from collections import Counter
 from datetime import date, datetime, timezone
 import hashlib
 import json
@@ -19,7 +18,9 @@ import statistics
 import struct
 import subprocess
 import sys
+import tempfile
 import time
+from unittest.mock import patch
 
 from headless import AUTH_CHALLENGE, KEY, auth_session
 from host import MODULE, Host
@@ -201,6 +202,65 @@ def over_limit(found, limits):
     if found.keys() != limits.keys():
         raise ValueError(f'read limits name {sorted(limits)}, and the run counts {sorted(found)}')
     return [name for name, count in found.items() if count > limits[name]]
+
+
+LOOKUP_METRICS = ('lookups', 'empty or repeated', 'rows')
+GROUP_CASES = [('party-2 debug_kill_creature', 'party-5 debug_kill_creature'),
+               ('raid-5 gw_group_loot_method', 'raid-40 gw_group_loot_method')]
+
+
+def lookup_failures(found, baseline):
+    if baseline.keys() != found.keys():
+        raise ValueError(f'lookup cases differ: {sorted(baseline.keys() ^ found.keys())}')
+    for run in (baseline, found):
+        for name, tables in run.items():
+            if not tables or any(len(values) != len(LOOKUP_METRICS) for values in tables.values()):
+                raise ValueError(f'{name} needs {LOOKUP_METRICS} for each table')
+    failures = []
+    cases = [(name, None) for name in found] + [(large, small) for small, large in GROUP_CASES if large in found]
+    for name, small in cases:
+        for index, metric in enumerate(LOOKUP_METRICS):
+            def counts(run):
+                tables = Counter({t: v[index] for t, v in run[name].items()})
+                if small:
+                    tables.subtract({t: v[index] for t, v in run[small].items()})
+                return tables
+
+            old, new = counts(baseline), counts(found)
+            limit = old.total() + abs(old.total()) // 50
+            if new.total() > limit:
+                table = (new - old).most_common(1)[0][0]
+                label = f'{name} growth from {small.split()[0]}' if small else name
+                failures.append(f'{label} {metric} {old.total()} -> {new.total()} (limit {limit}), '
+                                f'{table} {old[table]} -> {new[table]}')
+    return failures
+
+
+def check_lookups(args):
+    with tempfile.TemporaryDirectory() as root:
+        directory = Path(root)
+        (directory / 'clock').write_text('1700000000000000')
+        with patch.dict(os.environ, LYRACORE_READ_BENCH=root), Host(args.host, args.module, seeded=True) as host:
+            if 'READS claim_operator ' not in host.log_text():
+                raise SystemExit('Build the benchmark Host with bench/reads.patch as in docs/testing.md.')
+            try:
+                found = lookup_cases(host, directory)
+            finally:
+                for client in host.clients:
+                    client.close()
+    for name, tables in found.items():
+        print(name, dict(zip(LOOKUP_METRICS, map(sum, zip(*tables.values())), strict=True)))
+    limits = json.loads(READ_LIMITS.read_text())
+    if args.update_lookups:
+        crowd = json.dumps(limits['crowd'], indent=2).replace('\n', '\n  ')
+        cases = []
+        for name, tables in found.items():
+            entries = [f'"{table}":{json.dumps(values, separators=(",", ":"))}' for table, values in sorted(tables.items())]
+            lines = [', '.join(entries[i:i+10]) for i in range(0, len(entries), 10)]
+            cases.append(f'    "{name}": {{\n      ' + ',\n      '.join(lines) + '\n    }')
+        READ_LIMITS.write_text('{\n  "crowd": ' + crowd + ',\n  "operations": {\n' + ',\n'.join(cases) + '\n  }\n}\n')
+    elif failures := lookup_failures(found, limits['operations']):
+        raise SystemExit('\n'.join(failures + ['For an intended increase, rerun with --update-lookups and review read-limits.json.']))
 
 
 def missing_metrics(samples):
@@ -521,6 +581,97 @@ def spawn_creatures(host, entry, layout):
     return sorted(row[0] for row in host.rows(f'SELECT guid FROM game_creature_spawn WHERE entry = {entry}'))
 
 
+def lookup_cases(host, directory):
+    from check import spawn
+    from headless import cast, creates
+
+    found = {}
+
+    def measure(name, reducer, action=None):
+        start = host.log_path.stat().st_size
+        if action:
+            action()
+        else:
+            (directory / f'fire-{reducer}').touch()
+
+        def result():
+            with host.log_path.open('rb') as log:
+                log.seek(start)
+                for line in log:
+                    if line.startswith(f'READS {reducer} '.encode()) and line.endswith(b'\n'):
+                        tables = json.loads(line.split(b' ', 2)[2])
+                        return {t.removeprefix('volatile_'): counts for t, counts in tables.items()}
+
+        found[f'{name} {reducer}'] = host.wait_until(result, f'no reads for {name} {reducer}', timeout=5)
+
+    def packet(opcode, body):
+        client.send(opcode, body)
+        return client.collect()
+
+    def health(guid):
+        return host.rows(f'SELECT health FROM game_world_entity WHERE guid = {guid}')[0][0]
+
+    observer = host.enter_world('Observer', at=(0, 3000, 3000, 0))
+    entry = create_template(host)
+    for distance in (10, 1000):
+        for offset in range(32):
+            host.call('debug_spawn_at_feet', [observer.guid, entry, distance + offset])
+    host.sql(f'UPDATE game_creature_spawn SET movement_type = {MOVEMENT_RANDOM} WHERE entry = {entry}')
+    observer.collect()
+    measure('creatures', 'tick_creatures')
+    moving = host.rows('SELECT sx, sy FROM game_creature_spline')
+    assert moving and all(math.dist(p, (3000, 3000)) < 60 for p in moving), moving
+
+    guid = host.character('Caster', cls=8, at=(0, 3000, 3000, 0))
+    client = host.connect('CASTER')
+    assert client.read()[0] == 0x1ee
+    measure('entry', 'native_world_receive', lambda: client.send(0x3d, struct.pack('<Q', guid)))
+    assert guid in creates(client.collect())
+    packet(0x26a, struct.pack('<Q', guid))
+    measure('move', 'native_world_motion', lambda: packet(HEARTBEAT, struct.pack('<IIffffI', 0, 1000, 3002, 3000, 0, 0, 0)))
+    assert host.rows(f'SELECT x FROM game_world_entity WHERE guid = {guid}') == [[3002]]
+
+    target = spawn(host, guid, 51000, 2)
+    host.call('debug_engage', [guid, target])
+    before = health(target)
+    measure('melee', 'tick_melee')
+    assert health(target) < before
+    target = spawn(host, guid, 51000, 15)
+    host.call('debug_learn_spell', [guid, 133])
+    host.sql('UPDATE game_spell SET cast_time_ms = 0, gcd_ms = 0, cost = 0 WHERE spell_id = 133')
+    before = health(target)
+    measure('cast', 'native_world_receive', lambda: packet(0x12e, cast(133, target)))
+    assert host.rows(f'SELECT spell_id FROM game_pending_spell_impact WHERE target_guid = {target}') == [[133]]
+    (directory / 'next').write_text('1700000001000000')
+    (directory / 'next').replace(directory / 'clock')
+    measure('hit', 'fire_spell_impact')
+    assert health(target) < before
+
+    host.sql('DELETE FROM game_creature_loot WHERE creature_entry = 51000')
+    host.sql('INSERT INTO game_creature_loot (id,creature_entry,item_entry,chance_bp,count,group_id,quest_only) '
+             'VALUES (5090901,51000,5090050,10000,1,0,false)')
+    for i, (kind, size) in enumerate((('party', 2), ('party', 5), ('raid', 5), ('raid', 40))):
+        # Two letters suffice here. Padding with more 'a's can trigger a rename at login.
+        members = [host.enter_world(character_name(i * 40 + j)[:-2], at=(0, 4000 + i * 500, 3000, 0)).guid for j in range(size)]
+        leader = members[0]
+        host.call('debug_stage_meeting_stone_group', [leader, members[1:], kind == 'raid'])
+        if kind == 'party':
+            giver = spawn(host, leader, 51003, 2)
+            for member in members:
+                host.call('gw_accept_quest', [{'guid': member, 'ownership': None}, giver, 50900])
+            target = spawn(host, leader, 51000, 2)
+            host.call('debug_apply_damage', [target, 1, leader])
+            measure(f'party-{size}', 'debug_kill_creature', lambda: host.call('debug_kill_creature', [leader, target]))
+            assert host.rows(f'SELECT withheld FROM game_corpse_loot WHERE corpse_guid = {target}') == [[True]]
+            for member in members:
+                assert host.rows(f'SELECT counts FROM game_character_quest WHERE character_guid = {member}') == [[[1]]]
+        else:
+            actor = {'guid': leader, 'ownership': None}
+            measure(f'raid-{size}', 'gw_group_loot_method', lambda: host.call('gw_group_loot_method', [actor, 1, 0, 2]))
+            assert host.rows(f'SELECT loot_method FROM game_group WHERE leader_guid = {leader}') == [[1]]
+    return found
+
+
 def creatures_away_from_spawn(host, entry):
     spawns = {guid: (x, y) for guid, x, y in host.rows(f'SELECT guid, x, y FROM game_creature_spawn WHERE entry = {entry}')}
     return sum(math.dist(spawns[guid], (x, y)) > 0.5
@@ -811,9 +962,12 @@ def output_path(label):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--compare', nargs=2, type=Path, metavar=('A', 'B'), help='print two results side by side and exit')
-    parser.add_argument('--check-reads', action='store_true',
-                        help=f'run the idle and motion phases for one crowd and fail above a limit in {READ_LIMITS.name}')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--compare', nargs=2, type=Path, metavar=('A', 'B'), help='print two results side by side and exit')
+    mode.add_argument('--check-lookups', action='store_true', help='check individual reducer reads on the benchmark Host')
+    mode.add_argument('--update-lookups', action='store_true', help='record individual reducer reads as the new baseline')
+    mode.add_argument('--check-reads', action='store_true',
+                      help=f'run the idle and motion phases for one crowd and fail above a limit in {READ_LIMITS.name}')
     parser.add_argument('--host', type=Path, help='spacetimedb-standalone built by prepare-host.py')
     parser.add_argument('--module', type=Path, default=MODULE)
     parser.add_argument('--label', help='the commit the Module and Host were built from; names the result file')
@@ -845,6 +999,8 @@ def main():
         return
     if not args.host:
         parser.error('--host is required unless --compare is given')
+    if args.check_lookups or args.update_lookups:
+        return check_lookups(args)
     if args.quick:
         args.warmup, args.seconds = 5, 15
     if args.check_reads:
@@ -868,7 +1024,7 @@ def main():
     if result['missing_metrics']:
         print(f'missing at /v1/metrics: {", ".join(result["missing_metrics"])}', file=sys.stderr)
     if args.check_reads:
-        found, limits = reads(result['phases']), json.loads(READ_LIMITS.read_text())
+        found, limits = reads(result['phases']), json.loads(READ_LIMITS.read_text())['crowd']
         for name, count in found.items():
             print(f'{name}: {count:,.1f}, limit {limits.get(name, "none")}')
         over = over_limit(found, limits)
