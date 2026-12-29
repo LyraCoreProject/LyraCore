@@ -179,6 +179,8 @@ struct Grants {
     by_viewer: Index<u64, List<SubjectKey>>,
     by_subject: Index<SubjectKey, List<u64>>,
     columns: Index<ColumnKey, Vec<AoiViewer>>,
+    cameras: Index<u64, Option<AoiViewer>>,
+    self_grants: Index<u64, bool>,
 }
 
 thread_local! {
@@ -194,12 +196,17 @@ pub(super) fn forget(now: Timestamp) {
         rows.by_viewer.clear(now);
         rows.by_subject.clear(now);
         rows.columns.clear(now);
+        rows.cameras.clear(now);
+        rows.self_grants.clear(now);
     });
 }
 
 impl AoiGrant {
     fn changed(&self, now: Timestamp) {
         GRANTS.with_borrow_mut(|rows| {
+            if self.layer == WORLD_ENTITY && self.viewer_guid == self.entity_guid {
+                rows.self_grants.changed(now, self.viewer_guid);
+            }
             rows.by_viewer.changed(now, self.viewer_guid);
             rows.by_subject.changed(now, (self.layer, self.entity_guid));
         });
@@ -232,6 +239,7 @@ impl AoiViewer {
 
     fn changed(&self, now: Timestamp, previous: Option<&Self>) {
         GRANTS.with_borrow_mut(|rows| {
+            rows.cameras.changed(now, self.guid);
             for viewer in previous.into_iter().chain([self]) {
                 rows.columns.changed(now, viewer.column());
             }
@@ -256,6 +264,32 @@ impl AoiViewer {
             old.changed(ctx.timestamp, None);
         }
     }
+}
+
+// A stationary Character can still have a remote camera or lose its own Grant.
+pub(super) fn camera_of(ctx: &ReducerContext, unit: &WorldEntity) -> Option<AoiViewer> {
+    let load = || ctx.db.game_aoi_viewer().guid().find(unit.guid);
+    if !unit.is_player() {
+        return load();
+    }
+    GRANTS.with_borrow_mut(|rows| {
+        rows.cameras
+            .read(ctx.timestamp, unit.guid, load, |v| usize::from(v.is_some()))
+            .as_ref()
+            .clone()
+    })
+}
+
+pub(crate) fn sees_unit(ctx: &ReducerContext, viewer: u64, subject: u64) -> bool {
+    let load = || player_grant(ctx, viewer, subject).is_some();
+    if viewer != subject {
+        return load();
+    }
+    GRANTS.with_borrow_mut(|rows| {
+        *rows
+            .self_grants
+            .read(ctx.timestamp, viewer, load, |v| usize::from(*v))
+    })
 }
 
 pub(super) fn by_viewer(ctx: &ReducerContext, guid: u64) -> Rc<List<SubjectKey>> {

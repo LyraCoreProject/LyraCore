@@ -622,7 +622,7 @@ pub(crate) fn roster(ctx: &ReducerContext, guid: u64, all_members: bool) {
 }
 
 pub(super) fn group_event(ctx: &ReducerContext, guid: u64, kind: u8, other: u64, payload: &str) {
-    let Some(owner) = super::world_session(ctx, guid) else {
+    let Some(owner) = super::recipient(ctx, guid) else {
         return;
     };
     let name = || super::realm_party::name(ctx, other).unwrap_or_default();

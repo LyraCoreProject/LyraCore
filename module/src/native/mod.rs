@@ -80,6 +80,9 @@ pub(crate) mod realm_party;
 pub(crate) mod realm_petition;
 pub(crate) mod realm_report;
 pub(crate) mod realm_shard;
+mod recipient;
+pub(crate) use recipient::hold_recipients;
+use recipient::recipient;
 pub(crate) mod replacement;
 pub(crate) mod reputation;
 mod rollback;
@@ -143,8 +146,7 @@ pub(crate) use transfer::{
 pub(crate) use transfer::{game_native_transfer_moved_retry, game_native_transfer_release_retry};
 
 pub(crate) fn is_world_porting(ctx: &ReducerContext, guid: u64) -> bool {
-    world_session(ctx, guid)
-        .is_some_and(|player| player.teleport == Some(teleport::NativeTeleport::WorldPort))
+    recipient(ctx, guid).is_some_and(|player| player.world_porting)
 }
 
 /// Whether a guild or Auction payment of this Character still awaits its Realm result.
@@ -160,7 +162,7 @@ pub(crate) fn realm_result_pending(ctx: &ReducerContext, guid: u64) -> bool {
 }
 
 pub(crate) fn has_world_session(ctx: &ReducerContext, guid: u64) -> bool {
-    world_session(ctx, guid).is_some()
+    recipient(ctx, guid).is_some()
 }
 
 pub(crate) fn is_teleporting(ctx: &ReducerContext, guid: u64) -> bool {
@@ -186,7 +188,11 @@ pub(crate) fn cinematic_active(ctx: &ReducerContext, guid: u64) -> bool {
 }
 
 pub(crate) fn world_session(ctx: &ReducerContext, guid: u64) -> Option<NativePlayer> {
-    ctx.db.game_native_player().character_guid().find(guid)
+    ctx.db
+        .game_native_player()
+        .character_guid()
+        .find(guid)
+        .inspect(NativePlayer::remember_recipient)
 }
 
 #[derive(SpacetimeType)]
@@ -606,7 +612,7 @@ fn send_to_character(
     message: ServerOpcodeMessage,
     on_failure: EncodeFailure,
 ) -> bool {
-    let Some(player) = world_session(ctx, guid) else {
+    let Some(player) = recipient(ctx, guid) else {
         return false;
     };
     let packet = match on_failure {
@@ -644,7 +650,7 @@ fn send_packets_to_character(
     guid: u64,
     packets: impl IntoIterator<Item = Packet>,
 ) -> bool {
-    let Some(player) = world_session(ctx, guid) else {
+    let Some(player) = recipient(ctx, guid) else {
         return false;
     };
     for packet in packets {
@@ -879,6 +885,7 @@ fn receive(
     opcode: u32,
     body: Vec<u8>,
 ) -> Result<(), Rollback> {
+    let _recipients = hold_recipients();
     let connection = ctx
         .db
         .game_native_world_connection()
@@ -936,7 +943,8 @@ fn receive(
                 .game_native_player()
                 .connection_id()
                 .find(connection_id)
-                .filter(|player| player.character_guid == character_guid);
+                .filter(|player| player.character_guid == character_guid)
+                .inspect(NativePlayer::remember_recipient);
             if opcode == codec::CMSG_TELEPORT_TO_UNIT_OPCODE {
                 if let Some(player) = player {
                     goname::packet(ctx, &player, &body);

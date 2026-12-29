@@ -26,6 +26,7 @@ use crate::{game_dynamic_object, game_ground_area, DynamicObject};
 mod audit;
 #[path = "aoi/grants.rs"]
 mod grants;
+pub(crate) use grants::sees_unit;
 use grants::Seen;
 #[path = "aoi/held.rs"]
 pub(crate) mod held;
@@ -866,8 +867,7 @@ pub(crate) fn entity_changed(
             refresh_camera(ctx, charm.charmer_guid);
         }
     }
-    let viewers = ctx.db.game_aoi_viewer();
-    if let Some(previous) = viewers.guid().find(entity.guid) {
+    if let Some(previous) = grants::camera_of(ctx, entity) {
         if entity.is_player() {
             let mut viewer = AoiViewer::of(ctx, entity);
             if previous.remote

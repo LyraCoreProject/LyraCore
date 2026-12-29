@@ -222,7 +222,7 @@ pub fn set_session_invisibility_rank(
         return Err("Invisibility rank must be within the staff account's security level".into());
     }
     player.invisibility_rank = rank;
-    ctx.db.game_native_player().connection_id().update(player);
+    player.update(ctx);
     Ok(())
 }
 

@@ -1,6 +1,7 @@
 use spacetimedb::{ReducerContext, Table};
 
 use super::{game_creature_tick_cell, game_world_entity, CreatureTickCell, WorldEntity};
+use crate::native::health::Change;
 
 impl WorldEntity {
     pub(crate) fn delete(ctx: &ReducerContext, guid: impl std::borrow::Borrow<u64>) -> bool {
@@ -163,7 +164,14 @@ impl WorldEntity {
     /// Puts a sleeping patrol's unit back in the world. Every other write wakes its unit first.
     pub(crate) fn wake(self, ctx: &ReducerContext) -> Self {
         let old = ctx.db.game_world_entity().guid().find(self.guid);
-        self.apply(ctx, old, true)
+        self.apply(ctx, old, Some(Change::Ordinary))
+    }
+
+    /// Only a Character's pools changed. Its already-read unit still precedes this write.
+    pub(crate) fn regenerated(self, ctx: &ReducerContext, old: Self, change: Change) {
+        debug_assert!(self.is_player() && self.guid == old.guid);
+        debug_assert!(crate::character::owned(&old) == crate::character::owned(&self));
+        self.apply(ctx, Some(old), Some(change));
     }
 
     fn write(mut self, ctx: &ReducerContext, show: bool) -> Self {
@@ -180,7 +188,7 @@ impl WorldEntity {
             && old
                 .as_ref()
                 .is_some_and(|old| crate::character::owned(old) != crate::character::owned(&self));
-        let entity = self.apply(ctx, old, show);
+        let entity = self.apply(ctx, old, show.then_some(Change::Ordinary));
         if owns_other {
             // The reactions to this change can rewrite the unit.
             if let Some(current) = entities.guid().find(entity.guid) {
@@ -190,7 +198,7 @@ impl WorldEntity {
         entity
     }
 
-    fn apply(mut self, ctx: &ReducerContext, old: Option<Self>, show: bool) -> Self {
+    fn apply(mut self, ctx: &ReducerContext, old: Option<Self>, show: Option<Change>) -> Self {
         self.stamp_simulation();
         if let Some(previous) = old.as_ref().filter(|_| self.is_player()) {
             crate::pvp::update_contested(ctx, previous, &mut self);
@@ -236,8 +244,8 @@ impl WorldEntity {
             if crate::fatigue::feels_fatigue(&old) && !crate::fatigue::feels_fatigue(&entity) {
                 crate::fatigue::clear(ctx, entity.guid);
             }
-            if show {
-                crate::native::visibility::entity_changed(ctx, &old, &entity);
+            if let Some(change) = show {
+                crate::native::visibility::entity_changed(ctx, &old, &entity, change);
             }
             // Interruption hooks and equipment removal can both rewrite vitals.
             let departed =

@@ -91,6 +91,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
             }
         }
     });
+    let _recipients = crate::native::hold_recipients();
     let exit = Exit;
     let reads = hold_reads();
     let result = body();

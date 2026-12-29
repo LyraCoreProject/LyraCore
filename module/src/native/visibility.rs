@@ -529,8 +529,8 @@ fn copy(packet: &Packet) -> Packet {
 }
 
 pub(crate) fn grant_added(ctx: &ReducerContext, grant: &AoiGrant, newly_added: bool) {
-    if let Some(player) = super::world_session(ctx, grant.viewer_guid) {
-        if player.teleport != Some(super::teleport::NativeTeleport::WorldPort) {
+    if let Some(player) = super::recipient(ctx, grant.viewer_guid) {
+        if !player.world_porting {
             create(ctx, player.connection_id, grant, newly_added, None);
         }
     }
@@ -551,10 +551,10 @@ pub(crate) fn out_of_range(ctx: &ReducerContext, gone: &[AoiGrant]) {
     let Some(first) = gone.first() else {
         return;
     };
-    let Some(player) = super::world_session(ctx, first.viewer_guid) else {
+    let Some(player) = super::recipient(ctx, first.viewer_guid) else {
         return;
     };
-    if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
+    if player.world_porting {
         return;
     }
     // Even nine bytes per packed GUID keeps each update below the wire limit.
@@ -583,8 +583,8 @@ pub(crate) fn out_of_range(ctx: &ReducerContext, gone: &[AoiGrant]) {
 }
 
 pub(crate) fn grant_removed(ctx: &ReducerContext, grant: &AoiGrant) {
-    if let Some(player) = super::world_session(ctx, grant.viewer_guid) {
-        if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
+    if let Some(player) = super::recipient(ctx, grant.viewer_guid) {
+        if player.world_porting {
             return;
         }
         let result = lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_DESTROY_OBJECT(
@@ -788,7 +788,7 @@ pub(super) fn broadcast(
         layer: WORLD_ENTITY,
         entity_guid: guid,
         exclude_connection: exclude_self
-            .then(|| super::world_session(ctx, guid).map(|p| p.connection_id))
+            .then(|| super::recipient(ctx, guid).map(|p| p.connection_id))
             .flatten(),
     };
     broadcast_aoi(ctx, audience, opcode, body);
@@ -829,14 +829,19 @@ pub(crate) fn motion(
         let audience = super::NativeAoi {
             layer: WORLD_ENTITY,
             entity_guid: mover_guid,
-            exclude_connection: super::world_session(ctx, relayed.sender_guid)
+            exclude_connection: super::recipient(ctx, relayed.sender_guid)
                 .map(|session| session.connection_id),
         };
         broadcast_aoi(ctx, audience, opcode, body);
     }
 }
 
-pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity) {
+pub(crate) fn entity_changed(
+    ctx: &ReducerContext,
+    old: &WorldEntity,
+    new: &WorldEntity,
+    health: super::health::Change,
+) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
@@ -965,9 +970,9 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                 );
             });
         }
-        return send_updates(ctx, &previous, &current);
+        return send_updates(ctx, &previous, &current, health);
     }
-    send_updates(ctx, old, new);
+    send_updates(ctx, old, new, health);
 }
 
 // Object::_SetUpdateBits compares against the last visible word. A creature
@@ -1024,13 +1029,24 @@ fn base_pool_changes(
     }
 }
 
-fn send_updates(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity) {
+fn send_updates(
+    ctx: &ReducerContext,
+    old: &WorldEntity,
+    new: &WorldEntity,
+    health: super::health::Change,
+) {
     for update in updates(old, new) {
-        send_update(ctx, old, new, update);
+        send_update(ctx, old, new, update, health);
     }
 }
 
-fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, update: Update) {
+fn send_update(
+    ctx: &ReducerContext,
+    old: &WorldEntity,
+    new: &WorldEntity,
+    update: Update,
+    health: super::health::Change,
+) {
     match update {
         Update::Services => {
             use crate::aoi::game_aoi_grant;
@@ -1081,7 +1097,10 @@ fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, updat
             );
         }
         Update::Health => {
-            if new.is_player() && crate::combat::regeneration::defer_health(ctx, old, new) {
+            if new.is_player()
+                && matches!(health, super::health::Change::Ordinary)
+                && crate::combat::regeneration::defer_health(ctx, old, new)
+            {
                 return;
             }
             // Spell logs, interruptions and animations precede the map's VALUES flush.
@@ -1101,7 +1120,7 @@ fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, updat
                 true
             });
             if queued != Some(true) {
-                super::health::send(ctx, new);
+                super::health::send_change(ctx, new, health);
             }
         }
         Update::ModelExtents => {
@@ -1117,6 +1136,9 @@ pub(crate) fn loot_flags(ctx: &ReducerContext, entity: &WorldEntity) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
+    let _recipients = super::hold_recipients();
+    let _reads = crate::pass::hold_reads();
+    let mut dynamic_flags = None;
     for grant in ctx
         .db
         .game_aoi_grant()
@@ -1124,7 +1146,9 @@ pub(crate) fn loot_flags(ctx: &ReducerContext, entity: &WorldEntity) {
         .filter((WORLD_ENTITY, entity.guid))
     {
         if super::has_world_session(ctx, grant.viewer_guid) {
-            let flags = super::loot::dynamic_flags(ctx, entity, grant.viewer_guid);
+            let flags = dynamic_flags
+                .get_or_insert_with(|| super::loot::DynamicFlags::of(ctx, entity))
+                .to(ctx, grant.viewer_guid);
             let (opcode, body) = codec::build_dynamic_flags_values(entity.guid, flags);
             super::send_raw_to_character(ctx, grant.viewer_guid, opcode, body);
         }

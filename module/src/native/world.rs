@@ -217,7 +217,7 @@ pub(super) fn redirect_login(
     player.teleport_origin = Some(origin);
     player.teleport = Some(super::teleport::NativeTeleport::WorldPort);
     player.teleport_started_micros = crate::time::now(ctx).to_micros_since_unix_epoch();
-    ctx.db.game_native_player().connection_id().update(player);
+    player.update(ctx);
     super::send(
         ctx,
         id,
@@ -766,7 +766,7 @@ fn open_world_session(
         });
     super::admission::entered(ctx, connection.connection_id);
     crate::mail::load_attachments(ctx, guid);
-    ctx.db.game_native_player().insert(NativePlayer {
+    NativePlayer {
         locale: crate::auth::account_locale(ctx, account_id),
         connection_id: connection.connection_id,
         character_guid: guid,
@@ -791,7 +791,8 @@ fn open_world_session(
         invisibility_rank: None,
         ack_due_micros: u64::MAX,
         latency_ms: 0,
-    });
+    }
+    .insert(ctx);
 }
 
 /// Feature state a Character sees on world entry; runs after its `game_native_player` insert and
@@ -918,10 +919,7 @@ pub(super) fn detach(ctx: &ReducerContext, player: &NativePlayer, departure: Cha
     }
     super::logout::stop(ctx, connection_id);
     super::teleport::restore_origin(ctx, guid, player.teleport_origin);
-    ctx.db
-        .game_native_player()
-        .connection_id()
-        .delete(connection_id);
+    player.delete(ctx);
     super::motion_permit::session_ended(ctx, connection_id);
     crate::online::world_session_ended(ctx, guid);
     super::social::presence(ctx, guid, false);
@@ -1228,7 +1226,7 @@ pub(super) fn receive(
                 super::environment::clear_cinematic(ctx, viewer.connection_id);
                 crate::aoi::cinematic_view(ctx, guid, None);
                 viewer.cinematic_active = false;
-                ctx.db.game_native_player().connection_id().update(viewer);
+                viewer.update(ctx);
             }
             return Ok(crate::exploration::explore_here(ctx, guid)?);
         }
@@ -1378,7 +1376,7 @@ pub(super) fn receive(
             if player.latency_ms != ping.round_time_in_ms {
                 let mut player = player;
                 player.latency_ms = ping.round_time_in_ms;
-                ctx.db.game_native_player().connection_id().update(player);
+                player.update(ctx);
             }
             ServerOpcodeMessage::SMSG_PONG(lyracore_protocol::messages::vanilla::SMSG_PONG {
                 sequence_id: ping.sequence_id,

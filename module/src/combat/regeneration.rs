@@ -292,6 +292,10 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
                 .filter(now.saturating_add(TICK_MS + 1)..PARKED_MS),
         )
         .collect();
+    use crate::game_group_member;
+    let change = crate::native::health::Change::Regeneration {
+        groups: due.len() <= 1 || ctx.db.game_group_member().count() != 0,
+    };
     for mut row in due {
         let pending_health = std::mem::take(&mut row.pending_health);
         let recovering = ctx
@@ -300,7 +304,7 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
             .guid()
             .find(row.character_guid)
             .filter(|e| e.is_player() && e.regeneration_pending);
-        let Some(mut e) = recovering else {
+        let Some(old) = recovering else {
             row.pending_full_health = false;
             row.next_tick_ms = parked(if row.next_tick_ms == FIRST_UPDATE {
                 now
@@ -316,17 +320,11 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
             // Player.cpp:1242,2286 keeps overdue time and pays at most one tick per update.
             row.next_tick_ms.min(now).saturating_add(TICK_MS)
         };
+        let mut e = old.clone();
         let bonuses = Bonuses::read(ctx, &e);
         // An armed attack can be waiting for its first swing outside combat.
         let in_combat = e.in_combat();
         let class = (e.unit_bytes_0 >> 8) as u8;
-        let before = (
-            e.health,
-            e.power,
-            e.reserve_power,
-            e.hidden_energy,
-            e.mana_regen_channel,
-        );
         bonuses.regenerate_power(&mut e, in_combat);
         if mana_below_max(&e) {
             // Unit.cpp:235-254 keeps the five-second rule through the same paid channel.
@@ -360,20 +358,17 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
             .update(row);
         let guid = e.guid;
         // A suppressed or fractional tick still owes the new maximum.
-        // When health did change, e.update sends the final pair itself.
-        if pending_health && before.0 == e.health {
-            crate::native::health::send(ctx, &e);
+        // When health did change, the unit write sends the final pair itself.
+        if pending_health && old.health == e.health {
+            crate::native::health::send_change(ctx, &e, change);
         }
-        if before
-            != (
-                e.health,
-                e.power,
-                e.reserve_power,
-                e.hidden_energy,
-                e.mana_regen_channel,
-            )
+        if old.health != e.health
+            || old.power != e.power
+            || old.reserve_power != e.reserve_power
+            || old.hidden_energy != e.hidden_energy
+            || old.mana_regen_channel != e.mana_regen_channel
         {
-            e.update(ctx);
+            e.regenerated(ctx, old, change);
         }
         // Its folds are done; held rows of every regenerated Character would pile up in the firing.
         crate::pass::forget_auras(guid);

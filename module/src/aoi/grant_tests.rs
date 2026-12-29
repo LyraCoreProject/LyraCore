@@ -47,6 +47,16 @@ impl Fake {
         GRANTS.with_borrow_mut(|rows| rows.by_subject.read(now, key, load, |list| list.rows.len()))
     }
 
+    fn health_reads(&self, now: Timestamp) -> (Option<AoiViewer>, bool) {
+        let camera = || self.cameras.iter().find(|v| v.guid == 1).cloned();
+        let own = || self.grants.contains(&grant(1, 1));
+        GRANTS.with_borrow_mut(|rows| {
+            let viewer = rows.cameras.read(now, 1, camera, |_| 1);
+            let granted = rows.self_grants.read(now, 1, own, |_| 1);
+            (viewer.as_ref().clone(), *granted)
+        })
+    }
+
     fn column(&self, now: Timestamp, instance: u64, x: i32) -> Rc<Vec<AoiViewer>> {
         let key = (0, instance, x);
         let mine = |v: &&AoiViewer| v.column() == key;
@@ -65,6 +75,27 @@ fn warm() -> Fake {
     db.subject(time(0));
     db.column(time(0), 0, 0);
     db
+}
+
+#[test]
+fn raw_health_follows_camera_and_grant_changes_even_on_rollback() {
+    let db = warm();
+    let before = (Some(camera(1)), true);
+    assert_eq!(db.health_reads(time(0)), before);
+    let empty = Fake::default();
+    db.grants[2].changed(time(1));
+    db.cameras[0].changed(time(1), None);
+    assert_eq!(empty.health_reads(time(1)), (None, false));
+    assert_eq!(db.health_reads(time(1)), before);
+    assert_eq!(db.health_reads(time(2)), before);
+    crate::outside_writes::lyracore_forget();
+    assert_eq!(empty.health_reads(time(3)), (None, false));
+    db.grants[2].changed(time(4));
+    db.cameras[0].changed(time(4), None);
+    assert_eq!(db.health_reads(time(4)), before);
+    assert_eq!(db.health_reads(time(5)), before);
+    forget(time(6));
+    assert_eq!(empty.health_reads(time(6)), (None, false));
 }
 
 #[test]

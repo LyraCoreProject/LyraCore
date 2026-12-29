@@ -895,7 +895,7 @@ fn display(
             })
             .collect(),
     });
-    ctx.db.game_native_player().connection_id().update(player);
+    player.update(ctx);
     Ok(super::send(
         ctx,
         connection,
@@ -913,7 +913,7 @@ fn clear_menu(ctx: &ReducerContext, connection: ConnectionId) -> Result<(), Refu
         .ok_or("gossip Character is unavailable")?;
     if player.gossip_menu.take().is_some() {
         player.gossip_root_menu_id = 0;
-        ctx.db.game_native_player().connection_id().update(player);
+        player.update(ctx);
     }
     Ok(())
 }
