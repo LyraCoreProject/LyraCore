@@ -1,49 +1,38 @@
 diff --git a/crates/core/src/host/host_controller.rs b/crates/core/src/host/host_controller.rs
-index 79b3f14..5486416 100644
 --- a/crates/core/src/host/host_controller.rs
 +++ b/crates/core/src/host/host_controller.rs
-@@ -1746,7 +1746,7 @@ impl Host {
-         let idc_actor = match start_module(&module_host).await {
+@@ -1747,5 +1747,5 @@ impl Host {
              Ok(()) => {
                  host_controller.finish_launch(replica_id)?;
 -                scheduler_starter.start(&module_host)?;
 +                scheduler_starter.start(&module_host).await?;
                  Some(idc_starter.start(
                      replica_ctx.relational_db().clone(),
-                     replica_ctx.database_identity,
-@@ -1915,7 +1915,7 @@ impl Host {
-         match update_result {
+@@ -1916,5 +1916,5 @@ impl Host {
              UpdateDatabaseResult::NoUpdateNeeded | UpdateDatabaseResult::UpdatePerformed { .. } => {
                  self.scheduler = scheduler;
 -                scheduler_starter.start(&module)?;
 +                scheduler_starter.start(&module).await?;
                  let old_module = self.module.send_replace(module.clone());
                  old_module.exit().await;
-                 self.idc_actor = Some(idc_starter.start(
-@@ -1946,7 +1946,7 @@ impl Host {
-                 }
+@@ -1947,5 +1947,5 @@ impl Host {
 
                  self.scheduler = scheduler;
 -                scheduler_starter.start(&module)?;
 +                scheduler_starter.start(&module).await?;
                  // Drain the old module and actor before starting replacement deliveries.
                  // Dropping old_watcher afterwards disconnects its remaining watchers.
-                 let old_module = old_watcher.borrow().clone();
-@@ -2008,7 +2008,7 @@ impl Host {
-         );
+@@ -2009,5 +2009,5 @@ impl Host {
 
          self.scheduler = scheduler;
 -        scheduler_starter.start(&module)?;
 +        scheduler_starter.start(&module).await?;
          let old_module = self.module.send_replace(module.clone());
          keep();
-         old_module.exit().await;
 diff --git a/crates/core/src/host/instance_env.rs b/crates/core/src/host/instance_env.rs
-index 9aec5c7..a3ddeee 100644
 --- a/crates/core/src/host/instance_env.rs
 +++ b/crates/core/src/host/instance_env.rs
-@@ -1484,6 +1484,10 @@ impl TxSlot {
-         self.inner.lock().take().ok_or(GetTxError)
+@@ -1485,4 +1485,8 @@ impl TxSlot {
      }
 
 +    pub(super) fn take_timers(&self) -> Vec<ArmedTimer> {
@@ -52,13 +41,10 @@ index 9aec5c7..a3ddeee 100644
 +
      /// Forgets the timers of an earlier tx that did not commit.
      pub(super) fn clear_timers(&self) {
-         self.timers.lock().clear();
 diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
-index 3c6342e..26a5b1d 100644
 --- a/crates/core/src/host/module_host.rs
 +++ b/crates/core/src/host/module_host.rs
-@@ -2038,6 +2038,13 @@ impl ModuleHost {
-         matches!(&*self.inner, ModuleHostInner::Js(_))
+@@ -2039,4 +2039,11 @@ impl ModuleHost {
      }
 
 +    pub(super) fn native_actor(&self) -> Option<&super::native::Actor> {
@@ -70,21 +56,16 @@ index 3c6342e..26a5b1d 100644
 +
      fn is_marked_closed(&self) -> bool {
          // `self.closed` isn't used for any synchronization, it's just a shared flag,
-         // so `Ordering::Relaxed` is sufficient.
 diff --git a/crates/core/src/host/scheduler.rs b/crates/core/src/host/scheduler.rs
-index 6e7d4e2..88c66b0 100644
 --- a/crates/core/src/host/scheduler.rs
 +++ b/crates/core/src/host/scheduler.rs
-@@ -52,6 +52,7 @@ enum MsgOrExit<T> {
- }
+@@ -53,4 +53,5 @@ enum MsgOrExit<T> {
 
  enum SchedulerMessage {
 +    Cancel(ScheduledFunctionId),
      Schedule {
          id: ScheduledFunctionId,
-         function_name: Arc<str>,
-@@ -85,6 +86,11 @@ pub(super) struct ArmedTimer {
- }
+@@ -86,4 +87,9 @@ pub(super) struct ArmedTimer {
 
  impl ArmedTimer {
 +    pub(super) fn key(&self) -> (TableId, u64) {
@@ -94,9 +75,7 @@ index 6e7d4e2..88c66b0 100644
 +
      pub(super) fn send(self) {
          // if the actor has exited, it's fine to ignore; it means that the host actor calling
-         // schedule will exit soon as well, and it'll be scheduled to run when the module host restarts
-@@ -93,6 +99,11 @@ impl ArmedTimer {
- }
+@@ -94,4 +100,9 @@ impl ArmedTimer {
 
  impl Scheduler {
 +    pub(super) fn cancel(&self, table_id: TableId, schedule_id: u64, id_column: ColId, at_column: ColId) {
@@ -106,9 +85,7 @@ index 6e7d4e2..88c66b0 100644
 +
      pub fn open(db: Arc<RelationalDB>) -> (Self, SchedulerStarter) {
          let (tx, rx) = mpsc::unbounded_channel();
-         (Scheduler { tx }, SchedulerStarter { rx, db })
-@@ -107,7 +118,11 @@ impl SchedulerStarter {
-
+@@ -108,5 +119,9 @@ impl SchedulerStarter {
      // TODO(cloutiertyler): This whole start dance is scuffed, but I don't have
      // time to make it better right now.
 -    pub fn start(mut self, module_host: &ModuleHost) -> anyhow::Result<()> {
@@ -119,9 +96,7 @@ index 6e7d4e2..88c66b0 100644
 +        };
          let mut queue: DelayQueue<QueueItem> = DelayQueue::new();
          let mut queued_ids = HashMap::new();
-         let tx = self.db.begin_tx(Workload::Internal);
-@@ -121,6 +136,10 @@ impl SchedulerStarter {
-         // the in-flight message, resulting in a duplicate entry in the queue.
+@@ -122,4 +137,8 @@ impl SchedulerStarter {
          while self.rx.try_recv().is_ok() {}
 
 +        for timer in live {
@@ -130,25 +105,19 @@ index 6e7d4e2..88c66b0 100644
 +
          // Find all Scheduled tables
          for st_scheduled_row in self.db.iter(&tx, ST_SCHEDULED_ID)? {
-             let table_id = st_scheduled_row.read_col(StScheduledFields::TableId)?;
-@@ -167,6 +186,7 @@ impl SchedulerStarter {
-                 rx: self.rx,
+@@ -168,4 +187,5 @@ impl SchedulerStarter {
                  queue,
                  queued_ids,
 +                firing: HashMap::new(),
                  last_order: 0,
                  inflight_calls: FuturesUnordered::new(),
-                 active_calls_metric: WORKER_METRICS
-@@ -301,6 +321,7 @@ struct SchedulerActor {
-     queued_ids: HashMap<ScheduledFunctionId, (Key, u64)>,
+@@ -302,4 +322,5 @@ struct SchedulerActor {
      /// The `order` of the last `SchedulerMessage::Schedule`.
      last_order: u64,
 +    firing: HashMap<ScheduledFunctionId, u64>,
      inflight_calls: FuturesUnordered<ScheduledFunctionFuture>,
      active_calls_metric: IntGauge,
-     module_host: WeakModuleHost,
-@@ -394,6 +415,12 @@ impl SchedulerActor {
-
+@@ -395,4 +416,10 @@ impl SchedulerActor {
      fn handle_message(&mut self, msg: SchedulerMessage) {
          match msg {
 +            SchedulerMessage::Cancel(id) => {
@@ -159,17 +128,13 @@ index 6e7d4e2..88c66b0 100644
 +            }
              SchedulerMessage::Schedule {
                  id,
-                 function_name,
-@@ -401,6 +428,7 @@ impl SchedulerActor {
-                 effective_at,
+@@ -402,4 +429,5 @@ impl SchedulerActor {
                  real_at,
              } => {
 +                self.firing.remove(&id);
                  self.last_order += 1;
                  self.insert_scheduled(
-                     QueueItem::Id {
-@@ -424,8 +452,9 @@ impl SchedulerActor {
-
+@@ -425,6 +453,7 @@ impl SchedulerActor {
      fn handle_queued(&mut self, expired: Expired<QueueItem>) {
          let item = expired.into_inner();
 -        if let QueueItem::Id { id, .. } = item {
@@ -178,9 +143,7 @@ index 6e7d4e2..88c66b0 100644
 +            self.firing.insert(id, order);
          }
 
-         let Some(module_host) = self.module_host.upgrade() else {
-@@ -439,6 +468,13 @@ impl SchedulerActor {
-     fn handle_completion(&mut self, completion: ScheduledFunctionCompletion) {
+@@ -440,4 +469,11 @@ impl SchedulerActor {
          self.update_active_calls_metric();
          let ScheduledFunctionCompletion { item, result } = completion;
 +        if let QueueItem::Id { id, order, .. } = item {
@@ -192,32 +155,25 @@ index 6e7d4e2..88c66b0 100644
 +        }
 
          let result = match result {
-             Ok(result) => result,
-@@ -943,6 +979,10 @@ fn delete_scheduled_function_row_with_tx(
-     }
+@@ -944,4 +980,8 @@ fn delete_scheduled_function_row_with_tx(
 
      let row_ptr = schedule_row.pointer();
-+    if inst.native().is_some() {
++    if let Some(writer) = inst.native() {
 +        // The rules do not see this write. A live table deletes its row itself.
-+        db.writers.count();
++        writer.wrote(id.table_id);
 +    }
      db.delete(&mut tx, id.table_id, [row_ptr]);
      let (result, _) = inst_common.refresh_views_then_commit_and_broadcast(tx, inst);
-     if let Err(e) = result {
 diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
-index 951e14c..ec5dbd8 100644
 --- a/crates/core/src/host/wasm_common/module_host_actor.rs
 +++ b/crates/core/src/host/wasm_common/module_host_actor.rs
-@@ -508,7 +508,6 @@ impl WasmModuleInstance<crate::host::native::Instance> {
-         self.instance.fenced
+@@ -509,5 +509,4 @@ impl WasmModuleInstance<crate::host::native::Instance> {
      }
 
 -    #[cfg(test)]
      pub(in crate::host) fn native_instance(&mut self) -> &mut crate::host::native::Instance {
          &mut self.instance
-     }
-@@ -1770,7 +1769,8 @@ impl InstanceCommon {
-         let result = self
+@@ -1771,5 +1770,6 @@ impl InstanceCommon {
              .info
              .subscriptions
 -            .commit_with_live(None, event, view_result.tx, inst.native())
@@ -225,13 +181,10 @@ index 951e14c..ec5dbd8 100644
 +            .commit_with_live(None, event, view_result.tx, inst.native().filter(|writer| !writer.fenced))
              .map(|_| ())
              .map_err(anyhow::Error::from)
-             .and(outcome);
 diff --git a/crates/datastore/src/locking_tx_datastore/datastore.rs b/crates/datastore/src/locking_tx_datastore/datastore.rs
-index d828e10..dfd0bff 100644
 --- a/crates/datastore/src/locking_tx_datastore/datastore.rs
 +++ b/crates/datastore/src/locking_tx_datastore/datastore.rs
-@@ -931,7 +931,9 @@ impl TxMetrics {
-             for (table_id, table_entry) in tx_data.iter_table_entries() {
+@@ -932,5 +932,7 @@ impl TxMetrics {
                  let table_name = &table_entry.table_name;
 
 -                if let Some(stats) = self.table_stats.get(&table_id).unwrap() {
@@ -240,4 +193,3 @@ index d828e10..dfd0bff 100644
 +                if let Some(stats) = stats {
                      // Update table rows and table size gauges.
                      DB_METRICS
-                         .rdb_num_table_rows

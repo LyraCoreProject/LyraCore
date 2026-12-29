@@ -13,6 +13,7 @@ use anyhow::{Result, anyhow, ensure};
 use bytes::Bytes;
 use lyracore_rules_abi as abi;
 use spacetimedb_lib::{Hash, RawModuleDef};
+use spacetimedb_primitives::TableId;
 use spacetimedb_schema::def::{ModuleDef, ReducerDef};
 use std::sync::{
     Arc,
@@ -227,6 +228,19 @@ impl Instance {
             self.fenced = false;
         }
         Ok(())
+    }
+
+    /// The Host itself wrote to this saved table. The rules drop what they hold of it, and nothing else.
+    pub(in crate::host) fn wrote(&mut self, table: TableId) {
+        let Some(world) = &self.world else {
+            return;
+        };
+        match self.image.as_ref().and_then(|image| image.outside_write) {
+            Some(tell) => {
+                self.fenced |= unsafe { tell(world.handle, table.0) } != abi::OK;
+            }
+            None => self.last_writer = Default::default(),
+        }
     }
 
     fn invoke(&mut self, op: ReducerOp<'_>) -> Result<Result<Option<Bytes>, ExecutionError>> {
