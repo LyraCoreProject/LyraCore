@@ -47,7 +47,8 @@ pub(crate) struct LiveDelta {
     pub schema: Arc<TableSchema>,
     pub added: EncodedRows,
     pub removed: EncodedRows,
-    /// The added and removed rows, if something other than a [`LiveReader`] uses them.
+    /// The added and removed rows, if a timer or a subscription uses them. Without one, a row with
+    /// wrong bytes commits, and a later subscription or query that reads it gets an error.
     pub decoded: Option<[Vec<ProductValue>; 2]>,
 }
 
