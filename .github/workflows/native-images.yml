@@ -14,7 +14,7 @@ on:
       build:
         description: What to build
         type: choice
-        options: [both, rules, host, replay]
+        options: [both, rules, host, replay, record, release]
         default: both
       features:
         description: Features of the rules
@@ -51,7 +51,7 @@ env:
 
 jobs:
   image:
-    if: inputs.build != 'replay'
+    if: ${{ !contains(fromJSON('["replay","record","release"]'), inputs.build) }}
     strategy:
       fail-fast: false
       matrix:
@@ -156,3 +156,72 @@ jobs:
         run: |
           export IMAGE_FLAGS=${FLAGS//profiles\//$PWD/.ci-images/profiles/} IMAGE_WRAPPER=$PWD/.ci-images/rustc-flags
           scripts/native-replay
+
+  # A trial of the release step: only its recording, with images of earlier runs, or the whole step.
+  release:
+    if: inputs.build == 'record' || inputs.build == 'release'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .ci-images
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component llvm-tools
+      - run: git apply .ci-images/overlays/release-rules.patch
+      - if: inputs.build == 'record'
+        name: Record with images of earlier runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sums() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1" --jq '.artifacts[0].workflow_run.id'; }
+          for name in rules-faf9c954f-pgo-record host-faf9c954f; do
+            gh run download "$(sums $name)" -R "$GITHUB_REPOSITORY" -n "$name" -D "images/$name"
+          done
+          chmod +x images/host-faf9c954f/spacetimedb-standalone
+          mkdir counts image
+          time python3 - <<'PY'
+          import importlib.util, os
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location('step', 'scripts/build-release-rules.py')
+          step = importlib.util.module_from_spec(spec); spec.loader.exec_module(step)
+          step.record(Path('images/host-faf9c954f/spacetimedb-standalone').resolve(),
+                      Path('images/rules-faf9c954f-pgo-record/liblyracore_module.so').resolve(), Path('counts').resolve())
+          PY
+          tools=$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin
+          "$tools/llvm-profdata" merge --sparse -o image/rules.profdata counts/*.profraw
+          "$tools/llvm-profdata" show --topn=5 image/rules.profdata
+          echo "NAME=recording${LABEL:+-$LABEL}" >> "$GITHUB_ENV"
+      - if: inputs.build == 'release'
+        run: |
+          sudo fallocate -l 10G /mnt/image-swap && sudo chmod 600 /mnt/image-swap
+          sudo mkswap /mnt/image-swap && sudo swapon /mnt/image-swap && free -m; df -h /
+          python3 native-host/prepare-host.py --checkout engine
+          start=$SECONDS
+          (cd engine && cargo build --release --locked -p spacetimedb-standalone)
+          echo "Host $((SECONDS - start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: inputs.build == 'release'
+        name: Build the rules of a Release
+        run: |
+          start=$SECONDS
+          scripts/build-release-rules.py image --host engine/target/release/spacetimedb-standalone 2>&1 |
+            while IFS= read -r line; do printf '%5d %s\n' $((SECONDS - start)) "$line"; done
+          (( PIPESTATUS[0] == 0 )); df -h /
+          echo "rules with a profile $((SECONDS - start)) s" | tee -a "$GITHUB_STEP_SUMMARY" image/BUILD.txt
+          (cd image && sha256sum liblyracore_module.so rules.profdata | tee SHA256SUMS)
+          commit=$(git rev-parse HEAD)
+          echo "NAME=rules-${commit:0:9}${LABEL:+-$LABEL}" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NAME }}
+          path: image
+          if-no-files-found: error
+          retention-days: 14

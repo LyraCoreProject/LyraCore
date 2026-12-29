@@ -1,0 +1,191 @@
+diff --git a/native-host/host.py b/native-host/host.py
+index 70b0a7baf..eb067d4c8 100644
+--- a/native-host/host.py
++++ b/native-host/host.py
+@@ -1,6 +1,7 @@
+ from collections import namedtuple
+ from sql_defaults import in_table_order, published_columns
+ 
++import hashlib
+ import json
+ import os
+ from pathlib import Path
+@@ -50,11 +51,13 @@ class Host:
+     on exit. A Host that compiles the Module the same way shares the compiled code through `CACHE_ENV`.
+     A development Host, or one with `own_cache`, keeps an empty cache of its own, for checks that depend
+     on compiling or on losing the compiled code. With `lan` the game ports are on this machine's own
+-    address, because the Host does not limit the connections of loopback."""
++    address, because the Host does not limit the connections of loopback. A `module` that is not WASM is
++    a library of native rules."""
+ 
+     def __init__(self, binary, module=MODULE, dev=False, seeded=False, config='', own_cache=False, lan=False):
+         self.binary = Path(binary)
+         self.module = Path(module)
++        self.native = self.module.suffix != '.wasm'
+         self.dev = dev
+         self.seeded = seeded
+         self.config = config
+@@ -79,6 +82,8 @@ class Host:
+         self.operator_token = run / 'operator-token'
+         self.data = run / 'data'
+         self.data.mkdir()
++        self.rules = run / 'rules'
++        self.rules.mkdir(mode=0o700)
+         self.share_compile_cache()
+         # The Host ignores `level` when there are directives, so each target that a check reads needs one.
+         config = ('[logs]\nlevel = "WARN"\n'
+@@ -141,7 +146,7 @@ class Host:
+     def listens(self, port):
+         """Whether the Host process itself listens on the port, not another process. Without /proc it assumes so."""
+         try:
+-            fds = f'/proc/{self.process.pid}/fd'
++            fds = f'/proc/{self.pid}/fd'
+             sockets = {os.readlink(f'{fds}/{fd}')[8:-1] for fd in os.listdir(fds) if os.readlink(f'{fds}/{fd}').startswith('socket:[')}
+             with open('/proc/net/tcp') as table:
+                 rows = [row.split() for row in table.read().splitlines()[1:]]
+@@ -160,6 +165,8 @@ class Host:
+             LYRACORE_NATIVE_OPERATOR_TOKEN=str(self.operator_token))
+         if self.dev:
+             env['LYRACORE_NATIVE_DEV'] = '1'
++        if self.native:
++            env['LYRACORE_RULES_DIR'] = str(self.rules)
+         self.process = subprocess.Popen([str(self.binary), 'start', '--listen-addr', f'127.0.0.1:{self.http_port}',
+             '--data-dir', str(self.data), '--non-interactive', '--jwt-priv-key-path', str(self.private),
+             '--jwt-pub-key-path', str(self.public), '--page_pool_max_size', '1073741824'],
+@@ -190,6 +197,10 @@ class Host:
+ 
+     @property
+     def pid(self):
++        """The process that serves. With native rules, it is the child of the process that was started."""
++        if self.native:
++            child = subprocess.run(['pgrep', '-P', str(self.process.pid)], capture_output=True, text=True).stdout.split()
++            return int(child[0]) if child else self.process.pid
+         return self.process.pid
+ 
+     def log_text(self):
+@@ -223,10 +234,26 @@ class Host:
+             return False
+         return True
+ 
+-    def publish(self, wasm, database=None):
++    def install(self, library):
++        """Puts native rules where the Host looks for them, as `tests/life.md` says. Returns their digest."""
++        digest = hashlib.sha256(library).hexdigest()
++        image = self.rules / digest
++        if not image.exists():
++            image.mkdir(mode=0o700)
++            rules = image / ('rules' + self.module.suffix)
++            rules.write_bytes(library)
++            rules.chmod(0o500)
++            compiler = subprocess.check_output(['rustc', '-vV'], text=True)
++            platform = re.search('^host: (.+)$', compiler, re.MULTILINE)[1]
++            (image / 'receipt.json').write_text(json.dumps(dict(sha256=digest, abi=1, version='check', platform=platform)))
++        return digest
++
++    def publish(self, module, database=None):
+         started = time.monotonic()
+         self.schemas.pop(database or self.database, None)
+-        response = self.request(f'/v1/database/{database or self.database}?host_type=Wasm', wasm, 'PUT', 'application/wasm', timeout=PUBLISH_SECONDS)
++        body = self.install(module).encode() if self.native else module
++        kind, content_type = ('Native', 'application/octet-stream') if self.native else ('Wasm', 'application/wasm')
++        response = self.request(f'/v1/database/{database or self.database}?host_type={kind}', body, 'PUT', content_type, timeout=PUBLISH_SECONDS)
+         if time.monotonic() - started > 60:
+             print(f'Module publish took {time.monotonic() - started:.0f} s', flush=True)
+         return response
+diff --git a/scripts/build-release-rules.py b/scripts/build-release-rules.py
+new file mode 100755
+index 000000000..4e2f39a71
+--- /dev/null
++++ b/scripts/build-release-rules.py
+@@ -0,0 +1,91 @@
++#!/usr/bin/env python3
++"""Build the native rules of a Release with a profile that it records itself.
++
++`docs/releasing.md#native-rules` explains the steps and what they need.
++"""
++
++import argparse
++import asyncio
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT / 'native-host'))
++
++LIBRARY = 'liblyracore_module' + ('.dylib' if sys.platform == 'darwin' else '.so')
++# LLVM 22 counts some `select` instructions wrongly, and one such count makes all other code look unused.
++COUNTING = '-Cllvm-args=-pgo-instr-select=false'
++# What `unit_bench.py` finds in the test world of a test build: its creature template, and a map that takes spawns.
++TEST_WORLD = (
++    "INSERT INTO game_creature_template (entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,"
++    "creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms) "
++    "VALUES (620,'Test creature','',304,1,42,14,0,0,8,0,0,0,1.0,1500)",
++    'INSERT INTO game_creature_spawn_map (map_id) VALUES (0)',
++)
++
++
++def compile_crate(command):
++    """Runs as Cargo's RUSTC_WRAPPER. With RUSTFLAGS, C code and the crate hashes would change too."""
++    if any(argument.startswith('--target') for argument in command):
++        command += os.environ['LYRACORE_RULES_FLAGS'].split('\x1f')
++    os.execvp(command[0], command)
++
++
++def build(platform, target, *flags):
++    subprocess.run(['cargo', 'build', '--locked', '--release', '-p', 'lyracore-module', '--lib',
++                    '--features', 'debug_reducers', '--target', platform], cwd=ROOT, check=True,
++                   env=dict(os.environ, RUSTC_WRAPPER=__file__, CARGO_TARGET_DIR=str(target),
++                            LYRACORE_RULES_FLAGS='\x1f'.join((COUNTING, *flags))))
++    return target / platform / 'release' / LIBRARY
++
++
++def record(host_binary, library, counts):
++    """Plays players, creatures and fights to the counting library, which saves its counts when the Host stops."""
++    from host import Host
++    import unit_bench
++
++    os.environ['LLVM_PROFILE_FILE'] = str(counts / '%p.profraw')
++    load = argparse.Namespace(characters=40, creatures=800, groups=4, group_spacing=200, radius=60, pairs=40,
++                              warmup=2, seconds=8, repeat=1, hz=2, speed=7, run_length=40, circle_radius=8,
++                              outfit=False, raid=False, phases=unit_bench.PHASES)
++    with Host(host_binary, library, seeded=True) as host:
++        for row in TEST_WORLD:
++            host.sql(row)
++        asyncio.run(unit_bench.run(host, load))
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument('output', type=Path, help='directory for the library and its profile')
++    parser.add_argument('--host', type=Path, required=True, help='spacetimedb-standalone of the same commit')
++    args = parser.parse_args()
++
++    platform = next(line.split()[1] for line in subprocess.check_output(['rustc', '-vV'], text=True).splitlines()
++                    if line.startswith('host:'))
++    sysroot = Path(subprocess.check_output(['rustc', '--print', 'sysroot'], text=True).strip())
++    merge = sysroot / 'lib/rustlib' / platform / 'bin/llvm-profdata'
++    if not merge.exists():
++        sys.exit('llvm-profdata is missing: run `rustup component add llvm-tools`')
++
++    output = args.output.resolve()
++    output.mkdir(parents=True, exist_ok=True)
++    profile = output / 'rules.profdata'
++    counting = ROOT / 'target/release-rules/counting'
++    counts = counting / 'counts'
++    shutil.rmtree(counts, ignore_errors=True)
++    counts.mkdir(parents=True)
++
++    library = build(platform, counting, f'-Cprofile-generate={counts}')
++    record(args.host.resolve(), library, counts)
++    subprocess.run([merge, 'merge', '--sparse', '-o', profile, *counts.glob('*.profraw')], check=True)
++    shutil.rmtree(counting)
++    shutil.copyfile(build(platform, ROOT / 'target/release-rules/final', f'-Cprofile-use={profile}'), output / LIBRARY)
++
++
++if __name__ == '__main__':
++    if 'LYRACORE_RULES_FLAGS' in os.environ:
++        compile_crate(sys.argv[1:])
++    main()
