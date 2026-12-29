@@ -62,6 +62,22 @@ pub(super) fn digest(value: &str) -> bool {
 }
 
 fn load(hash: &str, expected: Option<&Receipt>, reload: bool) -> Result<(Receipt, Image)> {
+    verified(hash, expected, reload, |path| unsafe { Image::load(path) })
+}
+
+pub(super) fn patch(hash: &str) -> Result<libloading::Library> {
+    verified(hash, None, true, |path| {
+        Ok(unsafe { libloading::Library::new(path)? })
+    })
+    .map(|(_, library)| library)
+}
+
+fn verified<T>(
+    hash: &str,
+    expected: Option<&Receipt>,
+    reload: bool,
+    open: impl FnOnce(&Path) -> Result<T>,
+) -> Result<(Receipt, T)> {
     ensure!(digest(hash), "expected a SHA-256 digest");
     let root =
         PathBuf::from(env::var_os("LYRACORE_RULES_DIR").context("LYRACORE_RULES_DIR is not set")?);
@@ -125,10 +141,10 @@ fn load(hash: &str, expected: Option<&Receipt>, reload: bool) -> Result<(Receipt
         fs::File::open(&dir)?.sync_all()?;
         fs::File::open(&root)?.sync_all()?;
         // A unique inode keeps this generation's statics separate, even on a revert.
-        return Ok((receipt, unsafe { Image::load(copy.path())? }));
+        return Ok((receipt, open(copy.path())?));
     }
     // The Operator stages immutable, content-addressed images with trusted dependencies.
-    Ok((receipt, unsafe { Image::load(&path)? }))
+    Ok((receipt, open(&path)?))
 }
 
 pub(super) fn candidate(digest: &str, reload: bool) -> Result<(Program, RawModuleDef, Image)> {

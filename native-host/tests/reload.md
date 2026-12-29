@@ -52,9 +52,17 @@ is separate and reusable.
 
 ## Single functions
 
-Check the same session, whole generation and patch revision in the writer queue before replacing
-the dispatch for that generation and advancing the revision. A whole install must clear the
-redirects and reset the revision to zero. Keep patches out of the stored program.
+On Linux x86-64 the handshake also offers `replace` and `clear`. Both use the whole protocol
+with the current generation and patch revision. A replace stages an immutable library. Its exported
+`lyracore_base_v1` must hold the SHA-256 of the exact program string from the handshake. A clear
+has an empty artifact. Both advance only the revision. A whole install resets it to zero.
+
+The writer checks the generation again, then sets the development Module's lookup function once
+for the complete changed set. A replacement panic drops the dispatch before the Module rolls back.
+Status reports `patch_panicked` and advances the revision. No patch enters the stored program.
+The Host retains up to 256 patch images per session because a Rust TLS destructor can outlive
+a call. The integer and chat edits in the real Module used 308 to 324 KiB per library on Linux
+x86-64, plus a separate staged file per distinct digest. Restart the Host to release the mappings.
 
 ## Loopback check
 

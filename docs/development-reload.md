@@ -48,6 +48,17 @@ Only the Operator on the local development Host can reload rules. The watcher se
 of a staged library and checks which generation the Host installed. If the Host restarts or
 another publish changes the rules, restart `lyracore dev watch` to attach to the new session.
 
+### Changed function bodies
+
+On Linux x86-64 the watcher can compile an independent function body on its own.
+This includes simple rules over integers, booleans and text. A save can change several such
+functions. Reverting them all restores the last whole Module immediately. A panic in a patch
+removes the changes and rolls back the call. Fix the source and save again.
+
+Edits to methods, reducers, types, signatures, constants or Packages build the whole Module.
+A body that needs another Module function also builds whole. Use `lyracore dev watch --whole`
+to request this for every edit. Only the last whole build survives a Host restart.
+
 ## What it reloads
 
 ### Code
