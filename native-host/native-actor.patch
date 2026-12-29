@@ -158,7 +158,7 @@ diff --git a/crates/core/src/worker_metrics/mod.rs b/crates/core/src/worker_metr
          pub idc_actor_errors: IntCounterVec,
 
 +        #[name = spacetime_native_forgets_total]
-+        #[help = "Times that native rules dropped rows they hold: one table after saved_timer and answered_message, all after any other cause"]
++        #[help = "Times that native rules dropped rows they hold: one table after saved_timer, answered_message and limit, all after any other cause"]
 +        #[labels(database_identity: Identity, cause: str)]
 +        pub native_forgets: IntCounterVec,
 +
