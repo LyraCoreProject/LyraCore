@@ -249,6 +249,7 @@ fn raw_viewers(
     change: Change,
 ) -> Vec<u64> {
     let groups = || match change {
+        Change::Ordinary if super::visibility::rosters_empty() => ActiveGroups::default(),
         Change::Ordinary => ActiveGroups::read(ctx),
         Change::Regeneration { groups } => groups,
     };

@@ -476,7 +476,7 @@ pub(crate) enum ActiveGroup {
 }
 
 /// Which tables can supply membership while neither roster changes.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct ActiveGroups {
     original: bool,
     raids: bool,
