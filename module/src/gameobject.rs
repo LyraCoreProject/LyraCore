@@ -28,7 +28,6 @@ pub(crate) use script::{
 };
 pub(crate) use wide::{clear_wide_traps, rebuild_wide_traps, refresh_wide_traps, wide_radius};
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use lyracore_shared::constants::{go_activation, go_type};
