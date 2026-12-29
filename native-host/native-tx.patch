@@ -1,5 +1,5 @@
 diff --git a/crates/core/src/host/scheduler.rs b/crates/core/src/host/scheduler.rs
-index e6cb982..d88c799 100644
+index e6cb982..6e7d4e2 100644
 --- a/crates/core/src/host/scheduler.rs
 +++ b/crates/core/src/host/scheduler.rs
 @@ -690,7 +690,7 @@ fn call_scheduled_reducer_until_done(
@@ -11,7 +11,7 @@ index e6cb982..d88c799 100644
      let (timestamp, _instant, params) = match params {
          // If the function was already deleted, leave the `ScheduledFunction`
          // in the database for when the module restarts.
-@@ -893,6 +893,27 @@ fn delete_scheduled_function_row_with_tx(
+@@ -893,6 +893,28 @@ fn delete_scheduled_function_row_with_tx(
      inst_common: &mut InstanceCommon,
      inst: &mut impl WasmInstance,
  ) -> Option<ScheduleAt> {
@@ -28,7 +28,8 @@ index e6cb982..d88c799 100644
 +            return Some(at);
 +        }
 +        if let Err(err) = writer.remove_schedule(id.table_id, &row) {
-+            db.rollback_mut_tx(tx);
++            let (_, metrics, reducer) = db.rollback_mut_tx(tx);
++            db.report_mut_tx_metrics(reducer, metrics, None);
 +            writer.undo();
 +            log::error!("live schedule cleanup: {err:#}");
 +        } else if let (Err(err), _) = inst_common.refresh_views_then_commit_and_broadcast(tx, inst) {
@@ -39,7 +40,7 @@ index e6cb982..d88c799 100644
      let Ok(Some(schedule_row)) = get_schedule_row_mut(&tx, db, id) else {
          return None;
      };
-@@ -934,7 +955,24 @@ fn reducer_call_params_for_queued_item(
+@@ -934,7 +956,24 @@ fn reducer_call_params_for_queued_item(
      db: &RelationalDB,
      tx: &MutTxId,
      item: QueueItem,
