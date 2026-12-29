@@ -15,7 +15,8 @@ const CREATE_OBJECT2: u8 = 3;
 const FRAME_HEADER_BYTES: usize = 4;
 // u32 block count, u8 transport flag.
 const UPDATE_HEADER_BYTES: usize = 5;
-const MIN_COMPRESSED_BYTES: usize = 512;
+// Deflate takes some 15 us for a smaller run and saves some 300 bytes.
+const MIN_COMPRESSED_BYTES: usize = 1024;
 const LEVEL: Compression = Compression::new(3);
 const MAX_JOINED_BYTES: usize = 16 * 1024;
 
@@ -135,10 +136,11 @@ mod tests {
     const MONSTER_MOVE: u16 = 0x00dd;
     const OUT_OF_RANGE: u8 = 4;
 
-    /// A packet with one CREATE block of about 200 bytes for a two-byte GUID.
+    /// A packet with one CREATE block of about 400 bytes for a two-byte GUID.
     fn create(low: u8, transport: u8) -> Vec<u8> {
         let mut body = vec![1, 0, 0, 0, transport, CREATE_OBJECT, 0b11, low, 1];
-        body.extend((0..190).map(|index| if index % 7 == 0 { low } else { index % 5 }));
+        let fields = (0..195).cycle().take(390);
+        body.extend(fields.map(|index| if index % 7 == 0 { low } else { index % 5 }));
         body
     }
 
