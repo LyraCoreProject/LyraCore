@@ -157,12 +157,18 @@ pub fn remove_live_character(ctx: &ReducerContext, character_guid: u64) -> Resul
     Ok(())
 }
 
+/// Import stamps that a new Realm carries before any import.
+const STAMPS_OF_A_NEW_REALM: [&str; 2] = [
+    crate::weather::WEATHER_SEED_FAMILY,
+    crate::client_state::BACKFILL_FAMILY,
+];
+
 pub fn require_no_imported_content(ctx: &ReducerContext) -> Result<(), String> {
     match ctx
         .db
         .game_import_meta()
         .iter()
-        .find(|row| row.family != crate::weather::WEATHER_SEED_FAMILY)
+        .find(|row| !STAMPS_OF_A_NEW_REALM.contains(&row.family.as_str()))
     {
         Some(import) => Err(format!(
             "fixture refuses imported content ({})",
