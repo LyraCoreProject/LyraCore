@@ -86,7 +86,7 @@ pub(crate) fn has_nothing_to_do(guid: u64, pass: Pass, now_ms: u64) -> bool {
 
 /// Runs work that a note skips, in the conformance build only, and fails if it writes a row.
 #[cfg_attr(
-    not(feature = "conformance_test_fixture"),
+    not(all(feature = "conformance_test_fixture", not(target_arch = "wasm32"))),
     allow(unused_variables, clippy::extra_unused_type_parameters)
 )]
 pub(crate) fn check_skipped<T>(what: &str, work: impl FnOnce() -> T) {
