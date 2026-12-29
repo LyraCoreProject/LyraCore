@@ -1960,7 +1960,7 @@ mod tests {
                 gm: OnceCell::from(gm),
                 world: ViewerWorld::new(viewer.guid),
                 eye: Position::stored(&viewer),
-                viewer,
+                viewer: viewer.into(),
                 radius: OBJECT_RADIUS,
             }
             .sees(&ctx, &subject, false, None)

@@ -689,7 +689,10 @@ mod tests {
         assert_eq!(rule(ctx.timestamp, 4, FxHashMap::default), None);
         crate::aoi::held::forget(&ctx);
         assert_eq!(
-            rule(ctx.timestamp, 4, || [(4, server_only)].into()),
+            rule(ctx.timestamp, 4, || FxHashMap::from_iter([(
+                4,
+                server_only
+            )])),
             Some(server_only)
         );
         assert_eq!(rule(ctx.timestamp, 4, FxHashMap::default), None);
@@ -708,10 +711,16 @@ mod tests {
             ..trap
         };
         crate::outside_writes::lyracore_forget();
-        assert_eq!(rule(now, 4, || [(4, trap)].into()), Some(trap));
+        assert_eq!(
+            rule(now, 4, || FxHashMap::from_iter([(4, trap)])),
+            Some(trap)
+        );
         assert_eq!(rule(now, 5, || unreachable!()), None);
         crate::outside_writes::lyracore_forget();
-        assert_eq!(rule(now, 4, || [(4, hidden)].into()), Some(hidden));
+        assert_eq!(
+            rule(now, 4, || FxHashMap::from_iter([(4, hidden)])),
+            Some(hidden)
+        );
     }
 
     #[test]

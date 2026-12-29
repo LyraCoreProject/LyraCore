@@ -117,7 +117,8 @@ fn the_list_of_a_viewer_follows_its_own_writes() {
         chest_active: Some(true),
         ..grant(1, 9)
     };
-    let kept = held.read(write(&mut held, &opened, true), 1, unread);
+    let now = write(&mut held, &opened, true);
+    let kept = held.read(now, 1, unread);
     assert_eq!(kept.rows[kept.find((WORLD_ENTITY, 9)).unwrap()], opened);
     write(&mut held, &opened, false);
     let now = write(&mut held, &grant(3, 9), true);
