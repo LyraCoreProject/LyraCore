@@ -457,24 +457,51 @@ fn heartbeat(
             sources.push(mate);
         }
     }
+    update_snapshots(
+        &mut record.snapshots,
+        sources,
+        |guid| {
+            // The owner is settled and the other sources have no local World Session.
+            if guid == owner {
+                presence_of(ctx, owner, Some(unit))
+            } else {
+                let remote = ctx.db.game_world_entity().guid().find(guid);
+                presence_of(ctx, guid, remote.as_ref())
+            }
+        },
+        |guid, (opcode, body)| {
+            if guid == owner {
+                for &(mate, connection) in &viewers {
+                    if !crate::aoi::sees_unit(ctx, mate, owner)
+                        && crate::group::same_group(ctx, owner, mate)
+                    {
+                        super::send_raw(ctx, connection, opcode, body.clone(), false);
+                    }
+                }
+            } else {
+                super::send_raw(ctx, record.connection_id, opcode, body, false);
+            }
+        },
+    );
+}
+
+fn update_snapshots(
+    snapshots: &mut Vec<MemberSnapshot>,
+    mut sources: Vec<u64>,
+    mut presence: impl FnMut(u64) -> Presence,
+    mut send: impl FnMut(u64, (u16, Vec<u8>)),
+) {
     // Keep unchanged snapshots in place and append deltas in source order.
-    let mut unchanged: std::collections::HashSet<_> = sources.iter().copied().collect();
-    let previous: std::collections::HashMap<_, _> = record
-        .snapshots
+    let mut unchanged = std::collections::HashSet::new();
+    sources.retain(|&guid| unchanged.insert(guid));
+    let previous: std::collections::HashMap<_, _> = snapshots
         .iter()
         .map(|snapshot| (snapshot.guid, snapshot))
         .collect();
     let mut changed = Vec::new();
     for guid in sources {
         let previous = previous.get(&guid);
-        // The owner is settled and the other sources have no local World Session.
-        let source = if guid == owner {
-            presence_of(ctx, owner, Some(unit))
-        } else {
-            let remote = ctx.db.game_world_entity().guid().find(guid);
-            presence_of(ctx, guid, remote.as_ref())
-        };
-        let (entity, packet) = match source {
+        let (entity, packet) = match presence(guid) {
             Presence::Loading => continue,
             Presence::Offline => {
                 if previous.is_some_and(|previous| previous.entity.is_none()) {
@@ -507,32 +534,47 @@ fn heartbeat(
                 (Some(entity), packet)
             }
         };
-        if let Some((opcode, body)) = packet {
-            if guid == owner {
-                for &(mate, connection) in &viewers {
-                    if !crate::aoi::sees_unit(ctx, mate, owner)
-                        && crate::group::same_group(ctx, owner, mate)
-                    {
-                        super::send_raw(ctx, connection, opcode, body.clone(), false);
-                    }
-                }
-            } else {
-                super::send_raw(ctx, record.connection_id, opcode, body, false);
-            }
+        if let Some(packet) = packet {
+            send(guid, packet);
             unchanged.remove(&guid);
             changed.push(MemberSnapshot { guid, entity });
         }
     }
-    record
-        .snapshots
-        .retain(|snapshot| unchanged.contains(&snapshot.guid));
-    record.snapshots.extend(changed);
+    snapshots.retain(|snapshot| unchanged.contains(&snapshot.guid));
+    snapshots.extend(changed);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use lyracore_shared::constants::player_flags;
+
+    #[test]
+    fn repeated_remote_slots_send_one_offline_delta_and_keep_one_snapshot() {
+        let mut snapshots = Vec::new();
+        let mut packets = Vec::new();
+        for _ in 0..2 {
+            update_snapshots(
+                &mut snapshots,
+                vec![9, 2, 9],
+                |_| Presence::Offline,
+                |guid, packet| packets.push((guid, packet)),
+            );
+            assert_eq!(snapshots.iter().map(|s| s.guid).collect::<Vec<_>>(), [9, 2]);
+            assert!(snapshots.iter().all(|s| s.entity.is_none()));
+            assert_eq!(
+                packets,
+                [9, 2].map(|guid| (
+                    guid,
+                    codec::build_member_status(
+                        MemberStatsPacket::Changed,
+                        guid,
+                        member_status::OFFLINE,
+                    )
+                ))
+            );
+        }
+    }
 
     #[test]
     fn premade_member_reports_keep_all_three_trees_and_legacy_class_matching() {
