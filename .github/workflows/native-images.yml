@@ -28,10 +28,6 @@ on:
       label:
         description: A word for the names of the run and of the artifacts
         default: ""
-  # The first push makes the workflow known to GitHub, so that it can be started by hand.
-  push:
-    branches: [ci/native-images]
-    paths: [.github/workflows/native-images.yml]
 
 permissions:
   contents: read
@@ -82,12 +78,8 @@ jobs:
           mkdir image
           commit=$(git rev-parse HEAD)
           target=()
-          # With a target, the flags do not reach build scripts and macros.
           if [ -n "$FLAGS" ]; then
-            flags=${FLAGS//profiles\//$PWD/.ci-images/profiles/}
-            # These flags replace the one that SpacetimeDB sets in its own configuration.
-            [ "$PART" = rules ] || flags="--cfg tokio_unstable $flags"
-            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="$flags"
+            export IMAGE_FLAGS=${FLAGS//profiles\//$PWD/.ci-images/profiles/} RUSTC_WRAPPER=$PWD/.ci-images/rustc-flags
             target=(--target x86_64-unknown-linux-gnu)
           fi
           if [ "$PART" = rules ]; then

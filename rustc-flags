@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Cargo's RUSTC_WRAPPER: adds IMAGE_FLAGS to the crates of the image. Build scripts, macros and C code
+# stay as they are. Cargo does not see the flags, so each set of flags needs its own target directory.
+set -euo pipefail
+read -ra flags <<< "$IMAGE_FLAGS"
+for argument in "$@"; do
+  if [[ $argument == --target* ]]; then exec "$@" "${flags[@]}"; fi
+done
+exec "$@"
