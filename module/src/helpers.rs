@@ -176,11 +176,7 @@ pub(crate) fn nearest_entity(
 }
 
 pub(crate) fn live_entity(ctx: &ReducerContext, guid: u64) -> Result<WorldEntity, String> {
-    ctx.db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .ok_or_else(|| format!("no live entity for guid {guid}"))
+    crate::pass::owned_unit(ctx, guid).ok_or_else(|| format!("no live entity for guid {guid}"))
 }
 
 #[cfg(feature = "debug_reducers")]
@@ -189,11 +185,8 @@ pub(crate) fn require_character(ctx: &ReducerContext, guid: u64) -> Result<Chara
 }
 
 pub(crate) fn grid_of(ctx: &ReducerContext, guid: u64) -> (u32, u64, i32, i32) {
-    ctx.db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .map(|e| (e.map_id, e.instance_id, e.grid_x, e.grid_y))
+    crate::pass::unit(ctx, guid)
+        .map(|e| entity_addr(&e))
         .unwrap_or((0, 0, 0, 0))
 }
 

@@ -168,7 +168,7 @@ impl WorldEntity {
 
     fn write(mut self, ctx: &ReducerContext, show: bool) -> Self {
         let entities = ctx.db.game_world_entity();
-        let mut old = entities.guid().find(self.guid);
+        let mut old = crate::pass::owned_unit(ctx, self.guid);
         if old.as_ref().is_some_and(Self::sleeps) {
             crate::creatures::patrol_sleep::awake_unit(ctx, self.guid);
             old = entities.guid().find(self.guid);
@@ -203,7 +203,10 @@ impl WorldEntity {
             crate::transport::creature_moved(ctx, &self);
         }
         let entity = ctx.db.game_world_entity().guid().update(self);
-        crate::pass::forget_unit(entity.guid);
+        // Publish before reactions, which may immediately write a newer row.
+        if crate::pass::forget_unit(entity.guid) {
+            crate::pass::hold_unit(entity.clone());
+        }
         CreatureTickCell::sync(ctx, old.as_ref(), &entity);
         crate::aoi::held::touched(ctx, entity.guid, Some(&entity));
         crate::aoi::entity_changed(ctx, old.as_ref(), &entity);
