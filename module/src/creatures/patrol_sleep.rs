@@ -26,7 +26,7 @@ mod quiet;
 mod timetable;
 
 use quiet::Rest;
-use timetable::{Cursor, Pace, Place, Timetable};
+use timetable::{Bounds, Cursor, Pace, Place, Timetable};
 
 /// How far outside the awake range a group wakes, and falls asleep again.
 const WAKE_MARGIN_YD: f32 = 50.0;
@@ -46,10 +46,52 @@ struct Sleeper {
     reach: f32,
 }
 
+/// Where a sleeper can be. The routes lie next to each other, because every move asks them all.
+struct Route {
+    leader: u64,
+    /// The map, the box of the route and the distance of the furthest follower.
+    area: Option<(u32, Bounds, f32)>,
+}
+
+impl Route {
+    fn may_be_near(&self, watched: &[WakeCenter], margin: f32) -> bool {
+        self.area.is_none_or(|(route_map, bounds, reach)| {
+            watched.iter().any(|&(map, instance, x, y, radius)| {
+                (map, instance) == (route_map, 0) && bounds.reach(x, y, radius + margin + reach)
+            })
+        })
+    }
+}
+
+#[derive(Default)]
+struct Sleepers {
+    by_leader: BTreeMap<u64, Option<Sleeper>>,
+    routes: Vec<Route>,
+}
+
+impl Sleepers {
+    fn insert(&mut self, leader: u64, sleeper: Option<Sleeper>) {
+        self.remove(leader);
+        let area = sleeper.as_ref();
+        let area = area.map(|it| (it.map_id, it.timetable.bounds, it.reach));
+        self.routes.push(Route { leader, area });
+        self.by_leader.insert(leader, sleeper);
+    }
+
+    fn remove(&mut self, leader: u64) {
+        self.routes.retain(|route| route.leader != leader);
+        self.by_leader.remove(&leader);
+    }
+
+    fn get(&self, leader: u64) -> Option<&Sleeper> {
+        self.by_leader.get(&leader)?.as_ref()
+    }
+}
+
 thread_local! {
     /// The sleeping leaders. A rolled back call leaves them, so the unit row decides, and only the
     /// creature pass, which never fails, removes one.
-    static SLEEPERS: RefCell<Option<BTreeMap<u64, Option<Sleeper>>>> = const { RefCell::new(None) };
+    static SLEEPERS: RefCell<Option<Sleepers>> = const { RefCell::new(None) };
 }
 
 /// Drops what the imported creature data gave. The next reader builds it again.
@@ -89,7 +131,7 @@ impl Sleeper {
 
     fn within(&self, now_ms: u32, (x, y): (f32, f32), yards: f32) -> bool {
         let yards = yards + self.reach;
-        self.timetable.passes(x, y, yards)
+        self.timetable.bounds.reach(x, y, yards)
             && self
                 .place(now_ms)
                 .is_none_or(|place| (place.at.x - x).hypot(place.at.y - y) < yards)
@@ -127,7 +169,7 @@ fn memory_matches(ctx: &ReducerContext) -> bool {
     let rows = sleeping_leaders(ctx);
     with_sleepers(ctx, |held| {
         rows.iter().all(|row| {
-            held.get(&row.guid).is_some_and(|sleeper| {
+            held.by_leader.get(&row.guid).is_some_and(|sleeper| {
                 let cursor = stored_cursor(row);
                 sleeper
                     .as_ref()
@@ -137,15 +179,12 @@ fn memory_matches(ctx: &ReducerContext) -> bool {
     })
 }
 
-fn with_sleepers<T>(
-    ctx: &ReducerContext,
-    read: impl FnOnce(&mut BTreeMap<u64, Option<Sleeper>>) -> T,
-) -> T {
+fn with_sleepers<T>(ctx: &ReducerContext, read: impl FnOnce(&mut Sleepers) -> T) -> T {
     if SLEEPERS.with_borrow(Option::is_none) {
-        let sleepers = sleeping_leaders(ctx)
-            .into_iter()
-            .map(|row| (row.guid, Sleeper::of(ctx, &row, stored_cursor(&row))))
-            .collect();
+        let mut sleepers = Sleepers::default();
+        for row in sleeping_leaders(ctx) {
+            sleepers.insert(row.guid, Sleeper::of(ctx, &row, stored_cursor(&row)));
+        }
         SLEEPERS.set(Some(sleepers));
     }
     SLEEPERS.with_borrow_mut(|held| read(held.get_or_insert_default()))
@@ -153,7 +192,7 @@ fn with_sleepers<T>(
 
 fn place_of(ctx: &ReducerContext, leader: u64) -> Option<Place> {
     let now = crate::time::now_ms_u32(ctx);
-    with_sleepers(ctx, |held| held.get(&leader)?.as_ref()?.place(now))
+    with_sleepers(ctx, |held| held.get(leader)?.place(now))
 }
 
 fn leader_of(ctx: &ReducerContext, guid: u64) -> u64 {
@@ -241,17 +280,21 @@ pub(crate) fn wake_in_sight(ctx: &ReducerContext, map_id: u32, instance_id: u64,
 fn wake_near(ctx: &ReducerContext, watched: &[WakeCenter], margin: f32) -> Vec<u64> {
     let now = crate::time::now_ms_u32(ctx);
     let due: Vec<u64> = with_sleepers(ctx, |held| {
-        held.iter()
-            .filter(|(_, sleeper)| {
-                sleeper.as_ref().is_none_or(|sleeper| {
+        let near = held.routes.iter();
+        let mut due: Vec<u64> = near
+            .filter(|route| route.may_be_near(watched, margin))
+            .filter(|route| {
+                held.get(route.leader).is_none_or(|sleeper| {
                     watched.iter().any(|&(map, instance, x, y, radius)| {
                         (map, instance) == (sleeper.map_id, 0)
                             && sleeper.within(now, (x, y), radius + margin)
                     })
                 })
             })
-            .map(|(&leader, _)| leader)
-            .collect()
+            .map(|route| route.leader)
+            .collect();
+        due.sort_unstable();
+        due
     });
     for &leader in &due {
         wake_group(ctx, leader);
@@ -270,7 +313,7 @@ pub(super) fn pass(ctx: &ReducerContext, watched: &[WakeCenter], sense: bool) {
     let woken = wake_near(ctx, watched, WAKE_MARGIN_YD);
     with_sleepers(ctx, |held| {
         for leader in woken {
-            held.remove(&leader);
+            held.remove(leader);
         }
     });
     if !sense {
@@ -440,7 +483,7 @@ fn wake_leader(ctx: &ReducerContext, mut head: WorldEntity, place: Place) {
             wander_steps: 0,
         });
     let sets_gait = with_sleepers(ctx, |held| {
-        let sleeper = held.get(&guid).and_then(Option::as_ref);
+        let sleeper = held.get(guid);
         sleeper.is_some_and(|sleeper| sleeper.timetable.sets_gait)
     });
     if sets_gait {
