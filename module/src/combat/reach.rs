@@ -1,7 +1,7 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 use lyracore_shared::movement_flags::{BACKWARD, FORWARD, MASK_MOVING, WALK_MODE};
+use rustc_hash::FxHashMap;
 use spacetimedb::{ReducerContext, Timestamp};
 
 use crate::creatures::catalogue::{game_display_combat_reach, DisplayCombatReach};
@@ -110,7 +110,7 @@ pub(crate) const fn leg_movement_flags(dur_ms: u32, run: bool) -> u32 {
 }
 
 thread_local! {
-    static DISPLAYS: RefCell<Remembered<HashMap<u32, DisplayCombatReach>>> = RefCell::default();
+    static DISPLAYS: RefCell<Remembered<FxHashMap<u32, DisplayCombatReach>>> = RefCell::default();
 }
 
 pub(crate) fn forget_displays(now: Timestamp) {
@@ -130,7 +130,7 @@ fn read_display(
         if !held.can_hold(now) {
             return find();
         }
-        let rows = held.read(now, HashMap::new);
+        let rows = held.read(now, FxHashMap::default);
         if let Some(row) = rows.get(&id) {
             return Some(*row);
         }
