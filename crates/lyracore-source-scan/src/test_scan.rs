@@ -32,13 +32,16 @@ pub fn raw_table_reads(
     for accessor in accessors {
         let call = format!("{accessor}()");
         for (idx, _) in content.match_indices(&call) {
+            if content[..idx].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                continue;
+            }
             if opens(content, idx + call.len()) {
                 out.push((line_of(content, idx), *accessor));
             }
-        }
-        // A handle bound from any receiver, by value or by reference: `let x = &db.table();`.
-        let bind = format!("{accessor}();");
-        for (idx, _) in content.match_indices(&bind) {
+            // A handle bound from any receiver, by value or by reference: `let x = &db.table();`.
+            if !content[idx + call.len()..].starts_with(';') {
+                continue;
+            }
             let line_start = content[..idx].rfind('\n').map(|i| i + 1).unwrap_or(0);
             let head = content[line_start..idx]
                 .trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '.')
@@ -57,7 +60,7 @@ pub fn raw_table_reads(
             if !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
                 continue;
             }
-            let start = idx + bind.len();
+            let start = idx + call.len() + 1;
             let mut depth = 0;
             let end = content[start..]
                 .char_indices()
@@ -142,6 +145,7 @@ mod tests {
     /* game_world_entity().iter(); /* nested */ */
     let example = r#"game_world_entity().iter()"#;
     ctx.db.game_world_entity().iter();
+    sweep_transfer_game_world_entity().iter();
     #[cfg(test)] { ctx.db.game_world_entity().iter(); }
 }"###;
         let found = raw_table_reads(src, &["game_world_entity"], |content, byte_idx| {

@@ -328,13 +328,9 @@ impl Shown {
                     fresh
                 },
                 dynamic_flags: quest_object_entry.map_or(0, |entry| {
-                    use crate::aoi::game_aoi_grant;
                     let active = super::object::quest_active(ctx, viewer, entry);
                     if grant.chest_active != Some(active) {
-                        ctx.db.game_aoi_grant().id().update(AoiGrant {
-                            chest_active: Some(active),
-                            ..*grant
-                        });
+                        grant.set_chest_active(ctx, active);
                     }
                     u32::from(active)
                 }),

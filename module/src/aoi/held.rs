@@ -281,11 +281,13 @@ pub(crate) fn touched(ctx: &ReducerContext, guid: u64, unit: Option<&WorldEntity
 
 /// For a change that names no unit, such as an import.
 pub(crate) fn forget(ctx: &ReducerContext) {
+    grants::forget(ctx.timestamp);
     HELD.with_borrow_mut(|held| held.forget(ctx.timestamp));
 }
 
 /// For [`crate::outside_writes::lyracore_forget`] only: a scan holds cells once this has run.
 pub(crate) fn start_over() {
+    grants::start_over();
     HELD.set(Held {
         host_reports: true,
         ..Held::default()

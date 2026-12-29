@@ -838,6 +838,8 @@ mod native_delivery_write_discipline {
         let mut writes = crate::test_scan::raw_table_reads(
             &source,
             &[
+                "game_aoi_grant",
+                "game_aoi_viewer",
                 "game_world_entity",
                 "game_gameobject",
                 "game_dynamic_object",
@@ -985,6 +987,8 @@ mod native_delivery_write_discipline {
             "id().try_insert_or_update(row)",
         ];
         for table in [
+            "game_aoi_grant",
+            "game_aoi_viewer",
             "game_world_entity",
             "game_aura",
             "game_creature_spline",
@@ -1008,6 +1012,7 @@ mod native_delivery_write_discipline {
             let source = std::fs::read_to_string(&file).expect("readable Module source");
             for (line, table) in raw_writes(&source) {
                 let owner = match table {
+                    "game_aoi_grant" | "game_aoi_viewer" => "module/src/aoi/grants.rs",
                     "game_creature_spline" => "module/src/creatures/tick/mod.rs",
                     "game_gameobject" => "module/src/gameobject.rs",
                     "game_dynamic_object" => "module/src/spell/tables.rs",
@@ -1227,6 +1232,16 @@ mod equipped_summary_tripwire {
         ] {
             let source = std::fs::read_to_string(root.join(file)).expect("readable Module source");
             let lines = writes_without(&SIGHT, &source, table);
+            assert!(lines.is_empty(), "{file}:{lines:?} writes {table} silently");
+        }
+    }
+
+    #[test]
+    fn writes_drop_the_held_grants_and_cameras() {
+        let file = "module/src/aoi/grants.rs";
+        let source = std::fs::read_to_string(crate::test_scan::repo_root().join(file)).unwrap();
+        for table in ["game_aoi_grant", "game_aoi_viewer"] {
+            let lines = writes_without(&[".changed("], &source, table);
             assert!(lines.is_empty(), "{file}:{lines:?} writes {table} silently");
         }
     }
