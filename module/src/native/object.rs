@@ -36,19 +36,21 @@ pub(super) fn quest_activation_entry(view: &codec::GameObjectView) -> Option<u32
     .then_some(view.template_entry)
 }
 
-// LootTemplate::HasQuestDropForPlayer checks ordinary and grouped items too.
-// World import resolves reference rows into the chest's loot table.
 pub(super) fn quest_active(ctx: &ReducerContext, viewer: u64, entry: u32) -> bool {
+    quest_activation(ctx, viewer, entry).unwrap_or(false)
+}
+
+// None means that no quest can activate the object for any viewer.
+fn quest_activation(ctx: &ReducerContext, viewer: u64, entry: u32) -> Option<bool> {
     use crate::game_gameobject_loot;
     use crate::gameobject::game_gameobject_query;
-    let Some(template) = ctx.db.game_gameobject_template().entry().find(entry) else {
-        return false;
-    };
-    if crate::quest::needs_gameobject(ctx, viewer, entry) {
-        return true;
+    let template = ctx.db.game_gameobject_template().entry().find(entry)?;
+    let mut needed = crate::quest::needs_gameobject(ctx, viewer, entry);
+    if needed == Some(true) {
+        return needed;
     }
     if template.type_id == go_type::QUESTGIVER {
-        return crate::quest::object_offers_quest(ctx, viewer, entry);
+        return Some(crate::quest::object_offers_quest(ctx, viewer, entry));
     }
     // GameObject::ActivateToQuest reads a different quest word per type.
     let word = match template.type_id {
@@ -56,7 +58,7 @@ pub(super) fn quest_active(ctx: &ReducerContext, viewer: u64, entry: u32) -> boo
         go_type::GENERIC => 5,
         SPELL_FOCUS => 4,
         go_type::CHEST => 8,
-        _ => return false,
+        _ => return needed,
     };
     let id = ctx
         .db
@@ -65,49 +67,77 @@ pub(super) fn quest_active(ctx: &ReducerContext, viewer: u64, entry: u32) -> boo
         .find(entry)
         .and_then(|q| q.data.get(word).copied())
         .unwrap_or_default();
-    if id > 0 && crate::quest::quest_is_incomplete(ctx, viewer, id as u32) {
-        return true;
+    if id > 0 {
+        if crate::quest::quest_is_incomplete(ctx, viewer, id as u32) {
+            return Some(true);
+        }
+        needed = Some(false);
     }
     if template.type_id != go_type::CHEST || template.data1 == 0 {
-        return false;
+        return needed;
     }
     // ObjectMgr::LoadGameObjectForQuests admits the whole chest before
     // ActivateToQuest checks any of its items against this viewer's log.
-    let loot = ctx.db.game_gameobject_loot();
-    let index = loot.by_loot();
-    if id == 0 && !index.filter(template.data1).any(|drop| drop.quest_only) {
-        return false;
-    }
-    index
+    let drops: Vec<_> = ctx
+        .db
+        .game_gameobject_loot()
+        .by_loot()
         .filter(template.data1)
-        .any(|drop| crate::loot::killer_needs_item(ctx, Some(viewer), drop.item_entry))
+        .collect();
+    if id == 0 && !drops.iter().any(|drop| drop.quest_only) {
+        return needed;
+    }
+    // HasQuestDropForPlayer tests ordinary and grouped drops too.
+    Some(
+        drops
+            .iter()
+            .any(|drop| crate::loot::killer_needs_item(ctx, Some(viewer), drop.item_entry)),
+    )
 }
 
 pub(crate) fn refresh_quest_chests(ctx: &ReducerContext, viewer: u64) {
-    use crate::{
-        aoi::{game_aoi_grant, GAME_OBJECT},
-        game_gameobject,
-    };
-    if !super::has_world_session(ctx, viewer) {
-        return;
-    }
-    let grants = ctx.db.game_aoi_grant();
-    for grant in grants.by_viewer().filter((viewer, GAME_OBJECT)) {
-        let Some(previous) = grant.chest_active else {
-            continue;
+    QuestChests::default().refresh(ctx, viewer);
+}
+
+/// Only share across quest updates that leave the objects and their definitions unchanged.
+#[derive(Default)]
+pub(crate) struct QuestChests {
+    unrelated: std::collections::BTreeSet<u64>,
+}
+
+impl QuestChests {
+    pub(crate) fn refresh(&mut self, ctx: &ReducerContext, viewer: u64) {
+        use crate::{
+            aoi::{game_aoi_grant, GAME_OBJECT},
+            game_gameobject,
         };
-        let Some(go) = ctx.db.game_gameobject().guid().find(grant.entity_guid) else {
-            continue;
-        };
-        let active = quest_active(ctx, viewer, go.template_entry);
-        if previous != active {
-            grant.set_chest_active(ctx, active);
-            let (opcode, body) = codec::build_gameobject_activation_values(
-                crate::gameobject::script::client_id(ctx, &go),
-                go.animation_progress,
-                active,
-            );
-            super::send_raw_to_character(ctx, viewer, opcode, body);
+        if !super::has_world_session(ctx, viewer) {
+            return;
+        }
+        let grants = ctx.db.game_aoi_grant();
+        for grant in grants.by_viewer().filter((viewer, GAME_OBJECT)) {
+            let Some(previous) = grant.chest_active else {
+                continue;
+            };
+            if !previous && self.unrelated.contains(&grant.entity_guid) {
+                continue;
+            }
+            let Some(go) = ctx.db.game_gameobject().guid().find(grant.entity_guid) else {
+                continue;
+            };
+            let active = quest_activation(ctx, viewer, go.template_entry).unwrap_or_else(|| {
+                self.unrelated.insert(go.guid);
+                false
+            });
+            if previous != active {
+                grant.set_chest_active(ctx, active);
+                let (opcode, body) = codec::build_gameobject_activation_values(
+                    crate::gameobject::script::client_id(ctx, &go),
+                    go.animation_progress,
+                    active,
+                );
+                super::send_raw_to_character(ctx, viewer, opcode, body);
+            }
         }
     }
 }

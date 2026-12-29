@@ -411,9 +411,19 @@ pub(super) fn quest_slot(
     slot: u8,
     projection: QuestProjection,
 ) -> codec::update_mask::QuestLogSlot {
-    use crate::quest::game_quest_objective;
-    let delivery = crate::quest::QuestDelivery::read(ctx, quest);
-    let state = crate::quest::quest_log_state(ctx, quest, &delivery);
+    let view = crate::quest::QuestLogView::read(ctx, quest);
+    project_slot(ctx, quest, slot, projection, &view)
+}
+
+pub(super) fn project_slot(
+    ctx: &ReducerContext,
+    quest: &crate::quest::CharacterQuest,
+    slot: u8,
+    projection: QuestProjection,
+    view: &crate::quest::QuestLogView,
+) -> codec::update_mask::QuestLogSlot {
+    let delivery = &view.delivery;
+    let state = view.state(ctx, quest);
     // Player::FailQuest replaces the absolute expiration time with 1.
     let timer = if quest.failed {
         1
@@ -421,13 +431,7 @@ pub(super) fn quest_slot(
         (quest.deadline_micros / 1_000_000).clamp(0, i64::from(u32::MAX)) as u32
     };
     let mut counts = quest.counts.clone();
-    let source_item = crate::quest::source_item(ctx, quest.quest_entry);
-    for objective in ctx
-        .db
-        .game_quest_objective()
-        .by_quest()
-        .filter(quest.quest_entry)
-    {
+    for objective in &view.objectives {
         let index = usize::from(objective.obj_index);
         let Some(&saved) = quest.counts.get(index) else {
             continue;
@@ -451,7 +455,7 @@ pub(super) fn quest_slot(
         counts[position] = projected_count(
             projection,
             objective.kind,
-            objective.target_entry == source_item,
+            objective.target_entry == view.source_item,
             count,
         );
     }

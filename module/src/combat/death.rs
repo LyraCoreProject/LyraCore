@@ -470,9 +470,7 @@ pub(crate) fn award_tag_rewards(
         template.is_none_or(crate::CreatureTemplate::gives_kill_xp) && !target.no_kill_reward;
     let recipients = entitlement.recipients.as_slice();
     crate::xp::award_kill_xp(ctx, target, template, gives_xp, entitlement, share);
-    for recipient in entitlement.quest_credited() {
-        crate::quest::credit_kill(ctx, recipient, target.entry, target_guid);
-    }
+    crate::quest::credit_kills(ctx, entitlement.quest_credited(), target.entry, target_guid);
     if !honorless {
         crate::honor::creature_killed(ctx, target, template, recipients);
     }

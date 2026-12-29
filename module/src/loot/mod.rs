@@ -679,7 +679,7 @@ pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item:
     let Some(killer_guid) = killer else {
         return false;
     };
-    let in_raid = crate::group::in_raid(ctx, killer_guid);
+    let in_raid = std::cell::LazyCell::new(|| crate::group::in_raid(ctx, killer_guid));
     crate::quest::deliveries_for_item(ctx, killer_guid, item).any(|(quest, objective)| {
         let held = quest
             .counts
@@ -687,20 +687,25 @@ pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item:
             .copied()
             .unwrap_or(0);
         needs_quest_item(
-            in_raid,
+            *in_raid,
             crate::quest::quest_type_of(ctx, quest.quest_entry),
             crate::quest::quest_flags(ctx, quest.quest_entry),
             objective.required_count,
             held,
         )
-    }) || needs_source_item(ctx, killer_guid, item, in_raid)
+    }) || needs_source_item(ctx, killer_guid, item, || *in_raid)
 }
 
 fn source_limit(unique: u32, required: u32, stack: u32) -> u32 {
     unique.max(if required == 0 { stack } else { required })
 }
 
-fn needs_source_item(ctx: &ReducerContext, owner: u64, item: u32, in_raid: bool) -> bool {
+fn needs_source_item(
+    ctx: &ReducerContext,
+    owner: u64,
+    item: u32,
+    in_raid: impl Fn() -> bool,
+) -> bool {
     use crate::quest::game_quest_source_requirement;
     let mut owned = None;
     ctx.db
@@ -710,7 +715,7 @@ fn needs_source_item(ctx: &ReducerContext, owner: u64, item: u32, in_raid: bool)
         .any(|req| {
             if !crate::quest::quest_is_incomplete(ctx, owner, req.quest_entry)
                 || !lyracore_shared::quest::quest_progresses_for_raid(
-                    in_raid,
+                    in_raid(),
                     crate::quest::quest_type_of(ctx, req.quest_entry),
                     crate::quest::quest_flags(ctx, req.quest_entry),
                 )
