@@ -1271,6 +1271,7 @@ impl MotionSink for CtxWorld<'_> {
         let complete =
             matches!(scope, TickScope::CatchAll { dedicated, .. } if dedicated.is_empty());
         tick::splines::scanned(scanned, complete);
+        legs.sort_unstable_by_key(|leg| leg.guid);
         *self.legs.borrow_mut() = Some(LegsInScope {
             scope: scope.clone(),
             finished_distancing: HashSet::new(),

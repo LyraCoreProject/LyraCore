@@ -531,13 +531,14 @@ fn resolve_swing(ctx: &ReducerContext) {
         return;
     }
     // An earlier swing in this pass can hasten its defender and wake its check.
-    let attackers: Vec<_> = melee
+    let mut attackers: Vec<_> = melee
         .iter()
         .map(|attack| {
             attack.hold();
             attack.attacker_guid
         })
         .collect();
+    attackers.sort_unstable();
     for guid in attackers {
         let Some(atk) = MeleeAttack::get(ctx, guid) else {
             continue;

@@ -677,7 +677,7 @@ fn finish(ctx: &ReducerContext, ritual: SummoningRitual, data: &GameObjectRitual
         .filter(|&spell| spell > 0)
         .and_then(|spell| {
             let users = participants(ctx, ritual.id);
-            let index = ctx.random::<usize>().checked_rem(users.len())?;
+            let index = (ctx.random::<u32>() as usize).checked_rem(users.len())?;
             let user = entities.guid().find(users[index].character_guid)?;
             Some((user.guid, user.level as u8, spell as u32))
         });

@@ -1599,6 +1599,8 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
             _ => {}
         }
         if !noticed.is_empty() {
+            // Enter the chosen victim first, then allocate threat IDs in source order.
+            noticed.sort_unstable();
             additional.push((s.guid, noticed));
         }
     }
@@ -3225,7 +3227,10 @@ fn wander_hold(w: &impl IdleSink, c: &IdleCreature, dur_ms: u32, radius: f32) ->
 }
 
 fn regenerate<W: RegenSink>(w: &mut W, flagged: &[u64]) -> usize {
-    let units = w.recovering(flagged);
+    // The regeneration index groups every pending unit under the same key.
+    // restore publishes each unit's update in this order.
+    let mut units = w.recovering(flagged);
+    units.sort_unstable_by_key(|unit| unit.guid);
     let visited = units.len();
     for u in &units {
         let health = match (u.health < u.max_health, u.in_combat) {

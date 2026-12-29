@@ -146,7 +146,7 @@ pub(super) fn handle_bug(ctx: &ReducerContext, guid: u64, spell_id: u32) -> bool
     if bugs.is_empty() {
         return false;
     }
-    let target = &bugs[ctx.random::<usize>() % bugs.len()];
+    let target = &bugs[(ctx.random::<u32>() as usize) % bugs.len()];
     spell::cast::resolve::apply_script_auras(ctx, spell_id, target.guid, target, false);
     // Refill from the post-aura row so we keep any changes to maximum health.
     let Some(mut fresh) = units.guid().find(target.guid) else {
