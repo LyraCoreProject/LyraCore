@@ -23,6 +23,7 @@ mod ctx;
 mod harness;
 mod pet_autocast;
 pub(crate) mod profile;
+pub(super) mod sparse;
 pub(crate) mod spell_list;
 pub(in crate::creatures) use spell_list::named::{angerforge, aq_trash, gargoyle, lorik};
 

@@ -1,3 +1,4 @@
+use crate::creatures::cycle::sparse;
 use spacetimedb::{table, ReducerContext, Table};
 
 use super::edges::game_creature_ai_returning_home;
@@ -605,7 +606,7 @@ pub(crate) fn apply(
             table.creature_guid().update(intent);
         }
         None => {
-            table.insert(intent);
+            sparse::insert!(table, intent);
         }
     }
     true
@@ -1064,10 +1065,7 @@ pub(crate) fn intent_of(
     if !super::runs_eventai(ctx, creature) {
         return None;
     }
-    ctx.db
-        .game_creature_ai_movement_intent()
-        .creature_guid()
-        .find(creature.guid)
+    sparse::find!(ctx.db.game_creature_ai_movement_intent(), creature.guid)
         .filter(|intent| same_subject(intent, creature))
 }
 
@@ -1212,14 +1210,17 @@ pub(super) fn targeted(
         .find(creature_guid)
         .map_or(0, |row| row.escort_guid);
     follows.creature_guid().delete(creature_guid);
-    follows.insert(CreatureScriptFollow {
-        creature_guid,
-        target_guid: target.guid,
-        offset_yd: f32::from_bits(follow.offset_bits),
-        angle,
-        chase,
-        escort_guid,
-    });
+    sparse::insert!(
+        follows,
+        CreatureScriptFollow {
+            creature_guid,
+            target_guid: target.guid,
+            offset_yd: f32::from_bits(follow.offset_bits),
+            angle,
+            chase,
+            escort_guid,
+        }
+    );
     true
 }
 
@@ -1271,7 +1272,7 @@ pub(super) fn escort(ctx: &ReducerContext, guid: u64, leader: Option<u64>) -> bo
         row.resume_escort();
     }
     follows.creature_guid().delete(guid);
-    follows.insert(row);
+    sparse::insert!(follows, row);
     true
 }
 
@@ -1324,11 +1325,7 @@ pub(crate) fn script_follow(
     ctx: &ReducerContext,
     creature: &crate::WorldEntity,
 ) -> Option<(crate::WorldEntity, f32, f32)> {
-    let follow = ctx
-        .db
-        .game_creature_script_follow()
-        .creature_guid()
-        .find(creature.guid)?;
+    let follow = sparse::find!(ctx.db.game_creature_script_follow(), creature.guid)?;
     if follow.target_guid == 0 || follow.chase {
         return None;
     }
@@ -1385,11 +1382,7 @@ pub(crate) fn evading(ctx: &ReducerContext, guid: u64) -> bool {
 }
 
 pub(crate) fn returning_home(ctx: &ReducerContext, creature_guid: u64) -> bool {
-    ctx.db
-        .game_creature_ai_returning_home()
-        .creature_guid()
-        .find(creature_guid)
-        .is_some()
+    sparse::find!(ctx.db.game_creature_ai_returning_home(), creature_guid).is_some()
 }
 
 #[cfg(test)]

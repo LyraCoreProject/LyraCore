@@ -1,5 +1,6 @@
 //! Scripted group changes belong to one map copy. Keep the imported formation intact.
 use super::patrol::{game_creature_formation, CreatureFormation, FORMATION_MOVE};
+use crate::creatures::cycle::sparse;
 use crate::{game_creature_spawn, game_world_entity, WorldEntity};
 use spacetimedb::{table, ReducerContext, Table};
 
@@ -72,19 +73,16 @@ fn source(ctx: &ReducerContext, guid: u64) -> u64 {
 }
 
 pub(crate) fn slot(ctx: &ReducerContext, guid: u64) -> Option<CreatureFormation> {
-    effective_slot(
-        ctx.db.game_patrol_member().creature_guid().find(guid),
-        || {
-            let spawn = ctx.db.game_creature_spawn().guid().find(guid)?;
-            if super::students::unlinked(ctx, &spawn) {
-                return None;
-            }
-            ctx.db
-                .game_creature_formation()
-                .source_guid()
-                .find(super::source_of(&spawn))
-        },
-    )
+    effective_slot(sparse::find!(ctx.db.game_patrol_member(), guid), || {
+        let spawn = ctx.db.game_creature_spawn().guid().find(guid)?;
+        if super::students::unlinked(ctx, &spawn) {
+            return None;
+        }
+        ctx.db
+            .game_creature_formation()
+            .source_guid()
+            .find(super::source_of(&spawn))
+    })
 }
 
 // A scripted leave shadows the imported group until this map copy is cleared.
@@ -133,16 +131,19 @@ fn store(ctx: &ReducerContext, instance_id: u64, row: CreatureFormation) {
     };
     let changes = ctx.db.game_patrol_member();
     changes.creature_guid().delete(creature_guid);
-    changes.insert(PatrolMember {
-        creature_guid,
-        instance_id,
-        source_guid: row.source_guid,
-        leader_guid: row.leader_guid,
-        distance: row.distance,
-        angle: row.angle,
-        options: row.options,
-        respawn_in_formation: row.respawn_in_formation,
-    });
+    sparse::insert!(
+        changes,
+        PatrolMember {
+            creature_guid,
+            instance_id,
+            source_guid: row.source_guid,
+            leader_guid: row.leader_guid,
+            distance: row.distance,
+            angle: row.angle,
+            options: row.options,
+            respawn_in_formation: row.respawn_in_formation,
+        }
+    );
 }
 
 fn reset_motion(ctx: &ReducerContext, guid: u64) {

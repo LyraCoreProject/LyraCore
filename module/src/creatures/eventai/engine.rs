@@ -1,3 +1,4 @@
+use crate::creatures::cycle::sparse;
 use crate::{CreatureAiRuleState, CreatureAiState};
 use std::collections::{BTreeMap, HashSet};
 
@@ -2123,11 +2124,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn eventai_spawner_guid(&self, creature_guid: u64) -> Option<u64> {
-        self.ctx
-            .db
-            .game_creature_ai_summon_origin()
-            .creature_guid()
-            .find(creature_guid)
+        sparse::find!(self.ctx.db.game_creature_ai_summon_origin(), creature_guid)
             .map(|origin| origin.summoner_guid)
     }
 
