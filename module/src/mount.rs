@@ -5,6 +5,7 @@ use crate::game_creature_template;
 use crate::game_player_spell;
 use crate::game_spell;
 use crate::game_world_entity;
+use crate::spell::movement::MovementSpell;
 use crate::spell::tables::{game_spell_area, game_spell_form, SPELL_ATTR_ONLY_OUTDOORS};
 use crate::spell::{CastGateRefusal, CastRefusalReason, A_MOD_SPEED, A_MOUNTED, SPEED_MOUNTED};
 use crate::transport::{game_transport, TransportPassenger};
@@ -132,14 +133,6 @@ const TRANSPORT_MOUNT_SPOTS: [(u32, [f32; 3], f32); 4] = [
     (3031, [-21.77, -7.90, -13.27], 1.1),
 ];
 
-fn is_outdoors_only(ctx: &ReducerContext, spell_id: u32) -> bool {
-    ctx.db
-        .game_spell()
-        .spell_id()
-        .find(spell_id)
-        .is_some_and(|spell| spell.attributes & SPELL_ATTR_ONLY_OUTDOORS != 0)
-}
-
 pub(crate) fn required_area(ctx: &ReducerContext, spell: u32) -> u32 {
     ctx.db
         .game_spell_area()
@@ -259,7 +252,7 @@ pub(crate) fn check_area_auras(
     if indoors(ctx, guid, map_id, position) {
         if !crate::auth::is_game_master(ctx, guid) {
             let ended = crate::spell::auras_on(ctx, guid)
-                .filter(|aura| is_outdoors_only(ctx, aura.spell_id))
+                .filter(|aura| MovementSpell::get(ctx, aura.spell_id).outdoors_only)
                 .collect();
             crate::spell::shed_auras(ctx, ended);
         }
@@ -273,12 +266,18 @@ fn restore_outdoor_passives(ctx: &ReducerContext, unit: &WorldEntity) {
     let known = ctx.db.game_player_spell().by_character().filter(guid);
     let sets = crate::items::worn_set_spells(ctx, guid);
     for id in known.map(|row| row.spell_id).chain(sets) {
-        let Some(spell) = ctx.db.game_spell().spell_id().find(id) else {
-            continue;
-        };
-        if !spell.outdoor_passive() || crate::spell::has_aura(ctx, guid, id) {
+        if !MovementSpell::get(ctx, id).outdoor_passive || crate::spell::has_aura(ctx, guid, id) {
             continue;
         }
+        let Some(spell) = ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(id)
+            .filter(crate::Spell::outdoor_passive)
+        else {
+            continue;
+        };
         if ctx
             .db
             .game_spell_form()

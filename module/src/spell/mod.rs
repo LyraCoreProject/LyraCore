@@ -33,6 +33,7 @@ pub(crate) mod ground_area;
 mod immunity_purge;
 pub(crate) mod knock_back;
 mod leech;
+pub(crate) mod movement;
 mod power;
 pub(crate) mod proc;
 mod resist;
