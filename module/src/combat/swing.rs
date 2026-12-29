@@ -336,6 +336,21 @@ pub(crate) fn strike_context(
     }
 }
 
+// A queued strike can use a different school. Only the creature's own magic melee is resisted here.
+fn melee_damage_after_resistance(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    target_guid: u64,
+    school: u8,
+    rolled: u32,
+) -> u32 {
+    if school == SCHOOL_MASK_PHYSICAL || school != attacker.melee_school_mask() {
+        return rolled;
+    }
+    crate::spell::apply_resistance(ctx, target_guid, attacker.guid, school, rolled as i32, 0).max(0)
+        as u32
+}
+
 fn resolve_offhand_swing(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
@@ -370,12 +385,7 @@ fn resolve_offhand_swing(
     crate::spell::break_stealth(ctx, attacker_guid);
 
     let school = attacker.melee_school_mask();
-    let landed = if school == SCHOOL_MASK_PHYSICAL {
-        rolled
-    } else {
-        crate::spell::apply_resistance(ctx, target_guid, attacker_guid, school, rolled as i32, 0)
-            .max(0) as u32
-    };
+    let landed = melee_damage_after_resistance(ctx, attacker, target_guid, school, rolled);
     let damage = resolve_damage(ctx, attacker_guid, target_guid, landed, school, 0)
         .with_avoided_damage(ctx, attacker_guid, avoided);
     let killing_blow = is_killing_blow(ctx, attacker_guid, target, damage.amount());
@@ -1343,7 +1353,7 @@ fn fire_melee_swing(
     let roll = roll_swing(ctx, attacker, target, strike, target_faces_attacker);
     let context = swing_context(ctx, attacker, target, &roll);
     let SwingRoll {
-        mut rolled,
+        rolled,
         hit_info,
         blocked,
         avoided,
@@ -1382,23 +1392,8 @@ fn fire_melee_swing(
     }
 
     let seal = (rolled > 0).then(|| seal_holy_on_swing(ctx, attacker, target_guid));
-    // A creature's magic melee is resisted as vmangos `CalculateDamageAbsorbAndResist` does.
-    let school_mask = attacker.melee_school_mask();
-    let dealt_mask = fired.map_or(school_mask, FiredStrike::school_mask);
-    let mut resisted = 0;
-    if school_mask != SCHOOL_MASK_PHYSICAL && dealt_mask == school_mask {
-        let landed = crate::spell::apply_resistance(
-            ctx,
-            target_guid,
-            attacker_guid,
-            school_mask,
-            rolled as i32,
-            0,
-        )
-        .max(0) as u32;
-        resisted = rolled.saturating_sub(landed);
-        rolled = landed;
-    }
+    let dealt_mask = fired.map_or(attacker.melee_school_mask(), FiredStrike::school_mask);
+    let landed = melee_damage_after_resistance(ctx, attacker, target_guid, dealt_mask, rolled);
 
     if !extra && attacker.is_player() {
         super::queued_strike::clear(ctx, attacker_guid);
@@ -1410,7 +1405,7 @@ fn fire_melee_swing(
         ctx,
         attacker_guid,
         target_guid,
-        rolled,
+        landed,
         dealt_mask,
         if swing_is_spell { queued_spell } else { 0 },
     )
@@ -1463,7 +1458,7 @@ fn fire_melee_swing(
             blocked_amount: blocked,
             spell_swing: swing_is_spell,
             school: attacker.melee_school,
-            resisted,
+            resisted: rolled.saturating_sub(landed),
             ..CombatEvent::signal_at(ctx, attacker, target_guid)
         },
         WhiteSwing {
