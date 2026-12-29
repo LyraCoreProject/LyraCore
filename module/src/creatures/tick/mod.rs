@@ -37,7 +37,6 @@ pub(crate) use lifecycle::{
     index(accessor = by_cell, btree(columns = [map_id, instance_id, cell]))
 )]
 #[derive(Clone)]
-#[cfg_attr(test, derive(Default))]
 pub struct CreatureSpline {
     #[primary_key]
     pub guid: u64,

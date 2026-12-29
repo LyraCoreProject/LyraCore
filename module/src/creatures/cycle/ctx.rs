@@ -155,10 +155,9 @@ struct CtxWorld<'a> {
     caster_ranges: RefCell<HashMap<u32, f32>>,
 }
 
-/// The units the advance pass found on a leg, so later passes seek only their legs.
+/// What the advance pass found. `tick::splines` keeps the legs themselves.
 struct LegsInScope {
     scope: TickScope,
-    on_leg: HashSet<u64>,
     finished_distancing: HashSet<u64>,
     /// The rows of the movers the pass advances, read once by its scan.
     movers: HashMap<u64, Rc<WorldEntity>>,
@@ -972,14 +971,15 @@ impl<'a> CtxWorld<'a> {
         }
     }
 
-    /// `unit`'s leg row; `None`, unsought, for a unit the advance pass's scan found on no leg.
+    /// `unit`'s leg row; `None`, unsought, for a unit that this round knows to be on no leg.
     fn leg_of(&self, unit: &WorldEntity) -> Option<CreatureSpline> {
-        let known_still = self.legs.borrow().as_ref().is_some_and(|legs| {
-            legs.scope.covers(unit.instance_id) && !legs.on_leg.contains(&unit.guid)
-        });
-        // EventAI can start a held distancing leg after the advance pass scanned splines.
-        if known_still && !super::leg_in_flight(crate::time::now_ms_u32(self.ctx), unit.leg_ends_ms)
-        {
+        let scanned = self
+            .legs
+            .borrow()
+            .as_ref()
+            .is_some_and(|legs| legs.scope.covers(unit.instance_id));
+        // A leg that started after the scan, such as a pet's, is on record too.
+        if scanned && !tick::splines::on_leg(unit.guid) {
             return None;
         }
         CreatureSpline::find(self.ctx, unit.guid)
@@ -1256,12 +1256,10 @@ impl MotionSink for CtxWorld<'_> {
                     .filter(|spline| scope.covers(spline.instance_id)),
             ),
         };
-        let mut on_leg = HashSet::new();
         let mut movers = HashMap::new();
         let mut scanned = std::collections::BTreeMap::new();
         let mut legs = Vec::new();
         for s in rows {
-            on_leg.insert(s.guid);
             if scope.owns(s.guid, s.instance_id) {
                 let mover = crate::pass::unit(self.ctx, s.guid);
                 let gone = mover.is_none();
@@ -1275,7 +1273,6 @@ impl MotionSink for CtxWorld<'_> {
         tick::splines::scanned(scanned, complete);
         *self.legs.borrow_mut() = Some(LegsInScope {
             scope: scope.clone(),
-            on_leg,
             finished_distancing: HashSet::new(),
             movers,
         });

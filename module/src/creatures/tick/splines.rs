@@ -46,6 +46,14 @@ fn held(guid: u64) -> Option<Option<CreatureSpline>> {
     })
 }
 
+/// Whether the scan found `guid` on a leg, or one started since.
+pub(in crate::creatures) fn on_leg(guid: u64) -> bool {
+    LEGS.with_borrow(|legs| {
+        legs.as_ref()
+            .is_some_and(|legs| legs.rows.contains_key(&guid))
+    })
+}
+
 impl CreatureSpline {
     pub(crate) fn find(ctx: &ReducerContext, guid: u64) -> Option<Self> {
         let read = || ctx.db.game_creature_spline().guid().find(guid);
@@ -88,12 +96,42 @@ fn a_partial_scan_knows_only_its_movers_and_a_full_scan_tracks_replacements() {
     let round = begin();
     let leg = CreatureSpline {
         guid: 7,
+        start_micros: 0,
+        dur_ms: 0,
+        sx: 0.,
+        sy: 0.,
+        sz: 0.,
+        dx: 0.,
+        dy: 0.,
+        dz: 0.,
+        map_id: 0,
+        instance_id: 0,
+        grid_x: 0,
+        grid_y: 0,
         spline_id: 1,
-        ..Default::default()
+        run: false,
+        cell: 0,
+        facing: false,
+        facing_angle: 0.,
+        path: None,
+        back_off_from: 0,
+        inform_point: None,
+        flying: false,
+        ignore_ground: false,
+        scripted_point: false,
+        charge_victim: 0,
+        walk_speed: 0.,
     };
     scanned(BTreeMap::from([(7, leg.clone())]), false);
     assert_eq!(held(7).flatten().unwrap().spline_id, 1);
     assert!(held(8).is_none());
+    assert!(!on_leg(8));
+    CreatureSpline {
+        guid: 8,
+        ..leg.clone()
+    }
+    .remember();
+    assert!(on_leg(8), "a leg that starts after the scan counts");
     scanned(BTreeMap::new(), true);
     assert!(matches!(held(7), Some(None)));
     leg.remember();
