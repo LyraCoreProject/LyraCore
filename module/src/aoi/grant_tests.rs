@@ -56,11 +56,11 @@ impl Fake {
         })
     }
 
-    fn column(&self, now: Timestamp, instance: u64, x: i32) -> Rc<Vec<AoiViewer>> {
-        let key = (0, instance, x);
-        let mine = |v: &&AoiViewer| v.column() == key;
+    fn strip(&self, now: Timestamp, instance: u64, strip: i32) -> Rc<Vec<AoiViewer>> {
+        let key = (0, instance, strip);
+        let mine = |v: &&AoiViewer| v.strip() == key;
         let load = || self.cameras.iter().filter(mine).cloned().collect();
-        GRANTS.with_borrow_mut(|rows| rows.columns.read(now, key, load, Vec::len))
+        GRANTS.with_borrow_mut(|rows| rows.strips.read(now, key, load, Vec::len))
     }
 }
 
@@ -71,7 +71,7 @@ fn warm() -> Fake {
         cameras: vec![camera(1), camera(3)],
     };
     db.subject(time(0));
-    db.column(time(0), 0, 0);
+    db.strip(time(0), 0, 0);
     db
 }
 
@@ -168,7 +168,7 @@ fn a_new_viewer_joins_its_column() {
     let new = camera(4);
     new.changed(time(1), None);
     db.cameras.push(new);
-    assert_eq!(db.column(time(2), 0, 0).len(), 3);
+    assert_eq!(db.strip(time(2), 0, 0).len(), 3);
 }
 
 #[test]
@@ -202,19 +202,19 @@ fn a_camera_entering_a_new_instance_ends_the_empty_viewer_shortcut() {
 #[test]
 fn switching_instances_changes_both_columns() {
     let mut db = warm();
-    assert!(db.column(time(0), 7, 0).is_empty());
+    assert!(db.strip(time(0), 7, 0).is_empty());
     let old = db.cameras[0].clone();
     db.cameras[0].instance_id = 7;
     db.cameras[0].changed(time(1), Some(&old));
-    assert_eq!(db.column(time(2), 0, 0).as_slice(), [camera(3)]);
-    assert_eq!(db.column(time(2), 7, 0).as_slice(), [db.cameras[0].clone()]);
+    assert_eq!(db.strip(time(2), 0, 0).as_slice(), [camera(3)]);
+    assert_eq!(db.strip(time(2), 7, 0).as_slice(), [db.cameras[0].clone()]);
 }
 
 #[test]
 fn a_deleted_viewer_leaves_its_column() {
     let mut db = warm();
     db.cameras.remove(1).changed(time(1), None);
-    assert_eq!(db.column(time(2), 0, 0).as_slice(), [camera(1)]);
+    assert_eq!(db.strip(time(2), 0, 0).as_slice(), [camera(1)]);
 }
 
 #[test]
@@ -227,9 +227,9 @@ fn rollback_after_a_read_restores_both_directions_and_the_camera() {
         db.grants.iter().for_each(|g| g.changed(now));
         db.cameras.iter().for_each(|v| v.changed(now, None));
         assert!(empty.subject(now).rows.is_empty());
-        assert!(empty.column(now, 0, 0).is_empty());
+        assert!(empty.strip(now, 0, 0).is_empty());
         assert_eq!(db.subject(now), before);
-        assert_eq!(db.column(now, 0, 0).len(), 2);
+        assert_eq!(db.strip(now, 0, 0).len(), 2);
     }
     assert_eq!(db.subject(time(-2)), before);
 }
@@ -240,7 +240,7 @@ fn a_bulk_clear_can_fail_and_its_timestamp_can_return() {
     held::forget(&ReducerContext::__dummy());
     let empty = Fake::default();
     assert!(empty.subject(time(0)).rows.is_empty());
-    assert!(empty.column(time(0), 0, 0).is_empty());
+    assert!(empty.strip(time(0), 0, 0).is_empty());
     assert_eq!(db.subject(time(-1)).rows.len(), 2);
     db.grants[2].changed(time(0));
     assert!(empty.subject(time(1)).rows.is_empty());
@@ -274,17 +274,17 @@ fn evicting_a_write_does_not_keep_a_read_that_rolls_back() {
 }
 
 #[test]
-fn a_viewer_that_crosses_columns_leaves_the_old_one() {
+fn a_viewer_that_crosses_strips_leaves_the_old_one() {
     let mut db = warm();
-    assert!(db.column(time(0), 0, 5).is_empty());
+    assert!(db.strip(time(0), 0, 1).is_empty());
     let old = db.cameras[0].clone();
     db.cameras[0] = AoiViewer {
         cell: grid_cell_id(5, 1),
         ..old.clone()
     };
     db.cameras[0].changed(time(1), Some(&old));
-    assert_eq!(db.column(time(2), 0, 0).as_slice(), [camera(3)]);
-    assert_eq!(db.column(time(2), 0, 5).len(), 1);
+    assert_eq!(db.strip(time(2), 0, 0).as_slice(), [camera(3)]);
+    assert_eq!(db.strip(time(2), 0, 1).len(), 1);
 }
 
 #[test]

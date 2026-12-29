@@ -1441,7 +1441,7 @@ fn viewers_in_span(
     cell: i64,
     span: i32,
 ) -> Box<dyn Iterator<Item = AoiViewer> + '_> {
-    // Without held columns, one scan of a few viewers costs less than a seek for each column.
+    // Without held strips, one scan of a few viewers costs less than a seek for each column.
     let width = 2 * span as u64 + 1;
     if !held::host_reports() && ctx.db.game_aoi_viewer().count() < 4 * width {
         return Box::new(
@@ -1449,11 +1449,11 @@ fn viewers_in_span(
         );
     }
     let (x, _) = grid_cell_of_id(cell);
-    let columns = x.saturating_sub(span)..=x.saturating_add(span);
-    Box::new(columns.flat_map(move |x| {
-        let column = grants::viewers_in_column(ctx, map_id, instance_id, x);
-        (0..column.len()).filter_map(move |at| {
-            let viewer = &column[at];
+    let [first, last] = [x.saturating_sub(span), x.saturating_add(span)].map(grants::strip_of);
+    Box::new((first..=last).flat_map(move |strip| {
+        let strip = grants::viewers_in_strip(ctx, (map_id, instance_id, strip));
+        (0..strip.len()).filter_map(move |at| {
+            let viewer = &strip[at];
             viewer.in_span(cell, span).then(|| viewer.clone())
         })
     }))
