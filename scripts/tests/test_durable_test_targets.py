@@ -81,6 +81,14 @@ class DurableTargetTests(unittest.TestCase):
         self.assertEqual(set(builder.FEATURES.values()), features | {builder.FEATURES["fixture"]})
         self.assertEqual(len(builder.FEATURES), len(features) + 1)
 
+    def test_ci_branch_runs_native_and_keeps_each_groups_log_even_on_failure(self):
+        workflow = WORKFLOW.read_text()
+        self.assertIn('branches: [main, ci/native-durable]', workflow)
+        self.assertIn("github.ref == 'refs/heads/ci/native-durable'", workflow)
+        self.assertIn("set -o pipefail", workflow)
+        self.assertIn("2>&1 | tee durable.log", workflow)
+        self.assertIn("name: durable-log-${{ matrix.shard }}", workflow)
+
     def test_new_targets_are_included_and_deleted_targets_are_not(self):
         jobs, _ = selector.partition(
             ["new", "existing"], {"existing": 30, "deleted": 600}, (0, 0)

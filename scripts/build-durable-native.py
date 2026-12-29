@@ -25,7 +25,9 @@ def build(workspace, *args):
 def modules(output):
     extension = '.dylib' if sys.platform == 'darwin' else '.so'
     for name, features in FEATURES.items():
-        options = ['--example', 'native_schema'] if name == 'fixture' else []
+        # The other libraries only exercise schema and feature gates.
+        options = (['--example', 'native_schema'] if name == 'fixture' else
+                   ['--config', 'profile.release.package.lyracore-module.opt-level=0'])
         target = build(ROOT, '-p', 'lyracore-module', '--lib', '--no-default-features',
                        '--features', features, *options)
         if name == 'fixture':
