@@ -23,8 +23,8 @@ thread_local! {
 impl Position {
     pub(crate) fn for_cast(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
         let leg = CreatureSpline::find(ctx, unit.guid);
-        let mut at = position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx));
-        if let Some(row) = moving_leg(unit, leg.as_ref()) {
+        let mut at = position_on_leg(unit, leg.as_deref(), crate::time::now_micros(ctx));
+        if let Some(row) = moving_leg(unit, leg.as_deref()) {
             if CAST_TURN.get() == Some((unit.guid, row.spline_id)) {
                 at.orientation = unit.orientation;
             }
@@ -47,7 +47,7 @@ impl Position {
             }
         }
         let leg = CreatureSpline::find(ctx, unit.guid);
-        let _restore = moving_leg(&unit, leg.as_ref())
+        let _restore = moving_leg(&unit, leg.as_deref())
             .map(|row| Restore(CAST_TURN.replace(Some((unit.guid, row.spline_id)))));
         if unit.orientation != angle {
             unit.turn(angle);
@@ -101,7 +101,7 @@ pub(crate) fn position(ctx: &ReducerContext, unit: &WorldEntity) -> Position {
         return crate::creatures::patrol_sleep::sleeping_position(ctx, unit);
     }
     let leg = CreatureSpline::find(ctx, unit.guid);
-    position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx))
+    position_on_leg(unit, leg.as_deref(), crate::time::now_micros(ctx))
 }
 
 /// The squared 3D distance between where `a` and `b` are.

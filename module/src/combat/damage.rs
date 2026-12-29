@@ -554,7 +554,7 @@ pub(crate) fn apply_hit(
         killed: false,
         duel_completed: false,
     };
-    let Some(mut target) = crate::pass::owned_unit(ctx, target_guid) else {
+    let Some(mut target) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return miss;
     };
     // vmangos `DealDamageMods` zeroes damage to an evading creature.
@@ -593,7 +593,7 @@ pub(crate) fn apply_hit(
                 .as_ref()
                 .is_some_and(|a| a.is_player() && is_rage_user(a))
         {
-            if let Some(mut fresh) = crate::pass::owned_unit(ctx, attacker_guid) {
+            if let Some(mut fresh) = ctx.db.game_world_entity().guid().find(attacker_guid) {
                 let gain = rage_from_damage(fresh.level, credit, true, false);
                 fresh.power = fresh.power.saturating_add(gain).min(fresh.max_power);
                 fresh.update(ctx);

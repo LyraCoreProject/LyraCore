@@ -1,4 +1,3 @@
-use crate::creatures::cycle::sparse;
 use crate::{CreatureAiRuleState, CreatureAiState};
 use std::collections::{BTreeMap, HashSet};
 
@@ -113,7 +112,7 @@ pub(crate) trait EventAiWorld {
     ) -> CreatureState;
     fn put_eventai_rule_state(&mut self, creature_guid: u64, rule_id: u64, state: RuleState);
     fn delete_eventai_rule_state(&mut self, creature_guid: u64, rule_id: u64);
-    fn reap_eventai_rule_state(&mut self, creature_guid: u64, valid_rule_ids: &HashSet<u64>);
+    fn reap_eventai_rule_state(&mut self, creature_guid: u64, definition: &EventAiDefinition);
     fn eventai_deliver_line(
         &mut self,
         speaker_guid: u64,
@@ -349,12 +348,7 @@ pub(crate) fn evaluate<W: EventAiWorld>(world: &mut W, request: EventAiRequest<'
         if initial.definition_revision != definition.revision {
             initial = world.adopt_eventai_revision(creature_guid, definition.revision);
         }
-        let valid_rule_ids = definition
-            .rules
-            .iter()
-            .map(|rule| rule.source_rule_id)
-            .collect();
-        world.reap_eventai_rule_state(creature_guid, &valid_rule_ids);
+        world.reap_eventai_rule_state(creature_guid, &definition);
         // MoveInLineOfSight presents one unit to every matching rule before
         // continuing to the next visitor. Each invocation sees the last one's
         // cooldowns, phase changes and once-only state.
@@ -1979,18 +1973,11 @@ impl<'a> DatabaseWorld<'a> {
     }
 
     fn rule_rows(&self, guid: u64) -> impl Iterator<Item = CreatureAiRuleState> + '_ {
-        let rows = || {
-            self.ctx
-                .db
-                .game_creature_ai_rule_state()
-                .by_creature()
-                .filter(guid)
-        };
-        let possible = sparse::possible::<CreatureAiRuleState>(guid);
-        if !possible {
-            crate::pass::audit("creature rule state", || false, || rows().next().is_some());
-        }
-        possible.then(rows).into_iter().flatten()
+        self.ctx
+            .db
+            .game_creature_ai_rule_state()
+            .by_creature()
+            .filter(guid)
     }
 
     fn state_row(&self, creature_guid: u64) -> Option<CreatureAiState> {
@@ -2103,12 +2090,6 @@ impl EventAiWorld for DatabaseWorld<'_> {
                 engaged: true,
             });
         }
-        // In a small slice, a few point reads cost less than scanning every cooldown.
-        sparse::index::<CreatureAiRuleState>(|| {
-            let table = self.ctx.db.game_creature_ai_rule_state();
-            (table.count() <= 3 * actors.len() as u64)
-                .then(|| table.iter().map(|row| row.creature_guid).collect())
-        });
         actors.into_values().collect()
     }
 
@@ -2158,7 +2139,11 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn eventai_spawner_guid(&self, creature_guid: u64) -> Option<u64> {
-        sparse::find!(self.ctx.db.game_creature_ai_summon_origin(), creature_guid)
+        self.ctx
+            .db
+            .game_creature_ai_summon_origin()
+            .creature_guid()
+            .find(creature_guid)
             .map(|origin| origin.summoner_guid)
     }
 
@@ -2673,23 +2658,20 @@ impl EventAiWorld for DatabaseWorld<'_> {
             row.paused_at_ms = state.paused_at_ms;
             table.id().update(row);
         } else {
-            sparse::insert!(
-                table,
-                CreatureAiRuleState {
-                    id: 0,
-                    creature_guid,
-                    source_rule_id: rule_id,
-                    next_eligible_ms: state.next_eligible_ms,
-                    consumed: state.consumed,
-                    lifecycle_id: state.lifecycle_id,
-                    engagement_id: state.engagement_id,
-                    invocation_seed: state.invocation_seed,
-                    invocation_started: state.invocation_started,
-                    executing: state.executing,
-                    invocation_branch: state.invocation_branch,
-                    paused_at_ms: state.paused_at_ms,
-                }
-            );
+            table.insert(CreatureAiRuleState {
+                id: 0,
+                creature_guid,
+                source_rule_id: rule_id,
+                next_eligible_ms: state.next_eligible_ms,
+                consumed: state.consumed,
+                lifecycle_id: state.lifecycle_id,
+                engagement_id: state.engagement_id,
+                invocation_seed: state.invocation_seed,
+                invocation_started: state.invocation_started,
+                executing: state.executing,
+                invocation_branch: state.invocation_branch,
+                paused_at_ms: state.paused_at_ms,
+            });
         }
     }
 
@@ -2704,10 +2686,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
         }
     }
 
-    fn reap_eventai_rule_state(&mut self, creature_guid: u64, valid_rule_ids: &HashSet<u64>) {
+    fn reap_eventai_rule_state(&mut self, creature_guid: u64, definition: &EventAiDefinition) {
         let state = self.ctx.db.game_creature_ai_rule_state();
         for row in self.rule_rows(creature_guid).collect::<Vec<_>>() {
-            if !valid_rule_ids.contains(&row.source_rule_id) {
+            if !definition.has_rule(row.source_rule_id) {
                 state.id().delete(row.id);
             }
         }

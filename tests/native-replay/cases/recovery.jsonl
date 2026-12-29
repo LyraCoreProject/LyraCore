@@ -4,6 +4,10 @@
 {"call": "$balance", "args": [870, 1]}
 {"call": "replay_waypoints"}
 {"call": "replay_delete", "args": [true], "connection": 1, "expect": "error"}
+{"call": "replay_held", "args": [0]}
+{"call": "replay_held", "args": [1], "expect": "error"}
+{"call": "replay_held", "args": [2], "expect": "error"}
+{"call": "replay_held", "args": [0]}
 {"call": "replay_delete", "args": [false], "connection": 1}
 {"call": "$restart"}
 {"call": "$balance", "args": [870, 1]}

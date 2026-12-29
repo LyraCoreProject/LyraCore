@@ -187,11 +187,15 @@ pub(crate) fn placed_object(
 }
 
 fn placement_guid(ctx: &ReducerContext, object: &GameObject) -> Option<u64> {
-    if let Some(id) = pool_copy_id_of(object.guid) {
+    placement_of(ctx, object.guid, object.instance_id)
+}
+
+fn placement_of(ctx: &ReducerContext, guid: u64, instance_id: u64) -> Option<u64> {
+    if let Some(id) = pool_copy_id_of(guid) {
         let copy = ctx.db.game_gameobject_pool_copy().copy_id().find(id)?;
         Some(pool_point_guid(copy.point_id))
     } else {
-        Some(spawn_guid_of(ctx, object))
+        Some(source_guid(ctx, guid, instance_id))
     }
 }
 
@@ -278,19 +282,18 @@ fn requirement_met(ctx: &ReducerContext, object: &GameObject, user: u64) -> bool
         .is_none_or(|unit| (unit.map_id, unit.instance_id) != scope || unit.dead)
 }
 
-impl GameObject {
-    pub(crate) fn has_own_sight(
-        &self,
-        ctx: &ReducerContext,
-        overrides: &[GameObjectSight],
-    ) -> bool {
-        !overrides.is_empty()
-            && placement_guid(ctx, self).is_some_and(|guid| {
-                overrides
-                    .iter()
-                    .any(|row| row.go_guid == guid && row.map_id == self.map_id)
-            })
-    }
+pub(crate) fn has_own_sight(
+    ctx: &ReducerContext,
+    overrides: &[GameObjectSight],
+    guid: u64,
+    (map_id, instance_id): (u32, u64),
+) -> bool {
+    !overrides.is_empty()
+        && placement_of(ctx, guid, instance_id).is_some_and(|guid| {
+            overrides
+                .iter()
+                .any(|row| row.go_guid == guid && row.map_id == map_id)
+        })
 }
 
 pub(crate) fn sight(ctx: &ReducerContext, object: &GameObject) -> Option<GameObjectSight> {
@@ -542,6 +545,7 @@ impl GameObject {
         crate::encounter::blackrock_depths::restore_door(ctx, &mut self);
         self.stamp_cell();
         let object = ctx.db.game_gameobject().try_insert(self)?;
+        crate::aoi::objects::changed(ctx, &object);
         if template.type_id == go_type::TRAP {
             wide::insert(ctx, &object);
         }
@@ -638,6 +642,9 @@ impl GameObject {
             other => other,
         };
         let object = ctx.db.game_gameobject().guid().update(self);
+        for row in old.iter().chain([&object]) {
+            crate::aoi::objects::changed(ctx, row);
+        }
         if old.as_ref().is_none_or(|old| {
             old.template_entry != object.template_entry
                 || old.map_id != object.map_id
@@ -755,12 +762,14 @@ impl GameObject {
             .game_gameobject_trap_cooldown()
             .go_guid()
             .delete(guid);
-        let removed = ctx.db.game_gameobject().guid().delete(guid);
-        if removed {
+        let object = ctx.db.game_gameobject().guid().find(guid);
+        if let Some(object) = &object {
+            ctx.db.game_gameobject().guid().delete(guid);
+            crate::aoi::objects::changed(ctx, object);
             crate::transport::remove_elevator(ctx, guid);
         }
         crate::go_collider::remove(ctx, guid);
-        removed
+        object.is_some()
     }
 }
 
@@ -2776,14 +2785,18 @@ fn is_slow_open_slot(row: &GameLock) -> bool {
 
 /// The world spawn `object` stands for: itself, or the spawn an Instance copied it from.
 pub(crate) fn spawn_guid_of(ctx: &ReducerContext, object: &GameObject) -> u64 {
-    if object.instance_id == 0 {
-        return object.guid;
+    source_guid(ctx, object.guid, object.instance_id)
+}
+
+fn source_guid(ctx: &ReducerContext, guid: u64, instance_id: u64) -> u64 {
+    if instance_id == 0 {
+        return guid;
     }
     ctx.db
         .game_gameobject_copy()
         .guid()
-        .find(object.guid)
-        .map_or(object.guid, |copy| copy.source_guid)
+        .find(guid)
+        .map_or(guid, |copy| copy.source_guid)
 }
 
 /// The object that stands for world spawn `spawn_guid` in `instance_id`: its copy, or itself.
@@ -5629,13 +5642,17 @@ mod tests {
             map_id: object.map_id,
             distance_yd: 350.,
         }];
-        assert!(!object.has_own_sight(&ctx, &[]));
-        assert!(object.has_own_sight(&ctx, &overrides));
+        let own = |object: &GameObject, overrides: &[GameObjectSight]| {
+            let partition = (object.map_id, object.instance_id);
+            has_own_sight(&ctx, overrides, object.guid, partition)
+        };
+        assert!(!own(&object, &[]));
+        assert!(own(&object, &overrides));
         object.map_id = 0;
-        assert!(!object.has_own_sight(&ctx, &overrides));
+        assert!(!own(&object, &overrides));
         object.map_id = 1;
         object.guid += 1;
-        assert!(!object.has_own_sight(&ctx, &overrides));
+        assert!(!own(&object, &overrides));
     }
 
     #[test]

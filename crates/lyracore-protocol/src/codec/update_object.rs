@@ -295,22 +295,23 @@ impl ObjectCreate {
 
     /// The fields the CREATE block writes, in ascending index order.
     pub fn sent_fields(&self) -> Vec<(u16, u32)> {
-        let mut sent: Vec<_> = self
-            .fields
-            .iter()
-            .filter(|&(index, value)| self.sends(index, value))
-            .map(|(index, value)| {
-                // Object::BuildValuesUpdate clamps casting speed after selecting the mask.
-                if index == idx::UNIT_MOD_CAST_SPEED
-                    && matches!(self.kind, ObjectKind::Unit | ObjectKind::Player)
-                    && f32::from_bits(value) < 0.001
-                {
-                    (index, 0)
-                } else {
-                    (index, value)
-                }
-            })
-            .collect();
+        let fields = self.fields.iter();
+        let mut sent = Vec::with_capacity(fields.len() + 1);
+        sent.extend(
+            fields
+                .filter(|&(index, value)| self.sends(index, value))
+                .map(|(index, value)| {
+                    // Object::BuildValuesUpdate clamps casting speed after selecting the mask.
+                    if index == idx::UNIT_MOD_CAST_SPEED
+                        && matches!(self.kind, ObjectKind::Unit | ObjectKind::Player)
+                        && f32::from_bits(value) < 0.001
+                    {
+                        (index, 0)
+                    } else {
+                        (index, value)
+                    }
+                }),
+        );
         if self.forces_dynamic_flags() {
             if let Err(at) = sent.binary_search_by_key(&idx::GAMEOBJECT_DYN_FLAGS, |&(i, _)| i) {
                 sent.insert(at, (idx::GAMEOBJECT_DYN_FLAGS, 0));
@@ -356,10 +357,10 @@ impl Default for UpdateObject {
 
 impl UpdateObject {
     pub fn new() -> Self {
-        Self {
-            body: vec![0; 5],
-            blocks: 0,
-        }
+        // A whole CREATE block fits without growing.
+        let mut body = Vec::with_capacity(512);
+        body.resize(5, 0);
+        Self { body, blocks: 0 }
     }
 
     pub fn create(mut self, create: &ObjectCreate) -> Self {

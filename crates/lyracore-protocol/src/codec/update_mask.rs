@@ -1,7 +1,5 @@
 //! Build 5875 update field indices, from vmangos `UpdateFields_1_12_1.h`.
 
-use std::collections::BTreeMap;
-
 pub mod idx {
     pub const OBJECT_GUID: u16 = 0;
     /// Never resend OBJECT_FIELD_TYPE in partial VALUES; it can strip PLAYER and crash build 5875.
@@ -334,25 +332,42 @@ impl ObjectKind {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateMaskValues {
-    fields: BTreeMap<u16, u32>,
+    /// In ascending index order.
+    fields: Vec<(u16, u32)>,
 }
 
 impl UpdateMaskValues {
     pub fn new() -> Self {
         Self {
-            fields: BTreeMap::new(),
+            fields: Vec::with_capacity(48),
         }
     }
 
+    /// The value of a field, which starts at zero.
+    fn field(&mut self, index: u16) -> &mut u32 {
+        let at = match self.fields.last() {
+            Some(&(last, _)) if last >= index => self.find(index),
+            _ => Err(self.fields.len()),
+        };
+        let at = at.unwrap_or_else(|at| {
+            self.fields.insert(at, (index, 0));
+            at
+        });
+        &mut self.fields[at].1
+    }
+
+    fn find(&self, index: u16) -> Result<usize, usize> {
+        self.fields.binary_search_by_key(&index, |field| field.0)
+    }
+
     pub fn set_u32(&mut self, index: u16, value: u32) -> &mut Self {
-        self.fields.insert(index, value);
+        *self.field(index) = value;
         self
     }
 
     pub fn set_u64(&mut self, index: u16, value: u64) -> &mut Self {
-        self.fields.insert(index, value as u32);
-        self.fields.insert(index + 1, (value >> 32) as u32);
-        self
+        self.set_u32(index, value as u32)
+            .set_u32(index + 1, (value >> 32) as u32)
     }
 
     pub fn set_f32(&mut self, index: u16, value: f32) -> &mut Self {
@@ -370,23 +385,25 @@ impl UpdateMaskValues {
     }
 
     pub fn or_u32(&mut self, index: u16, bits: u32) -> &mut Self {
-        *self.fields.entry(index).or_insert(0) |= bits;
+        *self.field(index) |= bits;
         self
     }
 
     pub fn get(&self, index: u16) -> Option<u32> {
-        self.fields.get(&index).copied()
+        self.find(index).ok().map(|at| self.fields[at].1)
     }
 
     /// Keeps only the fields `before` does not hold with the same value.
     pub(crate) fn retain_changes(&mut self, before: &Self) {
         self.fields
-            .retain(|index, value| before.get(*index) != Some(*value));
+            .retain(|&(index, value)| before.get(index) != Some(value));
     }
 
     /// The fields in ascending index order, the order a mask writes their values.
-    pub fn iter(&self) -> impl DoubleEndedIterator<Item = (u16, u32)> + Clone + '_ {
-        self.fields.iter().map(|(&index, &value)| (index, value))
+    pub fn iter(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = (u16, u32)> + ExactSizeIterator + Clone + '_ {
+        self.fields.iter().copied()
     }
 
     pub fn is_empty(&self) -> bool {

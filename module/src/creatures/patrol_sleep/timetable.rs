@@ -15,13 +15,27 @@ struct Stop {
     arrive_ms: u64,
 }
 
+/// The box around a route.
+#[derive(Clone, Copy)]
+pub(super) struct Bounds {
+    low: (f32, f32),
+    high: (f32, f32),
+}
+
+impl Bounds {
+    /// Whether the route comes within `yards` of the point at any time.
+    pub(super) fn reach(&self, x: f32, y: f32, yards: f32) -> bool {
+        (self.low.0 - yards..=self.high.0 + yards).contains(&x)
+            && (self.low.1 - yards..=self.high.1 + yards).contains(&y)
+    }
+}
+
 pub(super) struct Timetable {
     stops: Vec<Stop>,
     period_ms: u64,
     /// Some stop changes the gait, so waking has to set it.
     pub(super) sets_gait: bool,
-    low: (f32, f32),
-    high: (f32, f32),
+    pub(super) bounds: Bounds,
 }
 
 /// The leader's cursor as its unit row holds it: the next point, and when it leaves the one before.
@@ -98,8 +112,10 @@ impl Timetable {
             stops,
             period_ms: clock,
             sets_gait: gaits.iter().any(Option::is_some),
-            low: (bound(|wp| wp.at.x, f32::min), bound(|wp| wp.at.y, f32::min)),
-            high: (bound(|wp| wp.at.x, f32::max), bound(|wp| wp.at.y, f32::max)),
+            bounds: Bounds {
+                low: (bound(|wp| wp.at.x, f32::min), bound(|wp| wp.at.y, f32::min)),
+                high: (bound(|wp| wp.at.x, f32::max), bound(|wp| wp.at.y, f32::max)),
+            },
         })
     }
 
@@ -201,12 +217,6 @@ impl Timetable {
         let cursor = Cursor { next, leaves_ms };
         let place = self.place(cursor, now_ms)?;
         ((place.at.x - at.x).hypot(place.at.y - at.y) < OFF_ROUTE_YD).then_some(cursor)
-    }
-
-    /// Whether the route comes within `yards` of the point at any time.
-    pub(super) fn passes(&self, x: f32, y: f32, yards: f32) -> bool {
-        (self.low.0 - yards..=self.high.0 + yards).contains(&x)
-            && (self.low.1 - yards..=self.high.1 + yards).contains(&y)
     }
 }
 

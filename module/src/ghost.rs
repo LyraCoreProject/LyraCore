@@ -268,7 +268,7 @@ pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
         if let Some(area) = &area {
             character.zone_id = crate::terrain::zone_of(area);
         }
-        crate::pvp::update_area(ctx, &mut character, area.as_ref());
+        crate::pvp::update_area(ctx, &mut character, area.as_deref());
         character.update(ctx);
     }
     crate::corpse::convert_to_bones(ctx, crate::corpse::corpse_guid_for(guid));

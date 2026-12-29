@@ -2,6 +2,7 @@ use crate::game_area;
 use crate::geometry_generation::{self, GeometryKind};
 use lyracore_shared::terrain::{cell_index, cell_key};
 use spacetimedb::{reducer, table, ReducerContext, Table};
+use std::rc::Rc;
 
 // Player::UpdateTerainEnvironmentFlags samples just above the feet. GridMap
 // truncates depth to tenths before testing for underwater status.
@@ -78,20 +79,18 @@ crate::outside_table_catalog!(game_terrain_deep_water);
 
 const CELL_HEIGHTS: usize = 145;
 
-fn read_cell(ctx: &ReducerContext, generation: Option<u64>, key: u64) -> Option<TerrainCell> {
+fn read_cell(ctx: &ReducerContext, generation: Option<u64>, key: u64) -> Option<Rc<TerrainCell>> {
     match generation {
         Some(generation_id) => ctx
             .db
             .game_terrain_cell()
             .by_generation_cell()
             .filter((generation_id, key))
+            .shared()
             .next(),
-        None => ctx
-            .db
-            .game_terrain_chunk()
-            .key()
-            .find(key)
-            .map(|chunk| TerrainCell {
+        None => {
+            let chunk = ctx.db.game_terrain_chunk().key().find(key)?;
+            Some(Rc::new(TerrainCell {
                 generation_id: 0,
                 key,
                 heights: chunk.heights,
@@ -101,7 +100,8 @@ fn read_cell(ctx: &ReducerContext, generation: Option<u64>, key: u64) -> Option<
                 deep_water_tiles: 0,
                 liquid_samples: None,
                 magma_tiles: 0,
-            }),
+            }))
+        }
     }
 }
 
@@ -373,9 +373,9 @@ pub(crate) fn area_at_height(
     x: f32,
     y: f32,
     z: f32,
-) -> Option<crate::GameArea> {
+) -> Option<Rc<crate::GameArea>> {
     crate::vmap::area_override(ctx, map_id, x, y, z)
-        .and_then(|id| ctx.db.game_area().id().find(id))
+        .and_then(|id| ctx.db.game_area().id().find_shared(id))
         .or_else(|| area_at(ctx, map_id, x, y))
 }
 
@@ -387,7 +387,7 @@ pub(crate) fn area_id_at_height(
     z: f32,
 ) -> Option<u32> {
     crate::vmap::area_override(ctx, map_id, x, y, z)
-        .filter(|id| ctx.db.game_area().id().find(*id).is_some())
+        .filter(|id| ctx.db.game_area().id().find_shared(*id).is_some())
         .or_else(|| area_id_at(ctx, map_id, x, y))
 }
 
@@ -396,13 +396,10 @@ pub(crate) fn area_at(
     map_id: u32,
     x: f32,
     y: f32,
-) -> Option<crate::GameArea> {
-    if ctx.db.game_area().count() == 0 {
-        return None;
-    }
+) -> Option<Rc<crate::GameArea>> {
     use crate::game_map;
     if let Some(area_id) = area_id_at(ctx, map_id, x, y) {
-        return ctx.db.game_area().id().find(area_id);
+        return ctx.db.game_area().id().find_shared(area_id);
     }
     // An empty GridMap has flag zero. AreaEntry::GetByAreaFlagAndMap
     // resolves that flag through linkedZone, but Player::CheckAreaExplore
@@ -413,7 +410,7 @@ pub(crate) fn area_at(
     }
     let mut area = ctx.db.game_area().id().find(zone)?;
     area.area_bit = 0;
-    Some(area)
+    Some(Rc::new(area))
 }
 
 pub(crate) fn zone_of(area: &crate::GameArea) -> u32 {
@@ -670,8 +667,8 @@ mod tests {
         use crate::nav::{sample_terrain, with_cell_cache};
         let key = 123;
         let area = |tile: &TerrainCell| Some(tile.area_id);
-        let fresh = || Some(cell(key, 145));
-        let unexpected = || -> Option<TerrainCell> { panic!("read the same tile twice") };
+        let fresh = || Some(Rc::new(cell(key, 145)));
+        let unexpected = || -> Option<Rc<TerrainCell>> { panic!("read the same tile twice") };
         with_cell_cache(|| {
             assert_eq!(sample_terrain(None, key, || None, area), None);
             assert_eq!(sample_terrain(None, key, unexpected, area), None);
@@ -710,7 +707,7 @@ mod tests {
         let (shallow, deep) = crate::nav::with_cell_cache(|| {
             let mut stored = Some(c);
             let mut sample = |x, y| {
-                let read = || Some(stored.take().expect("read the same cell twice"));
+                let read = || stored.take().map(Rc::new);
                 crate::nav::sample_terrain(None, 0, read, |cell| {
                     terrain_liquid(cell, (512, 512), (x, y, 1.5), 1 << 8)
                 })

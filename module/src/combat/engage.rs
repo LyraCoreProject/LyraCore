@@ -6,7 +6,7 @@ use super::swing_clock::HandStamp;
 use super::*;
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::creatures::eventai::movement::returning_home;
-use crate::creatures::tick::game_creature_spline;
+use crate::creatures::tick::CreatureSpline;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 
 pub(crate) const COMBAT_DROP_MS: u64 = 6000;
@@ -1765,9 +1765,9 @@ fn face_requested_melee_target(ctx: &ReducerContext, attacker_guid: u64, target_
         return;
     };
     let now_micros = crate::time::now_micros(ctx);
-    let retained = ctx.db.game_creature_spline().guid().find(attacker_guid);
-    let attacker_at = crate::world::position_on_leg(&attacker, retained.as_ref(), now_micros);
-    let attacker_body = super::reach::MeleeBody::on_leg(ctx, &attacker, retained.clone());
+    let retained = CreatureSpline::find(ctx, attacker_guid);
+    let attacker_at = crate::world::position_on_leg(&attacker, retained.as_deref(), now_micros);
+    let attacker_body = super::reach::MeleeBody::on_leg(ctx, &attacker, retained.as_deref());
     let target = super::reach::placed(ctx, &target);
     let (target_body, target_at) = (target.body, target.at);
     let (dx, dy) = (target_at.x - attacker_at.x, target_at.y - attacker_at.y);

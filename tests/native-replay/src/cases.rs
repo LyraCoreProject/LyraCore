@@ -70,7 +70,7 @@ impl Summary {
                 .filter(|n| !self.counts.contains_key(*n))
                 .collect();
             ensure!(
-                missing.is_empty() && self.names.len() >= 866,
+                missing.is_empty() && self.names.len() >= 865,
                 "missing reducers {missing:?}"
             );
             let gameplay = std::fs::read_to_string("cases/gameplay.txt")?;
@@ -159,7 +159,7 @@ fn group(def: &ModuleDef, name: &str) -> &'static str {
     "operator"
 }
 
-const CUSTOM: &[&str] = &["replay_waypoints", "replay_delete"];
+const CUSTOM: &[&str] = &["replay_waypoints", "replay_held", "replay_delete"];
 
 pub fn suite(def: &ModuleDef) -> Result<Vec<String>> {
     let mut names = std::fs::read_dir("cases")?

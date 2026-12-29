@@ -12,6 +12,7 @@ pub(crate) use random::{
 use spacetimedb::{reducer, table, ReducerContext, Table};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// Walkability and obstruction of one cell in a navigation Geometry Generation. `key` is
 /// `cell_key(map, x, y)`; `walk` holds `WALK_BYTES`, and `obs` is empty or holds `OBS_BYTES`.
@@ -652,7 +653,7 @@ struct CellCache {
     coverage: HashMap<u32, Option<u64>>,
     settings: Option<Settings>,
     cells: HashMap<CellKey, (Option<NavCellData>, bool)>,
-    terrain: HashMap<(Option<u64>, u64), Option<crate::terrain::TerrainCell>>,
+    terrain: HashMap<(Option<u64>, u64), Option<Rc<crate::terrain::TerrainCell>>>,
 }
 
 // A route samples the floor, collision and walkability at each step.
@@ -700,16 +701,16 @@ pub(crate) fn with_cell_cache<T>(query: impl FnOnce() -> T) -> T {
 pub(crate) fn sample_terrain<T>(
     generation: Option<u64>,
     key: u64,
-    load: impl FnOnce() -> Option<crate::terrain::TerrainCell>,
+    load: impl FnOnce() -> Option<Rc<crate::terrain::TerrainCell>>,
     sample: impl FnOnce(&crate::terrain::TerrainCell) -> Option<T>,
 ) -> Option<T> {
     CELL_CACHE.with_borrow_mut(|cache| {
         let Some(cache) = cache else {
-            return sample(&load()?);
+            return sample(&*load()?);
         };
         let tiles = &mut cache.terrain;
         if tiles.len() >= CELL_CACHE_CELLS && !tiles.contains_key(&(generation, key)) {
-            return sample(&load()?);
+            return sample(&*load()?);
         }
         let tile = tiles.entry((generation, key)).or_insert_with(load);
         sample(tile.as_ref()?)

@@ -78,6 +78,9 @@ def build(target):
                '--features', 'conformance_test_fixture,package_test_fixture']
     if target == 'wasm':
         command += ['--target', 'wasm32-unknown-unknown']
+    else:
+        # Compare each held row with a fresh read.
+        command += ['--config', 'profile.dev.package.spacetimedb.debug-assertions=true']
     env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG_ASSERTIONS='false')
     subprocess.run(command, cwd=work, env=env, check=True)
 

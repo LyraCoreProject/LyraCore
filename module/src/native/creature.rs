@@ -258,7 +258,7 @@ fn shown_items(ctx: &ReducerContext, row: &crate::EncounterEquip) -> [codec::Vir
         let template = if entry == 0 {
             None
         } else {
-            ctx.db.game_item_template().entry().find(entry)
+            ctx.db.game_item_template().entry().find_shared(entry)
         };
         template.map_or(
             codec::VirtualItemView {
@@ -273,7 +273,7 @@ fn shown_items(ctx: &ReducerContext, row: &crate::EncounterEquip) -> [codec::Vir
                     ctx.db
                         .game_item_query()
                         .entry()
-                        .find(entry)
+                        .find_shared(entry)
                         .map(|query| query.material),
                 ),
                 inventory_type: template.inventory_type,

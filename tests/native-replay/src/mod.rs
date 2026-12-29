@@ -103,6 +103,8 @@ mod routing {
     }
 }
 
+const READS: [&str; 5] = ["scan", "read", "count", "key", "find"];
+
 struct Pair {
     def: ModuleDef,
     wasm: wasm::Wasm,
@@ -143,6 +145,13 @@ impl Pair {
         let mut right = self.native.step(input)?;
         if matches!(input, Input::Restart { .. }) {
             self.clients = Default::default();
+        }
+        // Native rules keep rows between calls, so the reads of a game call differ. What it does with
+        // them may not. The fixture reducers read the same rows in both builds.
+        if !input.name().starts_with("replay_") {
+            for observed in [&mut left, &mut right] {
+                observed.effects.retain(|e| !READS.contains(&&*e.0));
+            }
         }
         self.clients[0].deliver(&mut left)?;
         self.clients[1].deliver(&mut right)?;

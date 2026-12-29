@@ -35,7 +35,7 @@ fn fires(guid: u64) -> impl Iterator<Item = u64> {
 }
 
 fn nearest(
-    units: Vec<WorldEntity>,
+    units: impl IntoIterator<Item = WorldEntity>,
     at: [f32; 3],
     position: impl Fn(&WorldEntity) -> crate::world::Position,
 ) -> Option<u64> {
@@ -64,6 +64,7 @@ pub(crate) fn detonate(ctx: &ReducerContext, caster: u64) {
     };
     let map = (object.map_id, object.instance_id);
     let units = crate::helpers::entities_near(ctx, map.0, map.1, object.x, object.y, RANGE);
+    let units = units.into_iter().map(std::rc::Rc::unwrap_or_clone);
     if let Some(guid) = nearest(units, [object.x, object.y, object.z], |unit| {
         crate::world::position(ctx, unit)
     }) {

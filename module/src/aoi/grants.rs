@@ -1,39 +1,71 @@
 //! The Grants and the viewers, held in Module memory between calls. The tables stay the record. Each
 //! write here drops the lists that it changes. [`held`] says why the writing call keeps nothing.
 
-use std::collections::HashMap;
 use std::hash::Hash;
 use std::rc::Rc;
 
+use rustc_hash::FxHashMap;
 use spacetimedb::Timestamp;
 
 use super::*;
 
 type SubjectKey = (u8, u64);
 /// The map, the Instance and one grid column.
-type ColumnKey = (u32, u64, i32);
+pub(super) type ColumnKey = (u32, u64, i32);
 
 const MAX_KEYS: usize = 8_192;
 const MAX_ROWS: usize = 262_144;
 
-/// Grants in the order in which a pass revokes them.
-#[derive(Default, Debug, PartialEq, Eq)]
-pub(super) struct List<K: Eq + Hash> {
-    pub(super) rows: Vec<AoiGrant>,
-    places: HashMap<K, usize>,
+pub(super) trait Key: Copy + Ord + Hash {
+    /// Whether the rows of a list are in the order of their keys.
+    const SORTED: bool;
+    fn of(grant: &AoiGrant) -> Self;
 }
 
-impl<K: Copy + Ord + Hash> List<K> {
-    fn new(rows: Vec<AoiGrant>, key: impl Fn(&AoiGrant) -> K) -> Self {
-        let places = rows.iter().enumerate().map(|(at, g)| (key(g), at));
-        Self {
-            places: places.collect(),
-            rows,
+impl Key for SubjectKey {
+    const SORTED: bool = true;
+    fn of(grant: &AoiGrant) -> Self {
+        (grant.layer, grant.entity_guid)
+    }
+}
+
+/// The index gives the viewers of a subject in the order in which their DESTROY packets go out.
+impl Key for u64 {
+    const SORTED: bool = false;
+    fn of(grant: &AoiGrant) -> Self {
+        grant.viewer_guid
+    }
+}
+
+/// Grants in the order in which a pass revokes them.
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub(super) struct List<K: Eq + Hash> {
+    pub(super) rows: Vec<AoiGrant>,
+    places: FxHashMap<K, usize>,
+}
+
+impl<K: Key> List<K> {
+    pub(super) fn new(rows: impl Iterator<Item = AoiGrant>) -> Self {
+        let mut rows: Vec<_> = rows.collect();
+        let mut places = FxHashMap::default();
+        if K::SORTED {
+            rows.sort_by_key(K::of);
+        } else {
+            places = rows
+                .iter()
+                .enumerate()
+                .map(|(at, g)| (K::of(g), at))
+                .collect();
         }
+        Self { rows, places }
     }
 
     pub(super) fn find(&self, key: K) -> Option<usize> {
-        self.places.get(&key).copied()
+        if K::SORTED {
+            self.rows.binary_search_by_key(&key, K::of).ok()
+        } else {
+            self.places.get(&key).copied()
+        }
     }
 
     pub(super) fn holds(&self, key: K) -> bool {
@@ -48,7 +80,7 @@ pub(super) struct Seen<'a, K: Eq + Hash> {
     pub(super) new: BTreeSet<K>,
 }
 
-impl<'a, K: Copy + Ord + Hash> Seen<'a, K> {
+impl<'a, K: Key> Seen<'a, K> {
     pub(super) fn nothing(began: &'a List<K>) -> Self {
         Self {
             began,
@@ -78,10 +110,10 @@ impl<'a, K: Copy + Ord + Hash> Seen<'a, K> {
 
     #[cfg(any(test, feature = "conformance_test_fixture"))]
     pub(super) fn all(&self) -> BTreeSet<K> {
-        let places = self.began.places.iter();
-        let kept = places
-            .filter(|(_, at)| self.kept[**at])
-            .map(|(&key, _)| key);
+        let rows = self.began.rows.iter().zip(&self.kept);
+        let kept = rows
+            .filter(|(_, kept)| **kept)
+            .map(|(grant, _)| K::of(grant));
         kept.chain(self.new.iter().copied()).collect()
     }
 }
@@ -94,38 +126,35 @@ impl Seen<'_, SubjectKey> {
     }
 }
 
-fn of_viewer(rows: impl Iterator<Item = AoiGrant>) -> List<SubjectKey> {
-    let key = |grant: &AoiGrant| (grant.layer, grant.entity_guid);
-    let mut rows: Vec<_> = rows.collect();
-    rows.sort_by_key(key);
-    List::new(rows, key)
-}
-
-/// Keeps the order of the index, in which the viewers' DESTROY packets go out.
-fn of_subject(rows: impl Iterator<Item = AoiGrant>) -> List<u64> {
-    List::new(rows.collect(), |grant| grant.viewer_guid)
-}
-
 enum Entry<T> {
     Written(Timestamp),
     Held(Rc<T>, usize),
 }
 
-#[derive(Default)]
-struct Index<K, T> {
-    entries: HashMap<K, Entry<T>>,
+pub(super) struct Index<K, T> {
+    entries: FxHashMap<K, Entry<T>>,
     rows: usize,
     cleared: Option<Timestamp>,
 }
 
-impl<K: Copy + Eq + Hash, T: std::fmt::Debug + Eq> Index<K, T> {
-    fn clear(&mut self, now: Timestamp) {
+impl<K, T> Default for Index<K, T> {
+    fn default() -> Self {
+        Self {
+            entries: FxHashMap::default(),
+            rows: 0,
+            cleared: None,
+        }
+    }
+}
+
+impl<K: Copy + Eq + Hash, T: std::fmt::Debug + PartialEq> Index<K, T> {
+    pub(super) fn clear(&mut self, now: Timestamp) {
         self.entries.clear();
         self.rows = 0;
         self.cleared = Some(now);
     }
 
-    fn changed(&mut self, now: Timestamp, key: K) {
+    pub(super) fn changed(&mut self, now: Timestamp, key: K) {
         if !held::host_reports() || self.cleared == Some(now) {
             return;
         }
@@ -136,7 +165,7 @@ impl<K: Copy + Eq + Hash, T: std::fmt::Debug + Eq> Index<K, T> {
         }
     }
 
-    fn read(
+    pub(super) fn read(
         &mut self,
         now: Timestamp,
         key: K,
@@ -174,9 +203,70 @@ impl<K: Copy + Eq + Hash, T: std::fmt::Debug + Eq> Index<K, T> {
     }
 }
 
+/// The Grants of each viewer, kept through the writes of [`AoiGrant`]. Any other write to the table,
+/// and a call that fails, moves its revision past the one known here.
+#[derive(Default)]
+struct ViewerLists {
+    lists: FxHashMap<u64, Rc<List<SubjectKey>>>,
+    rows: usize,
+    revision: Option<u64>,
+}
+
+impl ViewerLists {
+    /// Whether this may hold lists at all.
+    fn sync(&mut self, revision: Option<u64>) -> bool {
+        if self.revision != revision || self.rows > MAX_ROWS {
+            *self = Self {
+                revision,
+                ..Self::default()
+            };
+        }
+        revision.is_some()
+    }
+
+    fn read(
+        &mut self,
+        revision: Option<u64>,
+        viewer: u64,
+        load: impl FnOnce() -> List<SubjectKey>,
+    ) -> Rc<List<SubjectKey>> {
+        if !self.sync(revision) {
+            return Rc::new(load());
+        }
+        let list = self.lists.entry(viewer).or_insert_with(|| {
+            let list = Rc::new(load());
+            self.rows += list.rows.len();
+            list
+        });
+        list.clone()
+    }
+
+    fn written(&mut self, [before, after]: [Option<u64>; 2], grant: &AoiGrant, stays: bool) {
+        if !self.sync(before) {
+            return;
+        }
+        self.revision = after;
+        let Some(list) = self.lists.get_mut(&grant.viewer_guid) else {
+            return;
+        };
+        let rows = &mut Rc::make_mut(list).rows;
+        self.rows -= rows.len();
+        match (
+            rows.binary_search_by_key(&Key::of(grant), SubjectKey::of),
+            stays,
+        ) {
+            (Ok(at), true) => rows[at] = grant.clone(),
+            (Ok(at), false) => drop(rows.remove(at)),
+            (Err(at), true) => rows.insert(at, grant.clone()),
+            (Err(_), false) => {}
+        }
+        self.rows += rows.len();
+    }
+}
+
 #[derive(Default)]
 struct Grants {
-    by_viewer: Index<u64, List<SubjectKey>>,
+    of_viewers: ViewerLists,
     by_subject: Index<SubjectKey, List<u64>>,
     columns: Index<ColumnKey, Vec<AoiViewer>>,
     cameras: Index<u64, Option<AoiViewer>>,
@@ -195,7 +285,6 @@ pub(super) fn start_over() {
 pub(super) fn forget(now: Timestamp) {
     GRANTS.with_borrow_mut(|rows| {
         rows.unwatched = None;
-        rows.by_viewer.clear(now);
         rows.by_subject.clear(now);
         rows.columns.clear(now);
         rows.cameras.clear(now);
@@ -258,28 +347,41 @@ impl AoiGrant {
             if self.layer == WORLD_ENTITY && self.viewer_guid == self.entity_guid {
                 rows.self_grants.changed(now, self.viewer_guid);
             }
-            rows.by_viewer.changed(now, self.viewer_guid);
             rows.by_subject.changed(now, (self.layer, self.entity_guid));
         });
     }
 
-    pub(super) fn insert(self, ctx: &ReducerContext) -> Self {
-        let grant = ctx.db.game_aoi_grant().insert(self);
+    /// Every write to a Grant goes through here. `write` returns the row that stays.
+    fn write(&self, ctx: &ReducerContext, write: impl FnOnce() -> Option<Self>) -> Option<Self> {
+        let table = ctx.db.game_aoi_grant();
+        let before = table.revision();
+        let stays = write();
+        let grant = stays.as_ref().unwrap_or(self);
         grant.changed(ctx.timestamp);
-        grant
+        let revisions = [before, table.revision()];
+        GRANTS.with_borrow_mut(|rows| rows.of_viewers.written(revisions, grant, stays.is_some()));
+        stays
+    }
+
+    pub(super) fn insert(self, ctx: &ReducerContext) -> Self {
+        let row = self.clone();
+        self.write(ctx, || Some(ctx.db.game_aoi_grant().insert(row)))
+            .expect("the inserted row stays")
     }
 
     pub(super) fn delete(&self, ctx: &ReducerContext) {
-        ctx.db.game_aoi_grant().id().delete(self.id);
-        self.changed(ctx.timestamp);
+        self.write(ctx, || {
+            ctx.db.game_aoi_grant().id().delete(self.id);
+            None
+        });
     }
 
     pub(crate) fn set_chest_active(&self, ctx: &ReducerContext, active: bool) {
-        ctx.db.game_aoi_grant().id().update(Self {
+        let row = Self {
             chest_active: Some(active),
             ..*self
-        });
-        self.changed(ctx.timestamp);
+        };
+        self.write(ctx, || Some(ctx.db.game_aoi_grant().id().update(row)));
     }
 }
 
@@ -347,16 +449,17 @@ pub(crate) fn sees_unit(ctx: &ReducerContext, viewer: u64, subject: u64) -> bool
 }
 
 pub(super) fn by_viewer(ctx: &ReducerContext, guid: u64) -> Rc<List<SubjectKey>> {
-    let load = || of_viewer(ctx.db.game_aoi_grant().by_viewer().filter(guid));
-    GRANTS.with_borrow_mut(|rows| {
-        rows.by_viewer
-            .read(ctx.timestamp, guid, load, |list| list.rows.len())
-    })
+    let table = ctx.db.game_aoi_grant();
+    let load = || List::new(table.by_viewer().filter(guid));
+    let revision = table.revision();
+    let list = GRANTS.with_borrow_mut(|rows| rows.of_viewers.read(revision, guid, load));
+    crate::pass::audit("Grants of a viewer", || (*list).clone(), load);
+    list
 }
 
 pub(super) fn by_subject(ctx: &ReducerContext, layer: u8, guid: u64) -> Rc<List<u64>> {
     let key = (layer, guid);
-    let load = || of_subject(ctx.db.game_aoi_grant().by_subject().filter(key));
+    let load = || List::new(ctx.db.game_aoi_grant().by_subject().filter(key));
     GRANTS.with_borrow_mut(|rows| {
         rows.by_subject
             .read(ctx.timestamp, key, load, |list| list.rows.len())

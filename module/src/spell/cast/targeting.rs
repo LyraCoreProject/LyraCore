@@ -920,7 +920,7 @@ pub(crate) fn select_targets(
                 _ => crate::world::position(ctx, &caster).point(),
             });
 
-            let units: Vec<WorldEntity> = crate::helpers::area_candidates(
+            let units: Vec<_> = crate::helpers::area_candidates(
                 ctx,
                 a_map,
                 a_inst,
@@ -1516,7 +1516,7 @@ fn enemy_chain_reach(e: &SpellEffect, hdr: &Spell) -> f32 {
 fn enemy_chain_targets(
     ctx: &ReducerContext,
     first: &WorldEntity,
-    units: &[WorldEntity],
+    units: &[std::rc::Rc<WorldEntity>],
     e: &SpellEffect,
     hdr: &Spell,
 ) -> Vec<u64> {
@@ -1532,7 +1532,7 @@ fn enemy_chain_targets(
     };
     chain_jumps(
         link(first),
-        units.iter().map(link).collect(),
+        units.iter().map(|unit| link(unit)).collect(),
         chain_length(e.chain_targets),
         may_jump,
         chain_distance_sq,

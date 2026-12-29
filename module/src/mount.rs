@@ -1,10 +1,15 @@
-use spacetimedb::{table, ReducerContext};
+use std::cell::RefCell;
+
+use rustc_hash::FxHashMap;
+use spacetimedb::{table, ReducerContext, Table};
 
 use crate::game_aura;
 use crate::game_creature_template;
 use crate::game_player_spell;
 use crate::game_spell;
 use crate::game_world_entity;
+use crate::items::tables::game_item_set_bonus;
+use crate::outside_writes::Derived;
 use crate::spell::movement::MovementSpell;
 use crate::spell::tables::{game_spell_area, game_spell_form, SPELL_ATTR_ONLY_OUTDOORS};
 use crate::spell::{CastGateRefusal, CastRefusalReason, A_MOD_SPEED, A_MOUNTED, SPEED_MOUNTED};
@@ -234,7 +239,7 @@ pub(crate) fn check_area_auras(
     position: [f32; 3],
     far_teleport: bool,
 ) {
-    let unit = ctx.db.game_world_entity().guid().find(guid);
+    let unit = crate::pass::unit(ctx, guid);
     if unit.as_ref().is_none_or(|unit| unit.mount_display_id != 0)
         && active_mount_spell(ctx, guid).is_some_and(|id| {
             mount_location_refusal(ctx, id, !far_teleport, map_id, position).is_some()
@@ -250,10 +255,10 @@ pub(crate) fn check_area_auras(
         return;
     }
     if indoors(ctx, guid, map_id, position) {
-        if !crate::auth::is_game_master(ctx, guid) {
-            let ended = crate::spell::auras_on(ctx, guid)
-                .filter(|aura| MovementSpell::get(ctx, aura.spell_id).outdoors_only)
-                .collect();
+        let ended: Vec<_> = crate::spell::auras_on(ctx, guid)
+            .filter(|aura| MovementSpell::get(ctx, aura.spell_id).outdoors_only)
+            .collect();
+        if !ended.is_empty() && !crate::auth::is_game_master(ctx, guid) {
             crate::spell::shed_auras(ctx, ended);
         }
     } else if let Some(unit) = unit {
@@ -261,11 +266,52 @@ pub(crate) fn check_area_auras(
     }
 }
 
+thread_local! {
+    static KNOW_PASSIVE: RefCell<Derived<FxHashMap<u64, bool>>> = RefCell::default();
+}
+
+fn knows_outdoor_passive(ctx: &ReducerContext, guid: u64) -> bool {
+    let spells = ctx.db.game_player_spell();
+    let load = || {
+        let mut known = spells.by_character().filter(guid);
+        known.any(|row| MovementSpell::get(ctx, row.spell_id).outdoor_passive)
+    };
+    let revision = [spells.revision(), ctx.db.game_spell().revision()];
+    let knows = KNOW_PASSIVE.with_borrow_mut(|held| {
+        let held = held.at(revision.into_iter().sum());
+        *held.entry(guid).or_insert_with(load)
+    });
+    crate::pass::audit("known outdoor passives", || knows, load);
+    knows
+}
+
+/// Whether any Item set gives a passive of this kind.
+fn sets_give_outdoor_passives(ctx: &ReducerContext) -> bool {
+    thread_local! {
+        static GIVE: RefCell<Derived<Option<bool>>> = RefCell::default();
+    }
+    let bonuses = ctx.db.game_item_set_bonus();
+    let revision = [bonuses.revision(), ctx.db.game_spell().revision()];
+    let revision: Option<u64> = revision.into_iter().sum();
+    if revision.is_none() {
+        return true;
+    }
+    let load = || {
+        let mut spells = bonuses.iter().map(|bonus| bonus.spell_id);
+        spells.any(|id| MovementSpell::get(ctx, id).outdoor_passive)
+    };
+    let give = GIVE.with_borrow_mut(|held| *held.at(revision).get_or_insert_with(load));
+    crate::pass::audit("outdoor passives of sets", || give, load);
+    give
+}
+
 fn restore_outdoor_passives(ctx: &ReducerContext, unit: &WorldEntity) {
     let guid = unit.guid;
-    let known = ctx.db.game_player_spell().by_character().filter(guid);
-    let sets = crate::items::worn_set_spells(ctx, guid);
-    for id in known.map(|row| row.spell_id).chain(sets) {
+    let known = knows_outdoor_passive(ctx, guid)
+        .then(|| ctx.db.game_player_spell().by_character().filter(guid));
+    let known = known.into_iter().flatten().map(|row| row.spell_id);
+    let sets = sets_give_outdoor_passives(ctx).then(|| crate::items::worn_set_spells(ctx, guid));
+    for id in known.chain(sets.into_iter().flatten()) {
         if !MovementSpell::get(ctx, id).outdoor_passive || crate::spell::has_aura(ctx, guid, id) {
             continue;
         }

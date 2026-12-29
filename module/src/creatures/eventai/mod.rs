@@ -35,7 +35,7 @@ pub(crate) fn has_encounter_notification(
     })
 }
 
-pub(crate) use combat::{authored_combat, current_definition_revision, with_definition_cache};
+pub(crate) use combat::{authored_combat, current_definition_revision};
 #[cfg(test)]
 pub(crate) use combat::{beneficiary_guid, condition, AuthoredCombat};
 #[cfg(test)]

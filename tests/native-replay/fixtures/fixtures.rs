@@ -37,6 +37,55 @@ pub fn replay_delete(ctx: &ReducerContext, rollback: bool) -> Result<(), String>
     Ok(())
 }
 
+/// Reads each key again after each write, so that the comparison finds a held answer that is stale
+/// or in another order. `end` is 0 to commit, 1 to fail, 2 to fail after a clear.
+#[reducer]
+pub fn replay_held(ctx: &ReducerContext, end: u8) -> Result<(), String> {
+    let table = ctx.db.game_creature_waypoint();
+    let read = || {
+        let rows: Vec<_> = (1u64..=5)
+            .flat_map(|guid| table.by_creature().filter(guid))
+            .collect();
+        for id in 1..=rows.iter().map(|row| row.id).max().unwrap_or(0) + 1 {
+            table.id().find(id);
+        }
+        rows
+    };
+    let row = |creature_guid| CreatureWaypoint {
+        id: 0,
+        creature_guid,
+        ..read().swap_remove(0)
+    };
+    read();
+    table.insert(row(5));
+    table.insert(row(1));
+    let mut moved = read().swap_remove(0);
+    moved.creature_guid = 2;
+    moved.x += 1.;
+    table.id().update(moved);
+    let mut edited = read().pop().unwrap();
+    edited.y += 1.;
+    table.id().update(edited);
+    let mut rows = read();
+    table.id().delete(rows[1].id);
+    read();
+    table.delete(rows.pop().unwrap());
+    read();
+    table.by_creature().delete(3u64);
+    read();
+    table.insert(row(3));
+    read();
+    if end == 2 {
+        table.clear();
+        read();
+    }
+    if end == 0 {
+        Ok(())
+    } else {
+        Err("undo the waypoints".into())
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 #[unsafe(no_mangle)]
 pub extern "C" fn replay_trace() {
