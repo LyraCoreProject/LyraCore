@@ -148,6 +148,34 @@ fn a_new_viewer_joins_its_column() {
 }
 
 #[test]
+fn an_outside_grant_needs_reconciliation_even_without_local_viewers() {
+    let mut db = Fake::default();
+    assert!(db.subject(time(0)).rows.is_empty());
+    db.grants.push(grant(3, 1));
+    crate::outside_writes::lyracore_forget();
+    GRANTS.with_borrow_mut(|rows| rows.unwatched = Some((0, 7)));
+    assert!(!can_skip_subject((0, 7), || !db
+        .subject(time(1))
+        .rows
+        .is_empty()));
+    assert!(can_skip_subject((0, 7), || false));
+    assert!(!can_skip_subject((0, 8), || panic!("unrelated partition")));
+    start_over();
+}
+
+#[test]
+fn a_camera_entering_a_new_instance_ends_the_empty_viewer_shortcut() {
+    let mut viewer = camera(1);
+    GRANTS.with_borrow_mut(|rows| rows.unwatched = Some((0, 7)));
+    viewer.changed(time(1), None);
+    assert_eq!(GRANTS.with_borrow(|rows| rows.unwatched), Some((0, 7)));
+    let old = viewer.clone();
+    viewer.instance_id = 7;
+    viewer.changed(time(2), Some(&old));
+    assert_eq!(GRANTS.with_borrow(|rows| rows.unwatched), None);
+}
+
+#[test]
 fn switching_instances_changes_both_columns() {
     let mut db = warm();
     assert!(db.column(time(0), 7, 0).is_empty());

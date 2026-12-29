@@ -1500,7 +1500,7 @@ mod partition_discipline_tripwire {
         ("module/src/gameobject/script.rs", 1, "a Shard Start removes every summoned object; only the guid band tells one from a placement"),
         ("module/src/package_import/creatures.rs", 1, "a Package Delta apply clears the whole Package creature range before it writes, so a Package that left the enabled set takes its spawns with it — realm-wide reconciliation, and the band has no index"),
         ("module/src/package_import/gameobjects.rs", 1, "the same whole-band clear for the Package gameobject range"),
-        ("module/src/instance.rs", 3, "instance population reads creature and gameobject copy GUID high-water marks and selects source gameobjects for the new instance"),
+        ("module/src/instance.rs", 2, "Snapshot creature GUID reservations before spawn events change entries. GameObject copies also need global IDs and table order."),
         ("module/src/operator_content.rs", 2, "Operator Spawn Range high-water marks over spawn and gameobject rows when allocating a spawn identifier, not live-world reads"),
         ("module/src/encounter.rs", 2, "guid high-water marks over spawn/gameobject TEMPLATE rows when allocating a wave guid, not live-world reads"),
         ("packages/deadmines/src/choreography.rs", 1, "single instance-scoped boss-liveness check inside one encounter"),

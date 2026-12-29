@@ -181,6 +181,7 @@ struct Grants {
     columns: Index<ColumnKey, Vec<AoiViewer>>,
     cameras: Index<u64, Option<AoiViewer>>,
     self_grants: Index<u64, bool>,
+    unwatched: Option<(u32, u64)>,
 }
 
 thread_local! {
@@ -193,12 +194,62 @@ pub(super) fn start_over() {
 
 pub(super) fn forget(now: Timestamp) {
     GRANTS.with_borrow_mut(|rows| {
+        rows.unwatched = None;
         rows.by_viewer.clear(now);
         rows.by_subject.clear(now);
         rows.columns.clear(now);
         rows.cameras.clear(now);
         rows.self_grants.clear(now);
     });
+}
+
+/// A spawn hook can bring a viewer into the Instance. Its write ends the shortcut.
+pub(crate) fn populating(ctx: &ReducerContext, map: u32, instance: u64) -> impl Drop {
+    struct Population;
+    impl Drop for Population {
+        fn drop(&mut self) {
+            GRANTS.with_borrow_mut(|rows| rows.unwatched = None);
+        }
+    }
+    let partition = (map, instance);
+    let empty = ctx
+        .db
+        .game_aoi_viewer()
+        .by_cell()
+        .filter(partition)
+        .next()
+        .is_none();
+    GRANTS.with_borrow_mut(|rows| rows.unwatched = empty.then_some(partition));
+    Population
+}
+
+fn can_skip_subject(partition: (u32, u64), has_grant: impl FnOnce() -> bool) -> bool {
+    GRANTS.with_borrow(|rows| rows.unwatched == Some(partition)) && !has_grant()
+}
+
+pub(super) fn unwatched(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    subject: SubjectKey,
+) -> bool {
+    // An outside write can leave a Grant for the next copy's GUID. Its viewer still needs DESTROY.
+    let empty = can_skip_subject((map, instance), || {
+        ctx.db
+            .game_aoi_grant()
+            .by_subject()
+            .filter(subject)
+            .next()
+            .is_some()
+    });
+    if empty {
+        crate::pass::audit(
+            "empty Instance",
+            || true,
+            || map_viewers(ctx, map, instance).next().is_none(),
+        );
+    }
+    empty
 }
 
 impl AoiGrant {
@@ -240,6 +291,9 @@ impl AoiViewer {
     fn changed(&self, now: Timestamp, previous: Option<&Self>) {
         GRANTS.with_borrow_mut(|rows| {
             rows.cameras.changed(now, self.guid);
+            if rows.unwatched == Some((self.map_id, self.instance_id)) {
+                rows.unwatched = None;
+            }
             for viewer in previous.into_iter().chain([self]) {
                 rows.columns.changed(now, viewer.column());
             }
