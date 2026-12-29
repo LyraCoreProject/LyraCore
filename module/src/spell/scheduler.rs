@@ -393,11 +393,11 @@ pub(crate) fn do_cancel_aura(
 /// The targets a tick pass hit, each with the one Spell that dealt all its ticks, or zero when
 /// several did. vmangos breaks at each tick, sparing that tick's Spell, so an Aura survives the
 /// pass only when every tick on its unit was of its own Spell.
-struct TickedSpells(std::collections::HashMap<u64, u32>);
+struct TickedSpells(std::collections::BTreeMap<u64, u32>);
 
 impl TickedSpells {
     fn new() -> Self {
-        Self(std::collections::HashMap::new())
+        Self(std::collections::BTreeMap::new())
     }
 
     /// Whether a tick of another Spell has already hit the target in this pass.
@@ -677,13 +677,14 @@ fn tick_auras_in_scope(ctx: &ReducerContext) {
 /// Run after periodic effects so a tick due at the duration boundary still lands.
 pub(super) fn expire_due(ctx: &ReducerContext, now: Timestamp) {
     let auras = ctx.db.game_aura();
-    let expired: Vec<Aura> = auras
+    let mut expired: Vec<Aura> = auras
         .by_expiry()
         .filter(..=now)
         .filter(|a| is_due_for_expiry(a.eff_kind, a.expires_at, now))
         // The catch-up pass still owes a tick older than the indexed wake.
         .filter(|a| !owes_last_tick(a) && !ground_area::gave(ctx, a.id))
         .collect();
+    expired.sort_unstable_by_key(|a| (a.expires_at, a.id));
     // Player::UpdateMirrorTimers runs before Unit::Update removes expired holders.
     // This is a direct self hit for current health, with no absorb or durability loss.
     for aura in expired.iter().filter(|a| successful_feign(a)) {
@@ -730,7 +731,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     let mut dot_damaged = TickedSpells::new();
     let mut dot_absorbed = TickedSpells::new();
     let mut periodic_hits = super::proc::PeriodicHits::new();
-    let mut dying: std::collections::HashMap<u64, PeriodicDeath> = std::collections::HashMap::new();
+    let mut dying = std::collections::BTreeMap::new();
     let mut finishing_duels: std::collections::HashSet<u64> = std::collections::HashSet::new();
     let mut duel_losers: std::collections::HashSet<u64> = std::collections::HashSet::new();
     let mut duel_finishes: Vec<(u64, u64, u64)> = Vec::new();
@@ -1673,7 +1674,9 @@ fn flush_pool(
     pool: &std::collections::HashMap<u64, u32>,
     set: impl Fn(&mut WorldEntity, u32),
 ) {
-    for (&guid, &value) in pool {
+    let mut changes: Vec<_> = pool.iter().collect();
+    changes.sort_unstable_by_key(|&(&guid, _)| guid);
+    for (&guid, &value) in changes {
         if let Some(mut target) = crate::pass::owned_unit(ctx, guid) {
             set(&mut target, value);
             target.update(ctx);
@@ -1779,6 +1782,27 @@ pub fn debug_stage_virtual_spell_impact(
 #[cfg(test)]
 mod expiry_tests {
     use super::*;
+
+    #[test]
+    fn simultaneous_ticks_break_auras_in_target_order() {
+        let mut damaged = TickedSpells::new();
+        let mut absorbed = TickedSpells::new();
+        for guid in [9, 7, 3, 5] {
+            damaged.note(guid, 1);
+        }
+        for guid in [8, 6, 4, 3, 2] {
+            absorbed.note(guid, 2);
+        }
+        let absorbed_only = damaged.merge_absorbed(absorbed);
+        assert_eq!(
+            absorbed_only.into_targets().collect::<Vec<_>>(),
+            [(2, 2), (4, 2), (6, 2), (8, 2)]
+        );
+        assert_eq!(
+            damaged.into_targets().collect::<Vec<_>>(),
+            [(3, 0), (5, 1), (7, 1), (9, 1)]
+        );
+    }
 
     #[test]
     fn is_due_for_expiry_never_reaps_stealth() {
