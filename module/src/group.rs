@@ -468,6 +468,66 @@ pub(crate) fn memberships(ctx: &ReducerContext, guid: u64) -> impl Iterator<Item
     ctx.db.game_group_member().by_character().filter(guid)
 }
 
+/// vmangos `Player::GetGroup`: the Battleground Raid inside a battleground, else the Group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum ActiveGroup {
+    Group(u64),
+    BattlegroundRaid { instance_id: u64, side: u8 },
+}
+
+/// Which tables can supply membership while neither roster changes.
+#[derive(Clone, Copy)]
+pub(crate) struct ActiveGroups {
+    original: bool,
+    raids: bool,
+}
+
+impl ActiveGroups {
+    pub(crate) fn read(ctx: &ReducerContext) -> Self {
+        use crate::battleground::tables::game_battleground_player;
+        Self {
+            original: ctx.db.game_group_member().count() != 0,
+            raids: ctx.db.game_battleground_player().count() != 0,
+        }
+    }
+
+    pub(crate) fn of(self, ctx: &ReducerContext, guid: u64) -> Option<ActiveGroup> {
+        let raid = || crate::battleground::raid_of(ctx, guid);
+        let original = || group_of(ctx, guid).map(|member| member.group_id);
+        let group = ActiveGroup::resolve(self.raids.then(raid).flatten(), || {
+            self.original.then(original).flatten()
+        });
+        crate::pass::audit(
+            "active group",
+            || group,
+            || ActiveGroup::resolve(raid(), original),
+        );
+        group
+    }
+}
+
+impl ActiveGroup {
+    fn resolve(raid: Option<(u64, u8)>, original: impl FnOnce() -> Option<u64>) -> Option<Self> {
+        // Entered seats in an older Instance may still have no raid id.
+        if let Some((instance_id, side)) = raid {
+            return Some(Self::BattlegroundRaid { instance_id, side });
+        }
+        original().map(Self::Group)
+    }
+
+    pub(crate) fn members(self, ctx: &ReducerContext) -> Vec<u64> {
+        match self {
+            Self::Group(group_id) => members_of(ctx, group_id)
+                .into_iter()
+                .map(|member| member.character_guid)
+                .collect(),
+            Self::BattlegroundRaid { instance_id, side } => {
+                crate::battleground::raid_members(ctx, instance_id, side)
+            }
+        }
+    }
+}
+
 /// Player::GetGroup while fighting in a battleground. Invitations, queueing and
 /// persistent party operations use group_of (Player::GetOriginalGroup) directly.
 pub(crate) fn active_group_of(ctx: &ReducerContext, guid: u64) -> Option<GroupMember> {
@@ -2805,6 +2865,20 @@ mod tests {
                 .id,
             6
         );
+    }
+
+    #[test]
+    fn the_active_raid_uses_the_entered_side_even_before_a_raid_id_is_assigned() {
+        let raid = |side, original| ActiveGroup::resolve(Some((17, side)), || original);
+        let solo = raid(0, None).unwrap();
+        assert_eq!(Some(solo), raid(0, Some(3)));
+        assert_ne!(Some(solo), raid(1, Some(3)));
+        assert_ne!(Some(solo), ActiveGroup::resolve(Some((18, 0)), || None));
+        assert_eq!(
+            ActiveGroup::resolve(None, || Some(3)),
+            Some(ActiveGroup::Group(3))
+        );
+        assert_eq!(ActiveGroup::resolve(None, || None), None);
     }
 
     #[test]

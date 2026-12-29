@@ -4,13 +4,14 @@ use std::collections::HashMap;
 
 use super::game_native_player;
 use crate::aoi::WORLD_ENTITY;
+use crate::group::{ActiveGroup, ActiveGroups};
 use crate::{game_world_entity, WorldEntity};
 
 /// A regeneration tick has already cleared pending health and cannot change Group membership.
 #[derive(Clone, Copy)]
 pub(crate) enum Change {
     Ordinary,
-    Regeneration { groups: bool },
+    Regeneration { groups: ActiveGroups },
 }
 
 /// A unit's health as each viewer sees it, read once for any number of viewers.
@@ -125,7 +126,8 @@ pub(super) fn group_refresh(ctx: &ReducerContext) -> impl FnMut(u64) + '_ {
             .filter(|session| !session.world_porting)
             .map(|session| session.connection_id)
     };
-    let mut groups = HashMap::new();
+    let groups = ActiveGroups::read(ctx);
+    let mut rosters = HashMap::new();
     let mut sight = crate::aoi::PartySight::default();
     let reads = crate::pass::hold_reads();
     use codec::update_mask::{idx, UpdateMaskValues};
@@ -158,11 +160,13 @@ pub(super) fn group_refresh(ctx: &ReducerContext) -> impl FnMut(u64) + '_ {
             });
             // ForceValuesUpdateAtIndex coalesces the changed fields. Each viewer
             // receives just one version, including on the transition out of a party.
-            let (group, extra) =
-                health_audience(ctx, health_owner(ctx, &unit), &unit, Change::Ordinary);
-            let members = group.map(|id| {
-                groups.entry(id).or_insert_with(|| {
-                    group_viewers(ctx, id).collect::<std::collections::HashSet<_>>()
+            let (group, extra) = health_audience(ctx, health_owner(ctx, &unit), &unit, || groups);
+            let members = group.map(|group| {
+                rosters.entry(group).or_insert_with(|| {
+                    group
+                        .members(ctx)
+                        .into_iter()
+                        .collect::<std::collections::HashSet<_>>()
                 })
             });
             let mut packets = [[None, None], [None, None]];
@@ -212,21 +216,19 @@ fn health_owner(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
         .map(|owner| owner.guid)
 }
 
-fn group_viewers(ctx: &ReducerContext, group: u64) -> impl Iterator<Item = u64> {
-    crate::group::members_of(ctx, group)
-        .into_iter()
-        .map(|member| member.character_guid)
-}
-
 fn raw_viewers(
     ctx: &ReducerContext,
     owner: Option<u64>,
     unit: &WorldEntity,
     change: Change,
 ) -> Vec<u64> {
-    let (group, extra) = health_audience(ctx, owner, unit, change);
-    let Some(id) = group else { return extra };
-    let mut viewers: Vec<_> = group_viewers(ctx, id).collect();
+    let groups = || match change {
+        Change::Ordinary => ActiveGroups::read(ctx),
+        Change::Regeneration { groups } => groups,
+    };
+    let (group, extra) = health_audience(ctx, owner, unit, groups);
+    let Some(group) = group else { return extra };
+    let mut viewers = group.members(ctx);
     for viewer in extra {
         if !viewers.contains(&viewer) {
             viewers.push(viewer);
@@ -240,19 +242,9 @@ fn health_audience(
     ctx: &ReducerContext,
     owner: Option<u64>,
     unit: &WorldEntity,
-    change: Change,
-) -> (Option<u64>, Vec<u64>) {
-    let group = owner.and_then(|guid| {
-        let read = || crate::group::group_of(ctx, guid).map(|m| m.group_id);
-        if super::visibility::rosters_empty()
-            || matches!(change, Change::Regeneration { groups: false })
-        {
-            crate::pass::audit("ungrouped health", || None, read);
-            None
-        } else {
-            read()
-        }
-    });
+    groups: impl FnOnce() -> ActiveGroups,
+) -> (Option<ActiveGroup>, Vec<u64>) {
+    let group = owner.and_then(|guid| groups().of(ctx, guid));
     let mut extra: Vec<_> = owner.filter(|_| group.is_none()).into_iter().collect();
     let own = (owner.is_some() && unit.is_player()).then_some(unit.guid);
     let empaths = crate::spell::auras_on(ctx, unit.guid)
