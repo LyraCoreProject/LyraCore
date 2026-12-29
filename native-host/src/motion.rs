@@ -209,13 +209,14 @@ impl Mover {
         if pose.time_ms != 0 {
             self.time_ms = Some(pose.time_ms);
         }
-        let waits = pose.opcode == HEARTBEAT || sampling.turns_wait && pose.opcode == SET_FACING;
-        let due = !waits
+        // Heartbeats carry the facing of a running player, which is no turn on its own.
+        let turn_waits = sampling.turns_wait && pose.opcode == SET_FACING;
+        let due = !(turn_waits || pose.opcode == HEARTBEAT)
             || self.sampled.is_none_or(|(at, last)| {
                 now.duration_since(at) >= sampling.interval
                     || (pose.x - last.x).powi(2) + (pose.y - last.y).powi(2)
                         >= sampling.drift_yd.powi(2)
-                    || sampling.turns_wait && turn(pose.facing, last.facing) >= LARGE_TURN
+                    || turn_waits && turn(pose.facing, last.facing) >= LARGE_TURN
             });
         if due {
             self.sampled = Some((now, pose));
@@ -250,7 +251,7 @@ mod tests {
         let mut mover = Mover::default();
         let mut at = |ms, pose| mover.accept_with(&trial, pose, start + Duration::from_millis(ms));
         assert!(at(0, pose(HEARTBEAT, 0.0, 6.2)));
-        assert!(!at(500, pose(HEARTBEAT, 9.9, 6.2)));
+        assert!(!at(500, pose(HEARTBEAT, 9.9, 3.0)));
         assert!(!at(501, pose(SET_FACING, 9.9, 0.5)));
         assert!(at(502, pose(SET_FACING, 9.9, 0.8)));
         assert!(!at(2_501, pose(HEARTBEAT, 9.9, 0.8)));
