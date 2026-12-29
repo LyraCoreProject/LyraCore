@@ -1,4 +1,3 @@
-use crate::creatures::cycle::sparse;
 use spacetimedb::{table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use crate::combat::reach::bounding_radius;
@@ -70,7 +69,7 @@ fn called_neighbours(
     victim: &WorldEntity,
     radius: f32,
     kin: Kin,
-) -> Vec<WorldEntity> {
+) -> Vec<std::rc::Rc<WorldEntity>> {
     let caller_at = crate::world::position(ctx, caller);
     let caller_radius = bounding_radius(ctx, caller);
     // Include the next cell for neighbours whose bodies extend across the search boundary.
@@ -439,14 +438,11 @@ pub(crate) fn arrived(ctx: &ReducerContext, mut caller: WorldEntity) {
     call_assistance(ctx, guid, fight.target_guid);
     super::distraction::clear(ctx, guid);
     let table = ctx.db.game_creature_distraction();
-    sparse::insert!(
-        table,
-        CreatureDistraction {
-            creature_guid: guid,
-            assistance: true,
-            ends_ms: crate::time::now_ms(ctx) + (ASSISTANCE_DELAY_MICROS / 1000) as u64,
-        }
-    );
+    table.insert(CreatureDistraction {
+        creature_guid: guid,
+        assistance: true,
+        ends_ms: crate::time::now_ms(ctx) + (ASSISTANCE_DELAY_MICROS / 1000) as u64,
+    });
 }
 
 #[test]

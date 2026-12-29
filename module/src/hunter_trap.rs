@@ -440,7 +440,7 @@ pub(crate) fn nearest_enemy(
         }
     })
     .min_by(|(a, _), (b, _)| a.total_cmp(b))
-    .map(|(_, unit)| unit)
+    .map(|(_, unit)| std::rc::Rc::unwrap_or_clone(unit))
 }
 
 /// vmangos `GetDistance`: the 3D gap between the trap's bounding radius and the unit's.

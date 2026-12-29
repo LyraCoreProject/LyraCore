@@ -1,4 +1,3 @@
-use crate::creatures::cycle::sparse;
 use crate::{CreatureAiRuleState, CreatureAiState};
 use std::collections::{BTreeMap, HashSet};
 
@@ -1974,18 +1973,11 @@ impl<'a> DatabaseWorld<'a> {
     }
 
     fn rule_rows(&self, guid: u64) -> impl Iterator<Item = CreatureAiRuleState> + '_ {
-        let rows = || {
-            self.ctx
-                .db
-                .game_creature_ai_rule_state()
-                .by_creature()
-                .filter(guid)
-        };
-        let possible = sparse::possible::<CreatureAiRuleState>(guid);
-        if !possible {
-            crate::pass::audit("creature rule state", || false, || rows().next().is_some());
-        }
-        possible.then(rows).into_iter().flatten()
+        self.ctx
+            .db
+            .game_creature_ai_rule_state()
+            .by_creature()
+            .filter(guid)
     }
 
     fn state_row(&self, creature_guid: u64) -> Option<CreatureAiState> {
@@ -2098,12 +2090,6 @@ impl EventAiWorld for DatabaseWorld<'_> {
                 engaged: true,
             });
         }
-        // In a small slice, a few point reads cost less than scanning every cooldown.
-        sparse::index::<CreatureAiRuleState>(|| {
-            let table = self.ctx.db.game_creature_ai_rule_state();
-            (table.count() <= 3 * actors.len() as u64)
-                .then(|| table.iter().map(|row| row.creature_guid).collect())
-        });
         actors.into_values().collect()
     }
 
@@ -2153,7 +2139,11 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn eventai_spawner_guid(&self, creature_guid: u64) -> Option<u64> {
-        sparse::find!(self.ctx.db.game_creature_ai_summon_origin(), creature_guid)
+        self.ctx
+            .db
+            .game_creature_ai_summon_origin()
+            .creature_guid()
+            .find(creature_guid)
             .map(|origin| origin.summoner_guid)
     }
 
@@ -2668,23 +2658,20 @@ impl EventAiWorld for DatabaseWorld<'_> {
             row.paused_at_ms = state.paused_at_ms;
             table.id().update(row);
         } else {
-            sparse::insert!(
-                table,
-                CreatureAiRuleState {
-                    id: 0,
-                    creature_guid,
-                    source_rule_id: rule_id,
-                    next_eligible_ms: state.next_eligible_ms,
-                    consumed: state.consumed,
-                    lifecycle_id: state.lifecycle_id,
-                    engagement_id: state.engagement_id,
-                    invocation_seed: state.invocation_seed,
-                    invocation_started: state.invocation_started,
-                    executing: state.executing,
-                    invocation_branch: state.invocation_branch,
-                    paused_at_ms: state.paused_at_ms,
-                }
-            );
+            table.insert(CreatureAiRuleState {
+                id: 0,
+                creature_guid,
+                source_rule_id: rule_id,
+                next_eligible_ms: state.next_eligible_ms,
+                consumed: state.consumed,
+                lifecycle_id: state.lifecycle_id,
+                engagement_id: state.engagement_id,
+                invocation_seed: state.invocation_seed,
+                invocation_started: state.invocation_started,
+                executing: state.executing,
+                invocation_branch: state.invocation_branch,
+                paused_at_ms: state.paused_at_ms,
+            });
         }
     }
 

@@ -416,7 +416,7 @@ fn victim(
         limit = gap;
         nearest = Some(target);
     }
-    nearest
+    nearest.map(std::rc::Rc::unwrap_or_clone)
 }
 
 #[cfg(test)]

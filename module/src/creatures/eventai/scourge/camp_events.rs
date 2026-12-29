@@ -366,7 +366,7 @@ fn finders(ctx: &ReducerContext, unit: &WorldEntity) {
     let minions: Vec<_> =
         crate::helpers::area_candidates(ctx, unit.map_id, unit.instance_id, pose.x, pose.y, 70.)
             .into_iter()
-            .filter(living_minion)
+            .filter(|m| living_minion(m))
             .collect();
     for guid in candidates {
         let Some(finder) = ctx.db.game_world_entity().guid().find(guid) else {
@@ -421,7 +421,7 @@ pub(super) fn found(ctx: &ReducerContext, shard: &WorldEntity, caster: u64) {
         5. + lyracore_shared::spatial::GRID_CELL_SIZE,
     )
     .into_iter()
-    .filter(living_minion)
+    .filter(|m| living_minion(m))
     .filter(|m| within(ctx, shard, m, 5.))
     .count() as u32;
     if let Some(id) = trap(camp.camp_finders, count, |id| {

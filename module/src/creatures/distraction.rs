@@ -1,4 +1,3 @@
-use crate::creatures::cycle::sparse;
 use lyracore_shared::constants::unit_flags;
 use spacetimedb::{table, ReducerContext, Table};
 
@@ -124,7 +123,7 @@ pub(crate) fn distract(
     if table.creature_guid().find(creature_guid).is_some() {
         table.creature_guid().update(row);
     } else {
-        sparse::insert!(table, row);
+        table.insert(row);
     }
     true
 }
@@ -161,7 +160,10 @@ pub(super) fn finish_assistance(ctx: &ReducerContext, scope: &super::TickScope) 
 }
 
 fn wait(ctx: &ReducerContext, guid: u64) -> Option<CreatureDistraction> {
-    sparse::find!(ctx.db.game_creature_distraction(), guid)
+    ctx.db
+        .game_creature_distraction()
+        .creature_guid()
+        .find(guid)
 }
 
 pub(crate) fn active(ctx: &ReducerContext, guid: u64) -> bool {

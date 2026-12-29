@@ -1,6 +1,7 @@
 //! vmangos `AreaAura::Update` for party and pet area Auras: see docs/schema.md#area-auras.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use lyracore_shared::spell::taxonomy::{CAST_FLAG_AREA_AURA, CAST_FLAG_PET_AREA_AURA};
 use spacetimedb::{table, ReducerContext, Table};
@@ -615,14 +616,15 @@ fn creature_group_units(
         );
         let group = crate::creatures::patrol::group_leader_of(ctx, caster);
         let mut fresh = Parties::default();
-        let eligible = |unit: &WorldEntity| {
+        let mut eligible = |unit: &WorldEntity| {
             unit.guid != caster.guid
                 && !unit.dead
                 && belongs_to_group(ctx, group, caster, unit, &mut fresh)
         };
         assert!(every
             .into_iter()
-            .filter(eligible)
+            .filter(|unit| eligible(unit))
+            .map(Rc::unwrap_or_clone)
             .eq(members.iter().cloned()));
     }
     members
@@ -643,7 +645,8 @@ fn nearby(
     if !crate::helpers::within_area_cell_limit(x, y, radius) {
         return crate::helpers::area_candidates(ctx, map, instance, x, y, radius)
             .into_iter()
-            .filter(eligible)
+            .filter(|unit| eligible(unit))
+            .map(Rc::unwrap_or_clone)
             .collect();
     }
     let (gx0, gx1, gy0, gy1) = covering_cell_box(x, y, radius);
@@ -654,7 +657,9 @@ fn nearby(
             entities
                 .by_cell()
                 .filter((map, instance, column))
-                .filter(&mut eligible),
+                .shared()
+                .filter(|unit| eligible(unit))
+                .map(Rc::unwrap_or_clone),
         );
     }
     // A range may return this transaction's inserts first. Keep the cell visit order.

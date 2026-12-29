@@ -2117,7 +2117,7 @@ fn sweep_target(
     attacker: &crate::WorldEntity,
     first: u64,
     radius: f32,
-) -> Option<crate::WorldEntity> {
+) -> Option<std::rc::Rc<crate::WorldEntity>> {
     let at = crate::world::position(ctx, attacker);
     let reach = radius + crate::combat::reach::bounding_radius(ctx, attacker);
     // CanAttackWithoutEnablingPvP also protects flagged players from an unflagged sweep.

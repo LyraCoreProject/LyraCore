@@ -1,4 +1,3 @@
-use crate::creatures::cycle::sparse;
 use crate::creatures::tick::{game_creature_corpse_timer, CreaturePathPoint};
 use crate::CreatureAiState;
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
@@ -884,17 +883,14 @@ pub(crate) fn mark_summon_origin_for_debug(
     summoner_guid: u64,
 ) {
     let origins = ctx.db.game_creature_ai_summon_origin();
-    sparse::insert!(
-        origins,
-        CreatureAiSummonOrigin {
-            creature_guid,
-            summoner_guid,
-            home: None,
-            creator_guid: 0,
-            created_by_spell: 0,
-            totem_level: 0,
-        }
-    );
+    origins.insert(CreatureAiSummonOrigin {
+        creature_guid,
+        summoner_guid,
+        home: None,
+        creator_guid: 0,
+        created_by_spell: 0,
+        totem_level: 0,
+    });
 }
 
 fn applied(applied: bool) -> ActionResult {
@@ -1350,21 +1346,18 @@ fn place_summon_entity(
         _ => (0, 0),
     };
     let origins = ctx.db.game_creature_ai_summon_origin();
-    sparse::insert!(
-        origins,
-        CreatureAiSummonOrigin {
-            creature_guid: guid,
-            summoner_guid: summoner.guid,
-            home: Some(home),
-            creator_guid,
-            created_by_spell,
-            totem_level: if matches!(kind, SummonKind::Totem { .. }) {
-                template_level
-            } else {
-                0
-            },
-        }
-    );
+    origins.insert(CreatureAiSummonOrigin {
+        creature_guid: guid,
+        summoner_guid: summoner.guid,
+        home: Some(home),
+        creator_guid,
+        created_by_spell,
+        totem_level: if matches!(kind, SummonKind::Totem { .. }) {
+            template_level
+        } else {
+            0
+        },
+    });
     crate::gameobject::endurance::prepare(&mut entity);
     let placed = if matches!(kind, SummonKind::Totem { .. }) {
         crate::creatures::spawn::insert_at_chosen_height(ctx, entity)
