@@ -15,8 +15,9 @@ use crate::combat::reach::bounding_radius;
 use crate::corpse::{game_corpse, Corpse};
 use crate::creatures::tick::game_creature_spline;
 use crate::gameobject::{game_gameobject, game_gameobject_sight, sight, GameObject};
+use crate::spell::charm::game_charm;
 use crate::world::{game_world_entity, position, Position, WorldEntity};
-use crate::{game_dynamic_object, DynamicObject};
+use crate::{game_dynamic_object, game_ground_area, DynamicObject};
 
 #[cfg(feature = "conformance_test_fixture")]
 #[path = "aoi/audit.rs"]
@@ -278,11 +279,16 @@ impl AoiViewer {
 
     /// Whether the stored cell follows the viewer's own body, and no other eye.
     fn looks_from_body(&self, ctx: &ReducerContext) -> bool {
+        self.local_camera()
+            && crate::spell::charm::charm_of(ctx, self.guid).is_none()
+            && crate::spell::ground_area::focus(ctx, self.guid).is_none()
+    }
+
+    /// As far as the viewer row and this call can tell.
+    fn local_camera(&self) -> bool {
         !self.remote
             && self.focus == 0
             && !LEAVING_CELL.with_borrow(|stack| stack.contains(&self.guid))
-            && crate::spell::charm::charm_of(ctx, self.guid).is_none()
-            && crate::spell::ground_area::focus(ctx, self.guid).is_none()
     }
 }
 
@@ -1016,9 +1022,28 @@ pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, new
     };
     let subject = Subject::of(&entity);
     let existing = subject_grants(ctx, WORLD_ENTITY, guid);
-    let holders: BTreeSet<_> = existing.iter().map(|grant| grant.viewer_guid).collect();
+    let holders = OnceCell::<BTreeSet<_>>::new();
+    let eyes = OnceCell::new();
+    // Most viewers in a crowd stand well inside the range, and their rows need no read.
+    let clearly_sees = |viewer: &AoiViewer| {
+        !viewer.is_ghost
+            && viewer.local_camera()
+            && held::body_in_range(ctx.timestamp, viewer, subject.at(ctx))
+            && subject.open(ctx)
+            && eyes
+                .get_or_init(|| other_eyes(ctx, existing.len()))
+                .as_ref()
+                .is_some_and(|eyes| !eyes.contains(&viewer.guid))
+    };
     let mut wanted: BTreeSet<_> = unit_viewers(ctx, &entity)
-        .filter(|viewer| viewer.sees(ctx, &subject, || holders.contains(&viewer.guid)))
+        .filter(|viewer| {
+            clearly_sees(viewer)
+                || viewer.sees(ctx, &subject, || {
+                    holders
+                        .get_or_init(|| existing.iter().map(|grant| grant.viewer_guid).collect())
+                        .contains(&viewer.guid)
+                })
+        })
         .map(|viewer| viewer.guid)
         .collect();
     if entity.is_player() && ctx.db.game_aoi_viewer().guid().find(entity.guid).is_some() {
@@ -1027,6 +1052,29 @@ pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, new
     #[cfg(feature = "conformance_test_fixture")]
     audit::subject(ctx, &entity, &wanted);
     settle_subject(ctx, WORLD_ENTITY, guid, existing, wanted, newly_added);
+}
+
+/// Every viewer whose eye can be away from its body. `None` when asking each viewer costs less than
+/// this list.
+fn other_eyes(ctx: &ReducerContext, grants: usize) -> Option<BTreeSet<u64>> {
+    let charms = ctx.db.game_charm();
+    let areas = ctx.db.game_ground_area();
+    match charms.count() + areas.count() {
+        0 => Some(BTreeSet::new()),
+        n if n > grants as u64 => None,
+        _ => Some(
+            charms
+                .iter()
+                .map(|charm| charm.charmer_guid)
+                .chain(
+                    areas
+                        .iter()
+                        .filter(|area| area.farsight)
+                        .map(|area| area.caster_guid),
+                )
+                .collect(),
+        ),
+    }
 }
 
 // WorldObject::IsVisibleForInState uses the larger of the modifier and
@@ -1323,6 +1371,10 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
     for entity in units.by_visibility().filter(far).filter(sees) {
         wanted.insert((WORLD_ENTITY, entity.guid));
     }
+    let corpses = ctx.db.game_corpse();
+    let objects = ctx.db.game_dynamic_object();
+    let have_corpses = corpses.count() != 0;
+    let have_objects = objects.count() != 0;
     for cells in cells(OBJECT_RADIUS) {
         for object in ctx.db.game_gameobject().by_cell().filter(cells.clone()) {
             let key = (GAME_OBJECT, object.guid);
@@ -1332,16 +1384,20 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
                 wanted.insert(key);
             }
         }
-        for corpse in ctx.db.game_corpse().by_cell().filter(cells.clone()) {
-            let key = (CORPSE, corpse.guid);
-            if view.in_object_range(corpse.x, corpse.y, 0., || existing.contains_key(&key)) {
-                wanted.insert(key);
+        if have_corpses {
+            for corpse in corpses.by_cell().filter(cells.clone()) {
+                let key = (CORPSE, corpse.guid);
+                if view.in_object_range(corpse.x, corpse.y, 0., || existing.contains_key(&key)) {
+                    wanted.insert(key);
+                }
             }
         }
-        for object in ctx.db.game_dynamic_object().by_cell().filter(cells) {
-            let key = (DYNAMIC_OBJECT, object.guid);
-            if view.in_object_range(object.x, object.y, 0., || existing.contains_key(&key)) {
-                wanted.insert(key);
+        if have_objects {
+            for object in objects.by_cell().filter(cells) {
+                let key = (DYNAMIC_OBJECT, object.guid);
+                if view.in_object_range(object.x, object.y, 0., || existing.contains_key(&key)) {
+                    wanted.insert(key);
+                }
             }
         }
     }

@@ -47,8 +47,8 @@ struct HeldCell {
 #[derive(Default)]
 struct Held {
     cells: HashMap<CellKey, HeldCell>,
-    /// The held cell of each held unit.
-    at: HashMap<u64, CellKey>,
+    /// The cell and slot of each held unit.
+    at: HashMap<u64, (CellKey, usize)>,
     /// The last call that wrote, and every unit it wrote: whether a held cell had the unit before
     /// the write, or can have it now.
     call: Option<Timestamp>,
@@ -216,9 +216,12 @@ impl Held {
     }
 
     fn remove(&mut self, guid: u64) {
-        let left = self.at.remove(&guid);
-        if let Some(cell) = left.and_then(|key| self.cells.get_mut(&key)) {
-            cell.units.retain(|unit| unit.guid != guid);
+        if let Some((key, slot)) = self.at.remove(&guid) {
+            let cell = self.cells.get_mut(&key).expect("a held unit has a cell");
+            cell.units.swap_remove(slot);
+            if let Some(moved) = cell.units.get(slot) {
+                self.at.insert(moved.guid, (key, slot));
+            }
         }
     }
 
@@ -226,23 +229,49 @@ impl Held {
         self.remove(guid);
         if let Some((key, unit)) = now {
             if let Some(cell) = self.cells.get_mut(&key) {
+                self.at.insert(guid, (key, cell.units.len()));
                 cell.units.push(unit);
-                self.at.insert(guid, key);
             }
         }
     }
 
     fn load(&mut self, key: CellKey, read_at: Timestamp, units: Vec<Footprint>) {
         self.drop_cell(&key);
-        for unit in &units {
+        for (slot, unit) in units.iter().enumerate() {
             // A unit is in one held cell only.
             self.remove(unit.guid);
-            self.at.insert(unit.guid, key);
+            self.at.insert(unit.guid, (key, slot));
         }
         self.cells.insert(key, HeldCell { read_at, units });
         // These rows can be the writes of a call that fails.
         self.touched.values_mut().for_each(|near| *near = true);
     }
+
+    fn body(&self, now: Timestamp, viewer: &AoiViewer) -> Option<&Footprint> {
+        if !self.host_reports
+            || self.forgotten.is_some()
+            || self.touched.contains_key(&viewer.guid)
+            || self.unsettled.contains(&viewer.guid)
+        {
+            return None;
+        }
+        let &(key, slot) = self.at.get(&viewer.guid)?;
+        if (key.0, key.1) != (viewer.map_id, viewer.instance_id) {
+            return None;
+        }
+        self.cell(now, &key)?
+            .get(slot)
+            .filter(|body| body.leg.is_none() && body.open)
+    }
+}
+
+/// The shortest sight radius applies even to a flyer with no Grant.
+pub(super) fn body_in_range(now: Timestamp, viewer: &AoiViewer, at: Position) -> bool {
+    HELD.with_borrow(|held| {
+        held.body(now, viewer).is_some_and(|body| {
+            within_range(body.x - at.x, body.y - at.y, DEFAULT_VISIBILITY_RADIUS)
+        })
+    })
 }
 
 /// Every write to the row, the leg or the Auras of a unit names it here.
@@ -465,6 +494,55 @@ mod tests {
         held.load(HOME, call(0), vec![at(0.)]);
         held.load(AWAY, call(0), Vec::new());
         held
+    }
+
+    fn camera(guid: u64) -> AoiViewer {
+        AoiViewer {
+            guid,
+            map_id: 0,
+            instance_id: 0,
+            cell: HOME.2,
+            is_ghost: false,
+            remote: false,
+            focus: 0,
+        }
+    }
+
+    #[test]
+    fn a_viewers_body_proves_sight_only_inside_the_circle_and_until_it_moves() {
+        let viewer = camera(7);
+        let sees = |x, y| {
+            body_in_range(
+                call(1),
+                &viewer,
+                Position {
+                    x,
+                    y,
+                    z: 0.,
+                    orientation: 0.,
+                },
+            )
+        };
+        let previous = HELD.replace(holding());
+        assert!(sees(99.99, 0.));
+        assert!(!sees(60., 80.));
+        assert!(!sees(80., 80.));
+        HELD.with_borrow_mut(|held| held.touch(call(1), 7, Some(AWAY)));
+        assert!(!sees(0., 0.));
+        HELD.set(previous);
+    }
+
+    #[test]
+    fn a_viewer_keeps_its_own_position_when_a_neighbour_leaves() {
+        let mut held = holding();
+        let viewer = camera(8);
+        let mut body = Footprint { guid: 8, ..at(42.) };
+        held.settle(8, Some((HOME, body)));
+        held.remove(7);
+        assert_eq!(held.body(call(1), &viewer), Some(&body));
+        body.leg = Some((0., 0., 80.));
+        held.settle(8, Some((HOME, body)));
+        assert_eq!(held.body(call(1), &viewer), None);
     }
 
     #[test]
