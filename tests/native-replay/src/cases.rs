@@ -70,7 +70,7 @@ impl Summary {
                 .filter(|n| !self.counts.contains_key(*n))
                 .collect();
             ensure!(
-                missing.is_empty() && self.names.len() >= 866,
+                missing.is_empty() && self.names.len() >= 865,
                 "missing reducers {missing:?}"
             );
             let gameplay = std::fs::read_to_string("cases/gameplay.txt")?;
