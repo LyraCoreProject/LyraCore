@@ -8,6 +8,7 @@ use crate::game_creature_template;
 use crate::game_player_spell;
 use crate::game_spell;
 use crate::game_world_entity;
+use crate::items::tables::game_item_set_bonus;
 use crate::outside_writes::Derived;
 use crate::spell::movement::MovementSpell;
 use crate::spell::tables::{game_spell_area, game_spell_form, SPELL_ATTR_ONLY_OUTDOORS};
@@ -284,13 +285,33 @@ fn knows_outdoor_passive(ctx: &ReducerContext, guid: u64) -> bool {
     knows
 }
 
+/// Whether any Item set gives a passive of this kind.
+fn sets_give_outdoor_passives(ctx: &ReducerContext) -> bool {
+    thread_local! {
+        static GIVE: RefCell<Derived<Option<bool>>> = RefCell::default();
+    }
+    let bonuses = ctx.db.game_item_set_bonus();
+    let revision = [bonuses.revision(), ctx.db.game_spell().revision()];
+    let revision: Option<u64> = revision.into_iter().sum();
+    if revision.is_none() {
+        return true;
+    }
+    let load = || {
+        let mut spells = bonuses.iter().map(|bonus| bonus.spell_id);
+        spells.any(|id| MovementSpell::get(ctx, id).outdoor_passive)
+    };
+    let give = GIVE.with_borrow_mut(|held| *held.at(revision).get_or_insert_with(load));
+    crate::pass::audit("outdoor passives of sets", || give, load);
+    give
+}
+
 fn restore_outdoor_passives(ctx: &ReducerContext, unit: &WorldEntity) {
     let guid = unit.guid;
     let known = knows_outdoor_passive(ctx, guid)
         .then(|| ctx.db.game_player_spell().by_character().filter(guid));
     let known = known.into_iter().flatten().map(|row| row.spell_id);
-    let sets = crate::items::worn_set_spells(ctx, guid);
-    for id in known.chain(sets) {
+    let sets = sets_give_outdoor_passives(ctx).then(|| crate::items::worn_set_spells(ctx, guid));
+    for id in known.chain(sets.into_iter().flatten()) {
         if !MovementSpell::get(ctx, id).outdoor_passive || crate::spell::has_aura(ctx, guid, id) {
             continue;
         }
