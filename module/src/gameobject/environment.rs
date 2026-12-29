@@ -587,8 +587,8 @@ fn search(
         .flat_map(|cell| {
             // An activation may change other objects, so read each cell when its turn comes.
             let mut close: Vec<GameObject> = Vec::new();
-            let cells = (player.map_id, player.instance_id, cell..=cell);
-            for spot in crate::aoi::objects::in_cells(ctx, cells) {
+            let (map, instance) = (player.map_id, player.instance_id);
+            for spot in crate::aoi::objects::in_cell(ctx, map, instance, cell) {
                 let delta = [at.x - spot.x, at.y - spot.y, at.z - spot.z];
                 if !spot.despawned
                     && in_range(delta, NEAR_RADIUS, padding)
