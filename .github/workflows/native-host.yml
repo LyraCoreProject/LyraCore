@@ -336,3 +336,8 @@ jobs:
             grep -h '^LOCATION ' "$RUNNER_TEMP"/checks-*.log || true
           fi
           exit "$status"
+      # Alone, because a busy machine delays creature rounds.
+      - name: Count the database reads of a move and a creature round
+        run: >-
+          python3 native-host/unit_bench.py --host "$RUNNER_TEMP/host/spacetimedb-standalone"
+          --module "$RUNNER_TEMP/module/lyracore_module.wasm" --check-reads
