@@ -14,7 +14,10 @@ use bytes::Bytes;
 use lyracore_rules_abi as abi;
 use spacetimedb_lib::{Hash, RawModuleDef};
 use spacetimedb_schema::def::ModuleDef;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU32, Ordering::Relaxed},
+};
 use std::time::Instant;
 
 pub type Writer = WasmModuleInstance<Instance>;
@@ -23,6 +26,8 @@ pub type Writer = WasmModuleInstance<Instance>;
 pub struct Actor {
     pub(in crate::host) module: ModuleCommon,
     executor: SingleThreadedExecutor<Writer>,
+    _watch: Arc<super::watchdog::Probe>,
+    pub(in crate::host) fence: tokio::sync::watch::Sender<bool>,
 }
 
 impl Image {
@@ -31,7 +36,18 @@ impl Image {
         context: ModuleCreationContext,
         core: AllocatedJobCore,
     ) -> Result<ModuleWithInstance> {
-        let module = build_common_module_from_raw(context, self.describe()?)?;
+        Actor::build(context, core, self.describe()?, Some(self))
+    }
+}
+
+impl Actor {
+    pub(super) fn build(
+        context: ModuleCreationContext,
+        core: AllocatedJobCore,
+        raw: RawModuleDef,
+        image: Option<Image>,
+    ) -> Result<ModuleWithInstance> {
+        let module = build_common_module_from_raw(context, raw)?;
         let info = module.info();
         let def = &info.module_def;
         ensure!(
@@ -40,6 +56,8 @@ impl Image {
                 && def.http_handlers().next().is_none(),
             "unsupported native function"
         );
+        let current = Arc::new(AtomicU32::new(u32::MAX));
+        let fence = tokio::sync::watch::Sender::new(image.is_none());
         let instance = Instance {
             env: InstanceEnv::new(
                 module.replica_ctx().clone(),
@@ -47,15 +65,23 @@ impl Image {
                 module.idc_sender(),
             ),
             def: def.clone(),
-            image: self,
+            current: current.clone(),
+            fenced: image.is_none(),
+            image,
             world: None,
-            fenced: false,
         };
         let writer = Writer::new_native(instance, &module);
         let executor = core.spawn_executor(writer, format!("rules-{}", info.database_identity));
         Ok(ModuleWithInstance::Native(Box::new(Actor {
+            _watch: super::watchdog::Probe::register(
+                info.database_identity.to_string(),
+                def.clone(),
+                current,
+                executor.clone(),
+            ),
             module,
             executor,
+            fence,
         })))
     }
 }
@@ -65,12 +91,17 @@ impl Actor {
         &self,
         f: impl FnOnce(&mut Writer) -> R + Send + 'static,
     ) -> Result<R, NoSuchModule> {
+        let fence = self.fence.clone();
         self.executor
             .run_sync_job(move |w| {
                 if w.fenced() {
                     return Err(NoSuchModule);
                 }
-                Ok(f(w))
+                let result = f(w);
+                if w.fenced() {
+                    fence.send_replace(true);
+                }
+                Ok(result)
             })
             .await
     }
@@ -80,13 +111,31 @@ impl Actor {
         panic: Arc<dyn Fn() + Send + Sync>,
         f: impl FnOnce(&mut Writer) + Send + 'static,
     ) {
+        let fence = self.fence.clone();
         self.executor.enqueue_sync_job(move |w| {
             if w.fenced() {
-                return panic();
+                return;
             }
             scopeguard::defer_on_unwind! { panic(); }
             f(w);
+            if w.fenced() {
+                fence.send_replace(true);
+            }
         });
+    }
+
+    // Dropping the sender resumes the old writer on failure. Sending retires it before another call.
+    pub(in crate::host) async fn pause(&self) -> Result<std::sync::mpsc::Sender<()>> {
+        let (ready, paused) = tokio::sync::oneshot::channel();
+        let (retire, decision) = std::sync::mpsc::channel();
+        self.executor.enqueue_sync_job(move |writer| {
+            let _ = ready.send(());
+            if decision.recv().is_ok() {
+                writer.native_instance().fenced = true;
+            }
+        });
+        paused.await?;
+        Ok(retire)
     }
 
     #[cfg(test)]
@@ -101,9 +150,10 @@ impl Actor {
 }
 
 pub struct Instance {
+    pub(super) current: Arc<AtomicU32>,
     pub(super) env: InstanceEnv,
-    def: Arc<ModuleDef>,
-    image: Image,
+    pub(super) def: Arc<ModuleDef>,
+    pub(super) image: Option<Image>,
     pub(super) world: Option<World>,
     pub(in crate::host) fenced: bool,
 }
@@ -113,7 +163,13 @@ impl Instance {
         ensure!(!self.fenced, "native writer fenced");
         if self.world.is_none() {
             self.fenced = true;
-            self.world = Some(World::open(&self.image, &self.env, &self.def)?);
+            self.world = Some(World::open(
+                self.image
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("missing native rules"))?,
+                &self.env,
+                &self.def,
+            )?);
             self.fenced = false;
         }
         let world = self.world.as_mut().unwrap();
@@ -172,7 +228,11 @@ impl WasmInstance for Instance {
     }
 
     fn extract_descriptions(&mut self) -> Result<RawModuleDef, DescribeError> {
-        self.image.describe().map_err(DescribeError::RuntimeError)
+        self.image
+            .as_ref()
+            .ok_or_else(|| anyhow!("missing native rules"))
+            .and_then(Image::describe)
+            .map_err(DescribeError::RuntimeError)
     }
 
     fn set_module_def(&mut self, def: Arc<ModuleDef>, hash: Hash) {
@@ -181,6 +241,7 @@ impl WasmInstance for Instance {
     }
 
     fn call_reducer(&mut self, op: ReducerOp<'_>, budget: FunctionBudget) -> ReducerExecuteResult {
+        self.current.store(op.id.0, Relaxed);
         let start = Instant::now();
         self.env
             .start_funcall(op.name().clone(), op.timestamp, op.call_type());
@@ -188,6 +249,7 @@ impl WasmInstance for Instance {
             .invoke(op)
             .unwrap_or_else(|err| Err(ExecutionError::Recoverable(err)));
         self.env.finish_funcall();
+        self.current.store(u32::MAX, Relaxed);
         let mut stats = ExecutionStats {
             energy: EnergyStats::from_used(budget, FunctionBudget::ZERO),
             ..Default::default()

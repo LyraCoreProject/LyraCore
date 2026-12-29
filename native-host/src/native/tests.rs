@@ -70,7 +70,7 @@ impl Shard {
                 Ok(())
             })?;
         }
-        starter.start(&host)?;
+        runtime.block_on(starter.start(&host))?;
         drop(_entered);
         Ok(Self {
             host,

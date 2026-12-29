@@ -1,7 +1,10 @@
 mod actor;
 mod callbacks;
 mod loader;
+pub mod publish;
+mod timers;
 mod tx;
+pub mod watchdog;
 
 #[cfg(test)]
 mod tests;
