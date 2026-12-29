@@ -117,7 +117,7 @@ pub(super) fn height_at(
 /// mover is a creature that replaces a leg in flight and only its pose and move time change, in its
 /// stored cell.
 pub(crate) fn start(ctx: &ReducerContext, mut mover: WorldEntity, course: Course) {
-    let previous = ctx.db.game_creature_spline().guid().find(mover.guid);
+    let previous = CreatureSpline::find(ctx, mover.guid);
     let replans = !mover.is_player()
         && crate::world::leg_in_flight(&mover, previous.as_ref(), crate::time::now_micros(ctx));
     if !begin_over(ctx, &mut mover, course, previous) {
@@ -148,7 +148,7 @@ fn only_drawn_pose_changed(mut stored: WorldEntity, moved: &WorldEntity) -> bool
 /// the caller writes the mover. A course with a non-finite destination is refused: false, and the
 /// mover is unchanged.
 pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Course) -> bool {
-    let previous = ctx.db.game_creature_spline().guid().find(mover.guid);
+    let previous = CreatureSpline::find(ctx, mover.guid);
     begin_over(ctx, mover, course, previous)
 }
 
@@ -239,7 +239,7 @@ pub(crate) fn stage_raw_path(
     if elapsed_ms >= dur_ms {
         return Err("expected an active creature spline".into());
     }
-    let previous = ctx.db.game_creature_spline().guid().find(mover.guid);
+    let previous = CreatureSpline::find(ctx, mover.guid);
     let mut row = Origin::of(&mover).row(
         ctx,
         (end.x, end.y, end.z),
@@ -704,7 +704,7 @@ fn arrives(points: &[(f32, f32, f32)], to: (f32, f32, f32)) -> bool {
 // Unit::StopMoving ignores finalized and forced splines. Scripted points
 // store MOVE_FORCE_DESTINATION (0x40) in ignore_ground.
 pub(crate) fn stop_interruptible(ctx: &ReducerContext, mut mover: WorldEntity) {
-    let Some(leg) = ctx.db.game_creature_spline().guid().find(mover.guid) else {
+    let Some(leg) = CreatureSpline::find(ctx, mover.guid) else {
         return;
     };
     if mover.dead
@@ -738,12 +738,7 @@ pub(crate) fn stop_facing(ctx: &ReducerContext, mover: &mut WorldEntity, point: 
 /// Writes a zero-length spline at the mover's stored position, which tells observers where it is.
 pub(crate) fn park(ctx: &ReducerContext, mover: &WorldEntity) {
     let at = (mover.x, mover.y, mover.z);
-    let previous = ctx
-        .db
-        .game_creature_spline()
-        .guid()
-        .find(mover.guid)
-        .map(|s| s.spline_id);
+    let previous = CreatureSpline::find(ctx, mover.guid).map(|s| s.spline_id);
     Origin::of(mover)
         .row(ctx, at, 0, previous)
         .store(ctx, previous.is_some());
@@ -769,7 +764,7 @@ pub(crate) fn halt_at(
     instance_id: u64,
     at: (f32, f32, f32),
 ) {
-    if let Some(previous) = ctx.db.game_creature_spline().guid().find(guid) {
+    if let Some(previous) = CreatureSpline::find(ctx, guid) {
         let origin = Origin {
             guid,
             map_id,
@@ -793,12 +788,7 @@ pub(crate) fn face(ctx: &ReducerContext, mover: &mut WorldEntity, orientation: f
 
 /// A formation catch-up parks at the new position without sampling the replaced leg.
 pub(crate) fn park_facing(ctx: &ReducerContext, mover: &WorldEntity, orientation: f32) {
-    let previous = ctx
-        .db
-        .game_creature_spline()
-        .guid()
-        .find(mover.guid)
-        .map(|s| s.spline_id);
+    let previous = CreatureSpline::find(ctx, mover.guid).map(|s| s.spline_id);
     CreatureSpline {
         facing: true,
         facing_angle: orientation,
@@ -818,7 +808,7 @@ pub(crate) fn drop_finished(ctx: &ReducerContext, mover: &WorldEntity) {
         .find(mover.guid)
         .filter(|leg| !crate::world::leg_in_flight(mover, Some(leg), now_micros));
     if let Some(leg) = finished {
-        splines.guid().delete(mover.guid);
+        CreatureSpline::remove(ctx, mover.guid);
         crate::aoi::held::touched(ctx, mover.guid, Some(mover));
         charge_landed(ctx, mover, leg.charge_victim);
     }
@@ -837,7 +827,7 @@ pub(crate) fn charge_landed(ctx: &ReducerContext, mover: &WorldEntity, victim: u
 /// that leg is still in flight. Only a travel leg needs a stop packet. A sleeper wakes first.
 /// A stored facing, park or halt already stands at the stored position.
 pub(crate) fn place_where_rendered(ctx: &ReducerContext, mover: &mut WorldEntity) -> bool {
-    let Some(leg) = ctx.db.game_creature_spline().guid().find(mover.guid) else {
+    let Some(leg) = CreatureSpline::find(ctx, mover.guid) else {
         if mover.sleeps() {
             super::patrol_sleep::awake_unit(ctx, mover.guid);
             if let Some(woken) = crate::pass::unit(ctx, mover.guid) {

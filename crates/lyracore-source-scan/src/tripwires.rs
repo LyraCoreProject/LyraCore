@@ -2649,7 +2649,10 @@ mod creature_teardown_architecture_test {
                 ("module/src/creatures/silithus/march.rs", "forget"),
             ],
         ),
-        ("game_creature_spline", &[]),
+        (
+            "game_creature_spline",
+            &[("module/src/creatures/tick/splines.rs", "remove")],
+        ),
         (
             "game_creature_tick_cell",
             &[

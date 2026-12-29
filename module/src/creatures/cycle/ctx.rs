@@ -99,6 +99,7 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext, profile: bool) -> Cyc
         };
     }
     let _round = super::sparse::begin();
+    let _splines = tick::splines::begin();
     distraction::finish_assistance(ctx, &tick.scope);
     let regen_window = crate::combat::RegenWindow::new(
         tick.now_micros / 1_000,
@@ -571,7 +572,7 @@ fn follow_now(ctx: &ReducerContext, guid: u64, instance_id: u64, commanded: bool
     let mut walkable = None;
     // Avoid a new path search while the current leg still heads to this offset.
     if !commanded {
-        if let Some(spline) = ctx.db.game_creature_spline().guid().find(guid) {
+        if let Some(spline) = CreatureSpline::find(ctx, guid) {
             let spot = super::pet_follow_point(
                 owner.follow_at.x,
                 owner.follow_at.y,
@@ -646,12 +647,7 @@ impl<'a> CtxWorld<'a> {
                     .attacker_guid()
                     .find(state.creature_guid)
                     .is_none_or(|row| row.target_guid != state.victim)
-                    || self
-                        .ctx
-                        .db
-                        .game_creature_spline()
-                        .guid()
-                        .find(state.creature_guid)
+                    || CreatureSpline::find(self.ctx, state.creature_guid)
                         .is_some_and(|leg| leg.run)
                 {
                     spreads.creature_guid().delete(state.creature_guid);
@@ -986,7 +982,7 @@ impl<'a> CtxWorld<'a> {
         {
             return None;
         }
-        self.ctx.db.game_creature_spline().guid().find(unit.guid)
+        CreatureSpline::find(self.ctx, unit.guid)
     }
 
     fn position_of(&self, unit: &WorldEntity) -> Position {
@@ -1262,18 +1258,21 @@ impl MotionSink for CtxWorld<'_> {
         };
         let mut on_leg = HashSet::new();
         let mut movers = HashMap::new();
-        let legs = rows
-            .inspect(|s| {
-                on_leg.insert(s.guid);
-            })
-            .filter(|s| scope.owns(s.guid, s.instance_id))
-            .map(|s| {
+        let mut scanned = std::collections::BTreeMap::new();
+        let mut legs = Vec::new();
+        for s in rows {
+            on_leg.insert(s.guid);
+            if scope.owns(s.guid, s.instance_id) {
                 let mover = crate::pass::unit(self.ctx, s.guid);
                 let gone = mover.is_none();
                 movers.extend(mover.map(|mover| (mover.guid, mover)));
-                as_leg(&s, gone)
-            })
-            .collect();
+                legs.push(as_leg(&s, gone));
+            }
+            scanned.insert(s.guid, s);
+        }
+        let complete =
+            matches!(scope, TickScope::CatchAll { dedicated, .. } if dedicated.is_empty());
+        tick::splines::scanned(scanned, complete);
         *self.legs.borrow_mut() = Some(LegsInScope {
             scope: scope.clone(),
             on_leg,
@@ -1334,12 +1333,7 @@ impl MotionSink for CtxWorld<'_> {
         // Replace the packet near its last vertex. Rebase from the sampled pose
         // without landing, changing the deadline, or firing the point callback.
         if !landed && sample.next > 0 && leg.packet_end.is_some_and(|end| sample.next + 2 >= end) {
-            if let Some(row) = self
-                .ctx
-                .db
-                .game_creature_spline()
-                .guid()
-                .find(leg.guid)
+            if let Some(row) = CreatureSpline::find(self.ctx, leg.guid)
                 .filter(|row| row.start_micros == leg.started_micros)
             {
                 row.continue_path(self.ctx, (at.x, at.y, at.z), sample.next);
@@ -1363,7 +1357,7 @@ impl MotionSink for CtxWorld<'_> {
         eventai::edges::movement_inform(self.ctx, guid, arrival)
     }
     fn drop_leg(&mut self, guid: u64) {
-        self.ctx.db.game_creature_spline().guid().delete(guid);
+        CreatureSpline::remove(self.ctx, guid);
         crate::aoi::held::touched(self.ctx, guid, None);
         if let Some(owner) = crate::spell::charm::possessor_of(self.ctx, guid) {
             crate::native::motion_permit::refresh_character(self.ctx, owner);
@@ -1512,7 +1506,7 @@ impl IdleSink for CtxWorld<'_> {
             return None;
         }
         // The patrol pass can launch a leader after the advance pass cached still movers.
-        let leg = leader.and_then(|id| self.ctx.db.game_creature_spline().guid().find(id));
+        let leg = leader.and_then(|id| CreatureSpline::find(self.ctx, id));
         Some(super::Formation::new(
             slot.distance,
             slot.angle,
@@ -1613,11 +1607,7 @@ impl IdleSink for CtxWorld<'_> {
             .map(|intent| intent.script_repeat)
     }
     fn script_leg_active(&self, guid: u64) -> bool {
-        self.ctx
-            .db
-            .game_creature_spline()
-            .guid()
-            .find(guid)
+        CreatureSpline::find(self.ctx, guid)
             .is_some_and(|s| s.scripted_point || s.inform_point.is_some() || s.back_off_from != 0)
     }
     fn finish_script_path(&mut self, guid: u64) {
@@ -2053,13 +2043,7 @@ impl IdleSink for CtxWorld<'_> {
         // Replans can suppress a pose write. Transports and shades have their own launch rules.
         if unit.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
             || unit.entry == crate::creatures::spirit_shade::ENTRY
-            || self
-                .ctx
-                .db
-                .game_creature_spline()
-                .guid()
-                .find(c.guid)
-                .is_some()
+            || CreatureSpline::find(self.ctx, c.guid).is_some()
         {
             return false;
         }
@@ -2126,12 +2110,7 @@ impl IdleSink for CtxWorld<'_> {
     }
     // `advance_legs` drops a zero-length leg next firing, so one here was written this firing.
     fn leg_parked(&self, guid: u64) -> bool {
-        self.ctx
-            .db
-            .game_creature_spline()
-            .guid()
-            .find(guid)
-            .is_some_and(|leg| leg.dur_ms == 0)
+        CreatureSpline::find(self.ctx, guid).is_some_and(|leg| leg.dur_ms == 0)
     }
     fn reached_home(&mut self, guid: u64) {
         self.combat_rows.forget();
@@ -3263,12 +3242,7 @@ fn check_unforced_cast(
     target: &WorldEntity,
     spell_id: u32,
 ) -> Result<(), SlotRefusal> {
-    if ctx
-        .db
-        .game_creature_spline()
-        .guid()
-        .find(caster.guid)
-        .is_some_and(|leg| leg.run && leg.back_off_from != 0)
+    if CreatureSpline::find(ctx, caster.guid).is_some_and(|leg| leg.run && leg.back_off_from != 0)
         && !crate::spell::is_movement_blocked(ctx, caster.guid)
     {
         return Err(SlotRefusal::Distancing);
@@ -4428,13 +4402,7 @@ impl PursuitSink for CtxWorld<'_> {
                 z: pose.z,
             };
             if super::dist_sq(c.at, at) < 0.25
-                && self
-                    .ctx
-                    .db
-                    .game_creature_spline()
-                    .guid()
-                    .find(peer.guid)
-                    .is_none_or(|leg| leg.dur_ms == 0)
+                && CreatureSpline::find(self.ctx, peer.guid).is_none_or(|leg| leg.dur_ms == 0)
             {
                 peers.push((peer.guid, at));
             }
