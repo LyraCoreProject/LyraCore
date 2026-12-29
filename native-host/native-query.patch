@@ -1,0 +1,665 @@
+diff --git a/crates/core/src/estimation.rs b/crates/core/src/estimation.rs
+--- a/crates/core/src/estimation.rs
++++ b/crates/core/src/estimation.rs
+@@ -1,7 +1,4 @@
+-use crate::{
+-    db::relational_db::{RelationalDB, Tx},
+-    error::DBError,
+-};
+-use spacetimedb_datastore::locking_tx_datastore::{state_view::StateView as _, NumDistinctValues};
++use crate::{db::relational_db::RelationalDB, error::DBError, subscription::tx::DeltaTx};
++use spacetimedb_datastore::locking_tx_datastore::NumDistinctValues;
+ use spacetimedb_lib::{identity::AuthCtx, query::Delta};
+ use spacetimedb_physical_plan::plan::{HashJoin, IndexProbe, IxJoin, IxScan, PhysicalPlan, TableScan};
+@@ -13,6 +10,6 @@
+     queries: &[Query],
+     db: &RelationalDB,
+-    tx: &Tx,
+-    row_est: impl Fn(&Query, &Tx) -> u64,
++    tx: &DeltaTx,
++    row_est: impl Fn(&Query, &DeltaTx) -> u64,
+     auth: &AuthCtx,
+ ) -> Result<(), DBError> {
+@@ -34,5 +31,5 @@
+
+ /// Use cardinality estimates to predict the total number of rows scanned by a query.
+-pub fn estimate_rows_scanned(tx: &Tx, plan: &PhysicalPlan) -> u64 {
++pub fn estimate_rows_scanned(tx: &DeltaTx, plan: &PhysicalPlan) -> u64 {
+     match plan {
+         PhysicalPlan::TableScan(..) | PhysicalPlan::IxScan(..) => row_estimate(tx, plan),
+@@ -67,5 +64,5 @@
+
+ /// Estimate the cardinality of a physical plan.
+-pub fn row_estimate(tx: &Tx, plan: &PhysicalPlan) -> u64 {
++pub fn row_estimate(tx: &DeltaTx, plan: &PhysicalPlan) -> u64 {
+     match plan {
+         PhysicalPlan::TableScan(TableScan { limit: Some(n), .. }, _)
+@@ -121,5 +118,5 @@
+
+ /// The estimated number of rows that an index probe will return.
+-fn index_row_est(tx: &Tx, table_id: TableId, cols: &ColList) -> u64 {
++fn index_row_est(tx: &DeltaTx, table_id: TableId, cols: &ColList) -> u64 {
+     let table_rc = || tx.table_row_count(table_id).unwrap_or_default();
+     match tx.num_distinct_values(table_id, cols) {
+@@ -155,5 +152,5 @@
+             .into_iter()
+             .map(|plan| plan.optimize().expect("failed to optimize sql query"))
+-            .map(|plan| row_estimate(&tx, &plan))
++            .map(|plan| row_estimate(&crate::subscription::tx::DeltaTx::from(&*tx), &plan))
+             .sum()
+     }
+@@ -169,5 +166,5 @@
+             .into_iter()
+             .map(|plan| plan.optimize().expect("failed to optimize sql query"))
+-            .map(|plan| estimate_rows_scanned(&tx, plan.physical_plan()))
++            .map(|plan| estimate_rows_scanned(&crate::subscription::tx::DeltaTx::from(&*tx), plan.physical_plan()))
+             .sum()
+     }
+diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
+--- a/crates/core/src/host/module_host.rs
++++ b/crates/core/src/host/module_host.rs
+@@ -4126,5 +4126,5 @@
+             &optimized,
+             db,
+-            tx,
++            &DeltaTx::from(tx),
+             // Estimate the number of rows this query will scan.
+             |plan, tx| estimate_rows_scanned(tx, plan),
+diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
+--- a/crates/core/src/host/wasm_common/module_host_actor.rs
++++ b/crates/core/src/host/wasm_common/module_host_actor.rs
+@@ -506,5 +506,5 @@
+
+     pub(in crate::host) fn fenced(&self) -> bool {
+-        self.instance.fenced
++        self.instance.fenced || self.instance.query_panic.get()
+     }
+
+diff --git a/crates/core/src/sql/execute.rs b/crates/core/src/sql/execute.rs
+--- a/crates/core/src/sql/execute.rs
++++ b/crates/core/src/sql/execute.rs
+@@ -79,5 +79,5 @@
+
+ fn run_inner<I: WasmInstance>(
+-    instance: Option<&mut RefInstance<I>>,
++    mut instance: Option<&mut RefInstance<I>>,
+     db: Arc<RelationalDB>,
+     sql_text: String,
+@@ -93,9 +93,14 @@
+
+     let mut metrics = ExecutionMetrics::default();
++    let native = instance.as_deref_mut().and_then(|i| i.instance.native());
++    let tx = match native {
++        Some(writer) => writer.open_for_sql(tx)?,
++        None => tx,
++    };
+
+     match stmt {
+         Statement::Select(stmt) => {
+             // Materialize views and downgrade to a read-only transaction
+-            let (tx, trapped) = match instance {
++            let (tx, trapped) = match instance.as_deref_mut() {
+                 Some(instance) => ModuleHost::materialize_views(tx, instance, &stmt, auth.caller(), Workload::Sql)?,
+                 None => (tx, false),
+@@ -119,13 +124,19 @@
+
+             // Evaluate the query
+-            let rows = execute_select_stmt(&auth, stmt, &DeltaTx::from(&*tx), &mut metrics, |plan| {
++            let live = crate::host::native::query::Live::from_instance(instance);
++            let query = DeltaTx::query(&*tx, live);
++            let rows = execute_select_stmt(&auth, stmt, &query, &mut metrics, |plan| {
+                 check_row_limit(
+                     &[&plan],
+                     &db,
+-                    &tx,
+-                    |plan, tx| plan.plan_iter().map(|plan| estimate_rows_scanned(tx, plan)).sum(),
++                    &query,
++                    |plan, tx| {
++                        plan.plan_iter()
++                            .map(|plan| estimate_rows_scanned(tx, plan))
++                            .fold(0, u64::saturating_add)
++                    },
+                     &auth,
+                 )?;
+-                Ok(plan)
++                Ok(query.live.push_ranges(plan))
+             })?;
+
+@@ -153,5 +164,12 @@
+             db.writers.count();
+             // Evaluate the mutation
+-            let (mut tx, _) = db.with_auto_rollback(tx, |tx| execute_dml_stmt(&auth, stmt, tx, &mut metrics))?;
++            let writer = instance.as_deref_mut().and_then(|i| i.instance.native());
++            let mut tx = match writer {
++                Some(writer) => writer.execute_dml(tx, &auth, stmt, &mut metrics)?,
++                None => {
++                    db.with_auto_rollback(tx, |tx| execute_dml_stmt(&auth, stmt, tx, &mut metrics))?
++                        .0
++                }
++            };
+
+             // Update transaction metrics
+@@ -159,5 +177,5 @@
+
+             // Update views
+-            let (result, _num_views_evaluated, trapped) = match instance {
++            let (result, _num_views_evaluated, trapped) = match instance.as_deref_mut() {
+                 Some(instance) => ModuleHost::call_views_with_tx(tx, instance, auth.caller()),
+                 None => (ViewCallResult::default(tx), 0, false),
+@@ -168,4 +186,7 @@
+                 let (_, metrics, reducer) = db.rollback_mut_tx(result.tx);
+                 db.report_mut_tx_metrics(reducer, metrics, None);
++                if let Some(writer) = instance.and_then(|i| i.instance.native()) {
++                    writer.undo();
++                }
+                 return Err(DBError::View(spacetimedb_engine::error::ViewError::InternalError(err)));
+             }
+@@ -174,5 +195,6 @@
+
+             // Commit the tx if there are no deltas to process
+-            if subs.is_none() {
++            let writer = instance.and_then(|i| i.instance.native());
++            if subs.is_none() && writer.is_none() {
+                 let metrics = tx.metrics;
+                 return db.commit_tx(tx).map(|tx_opt| {
+@@ -214,5 +236,8 @@
+                 timer: None,
+             };
+-            let res = commit_and_broadcast_event(&subs.unwrap(), None, event, tx);
++            let res = match writer {
++                Some(writer) => writer.commit_sql(tx, event)?,
++                None => commit_and_broadcast_event(&subs.unwrap(), None, event, tx),
++            };
+             Ok((
+                 SqlResult {
+diff --git a/crates/core/src/subscription/mod.rs b/crates/core/src/subscription/mod.rs
+--- a/crates/core/src/subscription/mod.rs
++++ b/crates/core/src/subscription/mod.rs
+@@ -4,5 +4,4 @@
+ use metrics::QueryMetrics;
+ use module_subscription_manager::Plan;
+-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+ use spacetimedb_client_api_messages::websocket::common::ByteListLen as _;
+ use spacetimedb_client_api_messages::websocket::v1::{self as ws_v1};
+@@ -176,14 +175,14 @@
+ }
+
+-/// Execute a collection of subscription queries in parallel
++/// Live table reads must stay on the writer.
+ pub fn execute_plans<F: BuildableWebsocketFormat>(
+     plans: &[Arc<Plan>],
+-    tx: &(impl Datastore + DeltaStore + Sync),
++    tx: &(impl Datastore + DeltaStore),
+     update_type: TableUpdateType,
+     rlb_pool: &(impl Sync + RowListBuilderSource<F>),
+ ) -> Result<(ws_v1::DatabaseUpdate<F>, ExecutionMetrics, Vec<QueryMetrics>), DBError> {
+     plans
+-        .par_iter()
+-        .flat_map_iter(|plan| plan.plans_fragments().map(|fragment| (plan.sql(), fragment)))
++        .iter()
++        .flat_map(|plan| plan.plans_fragments().map(|fragment| (plan.sql(), fragment)))
+         .filter(|(_, plan)| {
+             // Since subscriptions only support selects and inner joins,
+diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/core/src/subscription/module_subscription_actor.rs
+--- a/crates/core/src/subscription/module_subscription_actor.rs
++++ b/crates/core/src/subscription/module_subscription_actor.rs
+@@ -637,5 +637,5 @@
+             &physical_plans,
+             &self.relational_db,
+-            tx,
++            &DeltaTx::from(tx),
+             |plans, tx| {
+                 plans
+diff --git a/crates/core/src/subscription/tx.rs b/crates/core/src/subscription/tx.rs
+--- a/crates/core/src/subscription/tx.rs
++++ b/crates/core/src/subscription/tx.rs
+@@ -1,3 +1,4 @@
+ use super::module_subscription_manager::QueriedTableIndexIds;
++use crate::host::native::query::Live;
+ use itertools::Either;
+ use smallvec::SmallVec;
+@@ -7,8 +8,7 @@
+     traits::TxData,
+ };
+-use spacetimedb_execution::{Datastore, DeltaStore, Row};
++use spacetimedb_execution::{DeltaStore, Row};
+ use spacetimedb_lib::{query::Delta, AlgebraicValue, ProductValue};
+ use spacetimedb_primitives::{IndexId, TableId};
+-use spacetimedb_table::table::{IndexScanPointIter, IndexScanRangeIter, TableScanIter};
+ use std::{
+     collections::BTreeMap,
+@@ -81,7 +81,8 @@
+ }
+
+-/// A wrapper around a read only tx delta queries
+-pub struct DeltaTx<'a> {
+-    tx: &'a TxId,
++/// Base rows and optional subscription deltas from the same transaction.
++pub struct DeltaTx<'a, T = &'a TxId> {
++    pub(crate) tx: T,
++    pub(crate) live: Live<'a>,
+     data: Option<&'a TxData>,
+     indexes: DeltaTableIndexes,
+@@ -92,4 +93,5 @@
+         Self {
+             tx,
++            live: Live::default(),
+             data: Some(data),
+             indexes: DeltaTableIndexes::from_tx_data(tx, data, indexes),
+@@ -110,4 +112,5 @@
+         Self {
+             tx,
++            live: Live::default(),
+             data: None,
+             indexes: DeltaTableIndexes::default(),
+@@ -116,48 +119,16 @@
+ }
+
+-impl Datastore for DeltaTx<'_> {
+-    type TableIter<'a>
+-        = TableScanIter<'a>
+-    where
+-        Self: 'a;
+-
+-    type RangeIndexIter<'a>
+-        = IndexScanRangeIter<'a>
+-    where
+-        Self: 'a;
+-
+-    type PointIndexIter<'a>
+-        = IndexScanPointIter<'a>
+-    where
+-        Self: 'a;
+-
+-    fn row_count(&self, table_id: TableId) -> u64 {
+-        self.tx.row_count(table_id)
+-    }
+-
+-    fn table_scan<'a>(&'a self, table_id: TableId) -> anyhow::Result<Self::TableIter<'a>> {
+-        self.tx.table_scan(table_id)
+-    }
+-
+-    fn index_scan_range<'a>(
+-        &'a self,
+-        table_id: TableId,
+-        index_id: IndexId,
+-        range: &impl RangeBounds<AlgebraicValue>,
+-    ) -> anyhow::Result<Self::RangeIndexIter<'a>> {
+-        self.tx.index_scan_range(table_id, index_id, range)
+-    }
+-
+-    fn index_scan_point<'a>(
+-        &'a self,
+-        table_id: TableId,
+-        index_id: IndexId,
+-        point: &AlgebraicValue,
+-    ) -> anyhow::Result<Self::PointIndexIter<'a>> {
+-        self.tx.index_scan_point(table_id, index_id, point)
+-    }
+-}
+-
+-impl DeltaStore for DeltaTx<'_> {
++impl<'a, T> DeltaTx<'a, T> {
++    pub(crate) fn query(tx: T, live: Live<'a>) -> Self {
++        Self {
++            tx,
++            live,
++            data: None,
++            indexes: DeltaTableIndexes::default(),
++        }
++    }
++}
++
++impl<T> DeltaStore for DeltaTx<'_, T> {
+     fn num_inserts(&self, table_id: TableId) -> usize {
+         self.data
+diff --git a/crates/execution/src/lib.rs b/crates/execution/src/lib.rs
+--- a/crates/execution/src/lib.rs
++++ b/crates/execution/src/lib.rs
+@@ -61,18 +61,46 @@
+ pub trait Datastore {
+     /// Iterator type for table scans
+-    type TableIter<'a>: Iterator<Item = RowRef<'a>> + 'a
++    type TableIter<'a>: Iterator<Item: Into<Row<'a>>> + 'a
+     where
+         Self: 'a;
+
+     /// Iterator type for ranged index scans.
+-    type RangeIndexIter<'a>: Iterator<Item = RowRef<'a>> + 'a
++    type RangeIndexIter<'a>: Iterator<Item: Into<Row<'a>>> + 'a
+     where
+         Self: 'a;
+
+     /// Iterator type for point index scans.
+-    type PointIndexIter<'a>: Iterator<Item = RowRef<'a>> + 'a
++    type PointIndexIter<'a>: Iterator<Item: Into<Row<'a>>> + 'a
+     where
+         Self: 'a;
+
++    fn try_row_count(&self, table_id: TableId) -> Result<u64> {
++        Ok(self.row_count(table_id))
++    }
++
++    fn limited_scan(&self, table_id: TableId, _: Option<u64>) -> Result<Self::TableIter<'_>> {
++        self.table_scan(table_id)
++    }
++
++    fn limited_point(
++        &self,
++        id: TableId,
++        index: IndexId,
++        point: &AlgebraicValue,
++        _: Option<u64>,
++    ) -> Result<Self::PointIndexIter<'_>> {
++        self.index_scan_point(id, index, point)
++    }
++
++    fn limited_range(
++        &self,
++        id: TableId,
++        index: IndexId,
++        range: &impl RangeBounds<AlgebraicValue>,
++        _: Option<u64>,
++    ) -> Result<Self::RangeIndexIter<'_>> {
++        self.index_scan_range(id, index, range)
++    }
++
+     /// Returns the number of rows in this table
+     fn row_count(&self, table_id: TableId) -> u64;
+@@ -81,5 +109,4 @@
+     fn table_scan<'a>(&'a self, table_id: TableId) -> Result<Self::TableIter<'a>>;
+
+-    /// Scans a range of keys from an index returning a [`RowRef`] iterator.
+     fn index_scan_range<'a>(
+         &'a self,
+@@ -89,5 +116,4 @@
+     ) -> Result<Self::RangeIndexIter<'a>>;
+
+-    /// Scans a key from an index returning a [`RowRef`] iterator.
+     fn index_scan_point<'a>(
+         &'a self,
+@@ -141,8 +167,21 @@
+ }
+
++pub trait RowBatch: std::fmt::Debug {
++    fn bytes(&self, row: usize) -> &[u8];
++    fn field(&self, row: usize, column: usize) -> AlgebraicValue;
++    fn product(&self, row: usize) -> ProductValue;
++}
++
+ #[derive(Clone, Debug)]
+ pub enum Row<'a> {
+     Ptr(RowRef<'a>),
+     Ref(&'a ProductValue),
++    Packed(std::rc::Rc<dyn RowBatch + 'a>, usize),
++}
++
++impl<'a> From<RowRef<'a>> for Row<'a> {
++    fn from(row: RowRef<'a>) -> Self {
++        Self::Ptr(row)
++    }
+ }
+
+@@ -154,4 +193,5 @@
+             (Self::Ptr(x), Self::Ref(y)) => x == *y,
+             (Self::Ref(x), Self::Ptr(y)) => y == *x,
++            _ => self.to_product_value() == other.to_product_value(),
+         }
+     }
+@@ -165,4 +205,5 @@
+             Self::Ptr(x) => x.hash(state),
+             Self::Ref(x) => x.hash(state),
++            Self::Packed(batch, i) => batch.product(*i).hash(state),
+         }
+     }
+@@ -170,8 +211,10 @@
+
+ impl Row<'_> {
++    #[inline]
+     pub fn to_product_value(&self) -> ProductValue {
+         match self {
+             Self::Ptr(ptr) => ptr.to_product_value(),
+             Self::Ref(val) => (*val).clone(),
++            Self::Packed(batch, i) => batch.product(*i),
+         }
+     }
+@@ -181,4 +224,5 @@
+             Self::Ptr(ptr) => ptr.project_product(cols),
+             Self::Ref(val) => val.project_product(cols),
++            Self::Packed(batch, i) => batch.product(i).project_product(cols),
+         }
+     }
+@@ -188,4 +232,5 @@
+     Self::Ptr(row) => row.serialize(ser),
+     Self::Ref(row) => row.serialize(ser),
++    Self::Packed(batch, i) => batch.product(*i).serialize(ser),
+ });
+
+@@ -195,4 +240,5 @@
+             Self::Ptr(ptr) => ptr.static_bsatn_size(),
+             Self::Ref(val) => val.static_bsatn_size(),
++            Self::Packed(..) => None,
+         }
+     }
+@@ -202,4 +248,8 @@
+             Self::Ptr(ptr) => ptr.to_bsatn_extend(buf),
+             Self::Ref(val) => val.to_bsatn_extend(buf),
++            Self::Packed(batch, i) => {
++                buf.put_slice(batch.bytes(*i));
++                Ok(())
++            }
+         }
+     }
+@@ -209,4 +259,5 @@
+             Self::Ptr(ptr) => ptr.to_bsatn_vec(),
+             Self::Ref(val) => val.to_bsatn_vec(),
++            Self::Packed(batch, i) => Ok(batch.bytes(*i).to_vec()),
+         }
+     }
+@@ -281,8 +332,10 @@
+
+ impl ProjectField for Row<'_> {
++    #[inline]
+     fn project(&self, field: &TupleField) -> AlgebraicValue {
+         match self {
+             Self::Ptr(ptr) => ptr.project(field),
+             Self::Ref(val) => val.project(field),
++            Self::Packed(batch, i) => batch.field(*i, field.field_pos),
+         }
+     }
+@@ -301,4 +354,5 @@
+
+ impl ProjectField for Tuple<'_> {
++    #[inline]
+     fn project(&self, field: &TupleField) -> AlgebraicValue {
+         match self {
+diff --git a/crates/execution/src/pipelined.rs b/crates/execution/src/pipelined.rs
+--- a/crates/execution/src/pipelined.rs
++++ b/crates/execution/src/pipelined.rs
+@@ -1,9 +1,7 @@
+-use std::{
+-    collections::{HashMap, HashSet},
+-    ops::Bound,
+-};
++use std::ops::Bound;
+
+ use anyhow::Result;
+ use itertools::Either;
++use spacetimedb_data_structures::map::{HashCollectionExt as _, HashMap, HashSet};
+ use spacetimedb_expr::expr::AggType;
+ use spacetimedb_lib::{metrics::ExecutionMetrics, query::Delta, sats::size_of::SizeOf, AlgebraicValue, ProductValue};
+@@ -135,5 +133,5 @@
+                         // There should be no optimizations performed during execution.
+                         PipelinedExecutor::TableScan(table_scan) => {
+-                            n += tx.row_count(table_scan.table) as usize;
++                            n += tx.try_row_count(table_scan.table)? as usize;
+                         }
+                         _ => {
+@@ -188,19 +186,10 @@
+         let mut n = 0;
+         let mut bytes_scanned = 0;
+-        self.inner.execute(tx, params, metrics, &mut |row| match row {
+-            Row::Ptr(ptr) => {
+-                n += 1;
+-                let col_list = ColList::from_iter(self.num_private_cols..self.num_cols);
+-                let row = ptr.project_product(&col_list)?;
+-                bytes_scanned += row.size_of();
+-                f(row)
+-            }
+-            Row::Ref(val) => {
+-                n += 1;
+-                let col_list = ColList::from_iter(self.num_private_cols..self.num_cols);
+-                let row = val.project_product(&col_list)?;
+-                bytes_scanned += row.size_of();
+-                f(row)
+-            }
++        let col_list = ColList::from_iter(self.num_private_cols..self.num_cols);
++        self.inner.execute(tx, params, metrics, &mut |row| {
++            n += 1;
++            let row = row.project_product(&col_list)?;
++            bytes_scanned += row.size_of();
++            f(row)
+         })?;
+         metrics.rows_scanned += n;
+@@ -438,5 +427,5 @@
+     ) -> Result<()> {
+         // A physical table scan
+-        let table_scan = || tx.table_scan(self.table);
++        let table_scan = || tx.limited_scan(self.table, self.limit);
+         // A physical table scan with optional row limit
+         let table_limit_scan = |limit| match limit {
+@@ -459,5 +448,5 @@
+             None => {
+                 for tuple in table_limit_scan(self.limit.map(|n| n as usize))?
+-                    .map(Row::Ptr)
++                    .map(Into::into)
+                     .map(Tuple::Row)
+                 {
+@@ -604,14 +593,14 @@
+     match (source, probe) {
+         (IndexSource::Base, EvaluatedIndexProbe::Point(point)) => {
+-            let scan = tx.index_scan_point(table_id, index_id, point)?;
++            let scan = tx.limited_point(table_id, index_id, point, limit)?;
+             match limit {
+                 None => {
+                     for row in scan {
+-                        emit(Tuple::Row(Row::Ptr(row)))?;
++                        emit(Tuple::Row(row.into()))?;
+                     }
+                 }
+                 Some(limit) => {
+                     for row in scan.take(limit as usize) {
+-                        emit(Tuple::Row(Row::Ptr(row)))?;
++                        emit(Tuple::Row(row.into()))?;
+                     }
+                 }
+@@ -619,14 +608,14 @@
+         }
+         (IndexSource::Base, EvaluatedIndexProbe::Range(lower, upper)) => {
+-            let scan = tx.index_scan_range(table_id, index_id, &(lower.as_ref(), upper.as_ref()))?;
++            let scan = tx.limited_range(table_id, index_id, &(lower.as_ref(), upper.as_ref()), limit)?;
+             match limit {
+                 None => {
+                     for row in scan {
+-                        emit(Tuple::Row(Row::Ptr(row)))?;
++                        emit(Tuple::Row(row.into()))?;
+                     }
+                 }
+                 Some(limit) => {
+                     for row in scan.take(limit as usize) {
+-                        emit(Tuple::Row(Row::Ptr(row)))?;
++                        emit(Tuple::Row(row.into()))?;
+                     }
+                 }
+@@ -661,5 +650,5 @@
+         IndexSource::Base => {
+             for row in tx.index_scan_point(table_id, index_id, point)? {
+-                f(Tuple::Row(Row::Ptr(row)))?;
++                f(Tuple::Row(row.into()))?;
+             }
+         }
+@@ -684,5 +673,5 @@
+             .index_scan_point(table_id, index_id, point)?
+             .next()
+-            .map(Row::Ptr)
++            .map(Into::into)
+             .map(Tuple::Row),
+         IndexSource::Delta(delta) => tx
+diff --git a/crates/physical-plan/src/plan.rs b/crates/physical-plan/src/plan.rs
+--- a/crates/physical-plan/src/plan.rs
++++ b/crates/physical-plan/src/plan.rs
+@@ -10,5 +10,5 @@
+ use spacetimedb_primitives::{ColId, ColOrCols, ColSet, IndexId, TableId};
+ use spacetimedb_schema::schema::{IndexSchema, TableSchema, VIEW_ARG_HASH_COL};
+-use spacetimedb_sql_parser::ast::{BinOp, LogOp};
++pub use spacetimedb_sql_parser::ast::{BinOp, LogOp};
+ use spacetimedb_table::table::RowRef;
+ use std::{
+@@ -1235,15 +1235,5 @@
+ pub enum IndexProbe {
+     Point(PhysicalExpr),
+-    /// NOTE(centril): We currently never construct this variant.
+-    /// We do have non-ranged hash indices.
+-    /// This means that when we get around to using this variant,
+-    /// we must change the rewrite rules such that we do not emit
+-    /// [`IxScan`] on a hash index.
+-    ///
+-    /// Moreover, an equality scan (the variant above)
+-    /// `(a0, b0)` on an index `(a, b, c)` is actually a ranged scan.
+-    /// We also currently do not emit such `IxScan`s where the number
+-    /// of equalities provided are fewer than the number of columns in the index.
+-    /// When we do, we must also account for hash indices in the rewrite rules.
++    /// Ranges require an ordered index. A partial composite key is also a range.
+     Range(Bound<PhysicalExpr>, Bound<PhysicalExpr>),
+ }
+diff --git a/crates/test-datastore/src/lib.rs b/crates/test-datastore/src/lib.rs
+--- a/crates/test-datastore/src/lib.rs
++++ b/crates/test-datastore/src/lib.rs
+@@ -271,5 +271,5 @@
+                     &[&plan],
+                     &self.db,
+-                    &tx,
++                    &spacetimedb_core::subscription::tx::DeltaTx::from(&*tx),
+                     |plan, tx| plan.plan_iter().map(|plan| estimate_rows_scanned(tx, plan)).sum(),
+                     &auth,
+diff --git a/crates/core/src/subscription/mod.rs b/crates/core/src/subscription/mod.rs
+--- a/crates/core/src/subscription/mod.rs
++++ b/crates/core/src/subscription/mod.rs
+@@ -7,5 +7,5 @@
+ use spacetimedb_client_api_messages::websocket::v1::{self as ws_v1};
+ pub use spacetimedb_engine::metrics::ExecutionCounters;
+-use spacetimedb_execution::{pipelined::PipelinedProject, Datastore, DeltaStore, Row};
++use spacetimedb_execution::{pipelined::PipelinedProject, Datastore, DeltaStore};
+ use spacetimedb_lib::metrics::ExecutionMetrics;
+ use spacetimedb_physical_plan::plan::ParamResolver;
+@@ -44,8 +44,5 @@
+         let col_list = ColList::from_iter(num_private_cols..num_cols);
+         for fragment in plan_fragments {
+-            fragment.execute(tx, params, metrics, &mut |row| match row {
+-                Row::Ptr(ptr) => add(ptr.project_product(&col_list)?),
+-                Row::Ref(val) => add(val.project_product(&col_list)?),
+-            })?;
++            fragment.execute(tx, params, metrics, &mut |row| add(row.project_product(&col_list)?))?;
+         }
+         Ok(())
+diff --git a/crates/execution/Cargo.toml b/crates/execution/Cargo.toml
+--- a/crates/execution/Cargo.toml
++++ b/crates/execution/Cargo.toml
+@@ -10,4 +10,5 @@
+ anyhow.workspace = true
+ itertools.workspace = true
++spacetimedb-data-structures.workspace = true
+ spacetimedb-expr.workspace = true
+ spacetimedb-lib.workspace = true
+diff --git a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -8662,7 +8662,8 @@
+ name = "spacetimedb-execution"
+ version = "2.14.0"
+ dependencies = [
+  "anyhow",
+  "itertools 0.12.1",
++ "spacetimedb-data-structures",
+  "spacetimedb-expr",
+  "spacetimedb-lib",

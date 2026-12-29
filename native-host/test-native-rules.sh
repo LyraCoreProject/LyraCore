@@ -11,7 +11,20 @@ jobs=${CARGO_BUILD_JOBS:-6}
 export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' "$here/rust-toolchain.toml")
 
 python3 "$here/prepare-host.py" --checkout "$checkout"
-cd "$bindings"
-cargo build -j "$jobs" --manifest-path tests/native-module/Cargo.toml --lib --example wrong_version
+mkdir -p "$CARGO_TARGET_DIR"
+sample=$(mktemp -d "$CARGO_TARGET_DIR/query.XXXXXXXX")
+trap 'rm -rf "$sample"' EXIT
+cd "$sample"
+cp -R "$bindings/tests/native-module/"{src,examples,Cargo.toml} .
+GIT_CEILING_DIRECTORIES="$CARGO_TARGET_DIR" git apply "$here/tests/query.patch"
+cp "$here/tests/query.rs" src/
+python3 - "$bindings" <<'PY'
+import json, sys
+from pathlib import Path
+manifest = Path('Cargo.toml')
+text = manifest.read_text().replace('path = "../.."', 'path = ' + json.dumps(sys.argv[1]))
+manifest.write_text(text + '\n[workspace]\n')
+PY
+cargo build -j "$jobs" --lib --example wrong_version
 cd "$checkout"
-cargo test --locked -j "$jobs" -p spacetimedb-core --lib host::native::tests:: -- --ignored --test-threads=1
+cargo test --locked -j "$jobs" -p spacetimedb-core --lib host::native:: -- --include-ignored --test-threads=1

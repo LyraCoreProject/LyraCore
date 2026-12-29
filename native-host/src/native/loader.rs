@@ -6,6 +6,7 @@ use spacetimedb_lib::{RawModuleDef, bsatn};
 use std::path::Path;
 
 pub struct Image {
+    pub(super) forget: Option<unsafe extern "C" fn()>,
     pub(super) rules: &'static abi::Rules,
 }
 
@@ -25,9 +26,13 @@ impl Image {
             "incompatible native rules ABI {}",
             header.version
         );
+        let forget = unsafe { library.get::<unsafe extern "C" fn()>(b"lyracore_forget") }
+            .ok()
+            .map(|f| *f);
         // TLS destructors can outlive the last actor. Keep accepted images mapped.
         std::mem::forget(library);
         Ok(Self {
+            forget,
             rules: unsafe { &*ptr.cast() },
         })
     }
