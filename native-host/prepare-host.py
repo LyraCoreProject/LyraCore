@@ -73,7 +73,7 @@ def main():
         shutil.rmtree(checkout / '.lyracore-patched', ignore_errors=True)
     prepare_patched_crates(checkout)
     changes = {
-        'crates/standalone/Cargo.toml': ('[dependencies]', '[dependencies]\nwow_srp = "=0.7.0"\nflate2.workspace = true\nspacetimedb-auth.workspace = true'),
+        'crates/standalone/Cargo.toml': ('[dependencies]', '[dependencies]\nwow_srp = "=0.7.0"\nflate2.workspace = true\nspacetimedb-auth.workspace = true\nspacetimedb-data-structures.workspace = true'),
         'crates/standalone/src/lib.rs': ('mod control_db;', 'mod control_db;\npub mod native_world;'),
     }
     for name, (old, new) in changes.items():

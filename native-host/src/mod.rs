@@ -571,7 +571,7 @@ async fn serve(
         for packet in &reply.packets {
             silence.sent(packet.opcode, &packet.body, now);
         }
-        wire::write_packets(&mut socket, Some(&mut encrypt), reply.packets).await?;
+        wire::write_packets(&mut socket, Vec::new(), Some(&mut encrypt), reply.packets).await?;
         Ok::<_, anyhow::Error>((encrypt, decrypt, cipher, silence))
     };
     let (encrypt, mut decrypt, established, silence) = tokio::select! {
@@ -681,7 +681,7 @@ async fn serve(
                 })
             });
             let line = line.as_mut().context("the Feed kept the socket")?;
-            line.send(&delivery.unsent, packets).await?;
+            line.send(delivery.unsent, packets).await?;
             if let Some(database) = target {
                 let next = attach(ctx, database, connection_id).await?;
                 {

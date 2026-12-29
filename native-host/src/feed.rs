@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -6,6 +6,7 @@ use anyhow::{bail, ensure, Context, Result};
 use spacetimedb::host::native::LiveCommit;
 use spacetimedb::host::ModuleHost;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
+use spacetimedb_data_structures::map::{HashMap, HashSet};
 use spacetimedb_lib::{bsatn, ConnectionId, Identity, SpacetimeType};
 use tokio::sync::{mpsc::Receiver, watch};
 
@@ -187,6 +188,18 @@ impl Queue {
         self.bytes <= OUTPUT_BYTES
     }
 
+    /// Encodes relays at once for a connection that has nothing else to send.
+    fn push_relays(&mut self, relays: Vec<&Arc<Packet>>) -> bool {
+        let empty = self.cipher.is_none() && self.slots.is_empty() && self.unsent.is_empty();
+        match &mut self.line {
+            Some(line) if empty => {
+                self.unsent = line.encode(&relays);
+                true
+            }
+            _ => self.push(None, relays.into_iter().cloned().collect()),
+        }
+    }
+
     fn take(&mut self) -> Option<Delivery> {
         if self.cipher.is_none() && self.slots.is_empty() && self.unsent.is_empty() {
             return None;
@@ -223,10 +236,12 @@ impl Outbox {
     /// Writes the queued packets, or wakes the connection's task if only that can.
     fn flush(&self) {
         let mut queue = self.lock();
-        if queue.line.is_some() && queue.unsent.is_empty() && !queue.needs_task {
-            let packets = queue.take().map_or_else(Vec::new, |queued| queued.packets);
+        if queue.line.is_some() && !queue.needs_task {
+            let Delivery {
+                unsent, packets, ..
+            } = queue.take().unwrap_or_default();
             let line = queue.line.as_mut().expect("nobody else takes the line");
-            match line.try_send(packets) {
+            match line.try_send(unsent, packets) {
                 Ok(unsent) if unsent.is_empty() => return,
                 Ok(unsent) => queue.unsent = unsent,
                 Err(error) => {
@@ -287,6 +302,7 @@ struct State {
 
 struct Relay {
     connection: ConnectionId,
+    mover: u64,
     packet: Arc<Packet>,
 }
 
@@ -296,51 +312,49 @@ impl State {
         self.router.clear(connection);
     }
 
+    /// Returns the outboxes to flush once the state is unlocked.
     fn queue_relays(&mut self) -> Vec<Arc<Outbox>> {
         self.last_relay.clear();
-        let mut deliveries = HashMap::<ConnectionId, Delivery>::new();
-        for relay in std::mem::take(&mut self.relays) {
-            let Audience::Aoi(aoi) = relay.packet.audience else {
-                continue;
-            };
-            if self.permits.get(&relay.connection) != Some(&aoi.entity_guid) {
+        let mut relays = std::mem::take(&mut self.relays);
+        relays.retain(|relay| self.permits.get(&relay.connection) == Some(&relay.mover));
+        let newest_motion: HashMap<u64, usize> = relays
+            .iter()
+            .enumerate()
+            .filter_map(|(index, relay)| Some((relay.packet.motion_mover()?, index)))
+            .collect();
+        let mut seen = HashMap::<ConnectionId, Vec<&Arc<Packet>>>::default();
+        for (index, relay) in relays.iter().enumerate() {
+            let motion = relay.packet.motion_mover();
+            if motion.is_some_and(|mover| newest_motion[&mover] != index) {
                 continue;
             }
-            let Some(viewers) = self.router.recipients.get(&(aoi.layer, aoi.entity_guid)) else {
-                continue;
-            };
-            for &viewer in viewers {
-                if Some(viewer) == aoi.exclude_connection {
-                    continue;
+            let viewers = self.router.recipients.get(&(WORLD_ENTITY, relay.mover));
+            for &viewer in viewers.into_iter().flatten() {
+                if viewer != relay.connection {
+                    seen.entry(viewer)
+                        .or_insert_with(|| Vec::with_capacity(relays.len() - index))
+                        .push(&relay.packet);
                 }
-                deliveries
-                    .entry(viewer)
-                    .or_default()
-                    .packets
-                    .push(relay.packet.clone());
             }
         }
-        self.queue(deliveries)
+        seen.into_iter()
+            .filter_map(|(viewer, relays)| self.queue(viewer, |queue| queue.push_relays(relays)))
+            .collect()
     }
 
-    /// Returns the outboxes to flush once the state is unlocked.
+    /// Returns the connection's outbox. A connection over its byte limit loses it.
     fn queue(
         &mut self,
-        deliveries: impl IntoIterator<Item = (ConnectionId, Delivery)>,
-    ) -> Vec<Arc<Outbox>> {
-        let mut queued = Vec::new();
-        for (connection, delivery) in deliveries {
-            let Some(Client(outbox)) = self.clients.get(&connection) else {
-                continue;
-            };
-            if outbox.lock().push(delivery.cipher, delivery.packets) {
-                queued.push(outbox.clone());
-            } else {
-                self.remove(connection);
-                log::warn!("native output byte limit reached for connection {connection}");
-            }
+        connection: ConnectionId,
+        push: impl FnOnce(&mut Queue) -> bool,
+    ) -> Option<Arc<Outbox>> {
+        let outbox = self.clients.get(&connection)?.0.clone();
+        let within_limit = push(&mut outbox.lock());
+        if !within_limit {
+            self.remove(connection);
+            log::warn!("native output byte limit reached for connection {connection}");
         }
-        queued
+        within_limit.then_some(outbox)
     }
 }
 
@@ -357,7 +371,7 @@ impl Router {
         mut packets: Vec<Arc<Packet>>,
         registered: impl Fn(&ConnectionId) -> bool,
     ) -> HashMap<ConnectionId, Vec<Arc<Packet>>> {
-        let mut deliveries = HashMap::<ConnectionId, Vec<Arc<Packet>>>::new();
+        let mut deliveries = HashMap::<ConnectionId, Vec<Arc<Packet>>>::default();
         // Host relays carry id 0 and keep their arrival order.
         packets.sort_by_key(|packet| packet.id);
         for packet in packets {
@@ -504,6 +518,7 @@ impl Registration {
             });
         let relay = Relay {
             connection: self.connection_id,
+            mover,
             packet,
         };
         match replaced {
@@ -610,7 +625,7 @@ impl Feed {
 
     /// Delivers the packets of one commit.
     fn apply(&self, commit: LiveCommit) -> Result<()> {
-        let mut deliveries = HashMap::<ConnectionId, Delivery>::new();
+        let mut deliveries = HashMap::<ConnectionId, Delivery>::default();
         let mut packets = Vec::<Arc<Packet>>::new();
         let mut permits = Vec::<(MotionPermit, bool)>::new();
         for rows in &commit.tables {
@@ -663,7 +678,15 @@ impl Feed {
         for (connection, packets) in routed {
             deliveries.entry(connection).or_default().packets = packets;
         }
-        queued.extend(state.queue(deliveries));
+        for (
+            connection,
+            Delivery {
+                cipher, packets, ..
+            },
+        ) in deliveries
+        {
+            queued.extend(state.queue(connection, |queue| queue.push(cipher, packets)));
+        }
         drop(state);
         queued.iter().for_each(|outbox| outbox.flush());
         Ok(())
@@ -769,6 +792,7 @@ async fn read_commits(
 mod tests {
     use super::*;
     use spacetimedb::host::native::{EncodedRows, LiveRows};
+    use std::collections::HashMap;
 
     include!("native_delivery_rows.rs");
 
@@ -1199,13 +1223,41 @@ mod tests {
         };
         let task = tokio::spawn(async move {
             let mut line = line.unwrap();
-            line.send(&delivery.unsent, delivery.packets).await.unwrap();
+            line.send(delivery.unsent, delivery.packets).await.unwrap();
         });
         for id in 1..=sent + 1 {
             let (_, body) = read(&mut client, &mut crypto).await;
             assert_eq!(body[..8], id.to_le_bytes());
         }
         task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn relays_and_commits_reach_a_waiting_connection_in_their_order() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        let (line, mut client, mut crypto) = line().await;
+        deliveries.0.lock().line = Some(line);
+        let commit = || {
+            let to = Audience::Connection(VIEWER);
+            feed.apply(transaction(row(1, to, Some(0x1dd), Vec::new())))
+                .unwrap();
+        };
+        // The second heartbeat replaces the first; the turn between them stays.
+        for (opcode, info) in [(0x0ee, 1), (0x0bc, 2), (0x0ee, 3)] {
+            assert!(mover.relay(opcode, &[info]));
+        }
+        commit();
+        feed.flush_relays();
+        commit();
+        for sent in [None, Some((0x0bc, 2)), Some((0x0ee, 3)), None] {
+            let (opcode, body) = read(&mut client, &mut crypto).await;
+            assert_eq!(
+                sent.unwrap_or((0x1dd, 100)),
+                (opcode, *body.last().unwrap_or(&100))
+            );
+        }
     }
 
     #[test]
