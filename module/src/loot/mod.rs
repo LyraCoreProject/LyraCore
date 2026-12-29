@@ -1568,7 +1568,7 @@ pub(crate) fn claim_money(
     source_guid: u64,
 ) -> Result<(), LootRefusal> {
     let _recipients = crate::native::hold_recipients();
-    let _auras = crate::pass::hold_auras();
+    let _reads = crate::pass::hold_reads();
     let (looter, source) = reach(ctx, looter_guid, source_guid)?;
     let (amount, recipients) = match source {
         LootSource::Corpse(corpse) => {

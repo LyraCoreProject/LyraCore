@@ -2123,7 +2123,7 @@ pub(crate) fn accept_offered_quest(
     quest_entry: u32,
 ) -> Result<(), AcceptQuestRefusal> {
     let _recipients = crate::native::hold_recipients();
-    let _auras = crate::pass::hold_auras();
+    let _reads = crate::pass::hold_reads();
     let player = crate::helpers::live_entity(ctx, player_guid)
         .map_err(|_| ActionRefusal::new(ActionRefusalKind::MissingActor, "player not in world"))?;
     let giver = validate_giver(ctx, &player, giver_guid)?;
@@ -2895,7 +2895,7 @@ pub(crate) fn turn_in_offered_quest(
     reward_index: u32,
 ) -> Result<RewardAftermath, TurnInRefusal> {
     let _recipients = crate::native::hold_recipients();
-    let _auras = crate::pass::hold_auras();
+    let _reads = crate::pass::hold_reads();
     let entities = ctx.db.game_world_entity();
     let player = entities.guid().find(player_guid).ok_or_else(|| {
         ActionRefusal::new(ActionRefusalKind::MissingActor, "player not in world")

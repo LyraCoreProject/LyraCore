@@ -14,7 +14,7 @@ pub(crate) fn take_item(
     taken: impl FnOnce(&CorpseLoot),
 ) -> Result<(), LootRefusal> {
     let _recipients = crate::native::hold_recipients();
-    let _auras = crate::pass::hold_auras();
+    let _reads = crate::pass::hold_reads();
     let (_, source) = super::reach(ctx, looter_guid, source_guid)?;
     let source_is_corpse = matches!(source, LootSource::Corpse(_));
     let loot = ctx.db.game_corpse_loot();

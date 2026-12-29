@@ -85,7 +85,7 @@ pub(crate) fn check_follow(ctx: &ReducerContext, row: PetFollowCheck) {
         return;
     }
     let _recipients = crate::native::hold_recipients();
-    let _auras = crate::pass::hold_auras();
+    let _reads = crate::pass::hold_reads();
     ctx.db
         .game_pet_follow_check()
         .scheduled_id()
@@ -860,7 +860,7 @@ pub(crate) fn command(
     target_guid: u64,
 ) {
     let _recipients = crate::native::hold_recipients();
-    let _auras = crate::pass::hold_auras();
+    let _reads = crate::pass::hold_reads();
     let owner_guid = owner.guid;
     if pet.dead
         || pet.map_id != owner.map_id

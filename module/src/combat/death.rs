@@ -201,7 +201,7 @@ fn kill_creature_with_attribution(
     attribution: CreatureDeathAttribution,
 ) -> bool {
     let _recipients = crate::native::hold_recipients();
-    let _auras = crate::pass::hold_auras();
+    let _reads = crate::pass::hold_reads();
     let killer = attribution.source_guid;
     let reward_source = attribution.reward_guid;
     let entities = ctx.db.game_world_entity();

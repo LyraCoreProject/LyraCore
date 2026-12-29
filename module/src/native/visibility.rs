@@ -1137,7 +1137,7 @@ pub(crate) fn loot_flags(ctx: &ReducerContext, entity: &WorldEntity) {
         return;
     }
     let _recipients = super::hold_recipients();
-    let _auras = crate::pass::hold_auras();
+    let _reads = crate::pass::hold_reads();
     let mut dynamic_flags = None;
     for grant in ctx
         .db
