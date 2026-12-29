@@ -1,5 +1,6 @@
 mod actor;
 mod callbacks;
+mod idc;
 mod loader;
 pub mod publish;
 mod timers;

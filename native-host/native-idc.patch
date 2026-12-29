@@ -1,0 +1,45 @@
+diff --git a/crates/core/src/host/idc_actor.rs b/crates/core/src/host/idc_actor.rs
+index 739bd53..186a43a 100644
+--- a/crates/core/src/host/idc_actor.rs
++++ b/crates/core/src/host/idc_actor.rs
+@@ -251,7 +251,7 @@ impl LoadedMessage {
+ ///    finds a saved reply, skip the HTTP request and use that reply.
+ /// 3. Run `on_result`, if configured and the outbox row still matches. Commit its
+ ///    changes, delete the message, and advance `ack_prefix` in one transaction.
+-///    If the callback fails, roll back its changes and clean up separately.
++///    Native callbacks retry from the stored reply after rollback.
+ /// 4. Move to the next message after cleanup commits. If no result was received,
+ ///    wait and retry the same sequence. A reducer or callback failure does not
+ ///    require sending the message again.
+@@ -713,7 +713,7 @@ fn record_transport_error(db: &RelationalDB, msg: &PendingMessage, reason: Strin
+ /// transaction so the callback cannot run for a deleted or replaced row.
+ /// Successful callback changes commit atomically with cleanup: deleting the matching
+ /// outbox row and pending message, and advancing `ack_prefix`.
+-/// If the callback fails, roll back its changes and attempt cleanup in a new transaction.
++/// After rollback, native rules retain the reply. Other runtimes attempt separate cleanup.
+ pub(super) fn run_callback_and_cleanup(
+     info: &ModuleInfo,
+     msg: DeliveredMessage,
+@@ -748,6 +748,10 @@ pub(super) fn run_callback_and_cleanup(
+                 log::error!(
+                     "idc_actor: sender_identity={sender_identity} stream_id={stream_id} sequence={sequence}: cannot prepare on_result: {error:#}"
+                 );
++                if inst.native().is_some() {
++                    let _ = db.rollback_mut_tx(tx);
++                    return Err(error);
++                }
+                 None
+             }
+         };
+@@ -796,6 +800,11 @@ pub(super) fn run_callback_and_cleanup(
+         info.metrics
+             .record_idc_callback_failure(info.database_identity, &msg.message.table_name);
+
++        if let Some(writer) = inst.native() {
++            writer.fenced |= trapped;
++            anyhow::bail!("on_result {name} failed, retaining the saved result");
++        }
++
+         // The callback transaction rolled back. Start a new transaction for cleanup.
+         // If cleanup also fails, the message remains pending and a later attempt
+         // can run the failed callback again.

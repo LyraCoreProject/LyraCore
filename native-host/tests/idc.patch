@@ -1,0 +1,49 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index 8651e8c..db8600f 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -2,6 +2,9 @@ use spacetimedb::native::{abi, rules, Context, Module, Row, Scan, Table};
+ use spacetimedb_lib::db::raw_def::{v10::RawModuleDefV10Builder, v9::btree};
+ use spacetimedb_lib::{bsatn, AlgebraicType as Ty, ProductType, RawModuleDef, ScheduleAt, Timestamp};
+
++mod idc;
++mod remote;
++
+ #[unsafe(no_mangle)]
+ pub extern "C" fn lyracore_rules() -> *const abi::Header {
+     static RULES: abi::Rules = rules::<Sample>();
+@@ -57,6 +60,7 @@ fn schema() -> RawModuleDef {
+         };
+         def.add_reducer(name, params);
+     }
++    idc::schema(&mut def);
+     RawModuleDef::V10(def.finish())
+ }
+
+@@ -67,6 +71,7 @@ struct Live {
+ }
+
+ struct Sample {
++    peer: idc::Peer,
+     saved: Table,
+     key: u32,
+     live: Table,
+@@ -171,6 +176,7 @@ impl Module for Sample {
+
+     fn open(_: [u8; 32], tables: &[abi::Binding], indexes: &[abi::Binding]) -> Result<Self, abi::Status> {
+         Ok(Self {
++            peer: idc::Peer::open(tables)?,
+             saved: Table(id(tables, "saved")?),
+             key: id(indexes, "saved_id_idx_btree")?,
+             live: Table(id(tables, "volatile_live")?),
+@@ -186,6 +192,10 @@ impl Module for Sample {
+
+     fn call(&mut self, ctx: &mut Context<'_>, id: u32, args: &[u8]) -> Result<Option<Vec<u8>>, String> {
+         self.begin();
++        if let Some(peer) = (id as usize).checked_sub(REDUCERS.len()) {
++            self.peer_call(ctx, peer, args)?;
++            return Ok(None);
++        }
+         match REDUCERS[id as usize] {
+             "put" => self.put(ctx, bsatn::from_slice(args).unwrap()),
+             "verify" => {
