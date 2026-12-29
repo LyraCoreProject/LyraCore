@@ -1,0 +1,14 @@
+{"call": "$pair"}
+{"call": "debug_set_money", "args": [1, 1000]}
+{"call": "realm_mail_send", "args": [[1, null], "$character", "payment", "", 100, 0, 0, false]}
+{"call": "$balance", "args": [870, 1]}
+{"call": "replay_waypoints"}
+{"call": "replay_delete", "args": [true], "connection": 1, "expect": "error"}
+{"call": "replay_delete", "args": [false], "connection": 1}
+{"call": "$restart"}
+{"call": "$balance", "args": [870, 1]}
+{"call": "native_world_open", "connection": 1, "args": [42]}
+{"call": "debug_native_enter_world", "connection": 1, "args": [1]}
+{"call": "realm_mail_send", "args": [[1, null], "$character", "payment", "", 100, 0, 0, false]}
+{"call": "$restart"}
+{"call": "$balance", "args": [740, 2]}

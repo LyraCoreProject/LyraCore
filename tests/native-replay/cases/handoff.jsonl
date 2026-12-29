@@ -1,0 +1,19 @@
+{"call": "claim_operator"}
+{"call": "install_guid_range", "args": [0]}
+{"call": "native_shard_publish"}
+{"call": "native_shard_start"}
+{"call": "native_logon_open", "args": ["::1"], "connection": 10}
+{"call": "native_logon_open", "args": ["::1"], "connection": 10, "expect": "error"}
+{"call": "native_logon_receive", "args": [[16, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], "connection": 10}
+{"call": "native_logon_receive", "args": [[], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], "connection": 10, "expect": "error"}
+{"call": "on_disconnect", "connection": 10}
+{"call": "native_reap_logon_addresses", "ms": 61000}
+{"call": "provision_account", "args": ["CONFORMANCE", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]}
+{"call": "establish_session", "args": ["$account", [90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90], ["0x1234"]]}
+{"call": "debug_native_expect_handoff", "args": [[9], 42, "CONFORMANCE", 0, [0, 219, 190, 39, 108, 63, 12, 6, 223, 186, 9, 97, 43, 173, 114, 133, 133, 42, 164, 178]]}
+{"call": "native_world_adopt", "connection": 9}
+{"call": "native_world_peer", "args": ["::1"], "connection": 9}
+{"call": "native_world_receive", "args": [476, [7, 0, 0, 0, 0, 0, 0, 0]], "connection": 9}
+{"call": "native_world_receive", "args": [55, []], "connection": 9}
+{"call": "on_disconnect", "connection": 9}
+{"call": "native_shard_stop"}

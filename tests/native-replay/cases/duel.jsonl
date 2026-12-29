@@ -1,0 +1,7 @@
+{"call": "$pair"}
+{"call": "debug_arm_duel_tick"}
+{"call": "tick_duels", "ms": 1000}
+{"call": "debug_arm_instance_tick", "args": [1, 100], "expect": "either"}
+{"call": "$insert", "args": ["game_duel", [900001, 900002, 1, 1, "$character", 0, 0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 1800000010000000, 0]]}
+{"call": "gw_duel_accept", "args": ["$actor", 900002]}
+{"call": "gw_duel_cancel", "args": [[1, null], 900002]}

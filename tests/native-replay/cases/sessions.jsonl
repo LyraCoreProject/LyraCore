@@ -1,0 +1,3 @@
+{"call": "claim_operator"}
+{"call": "install_guid_range", "args": [0]}
+{"call": "debug_world_sessions", "args": [2, 3]}

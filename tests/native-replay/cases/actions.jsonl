@@ -1,0 +1,18 @@
+{"call": "$pair"}
+{"call": "gw_set_action_button", "args": [[1, null], 77, 123, 64]}
+{"call": "gw_inspect", "args": [[1, null], "$character"]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [], 1000.0, 1000.0, 10.0, 0.0, 10000]]]}
+{"call": "debug_learn_spell", "args": [1, 50010]}
+{"call": "gw_cast_spell_at", "args": [[1, null], 50010, 1, 0.0, 0.0, 0.0]}
+{"call": "debug_grant_item", "args": [1, 5090052, 3]}
+{"call": "gw_split_item", "args": [[1, null], 25, 26, 1]}
+{"call": "debug_set_health", "args": [1, 1], "ms": 5000}
+{"call": "gw_use_item", "args": [[1, null], 26]}
+{"call": "gw_auto_bank_item", "args": [[1, null], 23], "expect": "error"}
+{"call": "realm_mail_send", "args": [[1, null], "$character", "gift", "", 100, 0, 0, false]}
+{"call": "realm_mail_mark_read", "args": ["$actor", "$mail"], "ms": 3601000}
+{"call": "realm_mail_take_money", "args": ["$actor", "$mail"]}
+{"call": "realm_mail_delete", "args": ["$actor", "$mail"]}
+{"call": "realm_mail_send", "args": [[1, null], "$character", "return", "", 100, 0, 0, false]}
+{"call": "realm_mail_return", "args": ["$actor", "$mail", false], "ms": 3601000}
+{"call": "$restart"}

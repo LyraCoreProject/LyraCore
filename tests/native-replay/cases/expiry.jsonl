@@ -1,0 +1,19 @@
+{"call": "claim_operator"}
+{"call": "install_guid_range", "args": [0]}
+{"call": "set_package_config", "args": ["auction", "LogsDB.Transactions", "true", true]}
+{"call": "debug_stage_auction_expiry_fixture"}
+{"call": "expire_auction", "ms": 600}
+{"call": "expire_auction"}
+{"call": "debug_verify_auction_expiry_fixture"}
+{"call": "debug_replay_auction_expiry_fixture"}
+{"call": "debug_verify_auction_expiry_fixture"}
+{"call": "debug_stage_mail_expiry_fixture"}
+{"call": "debug_run_mail_sweep"}
+{"call": "debug_run_mail_sweep"}
+{"call": "fire_mail_timer", "ms": 5000}
+{"call": "debug_verify_mail_expiry_fixture"}
+{"call": "debug_replay_mail_timer_fixture"}
+{"call": "debug_stage_mail_legacy_fixture"}
+{"call": "debug_repair_after_publish"}
+{"call": "debug_run_mail_sweep"}
+{"call": "debug_verify_mail_legacy_fixture"}

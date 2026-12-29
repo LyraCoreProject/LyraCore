@@ -1,0 +1,7 @@
+{"call": "$pair"}
+{"call": "debug_spawn_corpse_at_feet", "args": [1, 620, 2.0]}
+{"call": "gw_open_creature_loot", "args": [[1, null], "$corpse"]}
+{"call": "gw_loot_money", "args": [[1, null], "$corpse"], "expect": "either"}
+{"call": "gw_take_loot", "args": [[1, null], "$corpse", 0]}
+{"call": "gw_take_loot", "args": [[1, null], "$corpse", 0], "expect": "error"}
+{"call": "$restart"}

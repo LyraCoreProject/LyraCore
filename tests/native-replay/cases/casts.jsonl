@@ -1,0 +1,11 @@
+{"call": "$pair"}
+{"call": "debug_learn_spell", "args": [1, 50010]}
+{"call": "debug_cast_spell", "args": [1, 50010, 1]}
+{"call": "gw_cancel_aura", "args": [[1, null], 50010]}
+{"call": "debug_cast_at", "args": [1, 50010, 1], "ms": 5000}
+{"call": "tick_auras", "ms": 1500}
+{"call": "tick_auras", "ms": 3600000}
+{"call": "debug_spawn_at_feet", "args": [1, 51000, 2.0]}
+{"call": "debug_learn_spell", "args": [1, 133]}
+{"call": "gw_cast_spell", "args": [[1, null], 133, "$enemy"]}
+{"call": "fire_spell_impact", "ms": 3000}

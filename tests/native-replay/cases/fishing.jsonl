@@ -1,0 +1,4 @@
+{"call": "$pair"}
+{"call": "$stock", "args": [6291, 6303, 6289]}
+{"call": "gw_fish", "args": [[1, null]]}
+{"call": "debug_fish", "args": [1]}

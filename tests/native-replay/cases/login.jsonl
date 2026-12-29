@@ -1,0 +1,8 @@
+{"call": "claim_operator"}
+{"call": "install_guid_range", "args": [0]}
+{"call": "debug_seed_scenario_fixtures"}
+{"call": "provision_account", "args": ["CONFORMANCE", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]}
+{"call": "create_character", "args": ["$account", "Conformance", 1, 1, 0, 0, 0, 0, 0, 0]}
+{"call": "establish_session", "args": ["$account", [90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 90], ["0x1234"]]}
+{"call": "gw_player_login", "args": ["$account", "$actor"]}
+{"call": "gw_player_world_port", "args": ["$account", "$actor"]}

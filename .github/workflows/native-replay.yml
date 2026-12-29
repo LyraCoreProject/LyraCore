@@ -1,0 +1,43 @@
+name: Native replay
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [native-rules]
+  pull_request:
+    branches: [native-rules]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: 4
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-host-toolchain
+      - run: rustup target add --toolchain "$HOST_TOOLCHAIN" wasm32-unknown-unknown
+      - name: Check replay source formatting
+        run: rustfmt --edition 2024 --check --config skip_children=true tests/native-replay/src/*.rs tests/native-replay/prototype/*.rs
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/lyracore-scratch/native-build/replay/engine
+            ~/.cache/lyracore-scratch/native-build/replay/inputs
+            ~/.cache/lyracore-scratch/native-build/replay/rules
+            ~/.cache/lyracore-scratch/native-build/replay/target
+          key: replay-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'tests/native-replay/Cargo.*', 'native-host/*.patch', 'native-host/prepare-host.py') }}
+      - name: Compare both builds and test the checker
+        run: scripts/native-replay

@@ -1,0 +1,13 @@
+{"call": "claim_operator"}
+{"call": "install_guid_range", "args": [0]}
+{"call": "debug_seed_scenario_fixtures"}
+{"call": "provision_account", "args": ["CONFORMANCE", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]}
+{"call": "create_character", "args": ["$account", "Conformance", 1, 1, 0, 0, 0, 0, 0, 0]}
+{"call": "native_world_open", "args": [42], "connection": 1}
+{"call": "native_world_peer", "args": ["::1"], "connection": 1}
+{"call": "debug_native_enter_world", "args": [1], "connection": 1}
+{"call": "debug_set_money", "args": [1, 10000]}
+{"call": "native_world_open", "args": [42], "connection": 2}
+{"call": "native_world_peer", "args": ["::1"], "connection": 2}
+{"call": "debug_native_enter_world", "args": ["$character"], "connection": 2}
+{"call": "debug_set_money", "args": ["$character", 10000]}

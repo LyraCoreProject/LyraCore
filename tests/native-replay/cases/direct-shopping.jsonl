@@ -1,0 +1,9 @@
+{"call": "$pair"}
+{"call": "debug_spawn_at_feet", "args": [1, 51004, 2.0]}
+{"call": "debug_buy_item", "args": [1, 17379391817727868929, 5090050, 1]}
+{"call": "debug_equip_item", "args": [1, 23]}
+{"call": "debug_unequip_item", "args": [1, 15]}
+{"call": "debug_move_item", "args": [1, 23, 24]}
+{"call": "debug_sell_item", "args": [1, 17379391817727868929, 24]}
+{"call": "gw_buyback_item", "args": [[1, null], 17379391817727868929, 0]}
+{"call": "gw_destroy_item", "args": [[1, null], 23, 0]}

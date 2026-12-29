@@ -1,0 +1,32 @@
+[package]
+name = "native-replay"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+exclude = ["engine"]
+
+[dependencies]
+anyhow = "1"
+libloading = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasmtime = { version = "=39.0.1", default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"] }
+spacetimedb-datastore = { path = "engine/crates/datastore", default-features = false, features = ["portable"] }
+spacetimedb-table = { path = "engine/crates/table" }
+spacetimedb-schema = { path = "engine/crates/schema", features = ["test"] }
+spacetimedb-lib = { path = "engine/crates/lib" }
+spacetimedb-sats = { path = "engine/crates/sats", features = ["serde"] }
+spacetimedb-primitives = { path = "engine/crates/primitives" }
+
+[patch.crates-io]
+cranelift-codegen = { path = "engine/.lyracore-patched/cranelift-codegen" }
+wasmtime-internal-cranelift = { path = "engine/.lyracore-patched/wasmtime-internal-cranelift" }
+
+[profile.dev]
+debug = 0
+debug-assertions = false
+
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,0 +1,37 @@
+{"call": "$pair"}
+{"call": "realm_channel_op", "args": [[1, null], 0, ["Raiders", "", 0, "", 0, false, [1, 0]]]}
+{"call": "realm_channel_op", "args": ["$actor", 0, ["Raiders", "", 0, "", 0, false, [1, 0]]]}
+{"call": "realm_chat", "args": [[1, null], [14, 7, "Raiders", 0, "hello", [1, 0]]]}
+{"call": "gw_add_friend", "args": [[1, null], "$character", 1], "expect": "either"}
+{"call": "gw_del_friend", "args": [[1, null], "$character"], "expect": "either"}
+{"call": "gw_add_ignore", "args": [[1, null], "$character"], "expect": "either"}
+{"call": "gw_del_ignore", "args": [[1, null], "$character"], "expect": "either"}
+{"call": "gw_send_emote", "args": [[1, null], 1, 1, "$character"], "expect": "either"}
+{"call": "gw_set_target", "args": [[1, null], "$character"], "expect": "either"}
+{"call": "gw_set_stand_state", "args": [[1, null], 1], "expect": "either"}
+{"call": "gw_set_sheathed", "args": [[1, null], 1], "expect": "either"}
+{"call": "gw_set_away", "args": [[1, null], 20, "away"], "expect": "either"}
+{"call": "gw_set_action_button", "args": [[1, null], 1, 6603, 0], "expect": "either"}
+{"call": "gw_group_invite", "args": [[1, null], "$character"]}
+{"call": "gw_group_decline", "args": ["$actor"]}
+{"call": "gw_group_invite", "args": [[1, null], "$character"]}
+{"call": "gw_accept_group_invite", "args": ["$actor"]}
+{"call": "tick_native_member_stats", "ms": 2500}
+{"call": "gw_group_loot_method", "args": [[1, null], 1, 0, 2], "expect": "either"}
+{"call": "gw_group_uninvite", "args": [[1, null], "$character"]}
+{"call": "gw_group_invite", "args": [[1, null], "$character"]}
+{"call": "gw_accept_group_invite", "args": ["$actor"]}
+{"call": "gw_group_leave", "args": ["$actor"]}
+{"call": "debug_grant_item", "args": [1, 5090050, 1]}
+{"call": "gw_initiate_trade", "args": [[1, null], "$character"]}
+{"call": "gw_busy_trade", "args": ["$actor"]}
+{"call": "gw_initiate_trade", "args": [[1, null], "$character"]}
+{"call": "gw_ignore_trade", "args": ["$actor"]}
+{"call": "gw_initiate_trade", "args": [[1, null], "$character"]}
+{"call": "gw_begin_trade", "args": ["$actor"]}
+{"call": "gw_set_trade_item", "args": [[1, null], 0, 23]}
+{"call": "gw_clear_trade_item", "args": [[1, null], 0]}
+{"call": "gw_set_trade_gold", "args": ["$actor", 500]}
+{"call": "gw_accept_trade", "args": [[1, null]], "ms": 1000}
+{"call": "gw_unaccept_trade", "args": [[1, null]]}
+{"call": "gw_cancel_trade", "args": ["$actor"]}

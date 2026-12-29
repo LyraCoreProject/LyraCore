@@ -1,0 +1,43 @@
+{"call": "$pair"}
+{"call": "native_world_open", "connection": 1, "args": [42], "expect": "error"}
+{"call": "gw_send_chat", "args": [[1, null], 0, 7, "hello"]}
+{"call": "gw_send_chat", "args": [[1, null], 255, 7, "refuse"], "expect": "error"}
+{"call": "debug_learn_spell", "args": [1, 50010]}
+{"call": "gw_cast_at", "args": [[1, null], 50010, 1]}
+{"call": "gw_cancel_aura", "args": [[1, null], 50010]}
+{"call": "gw_cast_spell", "args": [[1, null], 50010, 1], "expect": "error"}
+{"call": "gw_cast_spell", "args": [[1, null], 50010, 1], "ms": 2000}
+{"call": "tick_auras", "ms": 1000}
+{"call": "debug_spawn_at_feet", "args": [1, 51000, 2.0]}
+{"call": "gw_attack", "args": [[1, null], "$enemy"]}
+{"call": "tick_melee", "ms": 3000}
+{"call": "gw_stop_attack", "args": [[1, null]]}
+{"call": "debug_kill_creature", "args": [1, "$enemy"]}
+{"call": "debug_spawn_corpse_at_feet", "args": [1, 620, 2.0]}
+{"call": "debug_take_loot", "args": [1, "$corpse", 0]}
+{"call": "debug_grant_item", "args": [1, 5090050, 1], "ms": 10000}
+{"call": "gw_initiate_trade", "args": [[1, null], "$character"]}
+{"call": "gw_begin_trade", "args": ["$actor"]}
+{"call": "gw_set_trade_item", "args": [[1, null], 0, "$slot"]}
+{"call": "gw_set_trade_gold", "args": ["$actor", 500]}
+{"call": "gw_accept_trade", "args": [[1, null]], "ms": 1000}
+{"call": "gw_accept_trade", "args": ["$actor"]}
+{"call": "realm_mail_send", "args": ["$actor", 1, "blade", "", 0, 0, "$blade", false]}
+{"call": "realm_mail_take_item", "args": [[1, null], "$mail"], "expect": "error"}
+{"call": "realm_mail_take_item", "args": [[1, null], "$mail"], "ms": 3601000}
+{"call": "realm_group_op", "args": [0, [1, null], "$character", 0, 0, 0]}
+{"call": "realm_group_op", "args": [1, "$actor", 0, 1, 0, 0]}
+{"call": "$insert", "args": ["game_map", [36, "Fixture", "Fixture", 1, 0, 0, 10, 0, -1, 0.0, 0.0, ""]]}
+{"call": "$insert", "args": ["game_area_trigger", [5272001, 0, 0.0, 0.0, 0.0, 10000.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0, ""]]}
+{"call": "$insert", "args": ["game_areatrigger_teleport", [5272001, 36, 10.0, 20.0, 30.0, 0.0, "Fixture", 0, 0, ""]]}
+{"call": "gw_enter_areatrigger", "args": [[1, null], 5272001]}
+{"call": "native_world_receive", "connection": 1, "args": [220, []]}
+{"call": "debug_arm_instance_tick", "args": ["$instance", 500]}
+{"call": "tick_creatures", "ms": 500}
+{"call": "debug_reap_instance", "args": ["$instance"], "expect": "error"}
+{"call": "debug_disarm_instance_tick", "args": ["$instance"]}
+{"call": "native_world_receive", "connection": 2, "args": [75, []], "ms": 30000}
+{"call": "complete_native_logout", "ms": 21000}
+{"call": "native_world_receive", "connection": 1, "args": [75, []]}
+{"call": "complete_native_logout", "ms": 21000}
+{"call": "$restart"}

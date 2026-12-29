@@ -1,0 +1,230 @@
+mod cases;
+mod compare;
+mod database;
+mod faults;
+mod native;
+mod recovery;
+mod wasm;
+
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use spacetimedb_sats::bsatn;
+use spacetimedb_schema::def::ModuleDef;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::path::Path;
+use std::time::Instant;
+
+type Rows = Vec<Vec<u8>>;
+type Tables = BTreeMap<String, Rows>;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Call {
+    reducer: String,
+    sender: [u64; 4],
+    connection: u128,
+    clock_micros: u64,
+    seed: u64,
+    args: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Input {
+    Call(Call),
+    Insert { table: String, row: Vec<u8> },
+    Restart { tables: Vec<String> },
+}
+
+impl Input {
+    fn name(&self) -> &str {
+        match self {
+            Self::Call(c) => &c.reducer,
+            Self::Insert { table, .. } => table,
+            Self::Restart { .. } => "restart",
+        }
+    }
+}
+
+#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Observed {
+    error: Option<String>,
+    effects: Vec<(String, String, Vec<u8>)>,
+    ids: Vec<(String, u64)>,
+    inserted: Tables,
+    deleted: Tables,
+    deliveries: BTreeMap<String, Vec<u64>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Frame {
+    V1 { input: Input, observed: Observed },
+    End { steps: usize },
+}
+
+mod routing {
+    use super::*;
+    use spacetimedb_lib::{ConnectionId, Identity, SpacetimeType};
+    use std::collections::{HashMap, HashSet};
+    use std::sync::Arc;
+    include!("route.rs");
+
+    pub fn packet(bytes: &[u8]) -> String {
+        match bsatn::from_slice::<Packet>(bytes) {
+            Ok(packet) => match packet.opcode {
+                Some(code) => format!(" packet {} opcode {code:#06x}", packet.id),
+                None => format!(" packet {} routing update", packet.id),
+            },
+            Err(_) => String::new(),
+        }
+    }
+
+    #[derive(Default)]
+    pub struct Sessions(Router);
+    impl Sessions {
+        pub fn deliver(&mut self, result: &mut Observed) -> Result<()> {
+            if let Some(rows) = result.inserted.get("game_native_packet") {
+                let packets = rows
+                    .iter()
+                    .map(|row| bsatn::from_slice::<Packet>(row).map(Arc::new))
+                    .collect::<Result<_, _>>()?;
+                for (client, packets) in self.0.route(packets, |_| true) {
+                    result.deliveries.insert(
+                        client.to_hex().to_string(),
+                        packets.iter().map(|p| p.id).collect(),
+                    );
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+struct Pair {
+    def: ModuleDef,
+    wasm: wasm::Wasm,
+    native: native::Native,
+    clients: [routing::Sessions; 2],
+    rows: Tables,
+    calls: usize,
+    saved: Option<recovery::Saved>,
+}
+
+impl Pair {
+    fn open(module: &wasmtime::Module, host: &native::Host) -> Result<Self> {
+        let (wasm, def) = wasm::Wasm::open(module)?;
+        let native = native::Native::open(host, &def)?;
+        Ok(Self {
+            def,
+            wasm,
+            native,
+            clients: Default::default(),
+            rows: Tables::new(),
+            calls: 0,
+            saved: None,
+        })
+    }
+
+    fn run(&mut self, input: &Input) -> Result<Observed> {
+        if let Input::Call(call) = input {
+            ensure!(
+                call.seed == call.clock_micros,
+                "2.14 seeds the reducer from its timestamp"
+            );
+        }
+        if let Input::Restart { .. } = input {
+            self.saved = Some(recovery::capture(&self.def, &self.rows)?);
+        }
+        self.calls += 1;
+        let mut left = self.wasm.step(input)?;
+        let mut right = self.native.step(input)?;
+        if matches!(input, Input::Restart { .. }) {
+            self.clients = Default::default();
+        }
+        self.clients[0].deliver(&mut left)?;
+        self.clients[1].deliver(&mut right)?;
+        compare::results(&self.def, &left, &right).context("expected WASM, observed native")?;
+        self.rows = self.wasm.snapshot()?;
+        let native = self.native.snapshot()?;
+        compare::tables(&self.def, "snapshot", &self.rows, &native)
+            .context("expected WASM, observed native")?;
+        if input.name() == "native_shard_start"
+            && let Some(before) = self.saved.take()
+        {
+            recovery::check(before, recovery::capture(&self.def, &self.rows)?)?;
+        }
+        Ok(left)
+    }
+
+    fn play(&mut self, path: &Path) -> Result<()> {
+        let mut ended = false;
+        for line in BufReader::new(std::fs::File::open(path)?).lines() {
+            ensure!(!ended, "data after end of recording");
+            let step = self.calls + 1;
+            match serde_json::from_str(&line?).with_context(|| format!("invalid frame {step}"))? {
+                Frame::V1 { input, observed } => {
+                    let actual = self
+                        .run(&input)
+                        .with_context(|| format!("call {step} {}", input.name()))?;
+                    compare::results(&self.def, &observed, &actual).with_context(|| {
+                        format!("call {step} {} changed since recording", input.name())
+                    })?;
+                }
+                Frame::End { steps } => {
+                    ensure!(
+                        steps == self.calls,
+                        "expected {steps} steps, read {}",
+                        self.calls
+                    );
+                    ended = true;
+                }
+            }
+        }
+        ensure!(ended && self.calls > 0, "empty or truncated recording");
+        Ok(())
+    }
+}
+
+fn main() -> Result<()> {
+    let start = Instant::now();
+    let mut config = wasmtime::Config::new();
+    config.cranelift_opt_level(wasmtime::OptLevel::None);
+    let engine = wasmtime::Engine::new(&config)?;
+    // The script builds both images locally and never accepts images from recordings.
+    let module = wasmtime::Module::from_file(
+        &engine,
+        "target/wasm32-unknown-unknown/debug/lyracore_module.wasm",
+    )?;
+    let host = native::Host::load()?;
+    let mut args = std::env::args().skip(1).collect::<Vec<_>>();
+    let full = args.is_empty();
+    if full {
+        let (_, def) = wasm::Wasm::open(&module)?;
+        args = cases::suite(&def)?;
+    }
+    let mut summary = cases::Summary::default();
+    for case in &args {
+        let time = Instant::now();
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(32 << 20)
+                .spawn_scoped(scope, || {
+                    let mut pair = Pair::open(&module, &host)?;
+                    if case.ends_with(".jsonl") {
+                        pair.play(Path::new(case))
+                    } else {
+                        cases::record(&mut pair, case, &mut summary)
+                    }
+                })?
+                .join()
+                .map_err(|_| anyhow::anyhow!("writer panicked"))?
+        })
+        .with_context(|| format!("case {case}"))?;
+        println!("{case} matched in {:.2?}", time.elapsed());
+    }
+    summary.report(full)?;
+    println!("Replay took {:.2?}", start.elapsed());
+    Ok(())
+}

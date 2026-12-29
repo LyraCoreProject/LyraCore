@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Build both sets of rules and compare a synthetic case or an existing recording."""
+
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+TEST = ROOT / 'tests/native-replay'
+WORK = Path.home() / '.cache/lyracore-scratch/native-build/replay'
+
+
+def write(path, data):
+    if not path.exists() or path.read_bytes() != data:
+        path.write_bytes(data)
+
+
+def driver():
+    # Use the Host's actual packet types and recipient selection, without opening a Feed.
+    feed = (ROOT / 'native-host/src/feed.rs').read_text()
+    types = feed[feed.index('#[derive(SpacetimeType, Clone, Copy)]'):feed.index('impl Cipher {')]
+    router = feed[feed.index('#[derive(Default)]\nstruct Router {'):
+                  feed.index('#[derive(Default)]\npub(super) struct Feed(')]
+    (WORK / 'src').mkdir(exist_ok=True)
+    (WORK / 'prototype').mkdir(exist_ok=True)
+    write(WORK / 'src/route.rs', (types.replace('struct MotionPermit {',
+          '#[allow(dead_code)]\nstruct MotionPermit {') + router).encode())
+    for source in [*TEST.glob('src/*.rs'), TEST / 'Cargo.lock', TEST / 'Cargo.toml',
+                   TEST / 'prototype/abi.rs']:
+        write(WORK / source.relative_to(TEST), source.read_bytes())
+    write(WORK / 'rust-toolchain.toml', (ROOT / 'rust-toolchain.toml').read_bytes())
+    subprocess.run(['cargo', 'build', '--locked'], cwd=WORK, check=True)
+
+
+def rules():
+    # Copying unchanged inputs would force Cargo to rebuild both Modules.
+    stamp = WORK / 'inputs'
+    sources = [ROOT / 'Cargo.toml', ROOT / 'Cargo.lock', ROOT / 'rust-toolchain.toml',
+               *TEST.glob('prototype/*'), *(ROOT / 'module').rglob('*')]
+    digest = hashlib.sha256(str(ROOT).encode())
+    for source in sorted(sources):
+        if source.is_file():
+            digest.update(str(source.relative_to(ROOT)).encode())
+            digest.update(hashlib.sha256(source.read_bytes()).digest())
+    if not stamp.exists() or stamp.read_bytes() != digest.digest():
+        stamp.unlink(missing_ok=True)
+        subprocess.run([sys.executable, TEST / 'prototype/build.py', WORK / 'rules'], check=True)
+        stamp.write_bytes(digest.digest())
+    # The Module build watches this directory. Keep local Packages out of synthetic cases.
+    (WORK / 'rules/packages').mkdir(exist_ok=True)
+    command = ['cargo', 'build', '--lib', '-p', 'lyracore-module',
+               '--features', 'conformance_test_fixture,package_test_fixture']
+    env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_DEV_DEBUG_ASSERTIONS='false')
+    for target in [['--target', 'wasm32-unknown-unknown'], []]:
+        subprocess.run(command + target, cwd=WORK / 'rules', env=env, check=True)
+
+
+def main():
+    if any(arg in ('--help', '-h') for arg in sys.argv[1:]):
+        print(__doc__)
+        print('Usage: scripts/native-replay [CASE | RECORDING.jsonl] ...')
+        print('Without arguments, compare all cases and run every planted fault.')
+        return
+    if sys.platform != 'linux':
+        sys.exit('The temporary native library needs Linux ELF sections.')
+    WORK.mkdir(parents=True, exist_ok=True)
+    os.environ['CARGO_TARGET_DIR'] = str(WORK / 'target')
+    os.environ.setdefault('CARGO_BUILD_JOBS', '4')
+    subprocess.run([sys.executable, ROOT / 'native-host/prepare-host.py', '--checkout',
+                    WORK / 'engine'], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
+    driver()
+    rules()
+    cases = WORK / 'cases'
+    if cases.is_symlink():
+        cases.unlink()
+    cases.symlink_to(TEST / 'cases')
+    args = [str(Path(arg).resolve()) if arg.endswith('.jsonl') else arg for arg in sys.argv[1:]]
+    print(f'Recordings and coverage under {WORK}', flush=True)
+    os.chdir(WORK)
+    os.execv('target/debug/native-replay', ['native-replay', *args])
+
+
+if __name__ == '__main__':
+    main()

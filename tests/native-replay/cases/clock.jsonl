@@ -1,0 +1,4 @@
+{"call": "$pair"}
+{"call": "debug_start_virtual_clock", "args": [1800000000000000]}
+{"call": "debug_stage_virtual_spell_impact", "args": [1, "$character", 1, 50000]}
+{"call": "debug_advance_virtual_clock", "args": [50000]}

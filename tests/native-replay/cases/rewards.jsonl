@@ -1,0 +1,17 @@
+{"call": "claim_operator"}
+{"call": "install_guid_range", "args": [0]}
+{"call": "debug_spawn_player_entity", "args": [1]}
+{"call": "debug_stage_reward_letter_fixture"}
+{"call": "gw_turn_in_quest", "args": [[1, null], 17379390972441394945, 509093, 0]}
+{"call": "gw_turn_in_quest", "args": [[1, null], 17379390972441394945, 509091, 0]}
+{"call": "gw_turn_in_quest", "args": [[1, null], 17379390972441394945, 509091, 0], "expect": "error"}
+{"call": "debug_seed_mail", "args": [1, 2, "Your sword", "Body", 0]}
+{"call": "realm_mail_copy_text", "args": [[1, null], "$mail"]}
+{"call": "$stock", "args": [8383]}
+{"call": "gw_mail_grant_letter", "args": [[1, null], "$mail"], "expect": "either"}
+{"call": "realm_mail_mark_letter_granted", "args": [[1, null], "$mail"]}
+{"call": "debug_seed_scenario_fixtures"}
+{"call": "debug_spawn_at_feet", "args": [1, 51003, 2.0]}
+{"call": "gw_accept_quest", "args": [[1, null], 17379391817711091713, 50900]}
+{"call": "gw_abandon_quest", "args": [[1, null], 50900]}
+{"call": "$restart"}

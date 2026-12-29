@@ -1,0 +1,6 @@
+{"call": "claim_operator"}
+{"call": "install_guid_range", "args": [0]}
+{"call": "$battleground"}
+{"call": "debug_set_battleground_testing", "args": [true]}
+{"call": "debug_fill_battleground_queue", "args": [489, 1, 1, 60]}
+{"call": "tick_battlegrounds", "ms": 5000}

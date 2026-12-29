@@ -173,6 +173,19 @@ What a fixture does not tell you when you write a durable test:
 - Most fixtures import no `game_faction_template` rows, so two units read as neutral. A test that
   needs a friend or an enemy inserts the templates, as `module/tests/party_area_auras.rs` does.
 
+## Native rules replay
+
+On Linux, run `scripts/native-replay` to compare the same synthetic calls on WASM and native rules.
+Use `scripts/native-replay gameplay` for one case. The command prints the directory containing
+`coverage.tsv` and `recordings/`. Pass a recording's JSONL path to the command to replay it on two
+fresh stores and check both against the saved outcome. No Realm or client is needed.
+
+The [replay job](../.github/workflows/native-replay.yml) on `native-rules` requires every registered
+reducer, a successful row change for [100 gameplay reducers](../tests/native-replay/cases/gameplay.txt),
+and detection of all planted faults. The list represents synthetic play. We have no player traffic
+ranking. A restart checks saved progress across Shard Start in memory. Use the Native protocol tier
+for process and disk recovery. See the [recording format and comparison rules](../tests/native-replay/README.md).
+
 ## Native protocol tier
 
 `.github/workflows/native-host.yml` builds the pinned SpacetimeDB Host extension, then runs the real

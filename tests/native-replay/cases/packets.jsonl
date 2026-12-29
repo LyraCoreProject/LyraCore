@@ -1,0 +1,49 @@
+{"call": "$pair"}
+{"call": "native_world_receive", "args": [254, [0, 0, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [254, [33, 0, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [254, [0, 1, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [255, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [256, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [252, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [102, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [369, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [462, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [595, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [621, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [644, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [697, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [698, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [717, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [723, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [703, [5]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [791, [60, 0, 0, 0, 1]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [500, [12, 0, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [257, [1, 0, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [257, [0, 0, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [476, [7, 0, 0, 0, 20, 0, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [149, [0, 0, 0, 0, 7, 0, 0, 0, 104, 101, 108, 108, 111, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [151, [82, 97, 105, 100, 101, 114, 115, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [154, [82, 97, 105, 100, 101, 114, 115, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [158, [82, 97, 105, 100, 101, 114, 115, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [152, [82, 97, 105, 100, 101, 114, 115, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [80, [1, 0, 0, 0, 0, 0, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [276, [1, 0, 0, 0, 0, 0, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [317, [1, 0, 0, 0, 0, 0, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [726, [1, 0, 0, 0, 0, 0, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "debug_spawn_at_feet", "args": [1, 51003, 2.0]}
+{"call": "native_world_receive", "args": [386, [1, 0, 0, 59, 199, 0, 48, 241]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [390, [1, 0, 0, 59, 199, 0, 48, 241, 212, 198, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [393, [1, 0, 0, 59, 199, 0, 48, 241, 212, 198, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [404, [0]], "connection": 1, "expect": "either"}
+{"call": "debug_spawn_at_feet", "args": [1, 51000, 2.0]}
+{"call": "native_world_receive", "args": [321, [1, 0, 0, 56, 199, 0, 48, 241]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [322, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [350, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [302, [90, 195, 0, 0, 0, 0]], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [75, []], "connection": 1, "expect": "either"}
+{"call": "native_world_receive", "args": [78, []], "connection": 1, "expect": "either"}
+{"call": "native_world_motion", "args": [238, [1, 0, 0, 0, 16, 39, 0, 0, 205, 215, 11, 198, 53, 126, 4, 195, 249, 15, 167, 66, 0, 0, 0, 0, 0, 0, 0, 0]], "connection": 1}
+{"call": "native_world_motion", "args": [0, []], "connection": 1, "expect": "error"}
+{"call": "on_disconnect", "connection": 1}
+{"call": "on_disconnect", "connection": 2}
+{"call": "expire_disconnected_character", "ms": 120000, "expect": "either"}

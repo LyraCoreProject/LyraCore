@@ -11,7 +11,7 @@
 //! scans.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use spacetimedb::Timestamp;
 
@@ -55,7 +55,8 @@ struct Held {
     touched: HashMap<u64, bool>,
     /// The units of held cells that earlier calls wrote since the last scan. At most one entry for
     /// each unit, and none once the last held cell expires.
-    unsettled: HashSet<u64>,
+    /// Read them in GUID order so both builds refresh the same cells in the same order.
+    unsettled: BTreeSet<u64>,
     forgotten: Option<Timestamp>,
     swept: Option<Timestamp>,
     /// The Host reports the writes that this instance misses.
@@ -143,7 +144,7 @@ impl Held {
     }
 
     /// The units to read again before a scan. Those the running call wrote stay in the list.
-    fn unsettled(&mut self, call: Timestamp) -> HashSet<u64> {
+    fn unsettled(&mut self, call: Timestamp) -> BTreeSet<u64> {
         if !self.host_reports {
             self.drop_cells();
         }
@@ -317,7 +318,7 @@ pub(super) fn units_in(
     }
     let mut found = Vec::new();
     for (map, instance, cells) in ranges {
-        let mut missing: HashMap<i64, Vec<Footprint>> = HashMap::new();
+        let mut missing: BTreeMap<i64, Vec<Footprint>> = BTreeMap::new();
         HELD.with_borrow(|held| {
             for cell in cells {
                 match held.cell(now, &(map, instance, cell)) {
