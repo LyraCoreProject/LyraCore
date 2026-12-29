@@ -1,6 +1,6 @@
 pub(crate) mod package;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use lyracore_protocol::{
     codec,
@@ -206,13 +206,24 @@ fn encode<T: spacetimedb::Serialize>(value: &T) -> Vec<u8> {
 pub(crate) fn name(ctx: &ReducerContext, guid: u64) -> Option<String> {
     crate::helpers::character_by_guid(ctx, guid)
         .map(|character| character.name)
-        .or_else(|| {
-            ctx.db
-                .game_party_character()
-                .guid()
-                .find(guid)
-                .map(|character| character.name)
-        })
+        .or_else(|| reported_name(ctx, guid))
+}
+
+pub(crate) fn names(ctx: &ReducerContext) -> impl Fn(u64) -> Option<String> + '_ {
+    let local = crate::helpers::characters_by_guid(ctx);
+    move |guid| {
+        local(guid)
+            .map(|character| character.name)
+            .or_else(|| reported_name(ctx, guid))
+    }
+}
+
+fn reported_name(ctx: &ReducerContext, guid: u64) -> Option<String> {
+    ctx.db
+        .game_party_character()
+        .guid()
+        .find(guid)
+        .map(|character| character.name)
 }
 
 pub(super) fn current(ctx: &ReducerContext, character: &PartyCharacter) -> Option<Identity> {
@@ -237,15 +248,19 @@ pub(super) fn current(ctx: &ReducerContext, character: &PartyCharacter) -> Optio
 
 /// Why a report can be stale after a Transfer: docs/architecture.md, "Groups across World Shards".
 pub(crate) fn online(ctx: &ReducerContext, guid: u64) -> bool {
+    online_character(ctx, guid).is_some()
+}
+
+pub(super) fn online_character(ctx: &ReducerContext, guid: u64) -> Option<PartyCharacter> {
     ctx.db
         .game_party_character()
         .guid()
         .find(guid)
-        .is_some_and(|character| {
+        .filter(|character| {
             if world_shard(ctx).is_none() {
                 return character.online;
             }
-            counts_online(character.online, character.world, current(ctx, &character))
+            counts_online(character.online, character.world, current(ctx, character))
         })
 }
 
@@ -1500,29 +1515,31 @@ pub(super) fn apply_group(
     update: GroupReport,
 ) -> Result<(), String> {
     let mut affected: BTreeSet<_> = update.absent.iter().copied().collect();
+    let mut groups = BTreeSet::new();
     for roster in &update.rosters {
         affected.extend(roster.members.iter().map(|member| member.guid));
+        groups.insert(roster.group_id);
+    }
+    for character in &update.characters {
+        if let Some(member) = group::group_of(ctx, character.guid) {
+            groups.insert(member.group_id);
+        }
+    }
+    for id in groups {
         affected.extend(
-            group::members_of(ctx, roster.group_id)
+            group::members_of(ctx, id)
                 .into_iter()
                 .map(|member| member.character_guid),
         );
     }
-    for character in &update.characters {
-        if let Some(member) = group::group_of(ctx, character.guid) {
-            affected.extend(
-                group::members_of(ctx, member.group_id)
-                    .into_iter()
-                    .map(|member| member.character_guid),
-            );
-        }
-    }
-    let before: Vec<_> = affected
+    let _recipients = super::hold_recipients();
+    let mut previous_roster = super::party::roster_states(ctx);
+    let before: BTreeMap<_, _> = affected
         .into_iter()
-        .filter(|guid| super::world_session(ctx, *guid).is_some())
-        .map(|guid| (guid, super::party::roster_state(ctx, guid)))
+        .filter(|guid| super::recipient(ctx, *guid).is_some())
+        .map(|guid| (guid, previous_roster(guid)))
         .collect();
-    let memberships_before: std::collections::BTreeMap<_, _> = (update.events.iter())
+    let memberships_before: BTreeMap<_, _> = (update.events.iter())
         .filter_map(|event| {
             let membership = ctx
                 .db
@@ -1587,9 +1604,8 @@ pub(super) fn apply_group(
         // Reports can coalesce formation and disband. Never replay a solo list
         // after its party disappeared or when no final roster will follow it.
         if event.kind == event_kind::INITIAL_ROSTER
-            && !before.iter().any(|(guid, old)| {
-                *guid == event.recipient && old.is_none() && group::group_of(ctx, *guid).is_some()
-            })
+            && (!before.get(&event.recipient).is_some_and(Option::is_none)
+                || group::group_of(ctx, event.recipient).is_none())
         {
             continue;
         }
@@ -1632,24 +1648,35 @@ pub(super) fn apply_group(
             );
         }
     }
+    let mut current_roster = super::party::roster_states(ctx);
+    let mut comparisons = BTreeMap::new();
+    let mut refresh = None;
+    let mut health = |guid| refresh.get_or_insert_with(|| super::health::group_refresh(ctx))(guid);
     for (guid, previous) in before {
-        let current = super::party::roster_state(ctx, guid);
-        if current != previous {
-            match (&previous, &current) {
-                (Some(old), Some(new)) if old.same_members(new) => {
-                    if old.leads(guid) != new.leads(guid) {
-                        super::visibility::refresh_player_flags(ctx, guid);
-                    }
+        let current = current_roster(guid);
+        match (&previous, &current) {
+            (None, None) => continue,
+            (Some((from, old)), Some((to, new))) => {
+                let (changed, same_members) = *comparisons
+                    .entry((*from, *to))
+                    .or_insert_with(|| (old != new, old.same_members(new)));
+                if !changed {
+                    continue;
                 }
-                _ => super::health::group_changed(ctx, [guid]),
-            }
-            if current.is_some() {
-                if !refreshed.contains(&guid) {
-                    super::party::roster(ctx, guid, false);
+                if !same_members {
+                    health(guid);
+                } else if old.leads(guid) != new.leads(guid) {
+                    super::visibility::refresh_player_flags(ctx, guid);
                 }
-            } else {
-                super::party::group_event(ctx, guid, event_kind::DESTROYED, 0, "");
             }
+            _ => health(guid),
+        }
+        if let Some((_, state)) = current {
+            if !refreshed.contains(&guid) {
+                state.refresh(ctx, guid, false);
+            }
+        } else {
+            super::party::group_event(ctx, guid, event_kind::DESTROYED, 0, "");
         }
     }
     Ok(())

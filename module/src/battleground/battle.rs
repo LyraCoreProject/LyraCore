@@ -579,6 +579,7 @@ fn roster(ctx: &ReducerContext, instance_id: u64, side: u8) -> RosterPayload {
         .collect();
     members.sort_unstable_by_key(|player| (player.entered_micros, player.character_guid));
     let leader = members.iter().find(|m| m.raid_leader).or(members.first());
+    let name = crate::native::realm_party::names(ctx);
     let raid = members
         .first()
         .and_then(|member| ctx.db.game_group().group_id().find(member.raid_id));
@@ -595,8 +596,7 @@ fn roster(ctx: &ReducerContext, instance_id: u64, side: u8) -> RosterPayload {
             .iter()
             .map(|member| RosterMember {
                 guid: member.character_guid,
-                name: crate::native::realm_party::name(ctx, member.character_guid)
-                    .unwrap_or_default(),
+                name: name(member.character_guid).unwrap_or_default(),
                 slot: RaidSlot::from_wire_or_default(member.raid_slot),
             })
             .collect(),
@@ -607,10 +607,7 @@ fn roster(ctx: &ReducerContext, instance_id: u64, side: u8) -> RosterPayload {
 }
 
 pub(super) fn send_rosters(ctx: &ReducerContext, instance_id: u64, side: u8) {
-    let roster = roster(ctx, instance_id, side);
-    for member in &roster.members {
-        notify::roster(ctx, member.guid, &roster);
-    }
+    notify::roster(ctx, roster(ctx, instance_id, side));
 }
 
 /// vmangos `BattleGround::AddPlayer`; does nothing until the Character stands inside.
@@ -1708,7 +1705,19 @@ pub(crate) fn raid_mates(ctx: &ReducerContext, character_guid: u64) -> Option<Ve
 pub(crate) fn leads_raid(ctx: &ReducerContext, character_guid: u64) -> bool {
     super::player(ctx, character_guid)
         .filter(|player| player.entered)
-        .is_some_and(|player| roster(ctx, player.instance_id, player.side).leader == character_guid)
+        .is_some_and(|player| {
+            // Older instances can still have seats without a raid.
+            let leader = ctx
+                .db
+                .game_group()
+                .group_id()
+                .find(player.raid_id)
+                .map_or_else(
+                    || roster(ctx, player.instance_id, player.side).leader,
+                    |raid| raid.leader_guid,
+                );
+            leader == character_guid
+        })
 }
 
 /// Who hears the Character's battleground chat; `None` when it may not speak there.

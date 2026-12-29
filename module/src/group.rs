@@ -328,6 +328,16 @@ pub(crate) fn push_event(
     payload: String,
 ) {
     crate::native::group_event(ctx, recipient_guid, kind, other_guid, &payload);
+    record_event(ctx, recipient_guid, kind, other_guid, payload);
+}
+
+fn record_event(
+    ctx: &ReducerContext,
+    recipient_guid: u64,
+    kind: u8,
+    other_guid: u64,
+    payload: String,
+) {
     ctx.db.game_group_event().insert(GroupEvent {
         id: 0,
         recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
@@ -342,11 +352,12 @@ pub(crate) fn push_event(
 
 pub(crate) fn roster_payload(ctx: &ReducerContext, group_id: u64) -> Option<String> {
     let group = ctx.db.game_group().group_id().find(group_id)?;
+    let name = crate::native::realm_party::names(ctx);
     let members = roster_members(ctx, group_id)
         .into_iter()
         .map(|m| RosterMember {
             guid: m.character_guid,
-            name: crate::native::realm_party::name(ctx, m.character_guid).unwrap_or_default(),
+            name: name(m.character_guid).unwrap_or_default(),
             slot: raid_slot_of(&m),
         })
         .collect();
@@ -418,11 +429,6 @@ pub(crate) fn group_broadcast(
         return;
     };
     for member in members_of(ctx, group_id) {
-        if kind == group_event_kind::LIST
-            && group_of(ctx, member.character_guid).is_none_or(|row| row.group_id != group_id)
-        {
-            continue;
-        }
         if audience.includes(&group, &member) {
             push_event(
                 ctx,
@@ -1082,14 +1088,18 @@ pub(crate) fn push_list_to_all(ctx: &ReducerContext, group_id: u64) {
         );
         return;
     };
-    group_broadcast(
-        ctx,
-        group_id,
-        GroupAudience::Everyone,
-        group_event_kind::LIST,
-        0,
-        payload,
-    );
+    let members = members_of(ctx, group_id);
+    // A second slot can leave an earlier manual party as the Character's primary group.
+    let only_group = ctx.db.game_group_member().count() == members.len() as u64
+        && members.iter().all(|m| m.raid_slot & SECONDARY_SLOT == 0);
+    let mut deliver = crate::native::party::roster_delivery(ctx, &payload);
+    for member in members {
+        let guid = member.character_guid;
+        if only_group || group_of(ctx, guid).is_some_and(|row| row.group_id == group_id) {
+            deliver(guid);
+            record_event(ctx, guid, group_event_kind::LIST, 0, payload.clone());
+        }
+    }
 }
 
 fn invite_core_on(
