@@ -52,12 +52,8 @@ pub(crate) fn changed(ctx: &ReducerContext, object: &GameObject) {
     BLOCKS.with_borrow_mut(|blocks| blocks.changed(ctx.timestamp, key));
 }
 
-/// The objects of these cells, cell by cell in the order of the index.
-pub(super) fn in_block(
-    ctx: &ReducerContext,
-    key: BlockKey,
-    cells: Cells,
-) -> impl Iterator<Item = Spot> {
+/// The objects of a block, cell by cell in the order of the index.
+fn spots(ctx: &ReducerContext, key: BlockKey) -> Rc<Vec<Spot>> {
     let (map, instance, block) = key;
     let load = || {
         let table = ctx.db.game_gameobject();
@@ -68,8 +64,15 @@ pub(super) fn in_block(
         spots.sort_by_key(|spot| spot.cell);
         spots
     };
-    let spots: Rc<Vec<Spot>> =
-        BLOCKS.with_borrow_mut(|blocks| blocks.read(ctx.timestamp, key, load, Vec::len));
+    BLOCKS.with_borrow_mut(|blocks| blocks.read(ctx.timestamp, key, load, Vec::len))
+}
+
+pub(super) fn in_block(
+    ctx: &ReducerContext,
+    key: BlockKey,
+    cells: Cells,
+) -> impl Iterator<Item = Spot> {
+    let spots = spots(ctx, key);
     (0..spots.len())
         .map(move |at| spots[at])
         .filter(move |spot| cells.hold(spot.cell))
@@ -82,5 +85,9 @@ pub(crate) fn in_cell(
     cell: i64,
 ) -> impl Iterator<Item = Spot> {
     let (key, number) = block_of(map, instance, cell);
-    in_block(ctx, key, Cells::one(number))
+    let spots = spots(ctx, key);
+    let first = spots.partition_point(|spot| spot.cell < number);
+    (first..spots.len())
+        .map(move |at| spots[at])
+        .take_while(move |spot| spot.cell == number)
 }
