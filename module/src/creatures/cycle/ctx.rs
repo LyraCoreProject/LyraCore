@@ -168,6 +168,7 @@ struct LegsInScope {
 struct CombatRows {
     melee: RefCell<Option<Rc<[MeleeAttack]>>>,
     threat: RefCell<Option<Rc<[ThreatEntry]>>>,
+    engaged: RefCell<Option<std::collections::BTreeSet<u64>>>,
 }
 
 impl CombatRows {
@@ -185,7 +186,30 @@ impl CombatRows {
             .clone()
     }
 
+    fn engaged(&self, ctx: &ReducerContext, guid: u64) -> bool {
+        let engaged = self
+            .engaged
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                let melee = self.melee(ctx);
+                let threat = self.threat(ctx);
+                melee
+                    .iter()
+                    .flat_map(|a| [a.attacker_guid, a.target_guid])
+                    .chain(threat.iter().flat_map(|t| [t.creature_guid, t.source_guid]))
+                    .collect()
+            })
+            .contains(&guid);
+        crate::pass::audit(
+            "creature engagement",
+            || engaged,
+            || crate::combat::is_engaged(ctx, guid),
+        );
+        engaged
+    }
+
     fn forget(&self) {
+        self.engaged.take();
         self.melee.take();
         self.threat.take();
     }
@@ -1591,7 +1615,6 @@ impl IdleSink for CtxWorld<'_> {
     fn launch_cyclic_path(&mut self, guid: u64, route: &[Waypoint]) -> bool {
         use crate::game_creature_spawn;
         use lyracore_shared::movement_path;
-        self.combat_rows.forget();
         if !self
             .ctx
             .db
@@ -1605,6 +1628,7 @@ impl IdleSink for CtxWorld<'_> {
         let Some(mut actor) = self.ctx.db.game_world_entity().guid().find(guid) else {
             return false;
         };
+        self.combat_rows.forget();
         let from = self.point_of(&actor);
         let origin = (from.x, from.y, from.z);
         let point = |wp: &Waypoint| (wp.at.x, wp.at.y, wp.at.z);
@@ -1860,7 +1884,7 @@ impl IdleSink for CtxWorld<'_> {
         crate::creatures::patrol::return_point(self.ctx, guid)
     }
     fn engaged(&self, guid: u64) -> bool {
-        crate::combat::is_engaged(self.ctx, guid)
+        self.combat_rows.engaged(self.ctx, guid)
     }
     fn speed_of(&self, guid: u64, gait: Gait) -> f32 {
         use lyracore_shared::guid;
@@ -2046,7 +2070,6 @@ impl IdleSink for CtxWorld<'_> {
         super::profile::end(spline);
         let _rows = super::profile::span("idle.wander_rows");
         let step = super::wander_hold(self, c, planned.dur_ms, radius);
-        self.combat_rows.forget();
         crate::creatures::patrol::apply_step(self.ctx, mover, step);
         true
     }
@@ -2074,7 +2097,9 @@ impl IdleSink for CtxWorld<'_> {
         crate::creatures::patrol::progress(self.ctx, guid)
     }
     fn patrol_step(&mut self, guid: u64, step: PatrolStep) {
-        self.combat_rows.forget();
+        if step.script_id != 0 {
+            self.combat_rows.forget();
+        }
         let _timer = super::profile::span("idle.patrol_write");
         crate::creatures::patrol::take_step(self.ctx, guid, step);
     }

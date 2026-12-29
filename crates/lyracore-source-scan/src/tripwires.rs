@@ -3475,7 +3475,8 @@ mod combat_rows_forget_tripwire {
         "stopped",       // Only advances CreatureSpread.next_leash_ms on the local copy.
         "store_list_timers",
         "teleport_facing",
-        "turn", // Only changes orientation, like face without a spline.
+        "try_wander_step", // Starts a leg with no previous leg and writes a pause without a script.
+        "turn",            // Only changes orientation, like face without a spline.
         "watch_autocast",
     ];
 
