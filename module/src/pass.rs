@@ -204,10 +204,11 @@ pub(crate) fn audit<T: PartialEq + std::fmt::Debug>(
     #[cfg(feature = "conformance_test_fixture")]
     {
         let (held, fresh) = (held(), fresh());
-        assert!(
-            held == fresh,
-            "stale pass memo for {what}: {held:?}, the rows read {fresh:?}"
-        );
+        if held != fresh {
+            spacetimedb::trap(&format!(
+                "stale pass memo for {what}: {held:?}, the rows read {fresh:?}"
+            ));
+        }
     }
 }
 

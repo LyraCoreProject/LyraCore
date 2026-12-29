@@ -959,6 +959,7 @@ pub(crate) fn model_extents(
             .game_creature_display()
             .by_display()
             .filter(unit.display_id)
+            .shared()
             .next()
             .map(|display| display.bounding_radius)
     }

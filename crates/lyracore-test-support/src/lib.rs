@@ -3,13 +3,13 @@ pub use rng::Rng;
 
 mod cli_text;
 mod fixture_rows;
-mod module_wasm;
+mod module_artifact;
 mod native_packet;
 mod reducer_connection;
 mod subscription;
 
 pub use fixture_rows::Field;
-pub use module_wasm::{module_bytes, module_bytes_with_features};
+pub use module_artifact::{module_bytes, module_bytes_with_features};
 pub use native_packet::{NativeAudience, NativePacket, NativeRecipient, WorldSessionObserver};
 pub use reducer_connection::{ReducerConnection, ReducerRows};
 pub use subscription::TableSubscription;
@@ -174,8 +174,7 @@ impl Standalone {
         Self::start_node(test_name, Storage::Disk, native_host())
     }
 
-    /// As `start`, on a node that lets a caller without the Operator's token reach the Module.
-    /// The Native Host refuses such a caller itself, so this one is always upstream.
+    /// Lets a caller without the Operator's token reach the Module on loopback.
     pub fn start_for_strangers(test_name: &str) -> Self {
         Self::start_node(test_name, Storage::Memory, None)
     }
@@ -196,7 +195,9 @@ impl Standalone {
         let name = format!("{test_name}-{}-{nonce}-{sequence}", std::process::id());
         let data_dir = std::env::temp_dir().join(format!("lyracore-{name}"));
         fs::create_dir(&data_dir).expect("failed to create standalone data directory");
-        share_compile_cache(&data_dir);
+        if module_artifact::native_fixture().is_none() {
+            share_compile_cache(&data_dir);
+        }
         let cli_config = data_dir.join("cli.toml");
 
         let log_dir = log_dir();
@@ -339,31 +340,35 @@ impl Standalone {
         serde_json::from_str(&body).map_err(|error| error.to_string())
     }
 
+    pub fn uses_native_rules(&self) -> bool {
+        module_artifact::native_fixture().is_some()
+    }
+
     pub fn publish_module(&mut self) {
         self.publish_module_bytes(module_bytes());
     }
 
-    pub fn publish_module_bytes(&mut self, wasm: &[u8]) {
+    pub fn publish_module_bytes(&mut self, module: &[u8]) {
         let database = self.database.clone();
-        self.publish(&database, wasm);
+        self.publish(&database, module);
     }
 
-    /// `Err` holds the node's refusal; under `BreakClients` a node that plans no migration panics.
+    /// Reports a refusal at either the planning or the installation step.
     pub fn try_publish_module_bytes(
         &mut self,
-        wasm: &[u8],
+        module: &[u8],
         policy: MigrationPolicy,
     ) -> Result<(), String> {
         let database = self.database.clone();
-        self.try_publish(&database, wasm, policy)
+        self.try_publish(&database, module, policy)
     }
 
-    pub fn publish_named_module_bytes(&mut self, database: &str, wasm: &[u8]) {
+    pub fn publish_named_module_bytes(&mut self, database: &str, module: &[u8]) {
         assert!(
             self.storage == Storage::Disk,
             "named databases need durable storage"
         );
-        self.publish(database, wasm);
+        self.publish(database, module);
     }
 
     pub fn describe(&self) -> serde_json::Value {
@@ -623,8 +628,8 @@ impl Standalone {
         );
     }
 
-    fn publish(&mut self, database: &str, wasm: &[u8]) {
-        if let Err(refusal) = self.try_publish(database, wasm, MigrationPolicy::BreakClients) {
+    fn publish(&mut self, database: &str, module: &[u8]) {
+        if let Err(refusal) = self.try_publish(database, module, MigrationPolicy::BreakClients) {
             panic!("{refusal}\n{}", self.log_tail());
         }
     }
@@ -632,7 +637,7 @@ impl Standalone {
     fn try_publish(
         &mut self,
         database: &str,
-        wasm: &[u8],
+        module: &[u8],
         policy: MigrationPolicy,
     ) -> Result<(), String> {
         let token = Some(self.owner_token.as_str());
@@ -646,16 +651,29 @@ impl Standalone {
                 },
             )
         };
-        let mut path = format!("/v1/database/{database}?host_type=Wasm");
+        let digest;
+        let (kind, body) = if self.uses_native_rules() {
+            digest = module_artifact::install(&self.data_dir, module);
+            ("Native", digest.as_bytes())
+        } else {
+            ("Wasm", module)
+        };
+        let mut path = format!("/v1/database/{database}?host_type={kind}");
         let exists = node("GET", &format!("/v1/database/{database}"), &[]).status == 200;
         if exists && policy == MigrationPolicy::Compatible {
             path.push_str("&policy=Compatible");
         } else if exists {
             let plan = node(
                 "POST",
-                &format!("/v1/database/{database}/pre_publish?host_type=Wasm"),
-                wasm,
+                &format!("/v1/database/{database}/pre_publish?host_type={kind}"),
+                body,
             );
+            if plan.status != 200 {
+                return Err(format!(
+                    "planning a migration of {database} failed ({}): {}",
+                    plan.status, plan.body
+                ));
+            }
             let approval = serde_json::from_str::<serde_json::Value>(&plan.body)
                 .ok()
                 .and_then(|plan| plan["AutoMigrate"]["token"].as_str().map(str::to_owned));
@@ -669,7 +687,7 @@ impl Standalone {
             };
             path.push_str(&format!("&token={approval}&policy=BreakClients"));
         }
-        let published = node("PUT", &path, wasm);
+        let published = node("PUT", &path, body);
         if published.status != 200 {
             return Err(format!(
                 "publishing {database} failed ({}): {}",
@@ -791,7 +809,9 @@ impl Drop for Standalone {
 
 /// The Native Host that runs the fixtures in place of the upstream standalone, if one is named.
 fn native_host() -> Option<OsString> {
-    std::env::var_os("LYRACORE_TEST_NATIVE_HOST").filter(|path| !path.is_empty())
+    module_artifact::test_host()
+        .map(PathBuf::into_os_string)
+        .or_else(|| std::env::var_os("LYRACORE_TEST_NATIVE_HOST").filter(|path| !path.is_empty()))
 }
 
 /// The file in a data directory where a Native Host leaves the Operator's token.
@@ -803,22 +823,34 @@ fn node_command(
     cli_config: &Path,
     data_dir: &Path,
 ) -> Command {
-    match native_host {
-        Some(host) => {
+    let mut command = match (native_host, module_artifact::test_host()) {
+        (Some(host), _) => {
             let mut command = Command::new(host);
-            // Development reload loads a published Module once, where upstream loads it four times.
-            command.env("LYRACORE_NATIVE_DEV", "1").env(
+            command.env(
                 "LYRACORE_NATIVE_OPERATOR_TOKEN",
                 data_dir.join(OPERATOR_TOKEN),
             );
             command
         }
-        None => {
-            let mut command = Command::new(spacetime);
-            command.args(["--config-path", cli_config.to_str().unwrap()]);
+        (None, Some(host)) => {
+            // Only the private loopback test binary lets strangers through to the Module.
+            let mut command = Command::new(host);
+            command.env_remove("LYRACORE_NATIVE_OPERATOR_TOKEN");
             command
         }
+        (None, None) => {
+            let mut command = Command::new(spacetime);
+            command.args(["--config-path", cli_config.to_str().unwrap()]);
+            return command;
+        }
+    };
+    if module_artifact::native_fixture().is_some() {
+        command.env("LYRACORE_RULES_DIR", data_dir);
+    } else {
+        // Development reload loads a published Wasm Module once, where upstream loads it four times.
+        command.env("LYRACORE_NATIVE_DEV", "1");
     }
+    command
 }
 
 fn spawn_node(

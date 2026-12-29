@@ -244,6 +244,7 @@ pub(crate) fn nearby(
     )
     .into_iter()
     .find(|npc| refusal(ctx, &actor, npc, service).is_none())
+    .map(std::rc::Rc::unwrap_or_clone)
     .ok_or(refuse(NpcGate::OutOfRange))
 }
 

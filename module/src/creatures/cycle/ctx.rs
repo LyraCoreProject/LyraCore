@@ -20,9 +20,12 @@ use super::{
 };
 use crate::combat::reach::{combat_reach, in_melee_reach, leg_movement_flags, MeleeBody};
 use crate::creatures::cast_condition;
-use crate::creatures::distraction;
+use crate::creatures::distraction::{self, game_creature_distraction};
 use crate::creatures::eventai::edges::game_creature_ai_returning_home;
-use crate::creatures::eventai::movement::{AuthoredIdleMovement, AuthoredWalkingMode};
+use crate::creatures::eventai::movement::{
+    game_creature_ai_movement_intent, game_creature_script_follow, AuthoredIdleMovement,
+    AuthoredWalkingMode,
+};
 use crate::creatures::eventai::{self, EventAiRequest};
 use crate::creatures::leg;
 use crate::creatures::pet::{self, is_pet};
@@ -98,7 +101,6 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext, profile: bool) -> Cyc
             rows_visited: Vec::new(),
         };
     }
-    let _round = super::sparse::begin();
     distraction::finish_assistance(ctx, &tick.scope);
     let regen_window = crate::combat::RegenWindow::new(
         tick.now_micros / 1_000,
@@ -152,9 +154,8 @@ struct CtxWorld<'a> {
     caster_ranges: RefCell<HashMap<u32, f32>>,
 }
 
-/// What the advance pass found. `tick::splines` keeps the legs themselves.
+/// What the advance pass found.
 struct LegsInScope {
-    scope: TickScope,
     finished_distancing: HashSet<u64>,
     /// The rows of the movers the pass advances, read once by its scan.
     movers: HashMap<u64, Rc<WorldEntity>>,
@@ -165,7 +166,6 @@ struct LegsInScope {
 struct CombatRows {
     melee: RefCell<Option<Rc<[MeleeAttack]>>>,
     threat: RefCell<Option<Rc<[ThreatEntry]>>>,
-    engaged: RefCell<Option<std::collections::BTreeSet<u64>>>,
 }
 
 impl CombatRows {
@@ -183,30 +183,7 @@ impl CombatRows {
             .clone()
     }
 
-    fn engaged(&self, ctx: &ReducerContext, guid: u64) -> bool {
-        let engaged = self
-            .engaged
-            .borrow_mut()
-            .get_or_insert_with(|| {
-                let melee = self.melee(ctx);
-                let threat = self.threat(ctx);
-                melee
-                    .iter()
-                    .flat_map(|a| [a.attacker_guid, a.target_guid])
-                    .chain(threat.iter().flat_map(|t| [t.creature_guid, t.source_guid]))
-                    .collect()
-            })
-            .contains(&guid);
-        crate::pass::audit(
-            "creature engagement",
-            || engaged,
-            || crate::combat::is_engaged(ctx, guid),
-        );
-        engaged
-    }
-
     fn forget(&self) {
-        self.engaged.take();
         self.melee.take();
         self.threat.take();
     }
@@ -1060,7 +1037,7 @@ impl<'a> CtxWorld<'a> {
     }
 
     fn melee_body(&self, unit: &WorldEntity) -> MeleeBody {
-        MeleeBody::on_leg(self.ctx, unit, self.leg_of(unit))
+        MeleeBody::on_leg(self.ctx, unit, self.leg_of(unit).as_deref())
     }
 
     // Map::CreatureCellRelocation and CreatureRespawnRelocation. Core models loaded
@@ -1251,7 +1228,6 @@ impl MotionSink for CtxWorld<'_> {
         }
         legs.sort_unstable_by_key(|leg| leg.guid);
         *self.legs.borrow_mut() = Some(LegsInScope {
-            scope: scope.clone(),
             finished_distancing: HashSet::new(),
             movers,
         });
@@ -1343,16 +1319,18 @@ impl MotionSink for CtxWorld<'_> {
 
 pub(crate) fn home_of(ctx: &ReducerContext, guid: u64) -> Option<Home> {
     use crate::game_creature_spawn;
-    home_at(ctx, guid, || ctx.db.game_creature_spawn().guid().find(guid))
+    home_at(ctx, guid, || {
+        ctx.db.game_creature_spawn().guid().find_shared(guid)
+    })
 }
 
 fn home_at(
     ctx: &ReducerContext,
     guid: u64,
-    read: impl FnOnce() -> Option<crate::CreatureSpawn>,
+    read: impl FnOnce() -> Option<Rc<crate::CreatureSpawn>>,
 ) -> Option<Home> {
     let intent = eventai::movement::intent(ctx, guid);
-    let spawn = || crate::creatures::patrol::spawn_home(read(), intent.as_ref());
+    let spawn = || crate::creatures::patrol::spawn_home(read().as_deref(), intent.as_ref());
     if let Some(intent) = intent.as_ref().filter(|i| i.idle_active) {
         match intent.idle {
             AuthoredIdleMovement::RandomAroundCurrentPosition => {
@@ -1468,15 +1446,18 @@ impl IdleSink for CtxWorld<'_> {
             slot,
         )
     }
-    type Spawn = (u64, Option<crate::CreatureSpawn>);
+    type Spawn = (u64, Option<Rc<crate::CreatureSpawn>>);
     fn idle_spawn(&self, guid: u64) -> Self::Spawn {
         use crate::game_creature_spawn;
-        (guid, self.ctx.db.game_creature_spawn().guid().find(guid))
+        (
+            guid,
+            self.ctx.db.game_creature_spawn().guid().find_shared(guid),
+        )
     }
     fn formation(&self, (guid, spawn): &Self::Spawn) -> Option<super::Formation> {
         let member = crate::pass::unit(self.ctx, *guid)?;
         let (slot, leader) =
-            crate::creatures::patrol::formation_at(self.ctx, &member, spawn.as_ref())?;
+            crate::creatures::patrol::formation_at(self.ctx, &member, spawn.as_deref())?;
         if eventai::movement::intent_of(self.ctx, &member).is_some_and(|intent| intent.idle_active)
         {
             return None;
@@ -1540,6 +1521,43 @@ impl IdleSink for CtxWorld<'_> {
                 })
             })
             .collect()
+    }
+    fn rests(&self, c: &IdleCreature, under_way: bool) -> bool {
+        let db = &self.ctx.db;
+        let guid = c.guid;
+        let scripted = db
+            .game_creature_ai_movement_intent()
+            .creature_guid()
+            .find_shared(guid)
+            .is_some()
+            || db
+                .game_creature_ai_returning_home()
+                .creature_guid()
+                .find_shared(guid)
+                .is_some()
+            || db
+                .game_creature_script_follow()
+                .creature_guid()
+                .find_shared(guid)
+                .is_some()
+            || db
+                .game_creature_distraction()
+                .creature_guid()
+                .find_shared(guid)
+                .is_some();
+        if scripted || (!under_way && self.follow_target_at(guid).is_some()) {
+            return false;
+        }
+        let spawn = self.idle_spawn(guid);
+        if !under_way && self.formation(&spawn).is_some() {
+            return false;
+        }
+        let Some(home) = (!c.patrols).then(|| self.home_of(spawn)).flatten() else {
+            return true;
+        };
+        let (dx, dy) = (home.at.x - c.at.x, home.at.y - c.at.y);
+        dx * dx + dy * dy <= crate::creatures::rest::home_leash_sq(home.wander_yd)
+            && (under_way || !home.wanders)
     }
     fn route_of(&self, guid: u64) -> Vec<Waypoint> {
         if let Some(intent) = eventai::movement::intent(self.ctx, guid) {
@@ -1827,7 +1845,7 @@ impl IdleSink for CtxWorld<'_> {
                     .db
                     .game_creature_template()
                     .entry()
-                    .find(unit.entry)
+                    .find_shared(unit.entry)
             })
             .is_some_and(|template| template.traits & constants::creature_traits::CAN_FLY != 0)
     }
@@ -1862,7 +1880,7 @@ impl IdleSink for CtxWorld<'_> {
         crate::creatures::patrol::return_point(self.ctx, guid)
     }
     fn engaged(&self, guid: u64) -> bool {
-        self.combat_rows.engaged(self.ctx, guid)
+        crate::combat::is_engaged(self.ctx, guid)
     }
     fn speed_of(&self, guid: u64, gait: Gait) -> f32 {
         use lyracore_shared::guid;
@@ -2216,58 +2234,11 @@ fn spawning_unselectable_and_feigning_creatures_cannot_initiate_an_attack() {
     assert!(!cannot_initiate(0, false));
 }
 
-#[derive(Default)]
-pub(crate) struct SightCells {
-    rows: HashMap<(u32, u64, i64), Rc<[WorldEntity]>>,
-    retained: usize,
-}
-
-impl SightCells {
-    fn read_sight_cell(
-        &mut self,
-        key: (u32, u64, i64),
-        load: impl FnOnce() -> Rc<[WorldEntity]>,
-    ) -> Rc<[WorldEntity]> {
-        // Bound both sparse scans of empty cells and crowded cells. Overflow
-        // belongs only to the current sensor, in the same order as a cache hit.
-        const MAX_CELLS: usize = 512;
-        const MAX_ROWS: usize = 1024;
-        if let Some(rows) = self.rows.get(&key) {
-            return rows.clone();
-        }
-        let rows = load();
-        if self.rows.len() < MAX_CELLS && self.retained + rows.len() <= MAX_ROWS {
-            self.retained += rows.len();
-            self.rows.insert(key, rows.clone());
-        }
-        rows
-    }
-}
-
-#[test]
-fn full_sight_cache_reads_new_cells_without_retaining_them() {
-    let mut cells = SightCells::default();
-    for cell in 0..512 {
-        cells.read_sight_cell((0, 0, cell), || Rc::from([]));
-    }
-    cells.read_sight_cell((0, 0, 0), || panic!("a cached empty cell was read again"));
-    for guid in [1, 2] {
-        let rows = cells.read_sight_cell((0, 0, 512), || {
-            Rc::from([WorldEntity::blank(guid, 0, 0, [0.; 4])])
-        });
-        assert_eq!(rows[0].guid, guid);
-    }
-    assert_eq!(cells.rows.len(), 512);
-}
-
 impl CtxWorld<'_> {
-    fn npc_candidates<'a>(
-        &self,
-        sensor: &Sensor,
-        units: impl Iterator<Item = &'a WorldEntity>,
-    ) -> Vec<AggroTarget> {
+    fn npc_candidates(&self, sensor: &Sensor, units: &[Rc<WorldEntity>]) -> Vec<AggroTarget> {
         let mut hostile = HashMap::new();
         units
+            .iter()
             .filter(|u| {
                 !u.is_player()
                     && u.owner_guid == 0
@@ -2302,34 +2273,9 @@ impl EngageSink for CtxWorld<'_> {
             sensor.at.y,
             radius,
         );
-        self.npc_candidates(sensor, units.iter())
+        self.npc_candidates(sensor, &units)
     }
 
-    fn npc_targets_in_cells(&self, sensor: &Sensor, cells: &mut SightCells) -> Vec<AggroTarget> {
-        use lyracore_shared::spatial;
-        let radius =
-            crate::creatures::ai::combat_active_radius(sensor.aggro_range.unwrap_or_default())
-                + sensor.detect_range_mod.max(0.);
-        let (x, y) = (sensor.at.x, sensor.at.y);
-        if !crate::helpers::within_area_cell_limit(x, y, radius) {
-            return self.npc_targets(sensor);
-        }
-        let (x0, x1, y0, y1) = spatial::covering_cell_box(x, y, radius);
-        let entities = self.ctx.db.game_world_entity();
-        let mut scans = Vec::new();
-        // Keep the cell and row order of helpers::entities_near, including ties.
-        for gx in x0..=x1 {
-            for gy in y0..=y1 {
-                let key = (
-                    sensor.map_id,
-                    sensor.instance_id,
-                    spatial::grid_cell_id(gx, gy),
-                );
-                scans.push(cells.read_sight_cell(key, || entities.by_cell().filter(key).collect()));
-            }
-        }
-        self.npc_candidates(sensor, scans.iter().flat_map(|rows| rows.iter()))
-    }
     fn escort_assists(&self, active: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
         use crate::creatures::assistance::{escort_enemies, escort_ranges};
         let escorts = escort_ranges(self.ctx, active);
@@ -2348,6 +2294,7 @@ impl EngageSink for CtxWorld<'_> {
         let mut targets: Vec<_> = entities
             .by_entry()
             .filter(0u32)
+            .shared()
             .filter(|e| {
                 e.is_player()
                     && scope.covers(e.instance_id)
@@ -2359,6 +2306,7 @@ impl EngageSink for CtxWorld<'_> {
         for controlled in entities
             .by_owner_guid()
             .filter(1u64..)
+            .shared()
             .filter(|unit| scope.covers(unit.instance_id) && tick::is_proximity_companion(unit))
         {
             let Some(owner) = crate::pass::unit(self.ctx, controlled.owner_guid) else {
@@ -2433,7 +2381,7 @@ impl EngageSink for CtxWorld<'_> {
             .filter_map(|c| {
                 let template = by_entry
                     .entry(c.entry)
-                    .or_insert_with(|| templates.entry().find(c.entry))
+                    .or_insert_with(|| templates.entry().find_shared(c.entry))
                     .as_ref();
                 let guard_range = template
                     .filter(|t| t.calls_guards)

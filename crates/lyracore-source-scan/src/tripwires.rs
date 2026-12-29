@@ -1132,7 +1132,6 @@ mod equipped_summary_tripwire {
             "game_item_instance" => &["equipped::forget", "forget_owners("],
             "game_temporary_enchantment" => &["equipped::forget", "forget_owner("],
             "game_aura" => &["pass::forget_auras("],
-            "game_world_entity" => &["pass::forget_unit("],
             _ => &[],
         }
     }
@@ -1212,7 +1211,6 @@ mod equipped_summary_tripwire {
             (ITEM_TABLES, "game_item_instance"),
             (TEMPORARY, "game_temporary_enchantment"),
             (AURA_TABLES, "game_aura"),
-            (UNIT_ROWS, "game_world_entity"),
         ] {
             let source = std::fs::read_to_string(root.join(file)).expect("readable Module source");
             violations.extend(
@@ -1223,7 +1221,7 @@ mod equipped_summary_tripwire {
         }
         assert!(
             violations.is_empty(),
-            "an Item, Aura or unit-row write must drop what the pass holds of it: {}",
+            "an Item or Aura write must drop what the pass holds of it: {}",
             violations.join(", ")
         );
     }
@@ -1246,14 +1244,9 @@ mod equipped_summary_tripwire {
     }
 
     #[test]
-    fn a_new_leg_or_a_change_in_camera_count_drops_the_pass_read() {
+    fn a_change_in_camera_count_drops_the_pass_read() {
         let root = crate::test_scan::repo_root().join("module/src");
         for (file, table, notice) in [
-            (
-                "creatures/tick/mod.rs",
-                "game_creature_spline",
-                "pass::leg_started(",
-            ),
             ("spell/charm/mod.rs", "game_charm", "Count::Charms.changed("),
             (
                 "spell/ground_area.rs",
@@ -1269,8 +1262,7 @@ mod equipped_summary_tripwire {
                         &tail,
                         &["insert(", "try_insert("],
                         &["insert_or_update(", "try_insert_or_update("],
-                    ) || table != "game_creature_spline"
-                        && super::calls(&tail, &["delete(", "clear("], &["delete("])
+                    ) || super::calls(&tail, &["delete(", "clear("], &["delete("])
                 })
             };
             let lines = check(&source);
@@ -1287,12 +1279,32 @@ mod equipped_summary_tripwire {
 
     #[test]
     fn writes_drop_the_held_grants_and_cameras() {
+        // `AoiGrant::write` runs the write that it gets, then calls `changed`.
+        const WRITE: &str = "self.write(ctx,";
         let file = "module/src/aoi/grants.rs";
         let source = std::fs::read_to_string(crate::test_scan::repo_root().join(file)).unwrap();
+        let silent = |source: &str, table| {
+            let code = crate::source_scan::code_only(source);
+            let lines: Vec<&str> = code.lines().collect();
+            let mut silent = writes_without(&[".changed("], source, table);
+            silent.retain(|&line| {
+                !lines[..line]
+                    .iter()
+                    .rev()
+                    .take_while(|line| !line.contains("fn "))
+                    .any(|line| line.contains(WRITE))
+            });
+            silent
+        };
         for table in ["game_aoi_grant", "game_aoi_viewer"] {
-            let lines = writes_without(&[".changed("], &source, table);
+            let lines = silent(&source, table);
             assert!(lines.is_empty(), "{file}:{lines:?} writes {table} silently");
         }
+        assert!(source.contains("grant.changed(ctx.timestamp)"));
+        assert_eq!(
+            silent(&source.replace(WRITE, "run("), "game_aoi_grant").len(),
+            3
+        );
     }
 
     #[test]
@@ -1379,7 +1391,7 @@ mod equipped_summary_tripwire {
         tables.dedup();
         assert_eq!(
             tables,
-            ["game_aura", "game_creature_spline", "game_world_entity"],
+            ["game_aura", "game_world_entity"],
             "the pass memo reads a new table"
         );
         let units = std::fs::read_to_string(root.join(UNIT_ROWS)).expect("readable Module source");
@@ -1458,21 +1470,6 @@ mod equipped_summary_tripwire {
         "#;
         assert_eq!(unforgotten_writes(auras, "game_aura"), vec![8, 13]);
         assert_eq!(aura_writers(auras), ["cleared", "constant", "scoped"]);
-        let units = r#"
-            fn wrong_clear(ctx: &ReducerContext) {
-                let row = ctx.db.game_world_entity().guid().update(self);
-                crate::pass::forget_auras(row.guid);
-            }
-            fn right_clear(ctx: &ReducerContext) {
-                let row = ctx.db.game_world_entity().guid().update(self);
-                crate::pass::forget_unit(row.guid);
-            }
-        "#;
-        assert_eq!(unforgotten_writes(units, "game_world_entity"), vec![3]);
-        assert_eq!(
-            writes_without(&SIGHT, units, "game_world_entity"),
-            vec![3, 7]
-        );
         let swept = "crate::character_owned!(transfer, fn sweep(ctx, guid, io) {\n    table = game_aura,\n});";
         assert!(aura_writers(swept).contains(&"character_owned! table = game_aura".to_string()));
     }
@@ -2651,7 +2648,7 @@ mod creature_teardown_architecture_test {
         ),
         (
             "game_creature_spline",
-            &[("module/src/creatures/tick/splines.rs", "remove")],
+            &[("module/src/creatures/tick/mod.rs", "remove")],
         ),
         (
             "game_creature_tick_cell",
@@ -3470,7 +3467,6 @@ mod combat_rows_forget_tripwire {
         "note_spread",
         "queue_mound_player", // Only changes the target queue in game_ouro_mound.
         "reached_owner",      // Only clears command_follow on game_pet_command.
-        "read_sight_cell",    // SightCells only retains rows read from game_world_entity.by_cell.
         "restore",
         "retry_escape_at",
         "set_autocast_due",

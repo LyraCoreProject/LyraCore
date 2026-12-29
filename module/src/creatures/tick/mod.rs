@@ -99,6 +99,7 @@ impl CreatureSpline {
 
     pub(crate) fn remove(ctx: &ReducerContext, guid: u64) {
         ctx.db.game_creature_spline().guid().delete(guid);
+        crate::aoi::held::touched(ctx, guid, None);
     }
 
     /// Transform the entire path before sampling it or packing its intermediate points.
@@ -549,11 +550,12 @@ pub(super) type WakeCenter = (u32, u64, f32, f32, f32);
 /// Map, Instance, and the first and last cell of a run.
 type CellRange = (u32, u64, i64, i64);
 
-fn characters(ctx: &ReducerContext) -> impl Iterator<Item = WorldEntity> {
+fn characters(ctx: &ReducerContext) -> impl Iterator<Item = Rc<WorldEntity>> {
     ctx.db
         .game_world_entity()
         .by_entry()
         .filter(&0u32)
+        .shared()
         .filter(|e| e.is_player())
 }
 
@@ -561,7 +563,7 @@ fn character_centers<'a>(
     ctx: &'a ReducerContext,
     scope: &'a TickScope,
     radius: f32,
-    characters: impl IntoIterator<Item = WorldEntity> + 'a,
+    characters: impl IntoIterator<Item = Rc<WorldEntity>> + 'a,
 ) -> impl Iterator<Item = WakeCenter> + 'a {
     let consents = ctx.db.game_sessionless_action_consent();
     let package_controlled = move |guid: u64| consents.character_guid().find(guid).is_some();
@@ -612,7 +614,7 @@ impl AwakeCells {
         };
         let entities = ctx.db.game_world_entity();
         let radius = active_cell_radius(ctx);
-        let characters: Vec<WorldEntity> = characters(ctx).collect();
+        let characters: Vec<_> = characters(ctx).collect();
         let viewers = ctx.db.game_aoi_viewer();
         let mut others = Vec::new();
         for owner in &characters {
@@ -621,7 +623,7 @@ impl AwakeCells {
                 let (x, y) = spatial::cell_center(camera.cell);
                 others.push((camera.map_id, camera.instance_id, x, y, radius));
             }
-            for unit in entities.by_owner_guid().filter(owner.guid) {
+            for unit in entities.by_owner_guid().filter(owner.guid).shared() {
                 if is_proximity_companion(&unit) && companion_enabled(&unit, owner) {
                     let at = crate::world::position(ctx, &unit);
                     others.push((unit.map_id, unit.instance_id, at.x, at.y, radius));
@@ -691,7 +693,7 @@ pub(crate) fn active_cell_creatures(
     let mut companions = Vec::new();
     let mut lost = Vec::new();
     let mut following = Vec::new();
-    for unit in entities.by_owner_guid().filter(1u64..) {
+    for unit in entities.by_owner_guid().filter(1u64..).shared() {
         if unit.target_guid != 0
             && scope.covers(unit.instance_id)
             && super::pet::lost_target(ctx, &unit)
@@ -763,7 +765,7 @@ pub(crate) fn active_cell_creatures(
         let guid = state.creature_guid;
         if state.wakes_cells {
             objects.extend(
-                entities.guid().find(guid).and_then(|e| {
+                crate::pass::unit(ctx, guid).and_then(|e| {
                     active_object_center(scope, &e, || crate::world::position(ctx, &e))
                 }),
             );
@@ -783,6 +785,7 @@ pub(crate) fn active_cell_creatures(
             for row in cells
                 .by_slice_cell()
                 .filter((map, slice.index, first..=last))
+                .shared()
             {
                 if crate::pass::unit(ctx, row.creature_guid).is_some() {
                     awake.insert(row.creature_guid);
@@ -792,14 +795,15 @@ pub(crate) fn active_cell_creatures(
         }
         let cells = entities.by_cell().filter((map, instance, first..=last));
         for creature in cells.shared() {
-            if !creature.is_player() && slice.owns(creature.guid) && awake.insert(creature.guid) {
-                if sense
-                    && blackrock_spire::needs_immolate(&creature, |id| {
-                        crate::spell::has_aura(ctx, creature.guid, id)
-                    })
-                {
-                    beasts.push((creature.guid, creature.level as u8));
-                }
+            if !creature.is_player()
+                && slice.owns(creature.guid)
+                && awake.insert(creature.guid)
+                && sense
+                && blackrock_spire::needs_immolate(&creature, |id| {
+                    crate::spell::has_aura(ctx, creature.guid, id)
+                })
+            {
+                beasts.push((creature.guid, creature.level as u8));
             }
         }
     }

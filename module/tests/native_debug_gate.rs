@@ -215,7 +215,12 @@ fn only_a_client_breaking_publish_drops_undeclared_tables_and_only_while_they_ar
     let refusal = shard
         .try_publish_module_bytes(undeclaring, MigrationPolicy::BreakClients)
         .expect_err("a removed table that holds a row must abort the publish");
-    assert!(refusal.contains("table contains data"), "{refusal}");
+    const NON_ADDITIVE: &str = "non-additive native migration: RemoveTable";
+    if shard.uses_native_rules() {
+        assert!(refusal.contains(NON_ADDITIVE), "{refusal}");
+    } else {
+        assert!(refusal.contains("table contains data"), "{refusal}");
+    }
     assert_eq!(
         shard.describe(),
         schema,
@@ -225,10 +230,21 @@ fn only_a_client_breaking_publish_drops_undeclared_tables_and_only_while_they_ar
     assert_eq!(shard.query_rows("SELECT * FROM game_operator"), operator);
 
     shard.assert_sql(&format!("DELETE FROM {HELD} WHERE id = 7"));
-    shard.publish_module_bytes(undeclaring);
-    let remaining = tables(&shard);
-    for removed in [EMPTY, HELD, SCHEDULE] {
-        assert!(!remaining.iter().any(|name| name == removed), "{removed}");
+    assert!(shard
+        .query_rows(&format!("SELECT * FROM {HELD}"))
+        .is_empty());
+    if shard.uses_native_rules() {
+        let refusal = shard
+            .try_publish_module_bytes(undeclaring, MigrationPolicy::BreakClients)
+            .expect_err("native migrations cannot drop even empty tables");
+        assert!(refusal.contains(NON_ADDITIVE), "{refusal}");
+        assert_eq!(shard.describe(), schema);
+    } else {
+        shard.publish_module_bytes(undeclaring);
+        let remaining = tables(&shard);
+        for removed in [EMPTY, HELD, SCHEDULE] {
+            assert!(!remaining.iter().any(|name| name == removed), "{removed}");
+        }
     }
     assert_eq!(shard.query_rows("SELECT * FROM game_operator"), operator);
 }

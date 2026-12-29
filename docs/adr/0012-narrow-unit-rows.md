@@ -678,6 +678,11 @@ cycle already carries it; the repeated reads sit behind functions keyed by guid 
 trait and other modules share, so passing rows would change those signatures across
 `creatures/`.
 
+**Native rules (2026-12-29).** The memo of unit rows, its clears and its audit are gone. The live
+store of the bindings hands out the stored row without a copy, so `pass::unit` is one lookup, and
+a reader sees each write at once. The points below about unit rows describe the WASM build of 0.1.
+The Aura rows and the equipped summaries of the pass work as before.
+
 - *Writes.* `WorldEntity::insert`, `update` and `delete` in `world/simulation.rs` are the only
   writers of `game_world_entity`. The native-delivery tripwire holds every Module write there, and
   CI runs the tripwires again once the Packages are linked, so a Package write is held there too;

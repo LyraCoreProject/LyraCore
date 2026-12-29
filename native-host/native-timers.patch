@@ -193,6 +193,17 @@ index 6e7d4e2..88c66b0 100644
 
          let result = match result {
              Ok(result) => result,
+@@ -943,6 +979,10 @@ fn delete_scheduled_function_row_with_tx(
+     }
+
+     let row_ptr = schedule_row.pointer();
++    if inst.native().is_some() {
++        // The rules do not see this write. A live table deletes its row itself.
++        db.writers.count();
++    }
+     db.delete(&mut tx, id.table_id, [row_ptr]);
+     let (result, _) = inst_common.refresh_views_then_commit_and_broadcast(tx, inst);
+     if let Err(e) = result {
 diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
 index 951e14c..ec5dbd8 100644
 --- a/crates/core/src/host/wasm_common/module_host_actor.rs
