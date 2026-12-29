@@ -914,6 +914,7 @@ pub(crate) fn select_targets(
                 crate::spell::grobbulus::poison_radius(ctx, caster_guid, e.spell_id, base_radius)
             };
             let want_enemy = matches!(e.target, T_AREA_ENEMY | T_CHAIN_ENEMY);
+            let attack = want_enemy.then(|| crate::combat::AreaAttack::new(ctx, &caster));
             let seen_from = (e.target != T_CHAIN_ENEMY).then(|| match dest {
                 Some(at) if selection.sight_from_dest => at,
                 _ => crate::world::position(ctx, &caster).point(),
@@ -955,16 +956,13 @@ pub(crate) fn select_targets(
                 {
                     return false;
                 }
-                let (harmed, helped) = if want_enemy {
+                let (harmed, helped) = if let Some(attack) = &attack {
                     let visible = e.target != T_CHAIN_ENEMY
                         || (c.detectable_at(crate::time::now_ms(ctx))
                             && !crate::aoi::hidden_from_viewers(ctx, c)
                             && crate::aoi::AoiViewer::of(ctx, &caster)
                                 .sees_entity(ctx, &crate::aoi::Subject::of(c)));
-                    (
-                        visible && crate::combat::area_may_harm(ctx, &caster, c),
-                        false,
-                    )
+                    (visible && attack.may_harm(c, false), false)
                 } else {
                     let helped = if e.target == T_AREA_NOT_HOSTILE && mode != 30 {
                         crate::combat::may_help(ctx, &caster, c)
@@ -1033,6 +1031,7 @@ fn enemies_around_caster(
                 (cone.cone_degrees, cone.turn_degrees)
             })
     });
+    let attack = crate::combat::AreaAttack::new(ctx, &caster);
     crate::helpers::area_candidates(
         ctx,
         caster.map_id,
@@ -1050,9 +1049,7 @@ fn enemies_around_caster(
                 let facing = from.orientation + f32::from(turn).to_radians();
                 in_cone(facing, (at.x - from.x, at.y - from.y), degrees)
             })
-            && (e.target != T_AREA_ENEMY_AT_CASTER
-                || crate::combat::reaction_to(ctx, &caster, unit) <= 1)
-            && crate::combat::area_may_harm(ctx, &caster, unit)
+            && attack.may_harm(unit, e.target == T_AREA_ENEMY_AT_CASTER)
             && caster_sees(ctx, &caster, from.point(), unit, at, hdr)
     })
     .map(|unit| unit.guid)
