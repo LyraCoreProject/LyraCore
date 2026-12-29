@@ -679,6 +679,44 @@ fn a_sleeping_creature_spreads_its_party_aura_when_it_wakes() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_formation_aura_follows_a_spawn_copy_and_its_summon_until_a_scripted_leave() {
+    let shard = stage("creature-aura-formation");
+    pack(&shard);
+    let source = guid::compose(guid::UNIT, 13_746);
+    let summon = creature(&shard, guid::compose(guid::UNIT, 13_747), PACKMATE, 7.0);
+    shard.insert_row(
+        "game_patrol_member",
+        &[
+            ("creature_guid", &PACK_LEADER),
+            ("leader_guid", &PACK_LEADER),
+        ],
+    );
+    shard.insert_row(
+        "game_creature_spawn",
+        &[("guid", &PACKMATE), ("source_guid", &source)],
+    );
+    shard.insert_row(
+        "game_creature_formation",
+        &[("source_guid", &source), ("leader_guid", &PACK_LEADER)],
+    );
+    cast(&shard, PACK_LEADER, PARTY_AURA);
+    pass(&shard);
+    let copy = vec![(PARTY_AURA, PACK_LEADER, PARTY_AURA_POINTS)];
+    assert_eq!(auras(&shard, PACKMATE), copy);
+    assert_eq!(auras(&shard, summon), copy);
+    assert!(auras(&shard, CHARACTER).is_empty());
+
+    shard.insert_row(
+        "game_patrol_member",
+        &[("creature_guid", &PACKMATE), ("leader_guid", &0)],
+    );
+    pass(&shard);
+    assert!(auras(&shard, PACKMATE).is_empty());
+    assert!(auras(&shard, summon).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_active_creature_spreads_its_party_aura_with_nobody_near() {
     let shard = stage("creature-aura-active");
     pack(&shard);

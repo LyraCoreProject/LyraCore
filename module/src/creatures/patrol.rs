@@ -304,6 +304,38 @@ pub(crate) fn group_leader_of(ctx: &ReducerContext, unit: &crate::WorldEntity) -
         .map(|member| member.leader_guid)
 }
 
+/// Candidates only. A scripted leave or a different formation can override a slot.
+pub(crate) fn group_candidates(
+    ctx: &ReducerContext,
+    leader: u64,
+) -> impl Fn(&crate::WorldEntity) -> bool + '_ {
+    use super::u2_b::game_patrol_member;
+    let mut guids: std::collections::BTreeSet<u64> = ctx
+        .db
+        .game_patrol_member()
+        .by_leader()
+        .filter(leader)
+        .map(|row| row.creature_guid)
+        .collect();
+    let spawns = ctx.db.game_creature_spawn();
+    for row in ctx.db.game_creature_formation().by_leader().filter(leader) {
+        guids.insert(row.source_guid);
+        if row.source_guid != 0 {
+            guids.extend(
+                spawns
+                    .by_source_guid()
+                    .filter(row.source_guid)
+                    .map(|spawn| spawn.guid),
+            );
+        }
+    }
+    move |unit| {
+        guids.contains(&unit.guid)
+            || unit.owner_guid != 0
+            || summoned_squad_of(ctx, unit).is_some_and(|(slot, _)| slot.leader_guid == leader)
+    }
+}
+
 pub(crate) fn group_peers(ctx: &ReducerContext, guid: u64, option: u32) -> Vec<u64> {
     let Some(unit) = crate::pass::unit(ctx, guid) else {
         return Vec::new();
