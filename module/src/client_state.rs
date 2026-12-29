@@ -148,7 +148,7 @@ pub(crate) fn choose_ammo(
     Ok(true)
 }
 
-const BACKFILL_FAMILY: &str = "client_state_backfill";
+pub(crate) const BACKFILL_FAMILY: &str = "client_state_backfill";
 
 /// Marks the backfill done, for a Realm created on a release that has the choices from the start.
 pub(crate) fn stamp_backfilled(ctx: &ReducerContext) {

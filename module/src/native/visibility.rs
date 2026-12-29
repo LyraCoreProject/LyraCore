@@ -12,7 +12,7 @@ use crate::aoi::{AoiGrant, CORPSE, DYNAMIC_OBJECT, GAME_OBJECT, TRANSPORT, WORLD
 use crate::{game_corpse, game_dynamic_object, game_gameobject, game_world_entity, WorldEntity};
 
 thread_local! {
-    static EMPTY: Cell<Empty> = const { Cell::new(Empty { rosters: false, duels: false }) };
+    static BATCH: Cell<Option<Batch>> = const { Cell::new(None) };
     static SHOWN: RefCell<Option<HashMap<(u8, u64), Shown>>> = const { RefCell::new(None) };
 }
 
@@ -47,9 +47,9 @@ pub fn debug_regrant_unit(
 }
 
 #[derive(Clone, Copy)]
-struct Empty {
-    rosters: bool,
-    duels: bool,
+struct Batch {
+    rosters_empty: bool,
+    has_duels: bool,
 }
 
 /// CREATE packets cannot change the rosters or duels. Check once per batch.
@@ -59,22 +59,22 @@ pub(super) fn with_rosters<T>(ctx: &ReducerContext, many: bool, send: impl FnOnc
     if !many {
         return send();
     }
-    struct Restore(Empty);
+    struct Restore(Option<Batch>);
     impl Drop for Restore {
         fn drop(&mut self) {
-            EMPTY.set(self.0);
+            BATCH.set(self.0);
         }
     }
-    let _restore = Restore(EMPTY.replace(Empty {
-        rosters: ctx.db.game_group_member().count() == 0
+    let _restore = Restore(BATCH.replace(Some(Batch {
+        rosters_empty: ctx.db.game_group_member().count() == 0
             && ctx.db.game_battleground_player().count() == 0,
-        duels: !crate::duel::has_duels(ctx),
-    }));
+        has_duels: crate::duel::has_duels(ctx),
+    })));
     send()
 }
 
 pub(super) fn rosters_empty() -> bool {
-    EMPTY.get().rosters
+    BATCH.get().is_some_and(|batch| batch.rosters_empty)
 }
 
 /// Each subject that fans out inside `fan_out` is read and encoded once for all its viewers.
@@ -90,6 +90,7 @@ pub(crate) fn with_shared_creates<T>(
         }
     }
     let _restore = Restore(SHOWN.with(|shown| shown.replace(Some(HashMap::new()))));
+    let _reads = crate::pass::hold_reads();
     with_rosters(ctx, many, fan_out)
 }
 
@@ -133,6 +134,8 @@ struct Unit {
     passenger_movement: Option<super::transport::PassengerMovement>,
     health: super::health::VisibleHealth,
     flags: super::view::VisiblePlayerFlags,
+    party_log: Option<super::quest::PartyLog>,
+    check_duel: bool,
     pet: Option<super::pet::PetReplay>,
     attack: Option<super::combat::AttackReplay>,
     summoner: Option<u64>,
@@ -155,7 +158,7 @@ impl Unit {
             npc_flags: visible_services(ctx, &self.entity, viewer),
             health: self.health.to(viewer),
             player_flags: self.flags.to(viewer),
-            duel: if self.entity.is_player() && !EMPTY.get().duels {
+            duel: if self.check_duel {
                 super::duel::player_fields(ctx, viewer, self.entity.guid)
             } else {
                 None
@@ -263,6 +266,15 @@ impl Shown {
                     items,
                     passenger_movement: super::transport::create_movement(ctx, &entity),
                     health: super::health::VisibleHealth::of(ctx, &entity),
+                    party_log: if rosters_empty() {
+                        None
+                    } else {
+                        super::quest::PartyLog::of(ctx, &entity)
+                    },
+                    check_duel: entity.is_player()
+                        && BATCH
+                            .get()
+                            .map_or_else(|| crate::duel::has_duels(ctx), |batch| batch.has_duels),
                     flags,
                     pet: super::pet::replay_of(ctx, &entity),
                     attack: super::combat::replay_of(ctx, guid),
@@ -432,8 +444,8 @@ impl Shown {
                 for packet in &unit.auras {
                     super::send_raw(ctx, connection, packet.opcode, packet.body.clone(), false);
                 }
-                if unit.entity.is_player() && !rosters_empty() {
-                    super::quest::show_party_log(ctx, unit.entity.guid, viewer);
+                if let Some(log) = &unit.party_log {
+                    log.show(ctx, viewer);
                 }
             }
             Subject::Object { .. } => {}
