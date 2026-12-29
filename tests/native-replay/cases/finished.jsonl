@@ -1,0 +1,8 @@
+{"call":"$insert","args":["game_transport",[1,"Fixture",1,1.0,0,1,30,1,1000,0,[1,null]]]}
+{"call":"$insert","args":["game_transport_crossing",[1,[1,[4000000000000000]],1,1]]}
+{"call":"$insert","args":["game_peer_report",[1,["0x0202020202020202020202020202020202020202020202020202020202020202"],4,[]]]}
+{"call":"read_finished"}
+{"call":"$finish","args":["game_transport_crossing"]}
+{"call":"read_finished"}
+{"call":"$finish","args":["game_peer_report"]}
+{"call":"read_finished"}

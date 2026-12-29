@@ -411,6 +411,7 @@ pub struct Wasm {
     store: Store<State>,
     invoke: Invoke,
     trace: wasmtime::TypedFunc<(), ()>,
+    undo: wasmtime::TypedFunc<(), ()>,
     forget: wasmtime::TypedFunc<(), ()>,
     ids: BTreeMap<String, u32>,
 }
@@ -467,6 +468,7 @@ impl Wasm {
             .collect();
         let invoke = instance.get_typed_func(&mut store, "__call_reducer__")?;
         let trace = instance.get_typed_func(&mut store, "replay_trace")?;
+        let undo = instance.get_typed_func(&mut store, "replay_undo")?;
         let forget = instance.get_typed_func(&mut store, "lyracore_forget")?;
         forget.call(&mut store, ())?;
         Ok((
@@ -475,6 +477,7 @@ impl Wasm {
                 schema,
                 invoke,
                 trace,
+                undo,
                 forget,
                 ids,
             },
@@ -498,6 +501,9 @@ impl Wasm {
                 let [a, b, c, d] = call.sender;
                 let conn = call.connection;
                 self.store.data_mut().args.clone_from(&call.args);
+                if call.undo {
+                    self.undo.call(&mut self.store, ())?;
+                }
                 let status = self.invoke.call(
                     &mut self.store,
                     (
@@ -530,7 +536,7 @@ impl Wasm {
             _ => self.database().fixture(input)?,
         }
         self.database().complete(&mut result)?;
-        if result.error.is_some() || !matches!(input, Input::Call(_)) {
+        if !matches!(input, Input::Call(_)) {
             self.forget.call(&mut self.store, ())?;
         }
         Ok(result)

@@ -1,3 +1,4 @@
+use super::peer_call::game_peer_report;
 use crate::creatures::tick::game_creature_tick_cursor;
 use crate::{CreatureWaypoint, game_creature_waypoint};
 use spacetimedb::{ReducerContext, Table, reducer};
@@ -84,6 +85,25 @@ pub fn replay_held(ctx: &ReducerContext, end: u8) -> Result<(), String> {
     } else {
         Err("undo the waypoints".into())
     }
+}
+
+/// Reads what the rules hold of a saved timer and of an outbox. The Host deletes rows of both.
+#[reducer]
+pub fn read_finished(ctx: &ReducerContext) {
+    for map_id in [0, 1] {
+        let visible = crate::transport::visible_on(ctx, map_id, 0).to_vec();
+        spacetimedb::trace::record("visible", "Transports", &visible);
+    }
+    for id in 1..=2u64 {
+        let report = ctx.db.game_peer_report().id().find(id).map(|row| row.id);
+        spacetimedb::trace::record("report", "Peer Report", &report);
+    }
+}
+
+/// Makes the next reducer of this thread fail after its last write.
+#[unsafe(no_mangle)]
+pub extern "C" fn replay_undo() {
+    spacetimedb::trace::undo();
 }
 
 #[cfg(target_arch = "wasm32")]

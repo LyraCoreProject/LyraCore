@@ -32,7 +32,7 @@ enum Expect {
 
 #[derive(Default)]
 pub struct Summary {
-    faults: faults::Faults,
+    pub faults: faults::Faults,
     names: BTreeSet<String>,
     counts: BTreeMap<String, [usize; 4]>,
     packets: usize,
@@ -159,7 +159,12 @@ fn group(def: &ModuleDef, name: &str) -> &'static str {
     "operator"
 }
 
-const CUSTOM: &[&str] = &["replay_waypoints", "replay_held", "replay_delete"];
+const CUSTOM: &[&str] = &[
+    "replay_waypoints",
+    "replay_held",
+    "replay_delete",
+    "read_finished",
+];
 
 pub fn suite(def: &ModuleDef) -> Result<Vec<String>> {
     let mut names = std::fs::read_dir("cases")?
@@ -296,7 +301,9 @@ impl Recording<'_> {
         let changed =
             error.is_none() && (!observed.inserted.is_empty() || !observed.deleted.is_empty());
         let mut reply = None;
-        if let Input::Call(call) = &input {
+        if let Input::Call(call) = &input
+            && !call.undo
+        {
             if !CUSTOM.contains(&name) {
                 let counts = self.summary.counts.entry(name.into()).or_default();
                 counts[0] += 1;
@@ -350,17 +357,33 @@ impl Recording<'_> {
             || timer(&self.pair.def, name).is_some()
             || name.starts_with("native_shard_")
             || name.ends_with("_answered");
-        self.frame(
+        let call = |now, undo| {
             Input::Call(Call {
                 reducer: name.to_string(),
                 sender: if host { [0; 4] } else { OPERATOR },
                 connection,
-                clock_micros: self.now,
-                seed: self.now,
-                args,
-            }),
-            expected,
-        )
+                clock_micros: now,
+                seed: now,
+                args: args.clone(),
+                undo,
+            })
+        };
+        // What the rules hold between calls must survive the undo of each reducer.
+        if name != "init" {
+            self.frame(call(self.now, true), Expect::Error)?;
+            self.now += 1;
+        }
+        self.frame(call(self.now, false), expected)?;
+        // The Host deletes the row of a finished timer, unless it repeats or the call changed it.
+        if let Some(table) = timer(&self.pair.def, name).map(String::from)
+            && self
+                .timers(&table, true)?
+                .iter()
+                .any(|(_, row)| *row == args)
+        {
+            self.frame(Input::Finish { table, row: args }, Expect::Commit)?;
+        }
+        Ok(())
     }
 
     fn schema(&self, table: &str) -> Result<TableSchema> {
@@ -452,8 +475,12 @@ impl Recording<'_> {
     }
 
     fn first_timer(&self, table: &str, once: bool) -> Result<Option<(u64, Vec<u8>)>> {
+        Ok(self.timers(table, once)?.into_iter().min())
+    }
+
+    fn timers(&self, table: &str, once: bool) -> Result<Vec<(u64, Vec<u8>)>> {
         let Some(rows) = self.pair.rows.get(table) else {
-            return Ok(None);
+            return Ok(vec![]);
         };
         let schema = self.schema(table)?;
         let col = schema
@@ -471,7 +498,7 @@ impl Recording<'_> {
                 };
             timers.push((due, bytes.clone()));
         }
-        Ok(timers.into_iter().min())
+        Ok(timers)
     }
 
     fn pending(&mut self) -> Result<()> {
@@ -531,6 +558,11 @@ impl Recording<'_> {
             }
             "$pending" => return self.pending(),
             "$insert" => return self.insert(step.args[0].as_str().unwrap(), step.args[1].clone()),
+            "$finish" => {
+                let table = step.args[0].as_str().unwrap().to_string();
+                let row = self.pair.rows[&table][0].clone();
+                return self.frame(Input::Finish { table, row }, Expect::Commit);
+            }
             "$battleground" => {
                 self.insert(
                     "game_battleground_template",

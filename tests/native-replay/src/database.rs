@@ -80,6 +80,16 @@ impl Database {
                         .insert_mut_tx(self.tx.as_mut().unwrap(), self.names[table], row)?;
                 ensure!(cols.is_empty(), "fixture row needs an explicit id");
             }
+            Input::Finish { table, row } => {
+                let (tx, id) = (self.tx.as_mut().unwrap(), self.names[table]);
+                let mut finished = None;
+                for stored in self.db.iter_mut_tx(tx, id)? {
+                    if stored.to_bsatn_vec()? == *row {
+                        finished = Some(stored.pointer());
+                    }
+                }
+                ensure!(self.db.delete_mut_tx(tx, id, finished) == 1, "missing row");
+            }
             Input::Restart { tables } => {
                 for name in tables {
                     self.tx.as_mut().unwrap().clear_table(self.names[name])?;
