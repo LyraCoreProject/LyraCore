@@ -5,6 +5,9 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use spacetimedb::log_stopwatch::LogStopwatch;
+#[cfg(not(target_arch = "wasm32"))]
+use spacetimedb::native::{datastore_clear, table_id_from_name};
+#[cfg(target_arch = "wasm32")]
 use spacetimedb::sys::{datastore_clear, table_id_from_name};
 use spacetimedb::{log, reducer, ReducerContext, Table};
 

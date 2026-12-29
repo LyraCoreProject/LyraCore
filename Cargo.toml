@@ -94,8 +94,8 @@ codegen-units = 8192
 opt-level = 3
 
 [patch.crates-io]
-# The fork decodes a row without copying each field on its own, and asks for each table id once.
+# The fork binds generated handles to the Native Host on non-WASM targets.
 # Raise it together with the `spacetimedb` version in module/Cargo.toml.
-spacetimedb = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "73cb62262c3a32167582a850a160c772452854c0" }
+spacetimedb = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "b1d9e27c6ac339b26584fb392a021d45b5589436" }
 # The fork builds flate2 without C zlib, which macOS cannot archive for wasm32.
 wow_world_messages = { git = "https://github.com/LyraCoreProject/wow_world_messages", rev = "111f37aed698b2f24cf529d21a08180254237fed" }

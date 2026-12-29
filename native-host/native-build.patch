@@ -9,7 +9,7 @@ index d64594b..46edbc6 100644
 +[[package]]
 +name = "lyracore-rules-abi"
 +version = "1.0.0"
-+source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=2955b8c6b64c07a1718ebb6e6cf1d918266e0724#2955b8c6b64c07a1718ebb6e6cf1d918266e0724"
++source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=b1d9e27c6ac339b26584fb392a021d45b5589436#b1d9e27c6ac339b26584fb392a021d45b5589436"
 +
  [[package]]
  name = "lzma-rust2"
@@ -33,7 +33,7 @@ index eace5c7..97b23c1 100644
 
  [dependencies]
 +libloading = "=0.8.9"
-+lyracore-rules-abi = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "2955b8c6b64c07a1718ebb6e6cf1d918266e0724" }
++lyracore-rules-abi = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "b1d9e27c6ac339b26584fb392a021d45b5589436" }
  spacetimedb-auth.workspace = true
  spacetimedb-data-structures.workspace = true
  spacetimedb-lib = { workspace = true, features = ["serde", "metrics_impls"] }

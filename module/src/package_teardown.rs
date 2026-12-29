@@ -159,7 +159,11 @@ fn make_dormant(ctx: &ReducerContext, guid: u64) {
 }
 
 fn clear_table(name: &str) -> Result<(), String> {
-    use spacetimedb::sys::{datastore_clear, table_id_from_name, Errno};
+    #[cfg(not(target_arch = "wasm32"))]
+    use spacetimedb::native::{datastore_clear, table_id_from_name};
+    #[cfg(target_arch = "wasm32")]
+    use spacetimedb::sys::{datastore_clear, table_id_from_name};
+    use spacetimedb::Errno;
     match table_id_from_name(name) {
         Ok(id) => datastore_clear(id)
             .map(|_| ())

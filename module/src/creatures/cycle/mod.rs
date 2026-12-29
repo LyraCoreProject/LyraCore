@@ -1042,17 +1042,15 @@ pub(crate) trait CreatureWorld:
     }
 }
 
-/// Logs a pass's elapsed time when dropped. Native test builds have no Host timer to call.
+/// Logs a pass's elapsed time when dropped.
 pub(crate) struct PassTimer {
-    #[cfg(target_arch = "wasm32")]
     _stopwatch: spacetimedb::log_stopwatch::LogStopwatch,
 }
 
 impl PassTimer {
-    pub(crate) fn start(_pass: &'static str) -> Self {
+    pub(crate) fn start(pass: &'static str) -> Self {
         Self {
-            #[cfg(target_arch = "wasm32")]
-            _stopwatch: spacetimedb::log_stopwatch::LogStopwatch::new(_pass),
+            _stopwatch: spacetimedb::log_stopwatch::LogStopwatch::new(pass),
         }
     }
 }
