@@ -2,12 +2,12 @@
 //! docs/schema.md#hunter-traps.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 use lyracore_shared::constants::go_type;
 use lyracore_shared::constants::player_flags::FFA_PVP;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{A_FLAG, T_TARGET_ENEMY};
+use rustc_hash::FxHashMap;
 use spacetimedb::{
     log, reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp,
 };
@@ -541,7 +541,7 @@ fn remove(ctx: &ReducerContext, trap: &HunterTrap) {
 }
 
 thread_local! {
-    static VISIBILITY: RefCell<Remembered<HashMap<u32, GameObjectVisibility>>> = RefCell::default();
+    static VISIBILITY: RefCell<Remembered<FxHashMap<u32, GameObjectVisibility>>> = RefCell::default();
 }
 
 pub(crate) fn forget_visibility(now: Timestamp) {
@@ -555,7 +555,7 @@ pub(crate) fn start_over() {
 fn rule(
     now: Timestamp,
     entry: u32,
-    all: impl FnOnce() -> HashMap<u32, GameObjectVisibility>,
+    all: impl FnOnce() -> FxHashMap<u32, GameObjectVisibility>,
 ) -> Option<GameObjectVisibility> {
     VISIBILITY.with_borrow_mut(|rows| rows.read(now, all).get(&entry).copied())
 }
@@ -575,9 +575,13 @@ fn visibility(ctx: &ReducerContext, entry: u32) -> Option<GameObjectVisibility> 
 
 /// Imported stealthed traps use the same detection aura as placed Hunter Traps.
 /// The latter also exist in fixtures without imported template restrictions.
-pub(crate) fn shows_to(ctx: &ReducerContext, object: &GameObject, viewer_guid: u64) -> bool {
+pub(crate) fn shows_to(
+    ctx: &ReducerContext,
+    object: &crate::aoi::objects::Spot,
+    viewer_guid: u64,
+) -> bool {
     let trap_id = crate::gameobject::banded_local_id(HUNTER_TRAP_BAND, object.guid);
-    let rule = visibility(ctx, object.template_entry);
+    let rule = visibility(ctx, object.entry);
     if trap_id.is_none() && rule.is_none() {
         return true;
     }
@@ -592,7 +596,7 @@ pub(crate) fn shows_to(ctx: &ReducerContext, object: &GameObject, viewer_guid: u
         return false;
     }
     let owner = if let Some(id) = trap_id {
-        if !stealthed(&query_words(ctx, object.template_entry)) {
+        if !stealthed(&query_words(ctx, object.entry)) {
             return true;
         }
         let Some(trap) = ctx.db.game_hunter_trap().id().find(id) else {
@@ -682,13 +686,13 @@ mod tests {
             server_only: true,
             faction: 0,
         };
-        assert_eq!(rule(ctx.timestamp, 4, HashMap::new), None);
+        assert_eq!(rule(ctx.timestamp, 4, FxHashMap::default), None);
         crate::aoi::held::forget(&ctx);
         assert_eq!(
             rule(ctx.timestamp, 4, || [(4, server_only)].into()),
             Some(server_only)
         );
-        assert_eq!(rule(ctx.timestamp, 4, HashMap::new), None);
+        assert_eq!(rule(ctx.timestamp, 4, FxHashMap::default), None);
     }
 
     #[test]

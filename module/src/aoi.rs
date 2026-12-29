@@ -3,6 +3,7 @@
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::ops::RangeInclusive;
+use std::rc::Rc;
 
 use lyracore_shared::constants::player_flags::GHOST;
 use lyracore_shared::spatial::{
@@ -17,7 +18,7 @@ use crate::corpse::{game_corpse, Corpse};
 use crate::creatures::tick::game_creature_spline;
 use crate::gameobject::script::ViewerWorld;
 use crate::gameobject::{
-    game_gameobject, game_gameobject_sight, sight, GameObject, GameObjectSight,
+    game_gameobject, game_gameobject_sight, has_own_sight, sight, GameObject, GameObjectSight,
 };
 use crate::spell::charm::game_charm;
 use crate::world::{game_world_entity, position, Position, WorldEntity};
@@ -32,6 +33,7 @@ use grants::Seen;
 pub(crate) use grants::{populating, sees_unit};
 #[path = "aoi/held.rs"]
 pub(crate) mod held;
+pub(crate) mod objects;
 
 pub(crate) const WORLD_ENTITY: u8 = 0;
 pub(crate) const GAME_OBJECT: u8 = 1;
@@ -298,7 +300,7 @@ impl AoiViewer {
 
 // Use one camera position throughout a viewer pass.
 struct Sight {
-    viewer: WorldEntity,
+    viewer: Rc<WorldEntity>,
     eye: Position,
     radius: f32,
     gm: OnceCell<bool>,
@@ -307,7 +309,7 @@ struct Sight {
 
 impl Sight {
     fn new(ctx: &ReducerContext, camera: &AoiViewer) -> Option<Self> {
-        let viewer = ctx.db.game_world_entity().guid().find(camera.guid)?;
+        let viewer = crate::pass::unit(ctx, camera.guid)?;
         let mut eye = position(ctx, &viewer);
         let mut radius = bounding_radius(ctx, &viewer);
         if camera.remote && dynamic_focus(camera.focus) {
@@ -315,7 +317,7 @@ impl Sight {
             (eye.x, eye.y, eye.z) = (focus.x, focus.y, focus.z);
             radius = OBJECT_RADIUS;
         } else if camera.remote && camera.focus != 0 {
-            let focus = ctx.db.game_world_entity().guid().find(camera.focus)?;
+            let focus = crate::pass::unit(ctx, camera.focus)?;
             eye = position(ctx, &focus);
             radius = bounding_radius(ctx, &focus);
         } else if camera.remote {
@@ -693,9 +695,8 @@ impl GhostSight {
 }
 
 struct PartitionSight {
-    columns: HashMap<RangeInclusive<i64>, Vec<GameObject>>,
     distant: Vec<(GameObject, f32)>,
-    transports: Vec<u64>,
+    transports: Rc<[u64]>,
 }
 
 impl PartySight {
@@ -747,12 +748,11 @@ impl PartySight {
             .partitions
             .entry((map, instance))
             .or_insert_with(|| PartitionSight {
-                columns: HashMap::new(),
                 distant: overrides
                     .iter()
                     .filter_map(|row| Some((row.object(ctx, instance)?, row.distance_yd)))
                     .collect(),
-                transports: crate::transport::visible_on(ctx, map, instance).collect(),
+                transports: crate::transport::visible_on(ctx, map, instance),
             });
         (overrides, partition)
     }
@@ -1172,33 +1172,37 @@ fn refresh_subject(
     if ctx.db.game_aoi_viewer().count() == 0 {
         return;
     }
-    let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
+    let Some(entity) = crate::pass::unit(ctx, guid) else {
         remove_subject(ctx, WORLD_ENTITY, guid);
         return;
     };
     let subject = Subject::of(&entity);
     let existing = grants::by_subject(ctx, WORLD_ENTITY, guid);
     let eyes = OnceCell::new();
-    // Most viewers in a crowd stand well inside the range, and their rows need no read.
+    let widest = creature_range(entity.map_id, entity.visibility_milliyards, true)
+        .max(flight_range(true, true, 0.));
+    // Most viewers stand well inside the range or well outside, and their rows need no read.
     let clearly_sees = |viewer: &AoiViewer| {
-        !viewer.is_ghost
-            && viewer.local_camera()
-            && held::body_in_range(ctx.timestamp, viewer, subject.at(ctx))
-            && subject.open(ctx)
-            && eyes
-                .get_or_init(|| other_eyes(ctx, existing.rows.len()))
-                .as_ref()
-                .is_some_and(|eyes| !eyes.contains(&viewer.guid))
+        if viewer.is_ghost || !viewer.local_camera() {
+            return None;
+        }
+        let (dx, dy, radius) = held::body_offset(ctx.timestamp, viewer, subject.at(ctx))?;
+        // The shortest sight radius applies even to a flyer with no Grant.
+        let sees = within_range(dx, dy, DEFAULT_VISIBILITY_RADIUS);
+        let near = within_range(dx, dy, widest + radius + subject.radius(ctx) + 1.);
+        if near && !(sees && subject.open(ctx)) {
+            return None;
+        }
+        let eyes = eyes.get_or_init(|| other_eyes(ctx, existing.rows.len()));
+        (!eyes.as_ref()?.contains(&viewer.guid)).then_some(sees)
     };
     let mut seen = Seen::nothing(&existing);
     for viewer in unit_viewers(ctx, &entity) {
         let at = existing.find(viewer.guid);
-        if clearly_sees(&viewer)
-            || match &mut party {
-                Some(batch) => batch.sees(ctx, &viewer, &subject, at.is_some()),
-                None => viewer.sees(ctx, &subject, || at.is_some()),
-            }
-        {
+        if clearly_sees(&viewer).unwrap_or_else(|| match &mut party {
+            Some(batch) => batch.sees(ctx, &viewer, &subject, at.is_some()),
+            None => viewer.sees(ctx, &subject, || at.is_some()),
+        }) {
             seen.add_at(viewer.guid, at);
         }
     }
@@ -1263,8 +1267,9 @@ pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newl
         return;
     }
     if crate::gameobject::script::is_elevator(ctx, object.template_entry) {
+        let spot = object.into();
         let wanted = map_viewers(ctx, object.map_id, object.instance_id)
-            .filter(|v| ViewerWorld::new(v.guid).sees(ctx, object))
+            .filter(|v| ViewerWorld::new(v.guid).sees(ctx, &spot))
             .map(|v| v.guid)
             .collect();
         return replace_subject(ctx, GAME_OBJECT, object.guid, wanted, newly_added);
@@ -1310,7 +1315,8 @@ impl Sight {
         modifier: f32,
         held: impl FnOnce() -> bool,
     ) -> bool {
-        self.in_object_range(object.x, object.y, modifier, held) && self.world.sees(ctx, object)
+        self.in_object_range(object.x, object.y, modifier, held)
+            && self.world.sees(ctx, &object.into())
     }
 
     fn in_object_range(&self, x: f32, y: f32, modifier: f32, held: impl FnOnce() -> bool) -> bool {
@@ -1529,26 +1535,31 @@ fn refresh_from(
     let units = ctx.db.game_world_entity();
     // Unit display radii vary. Objects use the fixed world-object radius.
     let here = (viewer.map_id, viewer.instance_id) == (view.viewer.map_id, view.viewer.instance_id);
-    for near in held::units_in(ctx, cells(GRID_CELL_SIZE).filter(|_| here)) {
+    held::units_in(ctx, cells(GRID_CELL_SIZE).filter(|_| here), |near| {
+        // A Grant widens the range. Most units stand outside the wider one.
+        if view.of_footprint(near, true) == Some(false) {
+            return;
+        }
         let key = (WORLD_ENTITY, near.guid);
         let at = existing.find(key);
         if view
-            .of_footprint(&near, at.is_some())
-            .unwrap_or_else(|| units.guid().find(near.guid).is_some_and(|unit| sees(&unit)))
+            .of_footprint(near, at.is_some())
+            .unwrap_or_else(|| crate::pass::unit(ctx, near.guid).is_some_and(|unit| sees(&unit)))
         {
             seen.add_at(key, at);
         }
-    }
+    });
     let far = (viewer.map_id, viewer.instance_id, 1u32..);
-    for entity in units.by_visibility().filter(far).filter(sees) {
+    let far = units.by_visibility().filter(far).shared();
+    for entity in far.filter(|unit| sees(unit)) {
         seen.add((WORLD_ENTITY, entity.guid));
     }
     let corpses = ctx.db.game_corpse();
-    let objects = ctx.db.game_dynamic_object();
+    let dynamic = ctx.db.game_dynamic_object();
     let have_corpses = corpses.count() != 0;
-    let have_objects = objects.count() != 0;
+    let have_dynamic = dynamic.count() != 0;
     let local;
-    let (overrides, mut partition) = if let Some(batch) = party {
+    let (overrides, partition) = if let Some(batch) = party {
         let (rows, partition) = batch.partition(ctx, viewer);
         (rows, Some(partition))
     } else {
@@ -1556,31 +1567,28 @@ fn refresh_from(
         (local.as_slice(), None)
     };
     for cells in cells(OBJECT_RADIUS) {
-        let mut consider = |object: &GameObject| {
-            let key = (GAME_OBJECT, object.guid);
-            if !view.in_object_range(object.x, object.y, 0., || existing.holds(key)) {
-                return;
+        for object in objects::in_cells(ctx, cells.clone()) {
+            let near = |held| view.in_object_range(object.x, object.y, 0., || held);
+            if !near(true) {
+                continue;
             }
-            let own_sight = object.has_own_sight(ctx, overrides);
+            let key = (GAME_OBJECT, object.guid);
+            let at = existing.find(key);
+            if !near(at.is_some()) {
+                continue;
+            }
+            let partition = (viewer.map_id, viewer.instance_id);
+            let own_sight = has_own_sight(ctx, overrides, object.guid, partition);
             crate::pass::audit(
                 "GameObject sight",
                 || own_sight,
-                || sight(ctx, object).is_some(),
+                || {
+                    let row = ctx.db.game_gameobject().guid().find(object.guid);
+                    row.is_some_and(|row| sight(ctx, &row).is_some())
+                },
             );
-            if !own_sight && view.world.sees(ctx, object) {
-                seen.add(key);
-            }
-        };
-        let read = || ctx.db.game_gameobject().by_cell().filter(cells.clone());
-        if let Some(batch) = &mut partition {
-            let rows = batch
-                .columns
-                .entry(cells.2.clone())
-                .or_insert_with(|| read().collect());
-            rows.iter().for_each(consider);
-        } else {
-            for object in read() {
-                consider(&object);
+            if !own_sight && view.world.sees(ctx, &object) {
+                seen.add_at(key, at);
             }
         }
         if have_corpses {
@@ -1591,8 +1599,8 @@ fn refresh_from(
                 }
             }
         }
-        if have_objects {
-            for object in objects.by_cell().filter(cells) {
+        if have_dynamic {
+            for object in dynamic.by_cell().filter(cells) {
                 let key = (DYNAMIC_OBJECT, object.guid);
                 if view.in_object_range(object.x, object.y, 0., || existing.holds(key)) {
                     seen.add(key);
@@ -1632,7 +1640,7 @@ fn refresh_from(
                 viewer.map_id,
                 viewer.instance_id,
             )) {
-                if view.world.sees(ctx, &object) {
+                if view.world.sees(ctx, &(&object).into()) {
                     seen.add((GAME_OBJECT, object.guid));
                 }
             }
@@ -1640,25 +1648,25 @@ fn refresh_from(
     } else {
         seen.keep_elevators();
     }
-    if let Some(partition) = partition {
-        for &transport in &partition.transports {
-            seen.add((TRANSPORT, transport));
-        }
-    } else {
-        for transport in crate::transport::visible_on(ctx, viewer.map_id, viewer.instance_id) {
-            seen.add((TRANSPORT, transport));
-        }
+    let transports = match partition {
+        Some(partition) => partition.transports.clone(),
+        None => crate::transport::visible_on(ctx, viewer.map_id, viewer.instance_id),
+    };
+    for &transport in &*transports {
+        seen.add((TRANSPORT, transport));
     }
     #[cfg(feature = "conformance_test_fixture")]
     audit::viewer(ctx, viewer, &view, &existing, &seen.all());
     let gone: Vec<_> = seen.gone().cloned().collect();
+    let new = seen.new;
+    // The writes below then change the held list in place.
+    drop(existing);
     for grant in &gone {
         grant.delete(ctx);
     }
     crate::native::visibility::out_of_range(ctx, &gone);
     // A Passenger's CREATE names its Transport, so the client must already have that Transport.
-    let (transports, others): (Vec<_>, Vec<_>) = seen
-        .new
+    let (transports, others): (Vec<_>, Vec<_>) = new
         .into_iter()
         .map(|(layer, id)| new_grant(ctx, viewer.guid, layer, id))
         .partition(|g| g.layer == TRANSPORT || g.elevator);

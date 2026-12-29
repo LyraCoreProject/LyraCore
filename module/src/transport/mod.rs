@@ -1,8 +1,13 @@
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+
 use lyracore_protocol::messages::vanilla::TransportInfo;
 use lyracore_shared::movement_flags::ON_TRANSPORT;
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};
 
 use crate::game_creature_spline;
+use crate::outside_writes::Derived;
 use crate::taxi::game_taxi_path_node;
 use crate::world::{game_world_entity, MoveClock, WorldEntity};
 
@@ -468,27 +473,39 @@ fn entry_of(guid: u64) -> Option<u32> {
 }
 
 /// Transports run only in the open world, where every Character on their map sees them.
-pub(crate) fn visible_on(
-    ctx: &ReducerContext,
-    map_id: u32,
-    instance_id: u64,
-) -> impl Iterator<Item = u64> + '_ {
-    let mut visible = Vec::new();
-    if instance_id != 0 {
-        return visible.into_iter();
+pub(crate) fn visible_on(ctx: &ReducerContext, map_id: u32, instance_id: u64) -> Rc<[u64]> {
+    thread_local! {
+        static HELD: RefCell<Derived<HashMap<u32, Rc<[u64]>>>> = RefCell::default();
     }
+    if instance_id != 0 {
+        return Rc::default();
+    }
+    let revision = [
+        ctx.db.game_transport().revision(),
+        ctx.db.game_transport_crossing().revision(),
+    ];
+    let load = || transports_on(ctx, map_id);
+    let visible = HELD.with_borrow_mut(|held| {
+        let maps = held.at(revision.into_iter().sum());
+        maps.entry(map_id).or_insert_with(load).clone()
+    });
+    crate::pass::audit("Transports of a map", || visible.clone(), load);
+    visible
+}
+
+fn transports_on(ctx: &ReducerContext, map_id: u32) -> Rc<[u64]> {
     let transports = ctx.db.game_transport();
-    let mut crossings: std::collections::BTreeMap<_, _> = ctx
+    let mut crossings: BTreeMap<_, _> = ctx
         .db
         .game_transport_crossing()
         .iter()
         .map(|row| (row.transport_entry, row.map_id))
         .collect();
+    let mut visible = Vec::new();
     for transport in transports.by_map().filter(map_id) {
         let current = crossings
             .remove(&transport.entry)
             .unwrap_or(transport.map_id);
-        crate::pass::audit("Transport map", || current, || current_map(ctx, &transport));
         if current == map_id {
             visible.push(guid(transport.entry));
         }
@@ -499,7 +516,7 @@ pub(crate) fn visible_on(
             visible.push(guid(entry));
         }
     }
-    visible.into_iter()
+    visible.into()
 }
 
 pub(crate) fn current_map(ctx: &ReducerContext, transport: &Transport) -> u32 {
