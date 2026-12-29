@@ -176,6 +176,9 @@ jobs:
             else
               args+=(--test "$target")
             fi
+            if [ "$target" = native_debug_gate ]; then
+              echo "migration=true" >> "$GITHUB_OUTPUT"
+            fi
             if [ "$target" = native_conformance ]; then
               echo "conformance=true" >> "$GITHUB_OUTPUT"
             fi
@@ -188,6 +191,17 @@ jobs:
           # Every target runs even after one fails, so one run reports every failure.
           set -o pipefail
           cargo test -p lyracore-module "${args[@]}" --no-fail-fast -- "${libtest[@]}" 2>&1 | tee durable.log
+
+      # The Wasm Host can drop an empty table and needs an explicit Shard Start on recovery.
+      - name: Check the two Wasm-specific outcomes on the CI branch
+        if: ${{ !cancelled() && github.ref == 'refs/heads/ci/native-durable' && steps.durable-suite.outputs.migration == 'true' }}
+        run: |
+          set -o pipefail
+          unset LYRACORE_TEST_FIXTURE_MODULE
+          cargo test -p lyracore-module --test native_debug_gate --test session_expiry --no-fail-fast -- \
+            --ignored --test-threads=1 --exact \
+            only_a_client_breaking_publish_drops_undeclared_tables_and_only_while_they_are_empty \
+            sigkill_during_play_restores_saves_timers_and_login 2>&1 | tee wasm.log
 
       - name: Check white melee with the merge commit seed
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.durable-suite.outputs.rolls == 'true' }}
@@ -216,7 +230,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: durable-log-${{ matrix.shard }}
-          path: durable.log
+          path: |
+            durable.log
+            wasm.log
           if-no-files-found: ignore
           retention-days: 7
 
