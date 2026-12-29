@@ -5227,6 +5227,9 @@ def check_aoi(host):
 def check_outside_writes(host):
     """The Module holds what a sight check asks of the units nearby. A write that is not its own must
     count in the next call. `Host.sql` tells the Module nothing."""
+    # A Module that holds nothing passes the rest of this check too.
+    start = host.request(f'/v1/database/{host.database}/logs?num_lines=100000').decode()
+    assert 'does not report writes from outside' not in start, 'the Module holds nothing on this Host'
     client = host.enter_world('Native', at=(0, 0, 0, 0))
     wolf = spawn(host, client.guid, 51000, 40)
     # Without its spawn row the wolf stays where it is.

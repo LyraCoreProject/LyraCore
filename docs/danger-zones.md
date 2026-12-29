@@ -2172,9 +2172,12 @@ table changes, so World Sessions stay connected.
   SQL edit the Native Host calls `lyracore_forget` in the Module before the next reducer, and the
   Module reads the rows again. The upstream SpacetimeDB server does not do this, so a Module on it
   holds nothing between two calls.
+- **A raw SQL edit of a position moves only the position.** `cell` in `game_world_entity` and in
+  `game_aoi_viewer` keeps its old value, so players can keep seeing the unit at its old place. Move a
+  Character with `debug_teleport`.
 - **Update the Native Host first, or together with the Module.** An older Host does not call
-  `lyracore_forget`. The Module then stays correct, but sight costs more CPU, and each Shard Start
-  logs a warning. This also happens when only the Host goes back to an older version. An older Module
+  `lyracore_forget`. Sight then stays correct but costs more CPU, and each Shard Start logs a warning.
+  A SQL edit of a waypoint or of a quest's `reward_spell_cast` can wait for the next restart. This also happens when only the Host goes back to an older version. An older Module
   runs unchanged on a newer Host.
 - **`spacetime sql` prints whole floats without a decimal point.** A regex that reads a coordinate
   back needs `-?[0-9]+(\.[0-9]+)?`, or a Character parked at exactly `x=-8890.0` fails every
