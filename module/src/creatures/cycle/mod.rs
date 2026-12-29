@@ -1746,6 +1746,9 @@ fn notice_summon<W: EngageSink + IdleSink>(w: &mut W, owner: u64, npc: AggroTarg
     false
 }
 
+/// How far the relocation notifier reaches for a creature without a scripted range.
+const NOTICE_MAX_YD: f32 = 40.0;
+
 fn nearest_in_sight<W: EngageSink>(
     w: &W,
     s: &Sensor,
@@ -1753,8 +1756,22 @@ fn nearest_in_sight<W: EngageSink>(
     npcs: &[AggroTarget],
     noticed: &mut Vec<u64>,
 ) -> Option<Notice> {
-    // Read the creature model only for a candidate beyond the basic vertical tolerance.
-    let mut sensor_radius = None;
+    // Read the creature model only for a candidate that needs it.
+    let model = std::cell::OnceCell::new();
+    let sensor_radius = || *model.get_or_init(|| w.sensor_radius(s.guid));
+    let minion = s.map_id == 429 && s.entry == 11460;
+    let temple = s.map_id == 531 && s.entry == 15233 && s.victim.is_none();
+    let scripted_range = match s.map_id {
+        _ if s.entry == 15634 => Some(90.0),
+        _ if minion => Some(30.0),
+        _ if temple => Some(50.0),
+        30 => {
+            super::alterac_troops::sight(s.entry).or_else(|| super::alterac_command::sight(s.entry))
+        }
+        533 if s.entry == 16236 => Some(19.0),
+        533 => super::u2_e::maggot_sight(s.entry),
+        _ => None,
+    };
     targets
         .iter()
         .map(|p| (p, true))
@@ -1763,7 +1780,16 @@ fn nearest_in_sight<W: EngageSink>(
             p.map_id == s.map_id && p.instance_id == s.instance_id && Some(p.guid) != s.victim
         })
         .filter_map(|(p, controlled)| {
-            let minion = s.map_id == 429 && s.entry == 11460;
+            let d2 = dist_sq(s.at, p.at);
+            // The limit holds for stealth too, which hides a unit beyond 30 yards.
+            let widest = scripted_range.map_or(NOTICE_MAX_YD, |range| {
+                NOTICE_MAX_YD.max(range + p.bounding_radius + sensor_radius())
+            });
+            let beyond = d2 >= widest * widest;
+            // Fixture builds go on, to check that nothing is noticed out there.
+            if beyond && !cfg!(feature = "conformance_test_fixture") {
+                return None;
+            }
             if minion && (!p.is_player || s.victim.is_some()) {
                 return None;
             }
@@ -1771,7 +1797,6 @@ fn nearest_in_sight<W: EngageSink>(
             if s.entry == crate::encounter::dungeons::naxxramas::HEIGAN_ENTRY && p.at.x > 2825.0 {
                 return None;
             }
-            let d2 = dist_sq(s.at, p.at);
             let response = p.stealth.map_or(StealthResponse::Detect, |skill| {
                 let (sin, cos) = s.orientation.sin_cos();
                 let front = (p.at.x - s.at.x) * cos + (p.at.y - s.at.y) * sin >= 0.0;
@@ -1793,29 +1818,16 @@ fn nearest_in_sight<W: EngageSink>(
                         tuned,
                         s.detect_range_mod + p.detected_range_mod,
                     );
-                    let guardian =
-                        s.map_id == 531 && s.entry == 15233 && s.victim.is_none() && p.is_player;
+                    let guardian = temple && p.is_player;
                     if guardian && w.feigns_death(p.guid) {
                         return None;
                     }
-                    let sight = match s.map_id {
-                        _ if s.entry == 15634 => Some(90.0),
-                        _ if minion => Some(30.0),
-                        _ if guardian => Some(50.0),
-                        30 => super::alterac_troops::sight(s.entry)
-                            .or_else(|| super::alterac_command::sight(s.entry)),
-                        533 if s.entry == 16236 => Some(19.0),
-                        533 => super::u2_e::maggot_sight(s.entry),
-                        _ => None,
-                    };
-                    if let Some(range) = sight {
-                        radius = range
-                            + p.bounding_radius
-                            + *sensor_radius.get_or_insert_with(|| w.sensor_radius(s.guid));
+                    if let Some(range) = scripted_range.filter(|_| guardian || !temple) {
+                        radius = range + p.bounding_radius + sensor_radius();
                     } else {
                         // The relocation notifier bounds normal aggro, independently of
                         // GetAttackDistance (also used for the threat area).
-                        radius = radius.min(40.0);
+                        radius = radius.min(NOTICE_MAX_YD);
                     }
                     // GuardAI and GuardEventAI extend the radius only for a non-friendly
                     // aggressor. Their vertical check applies only to creature targets.
@@ -1847,8 +1859,7 @@ fn nearest_in_sight<W: EngageSink>(
                             || s.guard && p.is_player
                             || s.map_id == 30 && super::alterac_troops::sight(s.entry).is_some())
                             && excess_z > 0.0
-                            && excess_z
-                                > *sensor_radius.get_or_insert_with(|| w.sensor_radius(s.guid)))
+                            && excess_z > sensor_radius())
                     {
                         return None;
                     }
@@ -1870,6 +1881,7 @@ fn nearest_in_sight<W: EngageSink>(
             {
                 return None;
             }
+            crate::pass::audit("the widest notice range", || beyond, || false);
             if s.notices_additional && matches!(notice, Notice::Attack(_)) {
                 noticed.push(p.guid);
             }
