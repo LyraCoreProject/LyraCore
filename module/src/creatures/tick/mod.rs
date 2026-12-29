@@ -629,9 +629,20 @@ impl AwakeCells {
                 .by_active_object()
                 .filter(&true)
                 .filter(|state| state.wakes_cells)
-                .filter_map(|state| entities.guid().find(state.creature_guid))
-                .filter_map(|e| {
-                    active_object_center(&scope, &e, || crate::world::position(ctx, &e))
+                .filter_map(|state| crate::aoi::held::active_object(ctx, state.creature_guid))
+                .filter_map(|rows| {
+                    let (unit, leg) = &*rows;
+                    active_object_center(&scope, unit, || {
+                        if unit.sleeps() {
+                            crate::world::position(ctx, unit)
+                        } else {
+                            crate::world::position_on_leg(
+                                unit,
+                                leg.as_ref(),
+                                crate::time::now_micros(ctx),
+                            )
+                        }
+                    })
                 }),
         );
         others.extend(character_centers(ctx, &scope, radius, characters));
