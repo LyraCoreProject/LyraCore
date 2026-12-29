@@ -73,6 +73,11 @@ jobs:
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - if: matrix.part == 'host'
         run: python3 native-host/prepare-host.py --checkout engine
+      # One rustc of the rules needs more memory than the runner has.
+      - if: matrix.part == 'rules'
+        run: |
+          sudo fallocate -l 10G /mnt/image-swap && sudo chmod 600 /mnt/image-swap
+          sudo mkswap /mnt/image-swap && sudo swapon /mnt/image-swap && free -m
       - name: Build
         run: |
           mkdir image
