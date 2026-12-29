@@ -226,17 +226,38 @@ unit-cost run and what each value means.
 
 #### Database reads per move and creature round
 
-`native-host/unit_bench.py --host <binary> --check-reads` puts 80 Characters and 200 creatures in one
-place. It counts the index lookups and the rows read by one creature round, and what one move adds to
-them. It fails above a limit in [`native-host/read-limits.json`](../native-host/read-limits.json). The
-counts hardly depend on the speed of the machine. The run takes about a minute after the Host starts, and
-the Native Host workflow makes it with the native checks.
+`native-host/unit_bench.py --host <binary> --check-reads` creates 80 Characters and 200 creatures.
+The limits reflect 54 Characters in the world. The other 26 names have three consecutive identical
+letters and require a rename. The check counts index lookups and rows read per creature round while the
+Characters stand still. To estimate the cost of a move, it subtracts that cost for each round in the
+movement window and divides the remaining reads by the number of moves. The estimate varies with the
+work that the creatures do during movement. The Native Host workflow runs this check alone.
 
 When the check fails, find the new read first. Raise a limit only when the rule needs that read, and name
 the rule and the old and new count in the pull request. Lower the limit in a change that saves reads.
-Keep a limit 3% to 5% above the highest count of three runs, because the count of the same build varies
-by about 2%. At 455 lookups per move the check finds one more lookup for each nearby player. It does not
-find one more lookup per move.
+Set each limit in the `crowd` section of [`native-host/read-limits.json`](../native-host/read-limits.json)
+3% to 5% above the highest count of three runs. One extra lookup per move fits in this margin.
+The separate check below measures individual calls.
+
+#### Reads in one reducer call
+
+The Native Host workflow also runs synthetic actions with a fixed Module clock. To reproduce it
+with the same fixture Module, use a fresh checkout for the benchmark Host.
+
+```sh
+bench=.lyracore/bench/SpacetimeDB
+python3 native-host/prepare-host.py --checkout "$bench"
+git -C "$bench" apply "$PWD/native-host/bench/reads.patch"
+python3 native-host/prepare-host.py --checkout "$bench" --build
+python3 native-host/unit_bench.py --host "$bench/target/release/spacetimedb-standalone" --check-lookups
+```
+
+Each table in `operations` records lookups, empty or repeated lookups counted once, and rows returned.
+Lookups include scans and counts. A repeat asks the same index and key or bounds, scans the same
+table or counts it again, with an unchanged answer in that call. The limit is 2% above each sum,
+rounded down. Party kills and raid loot changes also limit the increase from the smaller Group.
+After a saving, replace `--check-lookups` with `--update-lookups` and review the new counts in
+`read-limits.json` before committing them. Explain any increase in the pull request.
 
 The independent Benilla codec checks and opcode inventory are described in
 [`benilla-compatibility.md`](./benilla-compatibility.md).
@@ -332,6 +353,7 @@ presentation or world capacity.
 | Movement load | `native-host/load.py` | Throughput, latency and final observer positions for the stated fixture |
 | Unit cost | `native-host/unit_bench.py` | Reducer time, rows and index entries written, commit log growth and Host CPU per phase ([ADR 0012](./adr/0012-narrow-unit-rows.md) §2) |
 | Database reads | `native-host/unit_bench.py --host <binary> --check-reads` | Index lookups and rows read by one move in a crowd and by one creature round stay under their limits |
+| Reducer reads | `native-host/unit_bench.py --host <binary> --check-lookups` | Limits reads by creature rounds, world entry, movement, melee, spell casts and hits, party kills and raid changes |
 | Real client | WoW build 5875 | Presentation and client interaction |
 
 The load check uses the full Module with seed fixtures, pre-established world-session keys and
