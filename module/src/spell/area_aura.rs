@@ -1,5 +1,7 @@
 //! vmangos `AreaAura::Update` for party and pet area Auras: see docs/schema.md#area-auras.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use lyracore_shared::spell::taxonomy::{CAST_FLAG_AREA_AURA, CAST_FLAG_PET_AREA_AURA};
 use spacetimedb::{table, ReducerContext, Table};
 
@@ -173,7 +175,7 @@ pub(super) fn any_awake(ctx: &ReducerContext, awake: impl Fn(&WorldEntity) -> bo
         auras
             .id()
             .find(source.aura_id)
-            .is_none_or(|source| awake_part(ctx, &source, &awake).is_some())
+            .is_none_or(|source| awake_part(ctx, &source, &awake, true).is_some())
     })
 }
 
@@ -188,26 +190,36 @@ pub(crate) fn spread(ctx: &ReducerContext) -> bool {
         .collect();
     let cells = std::cell::LazyCell::new(|| AwakeCells::read(ctx));
     let awake = |unit: &WorldEntity| cells.contains(ctx, unit);
+    // Only a source's own turn can add its copies. An earlier turn can remove them.
+    let copied: BTreeSet<u64> = ctx
+        .db
+        .game_area_aura_copy()
+        .iter()
+        .map(|copy| copy.source_aura_id)
+        .collect();
     let mut any_awake = false;
     for aura_id in sources {
         match ctx.db.game_aura().id().find(aura_id) {
-            Some(source) => any_awake |= keep_in_step(ctx, &source, awake),
+            Some(source) => {
+                any_awake |= keep_in_step(ctx, &source, awake, copied.contains(&aura_id))
+            }
             None => {
                 ctx.db.game_area_aura_source().aura_id().delete(aura_id);
             }
         }
     }
+    let remaining = std::cell::LazyCell::new(|| {
+        ctx.db
+            .game_area_aura_source()
+            .iter()
+            .map(|source| source.aura_id)
+            .collect::<BTreeSet<_>>()
+    });
     let orphans: Vec<u64> = ctx
         .db
         .game_area_aura_copy()
         .iter()
-        .filter(|copy| {
-            ctx.db
-                .game_area_aura_source()
-                .aura_id()
-                .find(copy.source_aura_id)
-                .is_none()
-        })
+        .filter(|copy| !remaining.contains(&copy.source_aura_id))
         .map(|copy| copy.aura_id)
         .collect();
     for aura_id in orphans {
@@ -281,13 +293,18 @@ fn awake_part(
     ctx: &ReducerContext,
     source: &Aura,
     awake: impl Fn(&WorldEntity) -> bool,
+    may_have_copies: bool,
 ) -> Option<(Option<WorldEntity>, bool, Vec<Aura>)> {
     let entities = ctx.db.game_world_entity();
     let caster = entities.guid().find(source.caster_guid);
     let asleep = caster
         .as_ref()
         .is_some_and(|caster| no_character_owns(ctx, caster) && !awake(caster));
-    let mut copies = copies_of(ctx, source.id);
+    let mut copies = if may_have_copies {
+        copies_of(ctx, source.id)
+    } else {
+        Vec::new()
+    };
     if asleep {
         // A holder can leave a sleeping caster behind, as by a teleport.
         copies.retain(|copy| {
@@ -304,8 +321,13 @@ fn awake_part(
 }
 
 // A source whose caster left the world stops being one until the caster enters it again.
-fn keep_in_step(ctx: &ReducerContext, source: &Aura, awake: impl Fn(&WorldEntity) -> bool) -> bool {
-    let Some((caster, asleep, copies)) = awake_part(ctx, source, awake) else {
+fn keep_in_step(
+    ctx: &ReducerContext,
+    source: &Aura,
+    awake: impl Fn(&WorldEntity) -> bool,
+    may_have_copies: bool,
+) -> bool {
+    let Some((caster, asleep, copies)) = awake_part(ctx, source, awake, may_have_copies) else {
         return false;
     };
     let spell = ctx.db.game_spell().spell_id().find(source.spell_id);
@@ -328,7 +350,7 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura, awake: impl Fn(&WorldEntity
         .into_iter()
         .partition(|copy| keeps_copy(ctx, &area, copy.target_guid));
     crate::spell::shed_auras(ctx, leaving);
-    let holders: std::collections::BTreeMap<u64, u32> = kept
+    let holders: BTreeMap<u64, u32> = kept
         .iter()
         .map(|copy| (copy.target_guid, copy.spell_id))
         .collect();
