@@ -56,7 +56,7 @@ pub fn load_rows(
         crate::creatures::patrol::forget_imported(ctx.timestamp);
     }
     base_import::load(ctx, &family, &table, mode, &rows)?;
-    crate::creatures::patrol_sleep::forget_imported();
+    crate::creatures::patrol_sleep::forget_imported(ctx.timestamp);
     crate::aoi::held::forget(ctx);
     if matches!(
         table.as_str(),

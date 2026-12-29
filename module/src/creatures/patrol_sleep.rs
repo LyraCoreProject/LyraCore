@@ -4,10 +4,10 @@
 //! `leg_ends_ms` is when it leaves the point before. Its `cell` names no cell of any map, so a
 //! reader that goes by cell never meets it, and [`crate::world::position`] reads the timetable.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
-use spacetimedb::ReducerContext;
+use spacetimedb::{ReducerContext, Timestamp};
 
 use super::cycle::{formation_slot, Point, PATROL_DISPLACED_YD};
 use super::eventai::mobility::change_state;
@@ -92,12 +92,27 @@ thread_local! {
     /// The sleeping leaders. A rolled back call leaves them, so the unit row decides, and only the
     /// creature pass, which never fails, removes one.
     static SLEEPERS: RefCell<Option<Sleepers>> = const { RefCell::new(None) };
+    /// The last call that wrote imported creature data.
+    static IMPORTED: Cell<Option<Timestamp>> = const { Cell::new(None) };
 }
 
-/// Drops what the imported creature data gave. The next reader builds it again.
-pub(crate) fn forget_imported() {
+/// Drops what the imported creature data gave. The next reader builds it again, and so does the
+/// first one of a later call, because this call can fail.
+pub(crate) fn forget_imported(call: Timestamp) {
+    start_over();
+    IMPORTED.set(Some(call));
+}
+
+pub(crate) fn start_over() {
     SLEEPERS.take();
     quiet::forget();
+    IMPORTED.take();
+}
+
+fn settle_import(call: Timestamp) {
+    if IMPORTED.get().is_some_and(|written| written != call) {
+        start_over();
+    }
 }
 
 impl Sleeper {
@@ -180,6 +195,7 @@ fn memory_matches(ctx: &ReducerContext) -> bool {
 }
 
 fn with_sleepers<T>(ctx: &ReducerContext, read: impl FnOnce(&mut Sleepers) -> T) -> T {
+    settle_import(ctx.timestamp);
     if SLEEPERS.with_borrow(Option::is_none) {
         let mut sleepers = Sleepers::default();
         for row in sleeping_leaders(ctx) {

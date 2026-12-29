@@ -1299,7 +1299,7 @@ fn load_definition_catalogue(ctx: &ReducerContext, packed: &str) -> Result<(), S
         table.insert(definition);
     }
     reap_unused_definitions(ctx);
-    crate::creatures::patrol_sleep::forget_imported();
+    crate::creatures::patrol_sleep::forget_imported(ctx.timestamp);
     Ok(())
 }
 
