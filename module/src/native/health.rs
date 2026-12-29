@@ -1,8 +1,9 @@
 use lyracore_protocol::codec;
 use spacetimedb::{ReducerContext, Table};
+use std::collections::HashMap;
 
 use super::game_native_player;
-use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
+use crate::aoi::WORLD_ENTITY;
 use crate::{game_world_entity, WorldEntity};
 
 /// A regeneration tick has already cleared pending health and cannot change Group membership.
@@ -110,16 +111,36 @@ fn send_fields(
 
 /// Refresh health, faction and player flags for group members and their controlled units.
 pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<Item = u64>) {
-    let _recipients = super::hold_recipients();
+    characters.into_iter().for_each(group_refresh(ctx));
+}
+
+/// Use after all membership writes, while the roster and World Sessions stay fixed.
+pub(super) fn group_refresh(ctx: &ReducerContext) -> impl FnMut(u64) + '_ {
+    use crate::loot::tag::game_creature_loot_tag_group;
     let native = ctx.db.game_native_player().count() != 0;
+    let tapped = native && ctx.db.game_creature_loot_tag_group().count() != 0;
+    let recipients = super::hold_recipients();
+    let recipient = |viewer| {
+        super::recipient(ctx, viewer)
+            .filter(|session| !session.world_porting)
+            .map(|session| session.connection_id)
+    };
+    let mut groups = HashMap::new();
+    let mut sight = crate::aoi::PartySight::default();
+    let reads = crate::pass::hold_reads();
     use codec::update_mask::{idx, UpdateMaskValues};
     let entities = ctx.db.game_world_entity();
-    for guid in characters {
-        crate::aoi::party_visibility_changed(ctx, guid);
+    move |guid| {
+        let _hold = (&reads, &recipients);
+        sight.refresh(ctx, guid);
         if !native {
-            continue;
+            return;
         }
-        super::loot::refresh_taps(ctx, guid);
+        if tapped {
+            if let Some(connection) = recipient(guid) {
+                super::loot::refresh_taps(ctx, guid, connection);
+            }
+        }
         let character = entities.guid().find(guid);
         for unit in character
             .into_iter()
@@ -137,19 +158,25 @@ pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<
             });
             // ForceValuesUpdateAtIndex coalesces the changed fields. Each viewer
             // receives just one version, including on the transition out of a party.
-            let visible = VisibleHealth::of(ctx, &unit);
+            let (group, extra) =
+                health_audience(ctx, health_owner(ctx, &unit), &unit, Change::Ordinary);
+            let members = group.map(|id| {
+                groups.entry(id).or_insert_with(|| {
+                    group_viewers(ctx, id).collect::<std::collections::HashSet<_>>()
+                })
+            });
             let mut packets = [[None, None], [None, None]];
-            for grant in ctx
-                .db
-                .game_aoi_grant()
-                .by_subject()
-                .filter((WORLD_ENTITY, unit.guid))
-            {
-                let viewer = grant.viewer_guid;
-                if super::is_world_porting(ctx, viewer) {
+            for viewer in crate::aoi::unit_viewers_in_order(ctx, unit.guid) {
+                let Some(connection) = recipient(viewer) else {
                     continue;
-                }
-                let (health, maximum) = visible.to(viewer);
+                };
+                let (health, maximum) = if members.as_ref().is_some_and(|m| m.contains(&viewer))
+                    || extra.contains(&viewer)
+                {
+                    (unit.health, unit.max_health)
+                } else {
+                    hidden_health(unit.health, unit.max_health)
+                };
                 let raw = (health, maximum) == (unit.health, unit.max_health);
                 let masked = flags.as_ref().is_some_and(|f| f.to(viewer) != f.flags);
                 let (opcode, body) = packets[usize::from(raw)][usize::from(masked)]
@@ -161,7 +188,7 @@ pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<
                         fields.set_u32(idx::UNIT_MAXHEALTH, maximum);
                         codec::build_values_update_raw(unit.guid, &fields)
                     });
-                super::send_raw_to_character(ctx, viewer, *opcode, body.clone());
+                super::send_raw(ctx, connection, *opcode, body.clone(), false);
             }
         }
     }
@@ -185,46 +212,58 @@ fn health_owner(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
         .map(|owner| owner.guid)
 }
 
-/// The owner's group, a charmed Character, which still sees its own health, and every caster of an
-/// Empathy Aura on the unit (vmangos `Player::CanSeeSpecialInfoOf`).
+fn group_viewers(ctx: &ReducerContext, group: u64) -> impl Iterator<Item = u64> {
+    crate::group::members_of(ctx, group)
+        .into_iter()
+        .map(|member| member.character_guid)
+}
+
 fn raw_viewers(
     ctx: &ReducerContext,
     owner: Option<u64>,
     unit: &WorldEntity,
     change: Change,
 ) -> Vec<u64> {
-    let membership = |owner| {
-        if super::visibility::rosters_empty()
-            || matches!(change, Change::Regeneration { groups: false })
-        {
-            crate::pass::audit(
-                "ungrouped health",
-                || None,
-                || crate::group::group_of(ctx, owner).map(|m| m.group_id),
-            );
-            None
-        } else {
-            crate::group::group_of(ctx, owner)
-        }
-    };
-    let mut viewers = match owner.map(|owner| (owner, membership(owner))) {
-        Some((_, Some(member))) => crate::group::members_of(ctx, member.group_id)
-            .into_iter()
-            .map(|member| member.character_guid)
-            .collect(),
-        Some((owner, None)) => vec![owner],
-        None => Vec::new(),
-    };
-    let own = (owner.is_some() && unit.is_player()).then_some(unit.guid);
-    let empaths = crate::spell::auras_on(ctx, unit.guid)
-        .filter(is_empathy)
-        .map(|aura| aura.caster_guid);
-    for viewer in own.into_iter().chain(empaths) {
+    let (group, extra) = health_audience(ctx, owner, unit, change);
+    let Some(id) = group else { return extra };
+    let mut viewers: Vec<_> = group_viewers(ctx, id).collect();
+    for viewer in extra {
         if !viewers.contains(&viewer) {
             viewers.push(viewer);
         }
     }
     viewers
+}
+
+/// The owner's group, the Character itself even while charmed, and Empathy casters.
+fn health_audience(
+    ctx: &ReducerContext,
+    owner: Option<u64>,
+    unit: &WorldEntity,
+    change: Change,
+) -> (Option<u64>, Vec<u64>) {
+    let group = owner.and_then(|guid| {
+        let read = || crate::group::group_of(ctx, guid).map(|m| m.group_id);
+        if super::visibility::rosters_empty()
+            || matches!(change, Change::Regeneration { groups: false })
+        {
+            crate::pass::audit("ungrouped health", || None, read);
+            None
+        } else {
+            read()
+        }
+    });
+    let mut extra: Vec<_> = owner.filter(|_| group.is_none()).into_iter().collect();
+    let own = (owner.is_some() && unit.is_player()).then_some(unit.guid);
+    let empaths = crate::spell::auras_on(ctx, unit.guid)
+        .filter(is_empathy)
+        .map(|aura| aura.caster_guid);
+    for viewer in own.into_iter().chain(empaths) {
+        if !extra.contains(&viewer) {
+            extra.push(viewer);
+        }
+    }
+    (group, extra)
 }
 
 pub(super) fn special_info(

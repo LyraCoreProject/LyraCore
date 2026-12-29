@@ -1,7 +1,7 @@
 #![expect(clippy::disallowed_fields, reason = "AOI grants from the stored cell")]
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::RangeInclusive;
 
 use lyracore_shared::constants::player_flags::GHOST;
@@ -16,7 +16,9 @@ use crate::corpse::{game_corpse, Corpse};
 #[cfg(feature = "conformance_test_fixture")]
 use crate::creatures::tick::game_creature_spline;
 use crate::gameobject::script::ViewerWorld;
-use crate::gameobject::{game_gameobject, game_gameobject_sight, sight, GameObject};
+use crate::gameobject::{
+    game_gameobject, game_gameobject_sight, sight, GameObject, GameObjectSight,
+};
 use crate::spell::charm::game_charm;
 use crate::world::{game_world_entity, position, Position, WorldEntity};
 use crate::{game_dynamic_object, game_ground_area, DynamicObject};
@@ -624,10 +626,91 @@ pub(crate) fn refresh_detection(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-pub(crate) fn party_visibility_changed(ctx: &ReducerContext, guid: u64) {
-    crate::native::object::refresh_quest_chests(ctx, guid);
-    refresh_detection(ctx, guid);
-    refresh_entity(ctx, guid);
+// A roster refresh changes Grants. Keep reading them in order, sharing only their inputs.
+#[derive(Default)]
+pub(crate) struct PartySight {
+    eyes: HashMap<u64, Option<Sight>>,
+    remote: OnceCell<Option<BTreeSet<u64>>>,
+    overrides: HashMap<u32, Vec<GameObjectSight>>,
+    partitions: HashMap<(u32, u64), PartitionSight>,
+}
+
+struct PartitionSight {
+    distant: Vec<(GameObject, f32)>,
+    transports: Vec<u64>,
+}
+
+impl PartySight {
+    pub(crate) fn refresh(&mut self, ctx: &ReducerContext, guid: u64) {
+        crate::native::object::refresh_quest_chests(ctx, guid);
+        if let Some(viewer) = ctx.db.game_aoi_viewer().guid().find(guid) {
+            refresh_from(ctx, &viewer, false, Some(self));
+        }
+        refresh_subject(ctx, guid, false, Some(self));
+    }
+
+    fn sees(
+        &mut self,
+        ctx: &ReducerContext,
+        viewer: &AoiViewer,
+        subject: &Subject,
+        held: bool,
+    ) -> bool {
+        // A remote eye may follow a patrol that a previous viewer woke.
+        if !viewer.local_camera()
+            || self
+                .remote
+                .get_or_init(|| other_eyes(ctx, usize::MAX))
+                .as_ref()
+                .is_none_or(|eyes| eyes.contains(&viewer.guid))
+        {
+            return viewer.sees(ctx, subject, || held);
+        }
+        viewer.surely_sees(ctx, subject)
+            || self
+                .eyes
+                .entry(viewer.guid)
+                .or_insert_with(|| Sight::new(ctx, viewer))
+                .as_ref()
+                .is_some_and(|eye| eye.sees(ctx, subject, held))
+    }
+
+    fn partition(
+        &mut self,
+        ctx: &ReducerContext,
+        viewer: &AoiViewer,
+    ) -> (&[GameObjectSight], &PartitionSight) {
+        let (map, instance) = (viewer.map_id, viewer.instance_id);
+        let overrides = self
+            .overrides
+            .entry(map)
+            .or_insert_with(|| map_sight(ctx, map));
+        let partition = self
+            .partitions
+            .entry((map, instance))
+            .or_insert_with(|| PartitionSight {
+                distant: overrides
+                    .iter()
+                    .filter_map(|row| Some((row.object(ctx, instance)?, row.distance_yd)))
+                    .collect(),
+                transports: crate::transport::visible_on(ctx, map, instance).collect(),
+            });
+        (overrides, partition)
+    }
+}
+
+fn map_sight(ctx: &ReducerContext, map: u32) -> Vec<GameObjectSight> {
+    ctx.db
+        .game_gameobject_sight()
+        .by_map()
+        .filter(map)
+        .collect()
+}
+
+/// The same index order used for Grant removals and direct health packets.
+pub(crate) fn unit_viewers_in_order(ctx: &ReducerContext, guid: u64) -> impl Iterator<Item = u64> {
+    let viewers = grants::by_subject(ctx, WORLD_ENTITY, guid);
+    (0..viewers.rows.len()).map(move |i| viewers.rows[i].viewer_guid)
 }
 
 fn sight_span(map: u32) -> i32 {
@@ -1015,6 +1098,15 @@ pub(crate) fn leave_cell(guid: u64, cleanup: impl FnOnce()) {
 }
 
 pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, newly_added: bool) {
+    refresh_subject(ctx, guid, newly_added, None);
+}
+
+fn refresh_subject(
+    ctx: &ReducerContext,
+    guid: u64,
+    newly_added: bool,
+    mut party: Option<&mut PartySight>,
+) {
     if DISAPPEARING.with_borrow(|stack| stack.contains(&guid)) {
         return;
     }
@@ -1042,7 +1134,12 @@ pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, new
     let mut seen = Seen::nothing(&existing);
     for viewer in unit_viewers(ctx, &entity) {
         let at = existing.find(viewer.guid);
-        if clearly_sees(&viewer) || viewer.sees(ctx, &subject, || at.is_some()) {
+        if clearly_sees(&viewer)
+            || match &mut party {
+                Some(batch) => batch.sees(ctx, &viewer, &subject, at.is_some()),
+                None => viewer.sees(ctx, &subject, || at.is_some()),
+            }
+        {
             seen.add_at(viewer.guid, at);
         }
     }
@@ -1334,6 +1431,15 @@ pub(crate) fn remote_eyes(ctx: &ReducerContext) -> Vec<(u32, u64, Position)> {
 }
 
 fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool) {
+    refresh_from(ctx, viewer, entering, None);
+}
+
+fn refresh_from(
+    ctx: &ReducerContext,
+    viewer: &AoiViewer,
+    entering: bool,
+    party: Option<&mut PartySight>,
+) {
     let Some(view) = Sight::new(ctx, viewer) else {
         return;
     };
@@ -1381,19 +1487,21 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
     let objects = ctx.db.game_dynamic_object();
     let have_corpses = corpses.count() != 0;
     let have_objects = objects.count() != 0;
-    let overrides: Vec<_> = ctx
-        .db
-        .game_gameobject_sight()
-        .by_map()
-        .filter(viewer.map_id)
-        .collect();
+    let local;
+    let (overrides, partition) = if let Some(batch) = party {
+        let (rows, partition) = batch.partition(ctx, viewer);
+        (rows, Some(partition))
+    } else {
+        local = map_sight(ctx, viewer.map_id);
+        (local.as_slice(), None)
+    };
     for cells in cells(OBJECT_RADIUS) {
         for object in ctx.db.game_gameobject().by_cell().filter(cells.clone()) {
             let key = (GAME_OBJECT, object.guid);
             if !view.in_object_range(object.x, object.y, 0., || existing.holds(key)) {
                 continue;
             }
-            let own_sight = object.has_own_sight(ctx, &overrides);
+            let own_sight = object.has_own_sight(ctx, overrides);
             crate::pass::audit(
                 "GameObject sight",
                 || own_sight,
@@ -1420,11 +1528,20 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
             }
         }
     }
-    for row in overrides {
-        if let Some(object) = row.object(ctx, viewer.instance_id) {
-            let key = (GAME_OBJECT, object.guid);
-            if view.object(ctx, &object, row.distance_yd, || existing.holds(key)) {
-                seen.add(key);
+    let mut distant = |object: &GameObject, distance| {
+        let key = (GAME_OBJECT, object.guid);
+        if view.object(ctx, object, distance, || existing.holds(key)) {
+            seen.add(key);
+        }
+    };
+    if let Some(partition) = partition {
+        for (object, distance) in &partition.distant {
+            distant(object, *distance);
+        }
+    } else {
+        for row in overrides {
+            if let Some(object) = row.object(ctx, viewer.instance_id) {
+                distant(&object, row.distance_yd);
             }
         }
     }
@@ -1451,8 +1568,14 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
     } else {
         seen.keep_elevators();
     }
-    for transport in crate::transport::visible_on(ctx, viewer.map_id, viewer.instance_id) {
-        seen.add((TRANSPORT, transport));
+    if let Some(partition) = partition {
+        for &transport in &partition.transports {
+            seen.add((TRANSPORT, transport));
+        }
+    } else {
+        for transport in crate::transport::visible_on(ctx, viewer.map_id, viewer.instance_id) {
+            seen.add((TRANSPORT, transport));
+        }
     }
     #[cfg(feature = "conformance_test_fixture")]
     audit::viewer(ctx, viewer, &view, &existing, &seen.all());

@@ -71,12 +71,12 @@ thread_local! {
 }
 
 impl Footprint {
-    fn of(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
+    fn of(ctx: &ReducerContext, unit: &WorldEntity, radius: f32) -> Self {
         Self {
             guid: unit.guid,
             x: unit.x,
             y: unit.y,
-            radius: bounding_radius(ctx, unit),
+            radius,
             leg: CreatureSpline::find(ctx, unit.guid)
                 .filter(|leg| leg.dur_ms > 0)
                 .map(|leg| circle(&leg)),
@@ -345,7 +345,12 @@ pub(crate) fn host_reports() -> bool {
 fn read(ctx: &ReducerContext, guid: u64) -> Option<(CellKey, Footprint)> {
     let unit = ctx.db.game_world_entity().guid().find(guid)?;
     // The scan reads the rows of the few units with a sight range of their own.
-    (unit.visibility_milliyards == 0).then(|| (cell_of(&unit), Footprint::of(ctx, &unit)))
+    (unit.visibility_milliyards == 0).then(|| {
+        (
+            cell_of(&unit),
+            Footprint::of(ctx, &unit, bounding_radius(ctx, &unit)),
+        )
+    })
 }
 
 /// Every unit in the cells, without those that have a sight range of their own.
@@ -359,6 +364,7 @@ pub(super) fn units_in(
         HELD.with_borrow_mut(|held| held.settle(guid, unit));
     }
     let mut found = Vec::new();
+    let mut radii = HashMap::new();
     for (map, instance, cells) in ranges {
         let mut missing: HashMap<i64, Vec<Footprint>> = HashMap::new();
         HELD.with_borrow(|held| {
@@ -382,7 +388,12 @@ pub(super) fn units_in(
             .filter(|unit| unit.visibility_milliyards == 0)
         {
             if let Some(units) = missing.get_mut(&unit.cell) {
-                units.push(Footprint::of(ctx, &unit));
+                // model_extents uses separate display tables for Characters and creatures.
+                let model = (unit.is_player(), unit.display_id, unit.scale_x.to_bits());
+                let radius = radii
+                    .entry(model)
+                    .or_insert_with(|| bounding_radius(ctx, &unit));
+                units.push(Footprint::of(ctx, &unit, *radius));
             }
         }
         HELD.with_borrow_mut(|held| {
