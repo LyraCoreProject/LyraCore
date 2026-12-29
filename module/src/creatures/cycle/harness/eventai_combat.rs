@@ -465,13 +465,13 @@ fn an_idle_creature_is_quiet_until_its_first_timer() {
         let mut scenario = Scenario::new(0)
             .creature(CREATURE, point(0.0))
             .entry(CREATURE, ENTRY)
-            .eventai_native_definition(definition.clone());
+            .eventai_native_definition(definition);
         let request = EventAiRequest::Cycle {
             scope: &scope(),
             active: &HashSet::from([CREATURE]),
         };
         evaluate(&mut scenario, request);
-        let state = scenario.eventai_creature_state(CREATURE);
+        let (definition, state) = scenario.eventai_definition_and_state(CREATURE);
         let until = quiet_until(&scenario, CREATURE, &definition, state);
         until.saturating_sub(scenario.eventai_now_ms())
     };
