@@ -1,17 +1,26 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
-use spacetimedb::client::{ClientActorId, ClientConnection, OutboundMessage};
-use spacetimedb_auth::identity::ConnectionAuthCtx;
+use spacetimedb::host::native::LiveCommit;
+use spacetimedb::host::ModuleHost;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
-use spacetimedb_client_api_messages::websocket::v2;
-use spacetimedb_lib::{bsatn, identity::AuthCtx, ConnectionId, Identity, SpacetimeType};
+use spacetimedb_lib::{bsatn, ConnectionId, Identity, SpacetimeType};
+use tokio::sync::{mpsc::Receiver, watch};
 
 use crate::StandaloneEnv;
 
 const WORLD_ENTITY: u8 = 0;
+
+const TABLES: [&str; 3] = [
+    "volatile_game_native_motion_permit",
+    "volatile_game_native_cipher",
+    "volatile_game_native_packet",
+];
+const PERMITS: usize = 0;
+const CIPHERS: usize = 1;
+const PACKETS: usize = 2;
 
 #[derive(SpacetimeType, PartialEq)]
 #[sats(crate = spacetimedb_lib)]
@@ -535,7 +544,7 @@ impl Feed {
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        ensure!(!state.closed, "native output subscription stopped");
+        ensure!(!state.closed, "native output stopped");
         ensure!(
             !state.clients.contains_key(&connection_id),
             "native connection id collision"
@@ -551,69 +560,35 @@ impl Feed {
         ))
     }
 
-    fn apply(&self, message: OutboundMessage) -> Result<bool> {
-        let OutboundMessage::V2(message) = message else {
-            bail!("native feed requires protocol v2")
-        };
+    /// Delivers the packets of one commit.
+    fn apply(&self, commit: LiveCommit) -> Result<()> {
         let mut deliveries = HashMap::<ConnectionId, Delivery>::new();
         let mut packets = Vec::<Arc<Packet>>::new();
         let mut permits = Vec::<(MotionPermit, bool)>::new();
-        let mut row = |table: &str, bytes: &[u8], insert: bool| -> Result<()> {
-            match table {
-                "volatile_game_native_motion_permit" => {
-                    permits.push((bsatn::from_slice(bytes)?, insert))
+        for rows in &commit.tables {
+            match rows.table {
+                PERMITS => {
+                    for (rows, insert) in [(&rows.removed, false), (&rows.added, true)] {
+                        for row in rows.iter() {
+                            permits.push((bsatn::from_slice(row)?, insert));
+                        }
+                    }
                 }
-                "volatile_game_native_cipher" => {
-                    if insert {
-                        let cipher: Cipher = bsatn::from_slice(bytes)?;
+                CIPHERS => {
+                    for row in rows.added.iter() {
+                        let cipher: Cipher = bsatn::from_slice(row)?;
                         let delivery = deliveries.entry(cipher.connection_id).or_default();
                         ensure!(delivery.cipher.is_none(), "multiple native cipher records");
                         delivery.cipher = Some(cipher);
                     }
                 }
-                "volatile_game_native_packet" => {
-                    if insert {
-                        packets.push(Arc::new(bsatn::from_slice(bytes)?));
+                PACKETS => {
+                    for row in rows.added.iter() {
+                        packets.push(Arc::new(bsatn::from_slice(row)?));
                     }
                 }
-                _ => bail!("unexpected native table {table}"),
+                table => bail!("unexpected native table {table}"),
             }
-            Ok(())
-        };
-        let initial = matches!(&message, v2::ServerMessage::SubscribeApplied(_));
-        match message {
-            v2::ServerMessage::SubscribeApplied(applied) => {
-                for table in &applied.rows.tables {
-                    for bytes in &table.rows {
-                        row(table.table.as_ref(), &bytes, true)?;
-                    }
-                }
-            }
-            v2::ServerMessage::TransactionUpdate(update) => {
-                for query in &update.query_sets {
-                    for table in &query.tables {
-                        for rows in &table.rows {
-                            match rows {
-                                v2::TableUpdateRows::PersistentTable(rows) => {
-                                    for bytes in &rows.deletes {
-                                        row(table.table_name.as_ref(), &bytes, false)?;
-                                    }
-                                    for bytes in &rows.inserts {
-                                        row(table.table_name.as_ref(), &bytes, true)?;
-                                    }
-                                }
-                                v2::TableUpdateRows::EventTable(rows) => {
-                                    for bytes in &rows.events {
-                                        row(table.table_name.as_ref(), &bytes, true)?;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            v2::ServerMessage::SubscriptionError(_) => bail!("native output subscription failed"),
-            _ => {}
         }
         let mut state = self
             .0
@@ -640,13 +615,13 @@ impl Feed {
             deliveries.entry(connection).or_default().packets = packets;
         }
         state.deliver(deliveries);
-        Ok(initial)
+        Ok(())
     }
 }
 
 type FeedSlot = Arc<tokio::sync::Mutex<Option<Arc<Feed>>>>;
 
-/// Each Shard's `Feed`; while one Shard's output subscription is created, only its attaches wait.
+/// Each Shard's `Feed`; while one Shard's output is created, only its attaches wait.
 #[derive(Default)]
 struct Feeds(Mutex<BTreeMap<Identity, FeedSlot>>);
 
@@ -674,113 +649,75 @@ impl Feeds {
             Ok::<_, anyhow::Error>(feed)
         })
         .await
-        .context("native output subscription creation stopped")?
+        .context("native output creation stopped")?
     }
 }
 
-pub(super) async fn shared(
-    ctx: Arc<StandaloneEnv>,
-    database: Identity,
-    owner: Identity,
-) -> Result<Arc<Feed>> {
+pub(super) async fn shared(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>> {
     static FEEDS: Feeds = Feeds(Mutex::new(BTreeMap::new()));
     FEEDS
         .open(database, move || async move {
-            tokio::time::timeout(Duration::from_secs(10), create(ctx, database, owner))
+            tokio::time::timeout(Duration::from_secs(10), create(ctx, database))
                 .await
-                .context("native output subscription timed out")?
+                .context("native output timed out")?
         })
         .await
 }
 
-async fn create(ctx: Arc<StandaloneEnv>, database: Identity, owner: Identity) -> Result<Arc<Feed>> {
+async fn create(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>> {
     let db = ctx
         .get_database_by_identity(&database)
         .await?
         .context("native database missing")?;
     let leader = ctx.leader(db.id).await?;
     let mut module_rx = leader.module_watcher().await?;
-    let id = ClientActorId {
-        identity: owner,
-        connection_id: super::new_connection_id(),
-        name: ctx.client_actor_index().next_client_name(),
-    };
-    let auth = ConnectionAuthCtx {
-        identity: owner,
-        jwt_payload: None,
-    };
-    let connected =
-        ClientConnection::call_client_connected_maybe_reject(&mut module_rx, id, auth.clone())
-            .await?;
+    let module = module_rx.borrow_and_update().clone();
+    let commits = spacetimedb::util::asyncify(move || module.read_live(&TABLES)).await?;
     let feed = Arc::new(Feed::default());
-    let actor_feed = feed.clone();
-    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-    let (keep, kept) = tokio::sync::oneshot::channel::<()>();
-    let client = ClientConnection::spawn(
-        id,
-        auth,
-        AuthCtx::new(owner, owner),
-        super::config(),
-        leader.replica_id,
-        module_rx,
-        move |mut client, mut receiver| async move {
-            let _client_lifetime = super::ClientLifetime(client.clone());
-            let _feed_lifetime = FeedLifetime(actor_feed.clone());
-            let process = async move {
-                let mut ready = Some(ready_tx);
-                let mut messages = Vec::with_capacity(32);
-                while receiver.recv_many(&mut messages, 32).await != 0 {
-                    for message in messages.drain(..) {
-                        match actor_feed.apply(message) {
-                            Ok(true) => {
-                                if let Some(tx) = ready.take() {
-                                    let _ = tx.send(());
-                                }
-                            }
-                            Ok(false) => {}
-                            Err(error) => {
-                                log::error!("native output subscription: {error:#}");
-                                return;
-                            }
-                        }
-                    }
-                    tokio::task::yield_now().await;
+    let lifetime = FeedLifetime(feed.clone());
+    tokio::spawn(async move {
+        let _lifetime = lifetime;
+        let module_gone = async {
+            let mut module_rx = module_rx.clone();
+            while module_rx.changed().await.is_ok() {}
+        };
+        tokio::select! {
+            result = read_commits(&_lifetime.0, commits, &module_rx) => {
+                if let Err(error) = result {
+                    log::error!("native output: {error:#}");
                 }
-            };
-            tokio::select! {
-                _ = process => {},
-                // `create` drops `keep` unsent when it does not hand back this `Feed`.
-                Err(_) = kept => {},
-                _ = client.watch_module_host() => {},
             }
-        },
-        connected,
-    )
-    .await;
-    client
-        .subscribe_v2(
-            v2::Subscribe {
-                request_id: 1,
-                query_set_id: v2::QuerySetId::new(1),
-                query_strings: vec![
-                    "SELECT * FROM game_native_cipher".into(),
-                    "SELECT * FROM game_native_packet".into(),
-                    "SELECT * FROM game_native_motion_permit".into(),
-                ]
-                .into_boxed_slice(),
-            },
-            Instant::now(),
-        )
-        .await?;
-    ready_rx.await?;
-    ensure!(keep.send(()).is_ok(), "native output subscription stopped");
+            _ = module_gone => {}
+        }
+    });
     tokio::spawn(send_relays(feed.clone()));
     Ok(feed)
+}
+
+async fn read_commits(
+    feed: &Feed,
+    mut commits: Receiver<LiveCommit>,
+    module: &watch::Receiver<ModuleHost>,
+) -> Result<()> {
+    let mut batch = Vec::with_capacity(32);
+    while commits.recv_many(&mut batch, 32).await != 0 {
+        // A player sees only what is saved.
+        let durable = module.borrow().durable_tx_offset();
+        if let (Some(mut durable), Some(last)) = (durable, batch.last()) {
+            durable.wait_for(last.offset).await?;
+        }
+        for commit in batch.drain(..) {
+            feed.apply(commit)?;
+        }
+        tokio::task::yield_now().await;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spacetimedb::host::native::{EncodedRows, LiveRows};
 
     include!("native_delivery_rows.rs");
 
@@ -862,30 +799,26 @@ mod tests {
         router
     }
 
-    fn transaction(packet: Packet) -> OutboundMessage {
-        let bytes = bsatn::to_vec(&packet).unwrap();
-        let events = v2::BsatnRowList::new(
-            spacetimedb_client_api_messages::websocket::v1::RowSizeHint::FixedSize(
-                bytes.len().try_into().unwrap(),
-            ),
-            bytes.into(),
-        );
-        OutboundMessage::V2(v2::ServerMessage::TransactionUpdate(
-            v2::TransactionUpdate {
-                query_sets: vec![v2::QuerySetUpdate {
-                    query_set_id: v2::QuerySetId::new(1),
-                    tables: vec![v2::TableUpdate {
-                        table_name: "volatile_game_native_packet".into(),
-                        rows: vec![v2::TableUpdateRows::EventTable(v2::EventTableRows {
-                            events,
-                        })]
-                        .into(),
-                    }]
-                    .into(),
-                }]
-                .into(),
-            },
-        ))
+    fn rows(encoded: Option<Vec<u8>>) -> EncodedRows {
+        let mut rows = EncodedRows::default();
+        encoded.iter().for_each(|row| rows.push(row));
+        rows
+    }
+
+    fn commit(table: usize, added: EncodedRows, removed: EncodedRows) -> LiveCommit {
+        LiveCommit {
+            offset: 0,
+            tables: vec![LiveRows {
+                table,
+                added,
+                removed,
+            }],
+        }
+    }
+
+    fn transaction(packet: Packet) -> LiveCommit {
+        let packet = rows(Some(bsatn::to_vec(&packet).unwrap()));
+        commit(PACKETS, packet, rows(None))
     }
 
     fn take(deliveries: &Deliveries) -> Option<Delivery> {
@@ -935,38 +868,16 @@ mod tests {
     }
 
     fn permit(feed: &Feed, connection_id: ConnectionId, character_guid: u64, insert: bool) {
-        let bytes = bsatn::to_vec(&MotionPermit {
+        let permit = bsatn::to_vec(&MotionPermit {
             connection_id,
             character_guid,
-        })
-        .unwrap();
-        let rows = |present: bool| {
-            let bytes = if present { bytes.clone() } else { Vec::new() };
-            v2::BsatnRowList::new(
-                spacetimedb_client_api_messages::websocket::v1::RowSizeHint::FixedSize(24),
-                bytes.into(),
-            )
+        });
+        let changed = rows(Some(permit.unwrap()));
+        let (added, removed) = match insert {
+            true => (changed, rows(None)),
+            false => (rows(None), changed),
         };
-        let update = v2::TableUpdate {
-            table_name: "volatile_game_native_motion_permit".into(),
-            rows: vec![v2::TableUpdateRows::PersistentTable(
-                v2::PersistentTableRows {
-                    inserts: rows(insert),
-                    deletes: rows(!insert),
-                },
-            )]
-            .into(),
-        };
-        feed.apply(OutboundMessage::V2(v2::ServerMessage::TransactionUpdate(
-            v2::TransactionUpdate {
-                query_sets: vec![v2::QuerySetUpdate {
-                    query_set_id: v2::QuerySetId::new(1),
-                    tables: vec![update].into(),
-                }]
-                .into(),
-            },
-        )))
-        .unwrap();
+        feed.apply(commit(PERMITS, added, removed)).unwrap();
     }
 
     #[test]
@@ -1502,11 +1413,11 @@ mod tests {
     }
 
     fn not_created() -> Result<Arc<Feed>> {
-        bail!("the Shard's output subscription was created again")
+        bail!("the Shard's output was created again")
     }
 
     fn panicked() -> Result<Arc<Feed>> {
-        panic!("the Shard's output subscription creation panicked")
+        panic!("the Shard's output creation panicked")
     }
 
     #[tokio::test]

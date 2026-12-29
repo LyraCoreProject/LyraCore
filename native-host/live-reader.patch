@@ -1,0 +1,290 @@
+diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
+--- a/crates/core/src/host/module_host.rs
++++ b/crates/core/src/host/module_host.rs
+@@ -4400,4 +4400,11 @@ impl ModuleHost {
+     }
+
++    pub fn read_live(
++        &self,
++        tables: &'static [&'static str],
++    ) -> Result<tokio::sync::mpsc::Receiver<super::native::LiveCommit>, DBError> {
++        self.info.subscriptions.read_live(tables)
++    }
++
+     pub fn durable_tx_offset(&self) -> Option<DurableOffset> {
+         self.relational_db().durable_tx_offset()
+diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/core/src/subscription/module_subscription_actor.rs
+--- a/crates/core/src/subscription/module_subscription_actor.rs
++++ b/crates/core/src/subscription/module_subscription_actor.rs
+@@ -18,4 +18,5 @@ use crate::estimation::{check_row_limit, estimate_rows_scanned};
+ use crate::host::module_host::{DatabaseUpdate, EventStatus, ModuleEvent, RefInstance, WasmInstance};
+ use crate::host::native::query::Live;
++use crate::host::native::{LiveCommit, LiveReader};
+ use crate::host::{self, ModuleHost};
+ use crate::subscription::query::is_subscribe_to_all_tables;
+@@ -417,8 +418,26 @@ impl ModuleSubscriptions {
+     }
+
++    /// Whether a subscription or the [`LiveReader`] uses the table.
+     pub(crate) fn reads_table(&self, id: spacetimedb_primitives::TableId) -> bool {
++        let subscriptions = self.subscriptions.read();
++        subscriptions.reads_table(id) || subscriptions.live_reader.as_ref().is_some_and(|reader| reader.reads(id))
++    }
++
++    pub(crate) fn queries_read_table(&self, id: spacetimedb_primitives::TableId) -> bool {
+         self.subscriptions.read().reads_table(id)
+     }
+
++    /// Every later change of these tables, in commit order. It ends the channel of an earlier reader.
++    pub fn read_live(
++        &self,
++        tables: &'static [&'static str],
++    ) -> Result<tokio::sync::mpsc::Receiver<LiveCommit>, DBError> {
++        self.relational_db.with_read_only(Workload::Internal, |tx| {
++            let (reader, commits) = LiveReader::new(tables, |name| self.relational_db.table_id_from_name(tx, name))?;
++            self.subscriptions.write().live_reader = Some(reader);
++            Ok(commits)
++        })
++    }
++
+     pub fn set_module_def_version(&self, version: RawModuleDefVersion) {
+         self.module_def_version
+@@ -2104,4 +2123,6 @@ impl ModuleSubscriptions {
+         let subscription_metrics = &self.metrics.update;
+
++        let mut live_rows = Vec::new();
++
+         // Take a read lock on `subscriptions` before committing tx
+         // else it can result in subscriber receiving duplicate updates.
+@@ -2122,9 +2143,12 @@ impl ModuleSubscriptions {
+                     Some((instance, live)) => {
+                         let changes = instance.finish(live, tx_data);
+-                        instance.report_live(&changes, &mut tx_metrics);
++                        live_rows = instance.report_live(&mut tx_metrics);
+                         changes
+                     }
+                     None => tx_data,
+                 };
++                if let Some(reader) = &subscriptions.live_reader {
++                    reader.send(read_tx.last_tx_offset(), &tx_data, live_rows);
++                }
+                 *db_update = DatabaseUpdate::from_writes(&tx_data);
+                 (read_tx, tx_data, tx_metrics)
+diff --git a/crates/core/src/subscription/module_subscription_manager.rs b/crates/core/src/subscription/module_subscription_manager.rs
+--- a/crates/core/src/subscription/module_subscription_manager.rs
++++ b/crates/core/src/subscription/module_subscription_manager.rs
+@@ -8,4 +8,5 @@ use crate::client::{ClientConnectionSender, OutboundMessage, Protocol, WsVersion
+ use crate::error::DBError;
+ use crate::host::module_host::{DatabaseTableUpdate, ModuleEvent, UpdatesRelValue};
++use crate::host::native::LiveReader;
+ use crate::subscription::delta::eval_delta;
+ use crate::subscription::row_list_builder_pool::{BsatnRowListBuilderPool, JsonRowListBuilderFakePool};
+@@ -538,4 +539,7 @@ pub struct SubscriptionManager {
+     /// and waking the many per-client sender Tokio tasks.
+     send_worker_queue: BroadcastQueue,
++
++    /// Reads chosen tables without a query.
++    pub(super) live_reader: Option<LiveReader>,
+ }
+
+@@ -696,4 +700,5 @@ impl SubscriptionManager {
+             search_args: Default::default(),
+             join_edges: Default::default(),
++            live_reader: None,
+             send_worker_queue,
+         }
+@@ -702,4 +707,6 @@ impl SubscriptionManager {
+     pub(super) fn reads_table(&self, id: TableId) -> bool {
+         self.tables.get(&id).is_some_and(|queries| !queries.is_empty())
++            || self.search_args.cols.contains_key(&id)
++            || self.join_edges.edges.range(JoinEdge::range_for_table(id)).next().is_some()
+     }
+
+diff --git a/crates/datastore/src/locking_tx_datastore/datastore.rs b/crates/datastore/src/locking_tx_datastore/datastore.rs
+--- a/crates/datastore/src/locking_tx_datastore/datastore.rs
++++ b/crates/datastore/src/locking_tx_datastore/datastore.rs
+@@ -822,4 +822,5 @@ pub struct TxMetrics {
+     /// The value `None` for a [`TableId`] means that it was deleted.
+     table_stats: HashMap<TableId, Option<TableStats>>,
++    live_tables: Vec<TableReport>,
+     workload: WorkloadType,
+     database_identity: Identity,
+@@ -846,4 +847,16 @@ struct TableStats {
+ }
+
++/// A transaction's effect on one table.
++#[cfg_attr(not(feature = "metrics"), allow(dead_code))]
++pub struct TableReport {
++    pub table_id: TableId,
++    pub table_name: TableName,
++    pub row_count: u64,
++    pub bytes: usize,
++    pub num_indices: usize,
++    pub inserted: u64,
++    pub deleted: u64,
++}
++
+ pub trait MetricsRecorder {
+     fn record(&self, metrics: &ExecutionMetrics);
+@@ -851,26 +864,11 @@ pub trait MetricsRecorder {
+
+ impl TxMetrics {
+-    pub fn add_live_table(
+-        &mut self,
+-        id: TableId,
+-        row_count: u64,
+-        bytes_occupied_overestimate: usize,
+-        num_indices: usize,
+-        delta: &crate::traits::TxDataTableEntry,
+-        inserted_bytes: usize,
+-    ) {
+-        self.table_stats.insert(
+-            id,
+-            Some(TableStats {
+-                row_count,
+-                bytes_occupied_overestimate,
+-                num_indices,
+-            }),
+-        );
++    pub fn add_live_table(&mut self, table: TableReport, inserted_bytes: usize) {
+         if self.workload != WorkloadType::Sql {
+-            self.exec_metrics.rows_inserted += delta.inserts.len() as u64;
+-            self.exec_metrics.rows_deleted += delta.deletes.len() as u64;
++            self.exec_metrics.rows_inserted += table.inserted;
++            self.exec_metrics.rows_deleted += table.deleted;
+             self.exec_metrics.bytes_written += inserted_bytes;
+         }
++        self.live_tables.push(table);
+     }
+
+@@ -907,4 +905,5 @@ impl TxMetrics {
+         TxMetrics {
+             table_stats,
++            live_tables: Vec::new(),
+             workload,
+             database_identity,
+@@ -959,49 +958,18 @@ impl TxMetrics {
+                 let Some(stats) = self.table_stats.get(&table_id) else { continue };
+                 if let Some(stats) = stats {
+-                    // Update table rows and table size gauges.
+-                    DB_METRICS
+-                        .rdb_num_table_rows
+-                        .with_label_values(db, &table_id.0, table_name)
+-                        .set(stats.row_count as i64);
+-                    DB_METRICS
+-                        .rdb_table_size
+-                        .with_label_values(db, &table_id.0, table_name)
+-                        .set(stats.bytes_occupied_overestimate as i64);
+-
+-                    // Record inserts.
+-                    let num_inserts = table_entry.inserts.len() as u64;
+-                    let num_indices = stats.num_indices as u64;
+-                    // Increment rows inserted counter.
+-                    DB_METRICS
+-                        .rdb_num_rows_inserted
+-                        .with_label_values(workload, db, reducer, &table_id.0, table_name)
+-                        .inc_by(num_inserts);
+-                    // We don't have sparse indexes, so we can just multiply by the number of indexes.
+-                    if stats.num_indices > 0 {
+-                        // Increment index rows inserted counter
+-                        DB_METRICS
+-                            .rdb_num_index_entries_inserted
+-                            .with_label_values(workload, db, reducer, &table_id.0, table_name)
+-                            .inc_by(num_inserts * num_indices);
+-                    }
+-
+-                    // Record deletes.
+-                    let num_deletes = table_entry.deletes.len() as u64;
+-                    let num_indices = stats.num_indices as u64;
+-
+-                    // Increment rows deleted counter.
+-                    DB_METRICS
+-                        .rdb_num_rows_deleted
+-                        .with_label_values(workload, db, reducer, &table_id.0, table_name)
+-                        .inc_by(num_deletes);
+-
+-                    // We don't have sparse indexes, so we can just multiply by the number of indexes.
+-                    if num_indices > 0 {
+-                        // Increment index rows deleted counter.
+-                        DB_METRICS
+-                            .rdb_num_index_entries_deleted
+-                            .with_label_values(workload, db, reducer, &table_id.0, table_name)
+-                            .inc_by(num_deletes * num_indices);
+-                    }
++                    report_table(
++                        workload,
++                        db,
++                        reducer,
++                        &TableReport {
++                            table_id,
++                            table_name: table_name.clone(),
++                            row_count: stats.row_count,
++                            bytes: stats.bytes_occupied_overestimate,
++                            num_indices: stats.num_indices,
++                            inserted: table_entry.inserts.len() as u64,
++                            deleted: table_entry.deletes.len() as u64,
++                        },
++                    );
+                 } else {
+                     // Table was dropped, remove the metrics.
+@@ -1043,4 +1011,40 @@ impl TxMetrics {
+             }
+         }
++        for table in &self.live_tables {
++            report_table(workload, db, reducer, table);
++        }
++    }
++}
++
++#[cfg(feature = "metrics")]
++fn report_table(workload: &WorkloadType, db: &Identity, reducer: &str, table: &TableReport) {
++    let (id, name) = (&table.table_id.0, &table.table_name);
++    DB_METRICS
++        .rdb_num_table_rows
++        .with_label_values(db, id, name)
++        .set(table.row_count as i64);
++    DB_METRICS
++        .rdb_table_size
++        .with_label_values(db, id, name)
++        .set(table.bytes as i64);
++    DB_METRICS
++        .rdb_num_rows_inserted
++        .with_label_values(workload, db, reducer, id, name)
++        .inc_by(table.inserted);
++    DB_METRICS
++        .rdb_num_rows_deleted
++        .with_label_values(workload, db, reducer, id, name)
++        .inc_by(table.deleted);
++    // Every row has an entry in every index.
++    let indices = table.num_indices as u64;
++    if indices > 0 {
++        DB_METRICS
++            .rdb_num_index_entries_inserted
++            .with_label_values(workload, db, reducer, id, name)
++            .inc_by(table.inserted * indices);
++        DB_METRICS
++            .rdb_num_index_entries_deleted
++            .with_label_values(workload, db, reducer, id, name)
++            .inc_by(table.deleted * indices);
+     }
+ }
+diff --git a/crates/datastore/src/locking_tx_datastore/tx.rs b/crates/datastore/src/locking_tx_datastore/tx.rs
+--- a/crates/datastore/src/locking_tx_datastore/tx.rs
++++ b/crates/datastore/src/locking_tx_datastore/tx.rs
+@@ -164,5 +164,5 @@ impl TxId {
+         // This doesn not happen in practice, however, as [RelationalDB::set_initialized]
+         // creates a transaction.
+-        let tx_offset = self.committed_state_shared_lock.next_tx_offset.saturating_sub(1);
++        let tx_offset = self.last_tx_offset();
+         let tx_metrics = TxMetrics::new(
+             &self.ctx,
+@@ -207,4 +207,9 @@ impl TxId {
+     }
+
++    /// The offset of the last transaction that this one sees.
++    pub fn last_tx_offset(&self) -> TxOffset {
++        self.committed_state_shared_lock.next_tx_offset.saturating_sub(1)
++    }
++
+     pub fn tx_offset(&self) -> future::Ready<TxOffset> {
+         future::ready(self.committed_state_shared_lock.next_tx_offset)

@@ -1,9 +1,152 @@
 use super::Instance;
-use spacetimedb_datastore::locking_tx_datastore::datastore::TxMetrics;
+use crate::error::DBError;
+use anyhow::Context;
+use parking_lot::Mutex;
+use spacetimedb_datastore::locking_tx_datastore::datastore::{TableReport, TxMetrics};
 use spacetimedb_datastore::traits::TxData;
+use spacetimedb_durability::TxOffset;
+use spacetimedb_lib::{ProductValue, bsatn};
 use spacetimedb_primitives::TableId;
-use spacetimedb_sats::size_of::SizeOf;
+use spacetimedb_schema::schema::TableSchema;
 use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::mpsc;
+
+/// BSATN rows, one after the other.
+#[derive(Default)]
+pub struct EncodedRows {
+    bytes: Vec<u8>,
+    ends: Vec<usize>,
+}
+
+impl EncodedRows {
+    pub fn push(&mut self, row: &[u8]) {
+        self.bytes.extend_from_slice(row);
+        self.ends.push(self.bytes.len());
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &[u8]> {
+        let mut start = 0;
+        self.ends
+            .iter()
+            .map(move |&end| &self.bytes[std::mem::replace(&mut start, end)..end])
+    }
+
+    fn encode(rows: &[ProductValue]) -> Self {
+        let mut encoded = Self::default();
+        for row in rows {
+            bsatn::to_writer(&mut encoded.bytes, row).expect("a stored row is valid");
+            encoded.ends.push(encoded.bytes.len());
+        }
+        encoded
+    }
+}
+
+/// What one transaction did to a live table.
+pub(crate) struct LiveDelta {
+    pub schema: Arc<TableSchema>,
+    pub added: EncodedRows,
+    pub removed: EncodedRows,
+    /// The added and removed rows, if something other than a [`LiveReader`] uses them.
+    pub decoded: Option<[Vec<ProductValue>; 2]>,
+}
+
+impl LiveDelta {
+    pub(super) fn new(schema: Arc<TableSchema>, decoded: bool) -> Self {
+        Self {
+            schema,
+            added: Default::default(),
+            removed: Default::default(),
+            decoded: decoded.then(Default::default),
+        }
+    }
+}
+
+/// A commit's changes of the tables that a reader chose.
+pub struct LiveCommit {
+    /// The reader waits until this offset is durable, as a subscription with confirmed reads does.
+    pub offset: TxOffset,
+    pub tables: Vec<LiveRows>,
+}
+
+pub struct LiveRows {
+    /// The place of the table in the reader's list.
+    pub table: usize,
+    pub added: EncodedRows,
+    pub removed: EncodedRows,
+}
+
+/// A reader that is this far behind ends, as a subscription does.
+const WAITING_COMMITS: usize = 16 * 1024;
+
+/// Sends the changes of a few tables to a reader in this process, without SQL.
+#[derive(Debug)]
+pub(crate) struct LiveReader {
+    names: &'static [&'static str],
+    ids: Vec<TableId>,
+    commits: Mutex<Option<mpsc::Sender<LiveCommit>>>,
+}
+
+impl LiveReader {
+    pub(crate) fn new(
+        names: &'static [&'static str],
+        id: impl Fn(&str) -> Result<Option<TableId>, DBError>,
+    ) -> Result<(Self, mpsc::Receiver<LiveCommit>), DBError> {
+        let ids = names.iter().map(|name| {
+            Ok(id(name)?.with_context(|| format!("no table {name}"))?)
+        });
+        let ids = ids.collect::<Result<_, DBError>>()?;
+        let (commits, reader) = mpsc::channel(WAITING_COMMITS);
+        Ok((
+            Self {
+                names,
+                ids,
+                commits: Mutex::new(Some(commits)),
+            },
+            reader,
+        ))
+    }
+
+    pub(crate) fn reads(&self, id: TableId) -> bool {
+        self.ids.contains(&id)
+    }
+
+    /// `live` holds the changes of native rules. A WASM module writes all its rows to the datastore.
+    pub(crate) fn send(&self, offset: TxOffset, saved: &TxData, mut live: Vec<LiveDelta>) {
+        let mut tables = Vec::new();
+        // By name, because a publish that adds a column gives the table a new ID.
+        for (table, name) in self.names.iter().enumerate() {
+            if let Some(delta) = live
+                .iter_mut()
+                .find(|delta| delta.schema.table_name[..] == **name)
+            {
+                tables.push(LiveRows {
+                    table,
+                    added: std::mem::take(&mut delta.added),
+                    removed: std::mem::take(&mut delta.removed),
+                });
+            } else if let Some((_, entry)) = saved
+                .iter_table_entries()
+                .find(|(_, entry)| entry.table_name[..] == **name)
+            {
+                tables.push(LiveRows {
+                    table,
+                    added: EncodedRows::encode(&entry.inserts),
+                    removed: EncodedRows::encode(&entry.deletes),
+                });
+            }
+        }
+        if tables.is_empty() {
+            return;
+        }
+        let mut commits = self.commits.lock();
+        if let Some(waiting) = &*commits
+            && waiting.try_send(LiveCommit { offset, tables }).is_err()
+        {
+            *commits = None;
+        }
+    }
+}
 
 #[derive(Clone, Default)]
 pub(super) struct LiveSizes(HashMap<TableId, (u64, usize)>);
@@ -17,27 +160,50 @@ impl LiveSizes {
 }
 
 impl Instance {
-    pub(crate) fn report_live(&mut self, changes: &TxData, metrics: &mut TxMetrics) {
-        let Some(world) = &self.world else { return };
-        for (id, delta) in changes.iter_table_entries() {
-            let Ok(table) = world.tables.live(id) else {
-                continue;
-            };
-            let inserted = delta.inserts.size_of();
-            let (rows, bytes) = self.live_sizes.0.entry(id).or_default();
-            if !table.schema.is_event {
-                *rows =
-                    (*rows + delta.inserts.len() as u64).saturating_sub(delta.deletes.len() as u64);
-                *bytes = (*bytes + inserted).saturating_sub(delta.deletes.size_of());
+    /// Takes the live rows of the last commit and adds them to its metrics.
+    pub(crate) fn report_live(&mut self, metrics: &mut TxMetrics) -> Vec<LiveDelta> {
+        let deltas = std::mem::take(&mut self.committed_live);
+        for delta in &deltas {
+            let schema = &delta.schema;
+            let (inserted, deleted) = (delta.added.ends.len(), delta.removed.ends.len());
+            let (rows, bytes) = self.live_sizes.0.entry(schema.table_id).or_default();
+            if !schema.is_event {
+                *rows = (*rows + inserted as u64).saturating_sub(deleted as u64);
+                *bytes =
+                    (*bytes + delta.added.bytes.len()).saturating_sub(delta.removed.bytes.len());
             }
-            metrics.add_live_table(
-                id,
-                *rows,
-                *bytes,
-                table.schema.indexes.len(),
-                delta,
-                inserted,
-            );
+            let report = TableReport {
+                table_id: schema.table_id,
+                table_name: schema.table_name.clone(),
+                row_count: *rows,
+                bytes: *bytes,
+                num_indices: schema.indexes.len(),
+                inserted: inserted as u64,
+                deleted: deleted as u64,
+            };
+            metrics.add_live_table(report, delta.added.bytes.len());
         }
+        deltas
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spacetimedb_schema::table_name::TableName;
+
+    #[test]
+    fn a_reader_that_is_too_far_behind_gets_what_waits_and_then_ends() {
+        let table = TableId(1);
+        let (reader, mut commits) = LiveReader::new(&["packets"], |_| Ok(Some(table))).unwrap();
+        let mut saved = TxData::default();
+        saved.set_inserts_for_table(table, &TableName::for_test("packets"), [].into());
+        for offset in 0..=WAITING_COMMITS as u64 {
+            reader.send(offset, &saved, Vec::new());
+        }
+        for offset in 0..WAITING_COMMITS as u64 {
+            assert_eq!(commits.blocking_recv().unwrap().offset, offset);
+        }
+        assert!(commits.blocking_recv().is_none());
     }
 }

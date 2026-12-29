@@ -96,6 +96,7 @@ impl Actor {
             world: None,
             query_panic: Default::default(),
             live_sizes: Default::default(),
+            committed_live: Default::default(),
             last_writer: Default::default(),
         };
         let writer = Writer::new_native(instance, &module);
@@ -207,6 +208,7 @@ pub struct Instance {
     pub(in crate::host) fenced: bool,
     pub(in crate::host) query_panic: std::cell::Cell<bool>,
     pub(super) live_sizes: super::subscription::LiveSizes,
+    pub(super) committed_live: Vec<super::subscription::LiveDelta>,
     pub(crate) last_writer: spacetimedb_engine::writers::LastWriter,
 }
 

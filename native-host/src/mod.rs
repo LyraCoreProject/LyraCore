@@ -356,7 +356,7 @@ async fn attach(
         .get_database_by_identity(&database)
         .await?
         .context("native database missing")?;
-    let feed = feed::shared(ctx.clone(), database, db.owner_identity).await?;
+    let feed = feed::shared(ctx.clone(), database).await?;
     let leader = ctx.leader(db.id).await?;
     let mut module_rx = leader.module_watcher().await?;
     let replica_id = leader.replica_id;
