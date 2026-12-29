@@ -629,7 +629,7 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
                      instance.undo();
 +                    // What the rules hold follows the undo. A call that broke off can leave it half done.
 +                    if !matches!(event.status, EventStatus::FailedUser(_)) {
-+                        instance.last_writer = Default::default();
++                        instance.stale = Some("failed_call");
 +                    }
                  }
                  if let Some(client) = caller {

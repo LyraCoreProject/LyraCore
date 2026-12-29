@@ -160,7 +160,7 @@ diff --git a/crates/core/src/host/scheduler.rs b/crates/core/src/host/scheduler.
      let row_ptr = schedule_row.pointer();
 +    if let Some(writer) = inst.native() {
 +        // The rules do not see this write. A live table deletes its row itself.
-+        writer.wrote(id.table_id);
++        writer.wrote(id.table_id, "saved_timer");
 +    }
      db.delete(&mut tx, id.table_id, [row_ptr]);
      let (result, _) = inst_common.refresh_views_then_commit_and_broadcast(tx, inst);

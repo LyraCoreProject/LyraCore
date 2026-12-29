@@ -15,7 +15,7 @@ diff --git a/crates/core/src/host/idc_actor.rs b/crates/core/src/host/idc_actor.
      })();
 +    if let Some(writer) = inst.native() {
 +        // The rules do not see the cleanup of their row.
-+        writer.wrote(msg.message.outbox_table_id);
++        writer.wrote(msg.message.outbox_table_id, "answered_message");
 +    }
      (result, trapped)
  }
