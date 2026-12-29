@@ -136,7 +136,7 @@ mod tests {
         {
             let _pass = crate::pass::hold_reads();
             assert!(read().is_none());
-            let _spell = crate::pass::hold_spell_reads();
+            let _spell = crate::pass::hold_reads();
             assert!(read().is_none());
         }
         let _next = crate::pass::hold_reads();
@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn a_cast_charging_extra_reagents_does_not_change_the_recipe() {
-        let _reads = crate::pass::hold_spell_reads();
+        let _reads = crate::pass::hold_reads();
         let load = || super::value(1, |c| &mut c.requirements, || ([0, 0], vec![(7, 2)]));
         let (_, mut items) = load();
         items[0].1 += 1;

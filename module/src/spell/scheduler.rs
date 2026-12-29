@@ -649,7 +649,7 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
 }
 
 pub(crate) fn aura_pass(ctx: &ReducerContext) {
-    let _reads = crate::pass::hold_spell_reads();
+    let _reads = crate::pass::hold_reads();
     crate::native::aura::relay_scope(ctx, || tick_auras_in_scope(ctx));
 }
 

@@ -168,7 +168,7 @@ pub(crate) fn tick_periodic_effects(ctx: &ReducerContext, wake: PeriodicTickSche
 // No owed tick falls due before the wake, so the Aura pass alone deals what an Operator's SQL or an
 // older Module left overdue.
 fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
-    let _reads = crate::pass::hold_spell_reads();
+    let _reads = crate::pass::hold_reads();
     let now = crate::time::now(ctx);
     let now_micros = now.to_micros_since_unix_epoch();
     crate::native::aura::finish_resets(ctx, now_micros);

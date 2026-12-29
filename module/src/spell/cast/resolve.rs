@@ -286,7 +286,7 @@ pub(crate) fn complete_cast(
     began_at: Timestamp,
     scheduled_id: u64,
 ) -> Result<(), CastGateRefusal> {
-    let _reads = crate::pass::hold_spell_reads();
+    let _reads = crate::pass::hold_reads();
     // A caster gone at completion refuses with the live-entity message, before the spell lookup.
     let caster = crate::helpers::live_entity(ctx, request.caster_guid)?;
     let spell = LoadedSpell::load(ctx, request.spell_id)?;
@@ -6926,7 +6926,7 @@ pub(crate) fn begin_cast(
     request: &CastRequest,
     admission: CreatureSpellCasterAdmission,
 ) -> Result<CastStart, CastGateRefusal> {
-    let _reads = crate::pass::hold_spell_reads();
+    let _reads = crate::pass::hold_reads();
     let spell = LoadedSpell::load(ctx, request.spell_id)?;
     crate::vmap::with_query_cache(|| begin_loaded_cast(ctx, request, &spell, admission))
 }
@@ -6937,7 +6937,7 @@ pub(crate) fn begin_loaded_cast(
     spell: &LoadedSpell,
     admission: CreatureSpellCasterAdmission,
 ) -> Result<CastStart, CastGateRefusal> {
-    let _reads = crate::pass::hold_spell_reads();
+    let _reads = crate::pass::hold_reads();
     let CastRequest {
         caster_guid,
         spell_id,
