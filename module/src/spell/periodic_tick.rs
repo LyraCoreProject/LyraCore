@@ -69,18 +69,18 @@ fn expiry_deadline(kind: u8, expires: Timestamp, now: Timestamp) -> Option<i64> 
 }
 
 pub(super) fn arm_next_expiry(ctx: &ReducerContext, now: Timestamp) {
-    let limit = Timestamp::from_micros_since_unix_epoch(
-        now.to_micros_since_unix_epoch()
-            .saturating_add(i64::from(u32::MAX) * 1000),
-    );
-    let next = ctx
-        .db
-        .game_aura()
-        .by_expiry()
-        .filter(now..=limit)
-        .find_map(|aura| {
-            expiry_deadline(aura.eff_kind, aura.expires_at, now).filter(|_| !gave(ctx, aura.id))
-        });
+    let auras = ctx.db.game_aura();
+    let limit = now
+        .to_micros_since_unix_epoch()
+        .saturating_add(i64::from(u32::MAX) * 1000 + 1);
+    let next = earliest(limit, |before| {
+        auras
+            .by_expiry()
+            .filter(now..Timestamp::from_micros_since_unix_epoch(before))
+            .find_map(|aura| {
+                expiry_deadline(aura.eff_kind, aura.expires_at, now).filter(|_| !gave(ctx, aura.id))
+            })
+    });
     if let Some(end) = next {
         arm(ctx, end);
     }
@@ -112,6 +112,19 @@ pub(super) fn start_visual(ctx: &ReducerContext, caster: u64, spell: &crate::Spe
         checks.insert(timer);
     }
     arm(ctx, next_visual_micros);
+}
+
+/// The earliest time that `first_before` finds, below `limit`. A range scan yields the rows this call
+/// wrote before the saved rows, so its first match alone can hide an earlier saved time.
+pub(crate) fn earliest(
+    limit: i64,
+    mut first_before: impl FnMut(i64) -> Option<i64>,
+) -> Option<i64> {
+    let mut found = first_before(limit)?;
+    while let Some(earlier) = first_before(found) {
+        found = earlier;
+    }
+    Some(found)
 }
 
 /// Ground Areas have their own pass for the Auras they grant.
@@ -194,12 +207,15 @@ fn tick_in_scope(ctx: &ReducerContext, wake_due_micros: i64) {
         return;
     }
     arm_next_expiry(ctx, now);
-    let next = auras
-        .by_next_tick()
-        .filter((now_micros + 1)..)
-        .find(|aura| wakes_for(ctx, aura));
+    let next = earliest(i64::MAX, |before| {
+        auras
+            .by_next_tick()
+            .filter((now_micros + 1)..before)
+            .find(|aura| wakes_for(ctx, aura))
+            .map(|aura| aura.next_tick_micros)
+    });
     if let Some(next) = next {
-        arm(ctx, next.next_tick_micros);
+        arm(ctx, next);
     }
 }
 
@@ -275,6 +291,19 @@ mod tests {
         assert_eq!(wake(A_MOD_STAT, 1_000_000), None);
         assert_eq!(wake(A_MOD_STAT, i64::MAX), None);
         assert_eq!(wake(A_STEALTH, 1_200_001), None);
+    }
+
+    #[test]
+    fn the_earliest_time_is_found_behind_later_rows_of_the_same_call() {
+        let written_then_saved = [6_500, 9_000, 3_800, 4_100, 7_000];
+        let mut scans = 0;
+        let found = earliest(i64::MAX, |before| {
+            scans += 1;
+            written_then_saved.into_iter().find(|time| *time < before)
+        });
+        assert_eq!(found, Some(3_800));
+        assert_eq!(scans, 3);
+        assert_eq!(earliest(3_800, |_| None), None);
     }
 
     #[test]
