@@ -1,7 +1,7 @@
 #![expect(clippy::disallowed_fields, reason = "AOI grants from the stored cell")]
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
 use lyracore_shared::constants::player_flags::GHOST;
@@ -24,6 +24,7 @@ use crate::{game_dynamic_object, game_ground_area, DynamicObject};
 mod audit;
 #[path = "aoi/grants.rs"]
 mod grants;
+use grants::Seen;
 #[path = "aoi/held.rs"]
 pub(crate) mod held;
 
@@ -64,7 +65,8 @@ pub struct AoiCreateFailure {
     pub guid: u64,
 }
 
-/// A revoke would destroy an object the client never saw.
+/// No Grant reached the Host. In particular, a revoke here would destroy an
+/// object the client never saw.
 pub(crate) fn discard_unsent(ctx: &ReducerContext, grant: &AoiGrant) -> bool {
     grant.delete(ctx);
     let failures = ctx.db.game_aoi_create_failure();
@@ -631,12 +633,6 @@ fn cells(cell: i64) -> impl Iterator<Item = i64> {
     cells_within(cell, BOX_HALF_SPAN)
 }
 
-fn columns_within(cell: i64, span: i32) -> impl Iterator<Item = RangeInclusive<i64>> {
-    let (x, y) = grid_cell_of_id(cell);
-    let (low, high) = (y.saturating_sub(span), y.saturating_add(span));
-    (x.saturating_sub(span)..=x.saturating_add(span)).flat_map(move |x| column_ranges(x, low, high))
-}
-
 fn cells_within(cell: i64, span: i32) -> impl Iterator<Item = i64> {
     let (x, y) = grid_cell_of_id(cell);
     (x.saturating_sub(span)..=x.saturating_add(span)).flat_map(move |x| {
@@ -1019,7 +1015,6 @@ pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, new
     };
     let subject = Subject::of(&entity);
     let existing = grants::by_subject(ctx, WORLD_ENTITY, guid);
-    let holders = OnceCell::<BTreeSet<_>>::new();
     let eyes = OnceCell::new();
     // Most viewers in a crowd stand well inside the range, and their rows need no read.
     let clearly_sees = |viewer: &AoiViewer| {
@@ -1028,42 +1023,23 @@ pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, new
             && held::body_in_range(ctx.timestamp, viewer, subject.at(ctx))
             && subject.open(ctx)
             && eyes
-                .get_or_init(|| other_eyes(ctx, existing.len()))
+                .get_or_init(|| other_eyes(ctx, existing.rows.len()))
                 .as_ref()
                 .is_some_and(|eyes| !eyes.contains(&viewer.guid))
     };
-    let cameras =
-        (existing.len() >= 32).then(|| grants::cameras(ctx, entity.map_id, entity.instance_id));
-    let candidates: Box<dyn Iterator<Item = AoiViewer>> = match &cameras {
-        Some(cameras) => {
-            let span = unit_span(entity.map_id, entity.visibility_milliyards);
-            let cell = entity.cell;
-            Box::new(
-                cameras
-                    .iter()
-                    .filter(move |v| v.in_span(cell, span))
-                    .cloned(),
-            )
+    let mut seen = Seen::nothing(&existing);
+    for viewer in unit_viewers(ctx, &entity) {
+        let at = existing.find(viewer.guid);
+        if clearly_sees(&viewer) || viewer.sees(ctx, &subject, || at.is_some()) {
+            seen.add_at(viewer.guid, at);
         }
-        None => unit_viewers(ctx, &entity),
-    };
-    let mut wanted: BTreeSet<_> = candidates
-        .filter(|viewer| {
-            clearly_sees(viewer)
-                || viewer.sees(ctx, &subject, || {
-                    holders
-                        .get_or_init(|| existing.iter().map(|grant| grant.viewer_guid).collect())
-                        .contains(&viewer.guid)
-                })
-        })
-        .map(|viewer| viewer.guid)
-        .collect();
+    }
     if entity.is_player() && ctx.db.game_aoi_viewer().guid().find(entity.guid).is_some() {
-        wanted.insert(entity.guid);
+        seen.add(entity.guid);
     }
     #[cfg(feature = "conformance_test_fixture")]
-    audit::subject(ctx, &entity, &wanted);
-    settle_subject(ctx, WORLD_ENTITY, guid, &existing, wanted, newly_added);
+    audit::subject(ctx, &entity, &seen.all());
+    settle_subject(ctx, WORLD_ENTITY, guid, seen, newly_added);
 }
 
 /// Every viewer whose eye can be away from its body. `None` when asking each viewer costs less than
@@ -1287,18 +1263,21 @@ fn viewers_in_span(
     cell: i64,
     span: i32,
 ) -> Box<dyn Iterator<Item = AoiViewer> + '_> {
-    // A scan of a few viewers costs less than one index seek for each grid column.
+    // Without held columns, one scan of a few viewers costs less than a seek for each column.
     let width = 2 * span as u64 + 1;
-    if ctx.db.game_aoi_viewer().count() < 4 * width {
+    if !held::host_reports() && ctx.db.game_aoi_viewer().count() < 4 * width {
         return Box::new(
             map_viewers(ctx, map_id, instance_id).filter(move |v| v.in_span(cell, span)),
         );
     }
-    Box::new(columns_within(cell, span).flat_map(move |cells| {
-        ctx.db
-            .game_aoi_viewer()
-            .by_cell()
-            .filter((map_id, instance_id, cells))
+    let (x, _) = grid_cell_of_id(cell);
+    let columns = x.saturating_sub(span)..=x.saturating_add(span);
+    Box::new(columns.flat_map(move |x| {
+        let column = grants::viewers_in_column(ctx, map_id, instance_id, x);
+        (0..column.len()).filter_map(move |at| {
+            let viewer = &column[at];
+            viewer.in_span(cell, span).then(|| viewer.clone())
+        })
     }))
 }
 
@@ -1313,12 +1292,9 @@ pub(crate) fn leg_crosses_sight(ctx: &ReducerContext, entity: &WorldEntity) -> b
         return false;
     }
     let subject = Subject::of(entity);
-    let holders: BTreeSet<_> = grants::by_subject(ctx, WORLD_ENTITY, entity.guid)
-        .iter()
-        .map(|grant| grant.viewer_guid)
-        .collect();
+    let holders = grants::by_subject(ctx, WORLD_ENTITY, entity.guid);
     let crosses = viewers.any(|viewer| {
-        let held = holders.contains(&viewer.guid);
+        let held = holders.holds(viewer.guid);
         viewer.sees(ctx, &subject, || held) != held
     });
     #[cfg(feature = "conformance_test_fixture")]
@@ -1348,7 +1324,8 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
     };
     crate::creatures::patrol_sleep::wake_in_sight(ctx, viewer.map_id, viewer.instance_id, view.eye);
     let existing = grants::by_viewer(ctx, viewer.guid);
-    let mut wanted = BTreeSet::from([(WORLD_ENTITY, viewer.guid)]);
+    let mut seen = Seen::nothing(&existing);
+    seen.add((WORLD_ENTITY, viewer.guid));
     // A spline may be anywhere in its stored cell. Skip expensive model
     // and aura reads for cells outside the circle even at their near edge.
     let sees = |entity: &WorldEntity| {
@@ -1359,7 +1336,7 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
             && view.sees(
                 ctx,
                 &Subject::of(entity),
-                existing.contains_key(&(WORLD_ENTITY, entity.guid)),
+                existing.holds((WORLD_ENTITY, entity.guid)),
             )
     };
     let cells = |padding: f32| {
@@ -1373,16 +1350,17 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
     let here = (viewer.map_id, viewer.instance_id) == (view.viewer.map_id, view.viewer.instance_id);
     for near in held::units_in(ctx, cells(GRID_CELL_SIZE).filter(|_| here)) {
         let key = (WORLD_ENTITY, near.guid);
+        let at = existing.find(key);
         if view
-            .of_footprint(&near, existing.contains_key(&key))
+            .of_footprint(&near, at.is_some())
             .unwrap_or_else(|| units.guid().find(near.guid).is_some_and(|unit| sees(&unit)))
         {
-            wanted.insert(key);
+            seen.add_at(key, at);
         }
     }
     let far = (viewer.map_id, viewer.instance_id, 1u32..);
     for entity in units.by_visibility().filter(far).filter(sees) {
-        wanted.insert((WORLD_ENTITY, entity.guid));
+        seen.add((WORLD_ENTITY, entity.guid));
     }
     let corpses = ctx.db.game_corpse();
     let objects = ctx.db.game_dynamic_object();
@@ -1391,25 +1369,25 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
     for cells in cells(OBJECT_RADIUS) {
         for object in ctx.db.game_gameobject().by_cell().filter(cells.clone()) {
             let key = (GAME_OBJECT, object.guid);
-            if view.object(ctx, &object, 0., || existing.contains_key(&key))
+            if view.object(ctx, &object, 0., || existing.holds(key))
                 && sight(ctx, &object).is_none()
             {
-                wanted.insert(key);
+                seen.add(key);
             }
         }
         if have_corpses {
             for corpse in corpses.by_cell().filter(cells.clone()) {
                 let key = (CORPSE, corpse.guid);
-                if view.in_object_range(corpse.x, corpse.y, 0., || existing.contains_key(&key)) {
-                    wanted.insert(key);
+                if view.in_object_range(corpse.x, corpse.y, 0., || existing.holds(key)) {
+                    seen.add(key);
                 }
             }
         }
         if have_objects {
             for object in objects.by_cell().filter(cells) {
                 let key = (DYNAMIC_OBJECT, object.guid);
-                if view.in_object_range(object.x, object.y, 0., || existing.contains_key(&key)) {
-                    wanted.insert(key);
+                if view.in_object_range(object.x, object.y, 0., || existing.holds(key)) {
+                    seen.add(key);
                 }
             }
         }
@@ -1422,10 +1400,8 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
     {
         if let Some(object) = row.object(ctx, viewer.instance_id) {
             let key = (GAME_OBJECT, object.guid);
-            if view.object(ctx, &object, row.distance_yd, || {
-                existing.contains_key(&key)
-            }) {
-                wanted.insert(key);
+            if view.object(ctx, &object, row.distance_yd, || existing.holds(key)) {
+                seen.add(key);
             }
         }
     }
@@ -1445,33 +1421,28 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
                 viewer.instance_id,
             )) {
                 if sees_object(ctx, viewer.guid, &object) {
-                    wanted.insert((GAME_OBJECT, object.guid));
+                    seen.add((GAME_OBJECT, object.guid));
                 }
             }
         }
     } else {
-        wanted.extend(
-            existing
-                .iter()
-                .filter_map(|(&subject, grant)| grant.elevator.then_some(subject)),
-        );
+        for elevator in existing.rows.iter().filter(|grant| grant.elevator) {
+            seen.add((GAME_OBJECT, elevator.entity_guid));
+        }
     }
     for transport in crate::transport::visible_on(ctx, viewer.map_id, viewer.instance_id) {
-        wanted.insert((TRANSPORT, transport));
+        seen.add((TRANSPORT, transport));
     }
     #[cfg(feature = "conformance_test_fixture")]
-    audit::viewer(ctx, viewer, &view, &existing, &wanted);
-    let gone: Vec<_> = existing
-        .iter()
-        .filter(|(subject, _)| !wanted.remove(*subject))
-        .map(|(_, grant)| grant.clone())
-        .collect();
+    audit::viewer(ctx, viewer, &view, &existing, &seen.all());
+    let gone: Vec<_> = seen.gone().cloned().collect();
     for grant in &gone {
         grant.delete(ctx);
     }
     crate::native::visibility::out_of_range(ctx, &gone);
     // A Passenger's CREATE names its Transport, so the client must already have that Transport.
-    let (transports, others): (Vec<_>, Vec<_>) = wanted
+    let (transports, others): (Vec<_>, Vec<_>) = seen
+        .new
         .into_iter()
         .map(|(layer, id)| new_grant(ctx, viewer.guid, layer, id))
         .partition(|g| g.layer == TRANSPORT || g.elevator);
@@ -1488,24 +1459,26 @@ fn replace_subject(
     newly_added: bool,
 ) {
     let existing = grants::by_subject(ctx, layer, entity_guid);
-    settle_subject(ctx, layer, entity_guid, &existing, wanted, newly_added);
+    let mut seen = Seen::nothing(&existing);
+    wanted.into_iter().for_each(|viewer| seen.add(viewer));
+    settle_subject(ctx, layer, entity_guid, seen, newly_added);
 }
 
 fn settle_subject(
     ctx: &ReducerContext,
     layer: u8,
     entity_guid: u64,
-    existing: &[AoiGrant],
-    mut wanted: BTreeSet<u64>,
+    seen: Seen<u64>,
     newly_added: bool,
 ) {
-    for grant in existing {
-        if !wanted.remove(&grant.viewer_guid) {
-            revoke(ctx, grant);
-        }
+    for grant in seen.gone() {
+        revoke(ctx, grant);
+    }
+    if seen.new.is_empty() {
+        return;
     }
     crate::native::visibility::with_shared_creates(|| {
-        for viewer_guid in wanted {
+        for viewer_guid in seen.new {
             grant(ctx, viewer_guid, layer, entity_guid, newly_added);
         }
     });
@@ -1552,7 +1525,7 @@ pub(crate) fn remove_subject(ctx: &ReducerContext, layer: u8, guid: u64) {
     if ctx.db.game_aoi_create_failure().count() != 0 {
         ctx.db.game_aoi_create_failure().guid().delete(guid);
     }
-    for grant in grants::by_subject(ctx, layer, guid).iter() {
+    for grant in &grants::by_subject(ctx, layer, guid).rows {
         revoke(ctx, grant);
     }
 }
@@ -1746,13 +1719,25 @@ mod tests {
             (5, i32::MIN),
         ] {
             let cell = grid_cell_id(x, y);
-            let columns: Vec<_> = columns_within(cell, 4).collect();
+            let columns: Vec<_> = (x.saturating_sub(4)..=x.saturating_add(4))
+                .flat_map(|x| column_ranges(x, y.saturating_sub(4), y.saturating_add(4)))
+                .collect();
             let sizes: i64 = columns.iter().map(|c| c.end() - c.start() + 1).sum();
             let held = cells_within(cell, 4)
                 .filter(|cell| columns.iter().any(|column| column.contains(cell)))
                 .count();
             assert_eq!(held, cells_within(cell, 4).count());
             assert_eq!(held as i64, sizes);
+            for near in cells_within(cell, 5) {
+                let viewer = AoiViewer {
+                    cell: near,
+                    ..viewer()
+                };
+                let inside = columns.iter().any(|column| column.contains(&near));
+                assert_eq!(viewer.in_span(cell, 4), inside);
+                let (column, _) = grid_cell_of_id(near);
+                assert!((grid_cell_id(column, 0)..=grid_cell_id(column, -1)).contains(&near));
+            }
         }
     }
 

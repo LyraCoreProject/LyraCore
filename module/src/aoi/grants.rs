@@ -1,3 +1,6 @@
+//! The Grants and the viewers, held in Module memory between calls. The tables stay the record. Each
+//! write here drops the lists that it changes. [`held`] says why the writing call keeps nothing.
+
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::rc::Rc;
@@ -7,11 +10,93 @@ use spacetimedb::Timestamp;
 use super::*;
 
 type SubjectKey = (u8, u64);
-type Partition = (u32, u64);
-type ByViewer = BTreeMap<SubjectKey, AoiGrant>;
+/// The map, the Instance and one grid column.
+type ColumnKey = (u32, u64, i32);
 
 const MAX_KEYS: usize = 8_192;
 const MAX_ROWS: usize = 262_144;
+
+/// Grants in the order in which a pass revokes them.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(super) struct List<K: Eq + Hash> {
+    pub(super) rows: Vec<AoiGrant>,
+    places: HashMap<K, usize>,
+}
+
+impl<K: Copy + Ord + Hash> List<K> {
+    fn new(rows: Vec<AoiGrant>, key: impl Fn(&AoiGrant) -> K) -> Self {
+        let places = rows.iter().enumerate().map(|(at, g)| (key(g), at));
+        Self {
+            places: places.collect(),
+            rows,
+        }
+    }
+
+    pub(super) fn find(&self, key: K) -> Option<usize> {
+        self.places.get(&key).copied()
+    }
+
+    pub(super) fn holds(&self, key: K) -> bool {
+        self.find(key).is_some()
+    }
+}
+
+/// What one pass sees, against the Grants that it began with.
+pub(super) struct Seen<'a, K: Eq + Hash> {
+    began: &'a List<K>,
+    kept: Vec<bool>,
+    pub(super) new: BTreeSet<K>,
+}
+
+impl<'a, K: Copy + Ord + Hash> Seen<'a, K> {
+    pub(super) fn nothing(began: &'a List<K>) -> Self {
+        Self {
+            began,
+            kept: vec![false; began.rows.len()],
+            new: BTreeSet::new(),
+        }
+    }
+
+    pub(super) fn add(&mut self, key: K) {
+        self.add_at(key, self.began.find(key));
+    }
+
+    /// `at` is what `find` returns for the key.
+    pub(super) fn add_at(&mut self, key: K, at: Option<usize>) {
+        match at {
+            Some(at) => self.kept[at] = true,
+            None => {
+                self.new.insert(key);
+            }
+        }
+    }
+
+    pub(super) fn gone(&self) -> impl Iterator<Item = &'a AoiGrant> + use<'_, 'a, K> {
+        let rows = self.began.rows.iter().zip(&self.kept);
+        rows.filter(|(_, kept)| !**kept).map(|(grant, _)| grant)
+    }
+
+    #[cfg(any(test, feature = "conformance_test_fixture"))]
+    pub(super) fn all(&self) -> BTreeSet<K> {
+        let places = self.began.places.iter();
+        let kept = places
+            .filter(|(_, at)| self.kept[**at])
+            .map(|(&key, _)| key);
+        kept.chain(self.new.iter().copied()).collect()
+    }
+}
+
+fn of_viewer(rows: impl Iterator<Item = AoiGrant>) -> List<SubjectKey> {
+    let key = |grant: &AoiGrant| (grant.layer, grant.entity_guid);
+    let mut rows: Vec<_> = rows.collect();
+    rows.sort_by_key(key);
+    List::new(rows, key)
+}
+
+/// Keeps the order of the index, in which the viewers' DESTROY packets go out.
+fn of_subject(rows: impl Iterator<Item = AoiGrant>) -> List<u64> {
+    List::new(rows.collect(), |grant| grant.viewer_guid)
+}
 
 enum Entry<T> {
     Written(Timestamp),
@@ -83,9 +168,9 @@ impl<K: Copy + Eq + Hash, T: std::fmt::Debug + Eq> Index<K, T> {
 
 #[derive(Default)]
 struct Grants {
-    by_viewer: Index<u64, ByViewer>,
-    by_subject: Index<SubjectKey, Vec<AoiGrant>>,
-    cameras: Index<Partition, Vec<AoiViewer>>,
+    by_viewer: Index<u64, List<SubjectKey>>,
+    by_subject: Index<SubjectKey, List<u64>>,
+    columns: Index<ColumnKey, Vec<AoiViewer>>,
 }
 
 thread_local! {
@@ -100,7 +185,7 @@ pub(super) fn forget(now: Timestamp) {
     GRANTS.with_borrow_mut(|rows| {
         rows.by_viewer.clear(now);
         rows.by_subject.clear(now);
-        rows.cameras.clear(now);
+        rows.columns.clear(now);
     });
 }
 
@@ -133,11 +218,14 @@ impl AoiGrant {
 }
 
 impl AoiViewer {
+    fn column(&self) -> ColumnKey {
+        (self.map_id, self.instance_id, grid_cell_of_id(self.cell).0)
+    }
+
     fn changed(&self, now: Timestamp, previous: Option<&Self>) {
         GRANTS.with_borrow_mut(|rows| {
             for viewer in previous.into_iter().chain([self]) {
-                rows.cameras
-                    .changed(now, (viewer.map_id, viewer.instance_id));
+                rows.columns.changed(now, viewer.column());
             }
         });
     }
@@ -162,34 +250,38 @@ impl AoiViewer {
     }
 }
 
-pub(super) fn by_viewer(ctx: &ReducerContext, guid: u64) -> Rc<ByViewer> {
-    let load = || {
-        ctx.db
-            .game_aoi_grant()
-            .by_viewer()
-            .filter(guid)
-            .map(|g| ((g.layer, g.entity_guid), g))
-            .collect()
-    };
+pub(super) fn by_viewer(ctx: &ReducerContext, guid: u64) -> Rc<List<SubjectKey>> {
+    let load = || of_viewer(ctx.db.game_aoi_grant().by_viewer().filter(guid));
     GRANTS.with_borrow_mut(|rows| {
         rows.by_viewer
-            .read(ctx.timestamp, guid, load, BTreeMap::len)
+            .read(ctx.timestamp, guid, load, |list| list.rows.len())
     })
 }
 
-pub(super) fn by_subject(ctx: &ReducerContext, layer: u8, guid: u64) -> Rc<Vec<AoiGrant>> {
+pub(super) fn by_subject(ctx: &ReducerContext, layer: u8, guid: u64) -> Rc<List<u64>> {
     let key = (layer, guid);
-    // Revoke in index order, even when the viewer guids are out of order.
-    let load = || ctx.db.game_aoi_grant().by_subject().filter(key).collect();
-    GRANTS.with_borrow_mut(|rows| rows.by_subject.read(ctx.timestamp, key, load, Vec::len))
+    let load = || of_subject(ctx.db.game_aoi_grant().by_subject().filter(key));
+    GRANTS.with_borrow_mut(|rows| {
+        rows.by_subject
+            .read(ctx.timestamp, key, load, |list| list.rows.len())
+    })
 }
 
-pub(super) fn cameras(ctx: &ReducerContext, map: u32, instance: u64) -> Rc<Vec<AoiViewer>> {
-    let load = || map_viewers(ctx, map, instance).collect();
-    GRANTS.with_borrow_mut(|rows| {
-        rows.cameras
-            .read(ctx.timestamp, (map, instance), load, Vec::len)
-    })
+pub(super) fn viewers_in_column(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    x: i32,
+) -> Rc<Vec<AoiViewer>> {
+    let load = || {
+        // Row -1 has the highest id of a column.
+        let cells = grid_cell_id(x, 0)..=grid_cell_id(x, -1);
+        let viewers = ctx.db.game_aoi_viewer();
+        let column = viewers.by_cell().filter((map_id, instance_id, cells));
+        column.collect()
+    };
+    let key = (map_id, instance_id, x);
+    GRANTS.with_borrow_mut(|rows| rows.columns.read(ctx.timestamp, key, load, Vec::len))
 }
 
 #[cfg(test)]
