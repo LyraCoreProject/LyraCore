@@ -836,7 +836,12 @@ pub(crate) fn motion(
     }
 }
 
-pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity) {
+pub(crate) fn entity_changed(
+    ctx: &ReducerContext,
+    old: &WorldEntity,
+    new: &WorldEntity,
+    health: super::health::Change,
+) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
@@ -965,9 +970,9 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                 );
             });
         }
-        return send_updates(ctx, &previous, &current);
+        return send_updates(ctx, &previous, &current, health);
     }
-    send_updates(ctx, old, new);
+    send_updates(ctx, old, new, health);
 }
 
 // Object::_SetUpdateBits compares against the last visible word. A creature
@@ -1024,13 +1029,24 @@ fn base_pool_changes(
     }
 }
 
-fn send_updates(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity) {
+fn send_updates(
+    ctx: &ReducerContext,
+    old: &WorldEntity,
+    new: &WorldEntity,
+    health: super::health::Change,
+) {
     for update in updates(old, new) {
-        send_update(ctx, old, new, update);
+        send_update(ctx, old, new, update, health);
     }
 }
 
-fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, update: Update) {
+fn send_update(
+    ctx: &ReducerContext,
+    old: &WorldEntity,
+    new: &WorldEntity,
+    update: Update,
+    health: super::health::Change,
+) {
     match update {
         Update::Services => {
             use crate::aoi::game_aoi_grant;
@@ -1081,7 +1097,10 @@ fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, updat
             );
         }
         Update::Health => {
-            if new.is_player() && crate::combat::regeneration::defer_health(ctx, old, new) {
+            if new.is_player()
+                && matches!(health, super::health::Change::Ordinary)
+                && crate::combat::regeneration::defer_health(ctx, old, new)
+            {
                 return;
             }
             // Spell logs, interruptions and animations precede the map's VALUES flush.
@@ -1101,7 +1120,7 @@ fn send_update(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity, updat
                 true
             });
             if queued != Some(true) {
-                super::health::send(ctx, new);
+                super::health::send_change(ctx, new, health);
             }
         }
         Update::ModelExtents => {

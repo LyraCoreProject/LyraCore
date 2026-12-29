@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
@@ -12,7 +12,7 @@ pub(super) struct Recipient {
     pub(super) locale: u8,
 }
 
-type Recipients = HashMap<u64, Option<Recipient>>;
+type Recipients = BTreeMap<u64, Option<Recipient>>;
 
 thread_local! {
     static RECIPIENTS: RefCell<Option<Recipients>> = const { RefCell::new(None) };
@@ -30,7 +30,7 @@ pub(crate) fn hold_recipients() -> impl Drop {
     }
     RECIPIENTS.with_borrow_mut(|rows| {
         let first = rows.is_none();
-        rows.get_or_insert_with(HashMap::new);
+        rows.get_or_insert_with(BTreeMap::new);
         Scope(first)
     })
 }
