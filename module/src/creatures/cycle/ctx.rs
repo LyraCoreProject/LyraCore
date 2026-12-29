@@ -118,9 +118,7 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext, profile: bool) -> Cyc
         caster_ranges: RefCell::default(),
     };
     let outcome = crate::vmap::with_query_cache(|| {
-        crate::nav::with_cell_cache(|| {
-            eventai::with_definition_cache(|| run_cycle(&mut world, tick))
-        })
+        crate::nav::with_cell_cache(|| run_cycle(&mut world, tick))
     });
     if profile {
         spacetimedb::log::info!(
@@ -500,30 +498,28 @@ pub(crate) fn recheck_chases(ctx: &ReducerContext, now_ms: u32, mut chasers: Vec
     chasers.sort_unstable();
     chasers.dedup();
     crate::nav::with_cell_cache(|| {
-        eventai::with_definition_cache(|| {
-            for (instance, guid) in chasers {
-                let Some(row) = ctx.db.game_melee_attack().attacker_guid().find(guid) else {
-                    continue;
-                };
-                if row.chase_sample.is_some_and(|s| !s.due(now_ms)) {
-                    continue;
-                }
-                let Some(mut c) = world.pursuit(
-                    &TickScope::Only(instance),
-                    guid,
-                    row.target_guid,
-                    Some(&row),
-                ) else {
-                    continue;
-                };
-                // A later melee recheck follows an existing target before
-                // resolving the ready swing, even between movement ticks.
-                world.defer_initial_turn = row.chase_sample.is_none();
-                c.chase_sample = row.chase_sample;
-                c.chase_failed = row.chase_failed || row.unreachable_since_ms != 0;
-                super::chase_one(&mut world, now_ms, c);
+        for (instance, guid) in chasers {
+            let Some(row) = ctx.db.game_melee_attack().attacker_guid().find(guid) else {
+                continue;
+            };
+            if row.chase_sample.is_some_and(|s| !s.due(now_ms)) {
+                continue;
             }
-        })
+            let Some(mut c) = world.pursuit(
+                &TickScope::Only(instance),
+                guid,
+                row.target_guid,
+                Some(&row),
+            ) else {
+                continue;
+            };
+            // A later melee recheck follows an existing target before
+            // resolving the ready swing, even between movement ticks.
+            world.defer_initial_turn = row.chase_sample.is_none();
+            c.chase_sample = row.chase_sample;
+            c.chase_failed = row.chase_failed || row.unreachable_since_ms != 0;
+            super::chase_one(&mut world, now_ms, c);
+        }
     });
 }
 

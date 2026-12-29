@@ -113,7 +113,7 @@ pub(crate) trait EventAiWorld {
     ) -> CreatureState;
     fn put_eventai_rule_state(&mut self, creature_guid: u64, rule_id: u64, state: RuleState);
     fn delete_eventai_rule_state(&mut self, creature_guid: u64, rule_id: u64);
-    fn reap_eventai_rule_state(&mut self, creature_guid: u64, valid_rule_ids: &HashSet<u64>);
+    fn reap_eventai_rule_state(&mut self, creature_guid: u64, definition: &EventAiDefinition);
     fn eventai_deliver_line(
         &mut self,
         speaker_guid: u64,
@@ -349,12 +349,7 @@ pub(crate) fn evaluate<W: EventAiWorld>(world: &mut W, request: EventAiRequest<'
         if initial.definition_revision != definition.revision {
             initial = world.adopt_eventai_revision(creature_guid, definition.revision);
         }
-        let valid_rule_ids = definition
-            .rules
-            .iter()
-            .map(|rule| rule.source_rule_id)
-            .collect();
-        world.reap_eventai_rule_state(creature_guid, &valid_rule_ids);
+        world.reap_eventai_rule_state(creature_guid, &definition);
         // MoveInLineOfSight presents one unit to every matching rule before
         // continuing to the next visitor. Each invocation sees the last one's
         // cooldowns, phase changes and once-only state.
@@ -2704,10 +2699,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
         }
     }
 
-    fn reap_eventai_rule_state(&mut self, creature_guid: u64, valid_rule_ids: &HashSet<u64>) {
+    fn reap_eventai_rule_state(&mut self, creature_guid: u64, definition: &EventAiDefinition) {
         let state = self.ctx.db.game_creature_ai_rule_state();
         for row in self.rule_rows(creature_guid).collect::<Vec<_>>() {
-            if !valid_rule_ids.contains(&row.source_rule_id) {
+            if !definition.has_rule(row.source_rule_id) {
                 state.id().delete(row.id);
             }
         }

@@ -2292,10 +2292,14 @@ impl EventAiWorld for Scenario {
         }
     }
 
-    fn reap_eventai_rule_state(&mut self, creature_guid: u64, valid_rule_ids: &HashSet<u64>) {
+    fn reap_eventai_rule_state(
+        &mut self,
+        creature_guid: u64,
+        definition: &eventai::EventAiDefinition,
+    ) {
         let mut state = self.eventai_rule_state.borrow_mut();
         if let Some(rules) = state.get_mut(&creature_guid) {
-            rules.retain(|rule_id, _| valid_rule_ids.contains(rule_id));
+            rules.retain(|&rule_id, _| definition.has_rule(rule_id));
             if rules.is_empty() {
                 state.remove(&creature_guid);
             }
