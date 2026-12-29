@@ -16,7 +16,7 @@ sample=$(mktemp -d "$CARGO_TARGET_DIR/query.XXXXXXXX")
 trap 'rm -rf "$sample"' EXIT
 cd "$sample"
 cp -R "$bindings/tests/native-module/"{src,examples,Cargo.toml} .
-GIT_CEILING_DIRECTORIES="$CARGO_TARGET_DIR" git apply -p0 "$here/tests/query.patch"
+GIT_CEILING_DIRECTORIES="$CARGO_TARGET_DIR" git apply "$here/tests/query.patch"
 cp "$here/tests/query.rs" src/
 python3 - "$bindings" <<'PY'
 import json, sys
