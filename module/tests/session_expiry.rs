@@ -203,6 +203,10 @@ fn sigkill_during_play_restores_saves_timers_and_login() {
 
     shard.restart_persistent();
     drop(wire);
+    if !shard.uses_native_rules() {
+        // Upstream standalone does not run Shard Start on recovery.
+        shard.start_shard_again();
+    }
 
     assert_eq!(rows(&shard, "SELECT * FROM game_account"), accounts);
     assert_eq!(rows(&shard, &items), inventory);
