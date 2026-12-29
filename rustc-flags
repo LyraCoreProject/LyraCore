@@ -3,6 +3,8 @@
 # stay as they are. Cargo does not see the flags, so each set of flags needs its own target directory.
 set -euo pipefail
 read -ra flags <<< "$IMAGE_FLAGS"
+# The replay builds without a target, so there all crates get the flags.
+if [[ -n ${IMAGE_ALL:-} && $* == *--crate-name* ]]; then exec "$@" "${flags[@]}"; fi
 for argument in "$@"; do
   if [[ $argument == --target* ]]; then exec "$@" "${flags[@]}"; fi
 done
