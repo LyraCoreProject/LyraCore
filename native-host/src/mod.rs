@@ -43,6 +43,8 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(90);
 const LOADING_LIMIT: Duration = Duration::from_secs(300);
 /// What the system may hold for a client that the Host slows down. The client then has to wait.
 const UNREAD_BYTES: u32 = 64 * 1024;
+/// Room for the packets that a playing client sends in one moment.
+const CLIENT_BUFFER: usize = 512;
 /// How long an entry waits for its turn. A Handoff waits 30 s for its adoption.
 const ENTRY_TURN_LIMIT: Duration = Duration::from_secs(10);
 
@@ -576,7 +578,8 @@ async fn serve(
         result = tokio::time::timeout(Duration::from_secs(10), handshake) => result??,
         _ = closed => return Ok(()),
     };
-    let (mut reader, writer) = socket.into_split();
+    let (reader, writer) = socket.into_split();
+    let mut reader = tokio::io::BufReader::with_capacity(CLIENT_BUFFER, reader);
     let mut line = Some(wire::Line {
         socket: writer,
         cipher: encrypt,
@@ -595,7 +598,12 @@ async fn serve(
             let packet = wire::read_client(&mut reader, Some(&mut decrypt));
             let (opcode, body) = stop::unless_begun(&mut stopping, packet).await?;
             let now = std::time::Instant::now();
-            silence.send_modify(|silence| silence.heard(opcode, now.into()));
+            // `idle` finds a later deadline itself.
+            silence.send_if_modified(|silence| {
+                let before = silence.deadline();
+                silence.heard(opcode, now.into());
+                silence.deadline() < before
+            });
             let slowdown = allowance.lock().receive(motion::is_movement(opcode), now);
             for limit in slowdown.report {
                 log::warn!("Account {username} reached its {limit}, so the Host slows it down");
@@ -691,15 +699,19 @@ async fn serve(
     let idle = async move {
         loop {
             let deadline = silence_rx.borrow_and_update().deadline();
+            ensure!(
+                deadline.is_none_or(|end| end > tokio::time::Instant::now()),
+                "the client went silent"
+            );
             let changed = async {
                 match deadline {
                     Some(end) => tokio::time::timeout_at(end, silence_rx.changed())
                         .await
-                        .context("the client went silent"),
-                    None => Ok(silence_rx.changed().await),
+                        .unwrap_or(Ok(())),
+                    None => silence_rx.changed().await,
                 }
             };
-            stop::unless_begun(&mut idle_stopping, changed).await??;
+            stop::unless_begun(&mut idle_stopping, changed).await?;
         }
         #[allow(unreachable_code)]
         Ok::<(), anyhow::Error>(())
