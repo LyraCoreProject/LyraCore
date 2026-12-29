@@ -78,25 +78,6 @@ crate::outside_table_catalog!(game_terrain_deep_water);
 
 const CELL_HEIGHTS: usize = 145;
 
-/// The terrain cell under (x, y): the active generation's, or the legacy row while the map has
-/// none. The second value is true for a legacy row, whose deep water sits in its own table.
-fn cell_at(
-    ctx: &ReducerContext,
-    map_id: u32,
-    x: f32,
-    y: f32,
-) -> Option<(u16, u16, TerrainCell, bool)> {
-    let (cx, cy) = (cell_index(x)?, cell_index(y)?);
-    let key = cell_key(map_id, cx, cy);
-    let generation = geometry_generation::active(ctx, GeometryKind::Terrain, map_id);
-    Some((
-        cx,
-        cy,
-        read_cell(ctx, generation, key)?,
-        generation.is_none(),
-    ))
-}
-
 fn read_cell(ctx: &ReducerContext, generation: Option<u64>, key: u64) -> Option<TerrainCell> {
     match generation {
         Some(generation_id) => ctx
@@ -124,12 +105,13 @@ fn read_cell(ctx: &ReducerContext, generation: Option<u64>, key: u64) -> Option<
     }
 }
 
+/// The last argument tells the sampler to read deep water from the separate legacy table.
 fn sample_at<T>(
     ctx: &ReducerContext,
     map_id: u32,
     x: f32,
     y: f32,
-    sample: impl FnOnce(&TerrainCell, u16, u16) -> Option<T>,
+    sample: impl FnOnce(&TerrainCell, u16, u16, bool) -> Option<T>,
 ) -> Option<T> {
     let (cx, cy) = (cell_index(x)?, cell_index(y)?);
     let key = cell_key(map_id, cx, cy);
@@ -141,12 +123,12 @@ fn sample_at<T>(
             let _timer = crate::creatures::cycle::profile::span("idle.terrain_read");
             read_cell(ctx, generation, key)
         },
-        |cell| sample(cell, cx, cy),
+        |cell| sample(cell, cx, cy, generation.is_none()),
     )
 }
 
 pub(crate) fn has_terrain_cell(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> bool {
-    cell_at(ctx, map_id, x, y).is_some()
+    sample_at(ctx, map_id, x, y, |_, _, _, _| Some(())).is_some()
 }
 
 /// The heights of one cell of `map_id`, for Navigation Coverage to derive from.
@@ -183,7 +165,7 @@ pub(crate) fn imported_maps(ctx: &ReducerContext) -> std::collections::HashSet<u
 }
 
 pub(crate) fn ground_z(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<f32> {
-    sample_at(ctx, map_id, x, y, |cell, cx, cy| {
+    sample_at(ctx, map_id, x, y, |cell, cx, cy, _| {
         lyracore_shared::terrain::interpolate(&cell.heights, cx, cy, x, y)
     })
 }
@@ -234,8 +216,9 @@ fn supported_height(ground: Option<f32>, floor: Option<f32>, z: f32, fallback: f
 }
 
 pub(crate) fn area_id_at(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<u32> {
-    let (_, _, cell, _) = cell_at(ctx, map_id, x, y)?;
-    (cell.area_id != 0).then_some(cell.area_id)
+    sample_at(ctx, map_id, x, y, |cell, _, _, _| {
+        (cell.area_id != 0).then_some(cell.area_id)
+    })
 }
 
 /// TerrainInfo::IsSwimmable samples the floor and water from the same cell.
@@ -247,7 +230,7 @@ pub(crate) fn swimmable_at(
     y: f32,
     z: Option<f32>,
 ) -> Option<bool> {
-    sample_at(ctx, map, x, y, |cell, cx, cy| {
+    sample_at(ctx, map, x, y, |cell, cx, cy, _| {
         if !cell.has_liquid {
             return Some(false);
         }
@@ -273,7 +256,7 @@ fn swimming_requires_depth_and_allows_a_jump_above_the_surface() {
 }
 
 pub(crate) fn liquid_level_at(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> Option<f32> {
-    sample_at(ctx, map_id, x, y, |cell, cx, cy| {
+    sample_at(ctx, map_id, x, y, |cell, cx, cy, _| {
         surface(cell, cx, cy, x, y)
     })
 }
@@ -306,17 +289,21 @@ pub(crate) fn liquid_at(
             magma: magma && ((level - (z + LIQUID_SAMPLE_OFFSET)) * 10.0) as i32 >= 0,
         });
     }
-    let (cx, cy, cell, legacy) = cell_at(ctx, map_id, x, y)?;
-    let tiles = if legacy {
-        ctx.db
-            .game_terrain_deep_water()
-            .key()
-            .find(cell.key)
-            .map_or(0, |row| row.tiles)
-    } else {
-        cell.deep_water_tiles
-    };
-    terrain_liquid(&cell, (cx, cy), (x, y, z), tiles)
+    sample_at(ctx, map_id, x, y, |cell, cx, cy, legacy| {
+        if !cell.has_liquid {
+            return None;
+        }
+        let tiles = if legacy {
+            ctx.db
+                .game_terrain_deep_water()
+                .key()
+                .find(cell.key)
+                .map_or(0, |row| row.tiles)
+        } else {
+            cell.deep_water_tiles
+        };
+        terrain_liquid(cell, (cx, cy), (x, y, z), tiles)
+    })
 }
 
 fn terrain_liquid(
@@ -709,6 +696,22 @@ mod tests {
         assert!(is_submerged(1., surface(&c, 512, 512, -1., -1.), 2.0));
         assert!(!is_submerged(1., surface(&c, 512, 512, -1., -5.), 2.0));
         assert_eq!(surface(&c, 512, 512, -5., -1.), None);
+    }
+
+    #[test]
+    fn one_terrain_cell_can_hold_dry_ground_shallows_and_deep_water() {
+        let mut c = cell(0, 145);
+        c.has_liquid = true;
+        let mut samples = vec![f32::MIN; 64];
+        samples[1] = 2.;
+        samples[8] = 6.;
+        c.liquid_samples = Some(samples);
+        let sample = |x, y| terrain_liquid(&c, (512, 512), (x, y, 1.5), 1 << 8);
+        assert!(sample(-1., -1.).is_none());
+        let shallow = sample(-1., -5.).unwrap();
+        let deep = sample(-5., -1.).unwrap();
+        assert!(!shallow.deep && !crate::breath::swimming_depth(1.5, shallow.level, 2.));
+        assert!(deep.deep && is_submerged(1.5, Some(deep.level), 2.));
     }
 
     #[test]

@@ -16,6 +16,7 @@ const QUERY_CACHE_CELLS: usize = 128;
 #[derive(Default)]
 struct QueryCache {
     generations: BTreeMap<u32, Option<u64>>,
+    area: Option<(u32, [f32; 3], Option<lyracore_shared::vmap::AreaInfo>)>,
     cells: BTreeMap<(u64, u64), Option<Rc<[VmapTri]>>>,
     bytes: usize,
 }
@@ -1459,6 +1460,31 @@ fn cell_may_be_indoor(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> bool
         .is_some()
 }
 
+fn model_area(
+    ctx: &ReducerContext,
+    map_id: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> Option<lyracore_shared::vmap::AreaInfo> {
+    if let Some((map, point, info)) = QUERY_CACHE.with_borrow(|cache| cache.as_ref()?.area) {
+        if map == map_id && point == [x, y, z] {
+            return info;
+        }
+    }
+    let info = if cell_may_be_indoor(ctx, map_id, x, y) {
+        area_info(ctx, map_id, x, y, z)
+    } else {
+        None
+    };
+    QUERY_CACHE.with_borrow_mut(|cache| {
+        if let Some(cache) = cache {
+            cache.area = Some((map_id, [x, y, z], info));
+        }
+    });
+    info
+}
+
 pub(crate) fn area_override(
     ctx: &ReducerContext,
     map_id: u32,
@@ -1466,10 +1492,7 @@ pub(crate) fn area_override(
     y: f32,
     z: f32,
 ) -> Option<u32> {
-    if !cell_may_be_indoor(ctx, map_id, x, y) {
-        return None;
-    }
-    let info = area_info(ctx, map_id, x, y, z)?;
+    let info = model_area(ctx, map_id, x, y, z)?;
     let area = info.area_id?;
     // GridMap.cpp GetAreaInfo ignores model floors concealed by terrain.
     if crate::terrain::ground_z(ctx, map_id, x, y)
@@ -1481,8 +1504,7 @@ pub(crate) fn area_override(
 }
 
 pub(crate) fn is_indoor(ctx: &ReducerContext, map_id: u32, x: f32, y: f32, z: f32) -> bool {
-    cell_may_be_indoor(ctx, map_id, x, y)
-        && area_info(ctx, map_id, x, y, z).is_some_and(|info| info.indoor)
+    model_area(ctx, map_id, x, y, z).is_some_and(|info| info.indoor)
 }
 
 #[cfg(test)]

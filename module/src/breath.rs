@@ -408,8 +408,12 @@ pub(crate) fn update_environment(ctx: &ReducerContext, mover: &WorldEntity) {
     let liquid = crate::terrain::liquid_at(ctx, mover.map_id, at);
     let Some(liquid) = liquid else {
         crate::spell::interrupt_for_water(ctx, mover.guid, false);
-        clear(ctx, mover.guid);
-        crate::fatigue::clear(ctx, mover.guid);
+        if ctx.db.game_magma_state().count() != 0 || ctx.db.game_breath_state().count() != 0 {
+            clear(ctx, mover.guid);
+        }
+        if ctx.db.game_fatigue_state().count() != 0 {
+            crate::fatigue::clear(ctx, mover.guid);
+        }
         return;
     };
     let height = crate::combat::reach::collision_height(ctx, mover);
@@ -435,7 +439,7 @@ fn update_breath_edge(ctx: &ReducerContext, guid: u64, submerged: bool) {
     let states = ctx.db.game_breath_state();
     let now = crate::time::now(ctx);
     let current = states.entity_guid().find(guid);
-    if current.is_none() && !submerged {
+    if current.as_ref().is_some_and(|state| state.draining) == submerged {
         return;
     }
     let full = full_air(ctx, guid);

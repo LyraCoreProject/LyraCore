@@ -1217,8 +1217,10 @@ pub(crate) fn apply_movement_update(
     movement: &ClientMovement,
     relay_body: Option<RelayedMotion<'_>>,
 ) -> Result<(), String> {
-    crate::geometry_generation::with_active_generations(|| {
-        apply_movement(ctx, mover, opcode, movement, relay_body, false)
+    crate::vmap::with_query_cache(|| {
+        crate::nav::with_cell_cache(|| {
+            apply_movement(ctx, mover, opcode, movement, relay_body, false)
+        })
     })
 }
 
@@ -1231,8 +1233,10 @@ pub(crate) fn complete_spline(
     movement: &ClientMovement,
     relay: RelayedMotion<'_>,
 ) -> Result<(), String> {
-    crate::geometry_generation::with_active_generations(|| {
-        apply_movement(ctx, mover, opcode, movement, Some(relay), true)
+    crate::vmap::with_query_cache(|| {
+        crate::nav::with_cell_cache(|| {
+            apply_movement(ctx, mover, opcode, movement, Some(relay), true)
+        })
     })
 }
 
@@ -1256,6 +1260,7 @@ fn apply_movement(
     if mover.dead && mover.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
         return Ok(());
     }
+    let _auras = crate::pass::hold_auras();
     // vmangos drops a packet for a mover the server moves.
     if !spline_done && crate::spell::charm::moves_on_its_own(ctx, &mover) {
         return Ok(());
@@ -1323,9 +1328,11 @@ fn apply_movement(
     let fall_dmg = update_fall(ctx, &mover, old_flags, opcode.into(), movement);
     let relocated = (x, y, z) != (old_x, old_y, old_z);
     let unexplored = (mover.level, mover.xp, mover.zone_id);
-    crossing.explore(ctx, &mut mover, relocated);
+    let sampled_area = crossing.explore(ctx, &mut mover, relocated);
     if mover.is_player() && (move_time_ms / 1000 != old_move_ms / 1000) {
-        let area = crate::terrain::area_at_height(ctx, mover.map_id, mover.x, mover.y, mover.z);
+        let area = sampled_area.or_else(|| {
+            crate::terrain::area_at_height(ctx, mover.map_id, mover.x, mover.y, mover.z)
+        });
         if mover.dead {
             crate::pvp::update_area(ctx, &mut mover, area.as_ref());
         } else {
