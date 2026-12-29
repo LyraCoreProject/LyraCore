@@ -2,6 +2,7 @@ use super::{Image, Instance, callbacks, subscription::LiveDelta};
 use crate::host::{instance_env::InstanceEnv, scheduler::ArmedTimer};
 use anyhow::{Context, Result, ensure};
 use lyracore_rules_abi as abi;
+use spacetimedb_data_structures::map::{HashCollectionExt, IntMap};
 use spacetimedb_datastore::locking_tx_datastore::state_view::StateView;
 use spacetimedb_datastore::traits::TxData;
 use spacetimedb_lib::ProductValue;
@@ -10,7 +11,6 @@ use spacetimedb_schema::{
     def::ModuleDef,
     schema::{Schema, TableSchema},
 };
-use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -27,7 +27,7 @@ impl Table {
 }
 
 #[derive(Clone, Default)]
-pub(super) struct Tables(pub(super) HashMap<TableId, Table>);
+pub(super) struct Tables(pub(super) IntMap<TableId, Table>);
 
 impl Tables {
     pub fn saved(&mut self, id: TableId) -> Result<&mut Table> {
@@ -73,7 +73,7 @@ impl World {
         def: &ModuleDef,
         tx: &spacetimedb_datastore::locking_tx_datastore::MutTxId,
     ) -> Result<Self> {
-        let mut tables = Tables(HashMap::new());
+        let mut tables = Tables(IntMap::new());
         for table in def.tables() {
             let id = tx
                 .table_id_from_name(&table.name)?

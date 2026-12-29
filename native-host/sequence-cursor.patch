@@ -1,0 +1,27 @@
+diff --git a/crates/datastore/src/locking_tx_datastore/mut_tx.rs b/crates/datastore/src/locking_tx_datastore/mut_tx.rs
+--- a/crates/datastore/src/locking_tx_datastore/mut_tx.rs
++++ b/crates/datastore/src/locking_tx_datastore/mut_tx.rs
+@@ -2275,4 +2275,16 @@ fn get_next_sequence_value(
+     seq_id: SequenceId,
+ ) -> Result<i128> {
++    let skip = should_simulate_sequence_reallocation(&mut committed_state.sequence_advance_simulate_reallocation_rng);
++    // An edit of `st_sequence` by SQL counts from the next reservation. A schema change clears them all.
++    if !skip && tx_state.pending_schema_changes.is_empty() {
++        let ids = tx_state.reservations.get(&seq_id).or_else(|| committed_state.reservations.get(&seq_id));
++        if let Some(&super::tx_state::ReservedIds { next: value, end }) = ids
++            && value < end
++        {
++            let next = value + SequenceSchema::INCREMENT;
++            tx_state.reservations.insert(seq_id, super::tx_state::ReservedIds { next, end });
++            return Ok(value);
++        }
++    }
+     let old_seq_row_ref = iter_by_col_eq(
+         tx_state,
+@@ -2308,5 +2320,5 @@ fn get_next_sequence_value(
+         let chunk = i128::from(SEQUENCE_SIMULATED_ALLOCATION_CHUNK);
+         let boundary = || (value & !(chunk - 1)).checked_add(chunk);
+-        let next = if should_simulate_sequence_reallocation(&mut committed_state.sequence_advance_simulate_reallocation_rng) {
++        let next = if skip {
+             boundary()
+         } else {
