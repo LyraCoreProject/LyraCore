@@ -706,10 +706,18 @@ mod tests {
         samples[1] = 2.;
         samples[8] = 6.;
         c.liquid_samples = Some(samples);
-        let sample = |x, y| terrain_liquid(&c, (512, 512), (x, y, 1.5), 1 << 8);
-        assert!(sample(-1., -1.).is_none());
-        let shallow = sample(-1., -5.).unwrap();
-        let deep = sample(-5., -1.).unwrap();
+        // One query reads the cell once and samples each point of it.
+        let (shallow, deep) = crate::nav::with_cell_cache(|| {
+            let mut stored = Some(c);
+            let mut sample = |x, y| {
+                let read = || Some(stored.take().expect("read the same cell twice"));
+                crate::nav::sample_terrain(None, 0, read, |cell| {
+                    terrain_liquid(cell, (512, 512), (x, y, 1.5), 1 << 8)
+                })
+            };
+            assert!(sample(-1., -1.).is_none());
+            (sample(-1., -5.).unwrap(), sample(-5., -1.).unwrap())
+        });
         assert!(!shallow.deep && !crate::breath::swimming_depth(1.5, shallow.level, 2.));
         assert!(deep.deep && is_submerged(1.5, Some(deep.level), 2.));
     }
