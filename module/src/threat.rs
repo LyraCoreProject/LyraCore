@@ -272,11 +272,7 @@ fn credit_allowed_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
         .find(|r| r.source_guid == source_guid)
         .unwrap_or_else(|| {
             // A first pull can establish the attack before it creates the hostile reference.
-            let initial = ctx
-                .db
-                .game_melee_attack()
-                .attacker_guid()
-                .find(creature_guid)
+            let initial = crate::MeleeAttack::get(ctx, creature_guid)
                 .is_some_and(|attack| attack.target_guid == source_guid)
                 && !threats
                     .by_creature()
@@ -732,12 +728,7 @@ pub(crate) fn taunt(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) 
     else {
         return false;
     };
-    let attacking = ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(creature_guid)
-        .map(|attack| attack.target_guid);
+    let attacking = crate::MeleeAttack::get(ctx, creature_guid).map(|attack| attack.target_guid);
     let current = current_reference(ctx, creature_guid).map(|row| row.threat);
     let target = match taunt_action(attacking, source_guid, current) {
         Taunt::Redundant => return true,
@@ -863,12 +854,7 @@ fn taunt_lands(ctx: &ReducerContext, aura: &Aura) {
     {
         return;
     }
-    match ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(creature.guid)
-    {
+    match crate::MeleeAttack::get(ctx, creature.guid) {
         Some(row) if row.target_guid == taunter.guid => {}
         Some(_) => crate::creatures::cycle::direct_attack(ctx, creature.guid, taunter.guid),
         None => {

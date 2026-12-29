@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use spacetimedb::{table, ReducerContext, Table};
 
-use crate::{game_creature_ai_state, game_melee_attack, game_threat, game_world_entity};
+use crate::{game_creature_ai_state, game_threat, game_world_entity};
 
 // vmangos GridStates checks active grids every GridCleanUpDelay / 10 (300 seconds / 10).
 const CHECK_INTERVAL_MS: u64 = 30_000;
@@ -33,7 +33,6 @@ crate::outside_table_catalog!(game_creature_combat_grid);
 pub(super) fn evade_inactive_grids(ctx: &ReducerContext) {
     let now_ms = crate::time::now_ms(ctx);
     let entities = ctx.db.game_world_entity();
-    let melee = ctx.db.game_melee_attack();
     let candidates: BTreeSet<_> = ctx
         .db
         .game_threat()
@@ -42,7 +41,7 @@ pub(super) fn evade_inactive_grids(ctx: &ReducerContext) {
         .collect();
     let mut grids: BTreeMap<Grid, Vec<u64>> = BTreeMap::new();
     for guid in candidates {
-        if melee.attacker_guid().find(guid).is_some() {
+        if crate::MeleeAttack::get(ctx, guid).is_some() {
             continue;
         }
         let Some(c) = entities.guid().find(guid) else {

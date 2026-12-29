@@ -27,6 +27,7 @@ pub(crate) struct Pass {
     depth: u32,
     opened_at: Timestamp,
     pub(crate) equipped: HashMap<u64, Rc<EquippedSummary>>,
+    pub(crate) attacks: HashMap<u64, Option<crate::MeleeAttack>>,
 }
 
 #[derive(Default)]
@@ -85,6 +86,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                     depth: 1,
                     opened_at: ctx.timestamp,
                     equipped: HashMap::new(),
+                    attacks: HashMap::new(),
                 })
             }
         }

@@ -1,6 +1,6 @@
 use spacetimedb::{table, ReducerContext, Table};
 
-use crate::{game_melee_attack, game_world_entity, MeleeAttack, WorldEntity};
+use crate::{game_world_entity, MeleeAttack, WorldEntity};
 
 /// A Character's Swing Clock, or a creature's unfinished timer between attacks.
 /// Each hand holds the Realm Clock ms it last swung or restarted, 0 for never, and the interval it
@@ -181,12 +181,7 @@ fn parried_wait(wait: u32, delay: u32) -> u32 {
 pub(crate) fn delay_charge(ctx: &ReducerContext, caster: &WorldEntity, distance: f32) {
     let now = crate::time::now_ms(ctx);
     let delay = (200.0 + 40.0 * distance.max(0.0)) as u32;
-    let mut melee = ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(caster.guid)
-        .filter(|attack| attack.ranged_spell_id == 0);
+    let mut melee = MeleeAttack::get(ctx, caster.guid).filter(|attack| attack.ranged_spell_id == 0);
     write(ctx, caster.guid, |clock| {
         for hand in [Hand::Main, Hand::Off] {
             let stamp = melee.as_ref().map_or_else(HandStamp::default, |a| {
@@ -237,12 +232,7 @@ pub(super) fn delay_ready_hands(
 pub(super) fn parry_haste(ctx: &ReducerContext, defender: &WorldEntity) {
     let guid = defender.guid;
     let realm_ms = crate::time::now_ms(ctx);
-    let melee = ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(guid)
-        .filter(|attack| attack.ranged_spell_id == 0);
+    let melee = MeleeAttack::get(ctx, guid).filter(|attack| attack.ranged_spell_id == 0);
     let clock = SwingClock::of(ctx, guid);
     let wait = |hand, stamp: Option<HandStamp>| {
         clock.wait_ms(
@@ -345,13 +335,7 @@ pub(crate) fn reset_after_cast(ctx: &ReducerContext, guid: u64) {
     let off = super::swing::usable_offhand(ctx, &unit)
         .map(|(_, _, delay)| super::folds::melee_swing_interval(ctx, guid, delay));
     if !unit.is_player() {
-        if let Some(mut attack) = ctx
-            .db
-            .game_melee_attack()
-            .attacker_guid()
-            .find(guid)
-            .filter(|a| a.ranged_spell_id == 0)
-        {
+        if let Some(mut attack) = MeleeAttack::get(ctx, guid).filter(|a| a.ranged_spell_id == 0) {
             let stamp = |interval_ms| HandStamp {
                 last_ms: (now as u32).max(1),
                 interval_ms,
