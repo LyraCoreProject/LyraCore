@@ -1498,7 +1498,8 @@ fn settle_subject(
     if seen.new.is_empty() {
         return;
     }
-    crate::native::visibility::with_shared_creates(|| {
+    let player = layer == WORLD_ENTITY && lyracore_shared::guid::high(entity_guid) == 0;
+    crate::native::visibility::with_shared_creates(ctx, player && seen.new.len() > 1, || {
         for viewer_guid in seen.new {
             grant(ctx, viewer_guid, layer, entity_guid, newly_added);
         }

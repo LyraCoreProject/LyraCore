@@ -1,8 +1,7 @@
 use crate::group::game_group;
 use crate::guild::game_guild_member;
 use crate::{
-    game_aura, game_creature_template, game_item_instance, game_item_random_property,
-    game_item_template,
+    game_creature_template, game_item_instance, game_item_random_property, game_item_template,
 };
 use crate::{Character, WorldEntity};
 use lyracore_protocol::codec;
@@ -94,7 +93,9 @@ pub(super) fn player_flags(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
     if !unit.is_player() {
         return unit.player_flags;
     }
-    let leads = if crate::battleground::raid_of(ctx, unit.guid).is_some() {
+    let leads = if super::visibility::rosters_empty() {
+        false
+    } else if crate::battleground::raid_of(ctx, unit.guid).is_some() {
         crate::battleground::leads_raid(ctx, unit.guid)
     } else {
         crate::group::group_of(ctx, unit.guid)
@@ -122,7 +123,10 @@ pub(super) struct VisiblePlayerFlags {
 impl VisiblePlayerFlags {
     pub(super) fn of(ctx: &ReducerContext, unit: &WorldEntity, flags: u32) -> Self {
         let mut raid_mates = Vec::new();
-        if unit.is_player() && flags & lyracore_shared::constants::player_flags::FFA_PVP != 0 {
+        if unit.is_player()
+            && flags & lyracore_shared::constants::player_flags::FFA_PVP != 0
+            && !super::visibility::rosters_empty()
+        {
             let owner = crate::spell::charm::answering_character(ctx, unit);
             raid_mates = crate::battleground::raid_mates(ctx, owner).unwrap_or_else(|| {
                 crate::group::group_of(ctx, owner)
@@ -193,12 +197,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
             Some(spline)
         });
     let (charm_guid, charmer_guid, owner_guid) = crate::spell::charm::create_fields(ctx, e);
-    let rows = ctx
-        .db
-        .game_aura()
-        .by_target()
-        .filter(e.guid)
-        .collect::<Vec<_>>();
+    let rows = crate::spell::auras_on(ctx, e.guid).collect::<Vec<_>>();
     let fields = super::aura::fields::Fields::read(ctx, e, &rows);
     codec::EntityView {
         guid: e.guid,

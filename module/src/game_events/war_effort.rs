@@ -347,9 +347,17 @@ fn update_piles(ctx: &ReducerContext, npc: &WorldEntity, item: u32, transport: O
 
 pub(crate) fn append(ctx: &ReducerContext, states: &mut Vec<(u32, i32)>) {
     if super::running(ctx, CAMPAIGN) {
+        use crate::saved_variable::game_saved_variable;
+        // One small set of saved counters supplies all thirty objectives in this packet.
+        let stock: std::collections::BTreeMap<_, _> = ctx
+            .db
+            .game_saved_variable()
+            .iter()
+            .map(|row| (row.variable_id, row.value))
+            .collect();
         objectives(
             states,
-            |variable| get(ctx, variable),
+            |variable| stock.get(&variable).copied().unwrap_or_default(),
             |event| super::running(ctx, event),
         );
     }
