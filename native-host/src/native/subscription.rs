@@ -80,6 +80,10 @@ pub struct LiveRows {
 /// A reader that is this far behind ends, as a subscription does.
 const WAITING_COMMITS: usize = 16 * 1024;
 
+pub fn live_commits() -> (mpsc::Sender<LiveCommit>, mpsc::Receiver<LiveCommit>) {
+    mpsc::channel(WAITING_COMMITS)
+}
+
 /// Sends the changes of a few tables to a reader in this process, without SQL.
 #[derive(Debug)]
 pub(crate) struct LiveReader {
@@ -91,21 +95,26 @@ pub(crate) struct LiveReader {
 impl LiveReader {
     pub(crate) fn new(
         names: &'static [&'static str],
+        commits: mpsc::Sender<LiveCommit>,
         id: impl Fn(&str) -> Result<Option<TableId>, DBError>,
-    ) -> Result<(Self, mpsc::Receiver<LiveCommit>), DBError> {
-        let ids = names.iter().map(|name| {
-            Ok(id(name)?.with_context(|| format!("no table {name}"))?)
-        });
+    ) -> Result<Self, DBError> {
+        let ids = names
+            .iter()
+            .map(|name| Ok(id(name)?.with_context(|| format!("no table {name}"))?));
         let ids = ids.collect::<Result<_, DBError>>()?;
-        let (commits, reader) = mpsc::channel(WAITING_COMMITS);
-        Ok((
-            Self {
-                names,
-                ids,
-                commits: Mutex::new(Some(commits)),
-            },
-            reader,
-        ))
+        Ok(Self {
+            names,
+            ids,
+            commits: Mutex::new(Some(commits)),
+        })
+    }
+
+    /// Replaces `current`, unless nobody waits for this reader any more.
+    pub(crate) fn install(mut self, current: &mut Option<Self>) {
+        let commits = self.commits.get_mut();
+        if commits.as_ref().is_some_and(|commits| !commits.is_closed()) {
+            *current = Some(self);
+        }
     }
 
     pub(crate) fn reads(&self, id: TableId) -> bool {
@@ -196,7 +205,8 @@ mod tests {
     #[test]
     fn a_reader_that_is_too_far_behind_gets_what_waits_and_then_ends() {
         let table = TableId(1);
-        let (reader, mut commits) = LiveReader::new(&["packets"], |_| Ok(Some(table))).unwrap();
+        let (sender, mut commits) = live_commits();
+        let reader = LiveReader::new(&["packets"], sender, |_| Ok(Some(table))).unwrap();
         let mut saved = TxData::default();
         saved.set_inserts_for_table(table, &TableName::for_test("packets"), [].into());
         for offset in 0..=WAITING_COMMITS as u64 {
@@ -206,5 +216,26 @@ mod tests {
             assert_eq!(commits.blocking_recv().unwrap().offset, offset);
         }
         assert!(commits.blocking_recv().is_none());
+    }
+
+    #[test]
+    fn a_reader_that_nobody_waits_for_does_not_replace_the_current_one() {
+        let new =
+            |commits| LiveReader::new(&["packets"], commits, |_| Ok(Some(TableId(1)))).unwrap();
+        let (late, _) = live_commits();
+        let mut current = None;
+        let (first, mut first_commits) = live_commits();
+        new(first).install(&mut current);
+        new(late).install(&mut current);
+        assert_eq!(
+            first_commits.try_recv().err(),
+            Some(mpsc::error::TryRecvError::Empty)
+        );
+        let (second, _second_commits) = live_commits();
+        new(second).install(&mut current);
+        assert_eq!(
+            first_commits.try_recv().err(),
+            Some(mpsc::error::TryRecvError::Disconnected)
+        );
     }
 }

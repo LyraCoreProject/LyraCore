@@ -1,14 +1,15 @@
 diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
 --- a/crates/core/src/host/module_host.rs
 +++ b/crates/core/src/host/module_host.rs
-@@ -4400,4 +4400,11 @@ impl ModuleHost {
+@@ -4400,4 +4400,12 @@ impl ModuleHost {
      }
 
 +    pub fn read_live(
 +        &self,
 +        tables: &'static [&'static str],
-+    ) -> Result<tokio::sync::mpsc::Receiver<super::native::LiveCommit>, DBError> {
-+        self.info.subscriptions.read_live(tables)
++        commits: tokio::sync::mpsc::Sender<super::native::LiveCommit>,
++    ) -> Result<(), DBError> {
++        self.info.subscriptions.read_live(tables, commits)
 +    }
 +
      pub fn durable_tx_offset(&self) -> Option<DurableOffset> {
@@ -22,7 +23,7 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +use crate::host::native::{LiveCommit, LiveReader};
  use crate::host::{self, ModuleHost};
  use crate::subscription::query::is_subscribe_to_all_tables;
-@@ -417,8 +418,26 @@ impl ModuleSubscriptions {
+@@ -417,8 +418,27 @@ impl ModuleSubscriptions {
      }
 
 +    /// Whether a subscription or the [`LiveReader`] uses the table.
@@ -35,28 +36,29 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
          self.subscriptions.read().reads_table(id)
      }
 
-+    /// Every later change of these tables, in commit order. It ends the channel of an earlier reader.
++    /// Sends every later change of these tables, in commit order. It ends the channel of an earlier reader.
 +    pub fn read_live(
 +        &self,
 +        tables: &'static [&'static str],
-+    ) -> Result<tokio::sync::mpsc::Receiver<LiveCommit>, DBError> {
++        commits: tokio::sync::mpsc::Sender<LiveCommit>,
++    ) -> Result<(), DBError> {
 +        self.relational_db.with_read_only(Workload::Internal, |tx| {
-+            let (reader, commits) = LiveReader::new(tables, |name| self.relational_db.table_id_from_name(tx, name))?;
-+            self.subscriptions.write().live_reader = Some(reader);
-+            Ok(commits)
++            LiveReader::new(tables, commits, |name| self.relational_db.table_id_from_name(tx, name))?
++                .install(&mut self.subscriptions.write().live_reader);
++            Ok(())
 +        })
 +    }
 +
      pub fn set_module_def_version(&self, version: RawModuleDefVersion) {
          self.module_def_version
-@@ -2104,4 +2123,6 @@ impl ModuleSubscriptions {
+@@ -2099,4 +2119,6 @@ impl ModuleSubscriptions {
          let subscription_metrics = &self.metrics.update;
 
 +        let mut live_rows = Vec::new();
 +
          // Take a read lock on `subscriptions` before committing tx
          // else it can result in subscriber receiving duplicate updates.
-@@ -2122,9 +2143,12 @@ impl ModuleSubscriptions {
+@@ -2117,9 +2139,12 @@ impl ModuleSubscriptions {
                      Some((instance, live)) => {
                          let changes = instance.finish(live, tx_data);
 -                        instance.report_live(&changes, &mut tx_metrics);

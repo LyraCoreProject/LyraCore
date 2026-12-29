@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
-use spacetimedb::host::native::LiveCommit;
+use spacetimedb::host::native::{live_commits, LiveCommit};
 use spacetimedb::host::ModuleHost;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
 use spacetimedb_data_structures::map::{HashMap, HashSet};
@@ -759,7 +759,8 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>
     let leader = ctx.leader(db.id).await?;
     let mut module_rx = leader.module_watcher().await?;
     let module = module_rx.borrow_and_update().clone();
-    let commits = spacetimedb::util::asyncify(move || module.read_live(&TABLES)).await?;
+    let (sender, commits) = live_commits();
+    spacetimedb::util::asyncify(move || module.read_live(&TABLES, sender)).await?;
     let feed = Arc::new(Feed::default());
     let lifetime = FeedLifetime(feed.clone());
     tokio::spawn(async move {
