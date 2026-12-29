@@ -1379,13 +1379,8 @@ pub(crate) fn end_return(ctx: &ReducerContext, creature_guid: u64) {
 /// Creature::IsInEvadeMode also covers a temporarily unreachable victim.
 /// The chase still runs during that interval so it can recover.
 pub(crate) fn evading(ctx: &ReducerContext, guid: u64) -> bool {
-    use crate::game_melee_attack;
     returning_home(ctx, guid)
-        || ctx
-            .db
-            .game_melee_attack()
-            .attacker_guid()
-            .find(guid)
+        || crate::MeleeAttack::get(ctx, guid)
             .is_some_and(|row| row.unreachable_evade(crate::time::now_ms(ctx)))
 }
 

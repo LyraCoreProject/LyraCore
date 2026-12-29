@@ -1099,10 +1099,7 @@ impl Aura {
 
     fn prevents_animation(&self, ctx: &ReducerContext) -> bool {
         const SPELL_ATTR_EX_PREVENTS_ANIM: u32 = 0x0004_0000;
-        ctx.db
-            .game_spell()
-            .spell_id()
-            .find(self.spell_id)
+        crate::combat::reads::spell(ctx, self.spell_id)
             .is_some_and(|spell| spell.attributes_ex & SPELL_ATTR_EX_PREVENTS_ANIM != 0)
     }
 
@@ -1174,9 +1171,8 @@ impl Aura {
 
     /// No caller moves an Aura to another unit today; if one does, both units' held rows drop.
     pub(crate) fn update(self, ctx: &ReducerContext) -> Self {
-        let auras = ctx.db.game_aura();
-        let previous = auras.id().find(self.id);
-        let aura = auras.id().update(self);
+        let previous = crate::pass::current_aura(ctx, &self);
+        let aura = ctx.db.game_aura().id().update(self);
         if let Some(old) = &previous {
             crate::pass::forget_auras(old.target_guid);
             crate::aoi::held::touched(ctx, old.target_guid, None);

@@ -30,7 +30,9 @@ pub struct CreatureCombatGrid {
 
 crate::outside_table_catalog!(game_creature_combat_grid);
 
-pub(super) fn evade_inactive_grids(ctx: &ReducerContext) {
+/// An evade can change the attack rows and their iteration order.
+pub(super) fn evade_inactive_grids(ctx: &ReducerContext) -> bool {
+    let mut evaded = false;
     let now_ms = crate::time::now_ms(ctx);
     let entities = ctx.db.game_world_entity();
     let candidates: BTreeSet<_> = ctx
@@ -51,6 +53,7 @@ pub(super) fn evade_inactive_grids(ctx: &ReducerContext) {
             continue;
         }
         if crate::threat::top_threat_target(ctx, guid).is_none() {
+            evaded = true;
             super::swing::evade(ctx, guid);
             continue;
         }
@@ -93,10 +96,12 @@ pub(super) fn evade_inactive_grids(ctx: &ReducerContext) {
         } else {
             timers.id().delete(timer.id);
             for creature in creatures {
+                evaded = true;
                 super::swing::evade(ctx, creature);
             }
         }
     }
+    evaded
 }
 
 // GridDefines::Compute uses double intermediates and a half-cell offset.

@@ -8,10 +8,7 @@ use lyracore_shared::spell::taxonomy::{A_MOD_SKILL, E_SKILL};
 use crate::skilldata::{
     game_skill_ability, game_skill_availability, game_skill_line, SkillAbility,
 };
-use crate::{
-    game_creature_template, game_player_spell, game_spell_effect, game_world_entity, Aura,
-    WorldEntity,
-};
+use crate::{game_player_spell, game_spell_effect, game_world_entity, Aura, WorldEntity};
 
 mod riding;
 mod unlearn;
@@ -132,12 +129,7 @@ pub(crate) fn level_for_opponent(
     {
         return unit.level;
     }
-    let rank = ctx
-        .db
-        .game_creature_template()
-        .entry()
-        .find(unit.entry)
-        .map(|t| t.rank);
+    let rank = crate::combat::reads::creature(ctx, unit.entry).map(|t| t.rank);
     relative_level(opponent_level, unit.level, rank)
 }
 

@@ -321,13 +321,7 @@ pub(crate) fn park(ctx: &ReducerContext, attack: &MeleeAttack) {
 /// Spell::cast restarts equipped melee hands at their current hasted intervals.
 /// A player reset must not count as a fired swing for retaliation.
 pub(crate) fn reset_after_cast(ctx: &ReducerContext, guid: u64) {
-    let Some(unit) = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .filter(|u| !u.dead)
-    else {
+    let Some(unit) = crate::pass::unit(ctx, guid).filter(|u| !u.dead) else {
         return;
     };
     let now = crate::time::now_ms(ctx);

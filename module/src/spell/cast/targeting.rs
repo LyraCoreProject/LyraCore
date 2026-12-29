@@ -436,11 +436,17 @@ fn area_leeway(mode: u8, player: bool, movement: u32) -> f32 {
 
 pub(super) fn area_mode(ctx: &ReducerContext, e: &SpellEffect) -> u8 {
     use crate::spell::tables::game_spell_area_mode;
-    ctx.db
-        .game_spell_area_mode()
-        .id()
-        .find(e.id)
-        .map_or(0, |row| row.mode)
+    crate::combat::reads::value(
+        e.id,
+        |c| &mut c.area_modes,
+        || {
+            ctx.db
+                .game_spell_area_mode()
+                .id()
+                .find(e.id)
+                .map_or(0, |row| row.mode)
+        },
+    )
 }
 
 // Spell::CheckTarget applies this to other players after the target cap.

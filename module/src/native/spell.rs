@@ -738,7 +738,7 @@ fn projectile(ctx: &ReducerContext, event: &SpellCastEvent) -> Option<(u32, u32)
 }
 
 pub(super) fn cast_projectile(ctx: &ReducerContext, caster: u64, spell: u32) -> Option<(u32, u32)> {
-    let attributes = ctx.db.game_spell().spell_id().find(spell)?.attributes;
+    let attributes = crate::combat::reads::spell(ctx, spell)?.attributes;
     ranged_visual(attributes, || {
         crate::creatures::presentation::projectile(ctx, caster)
             .or_else(|| crate::combat::ranged_projectile(ctx, caster))

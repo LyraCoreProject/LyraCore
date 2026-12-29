@@ -554,9 +554,7 @@ pub(crate) fn apply_hit(
         killed: false,
         duel_completed: false,
     };
-    let entities = ctx.db.game_world_entity();
-    let Some(mut target) = crate::pass::unit(ctx, target_guid).map(std::rc::Rc::unwrap_or_clone)
-    else {
+    let Some(mut target) = crate::pass::owned_unit(ctx, target_guid) else {
         return miss;
     };
     // vmangos `DealDamageMods` zeroes damage to an evading creature.
@@ -595,7 +593,7 @@ pub(crate) fn apply_hit(
                 .as_ref()
                 .is_some_and(|a| a.is_player() && is_rage_user(a))
         {
-            if let Some(mut fresh) = entities.guid().find(attacker_guid) {
+            if let Some(mut fresh) = crate::pass::owned_unit(ctx, attacker_guid) {
                 let gain = rage_from_damage(fresh.level, credit, true, false);
                 fresh.power = fresh.power.saturating_add(gain).min(fresh.max_power);
                 fresh.update(ctx);
@@ -1006,12 +1004,12 @@ pub(crate) fn spell_hit_enters_combat(
     if !unit_may_enter_combat_with(ctx, attacker_guid, target_guid)
         || hit.raised_by_proc
         || hit.source == HitSource::DamageShield
-        || spell_has_damage_shield(ctx, hit.spell_id)
     {
         return false;
     }
-    !is_periodic(ctx, hit)
-        || crate::combat::reads::spell(ctx, hit.spell_id).is_some_and(|spell| spell.channelled())
+    (!is_periodic(ctx, hit)
+        || crate::combat::reads::spell(ctx, hit.spell_id).is_some_and(|spell| spell.channelled()))
+        && !spell_has_damage_shield(ctx, hit.spell_id)
 }
 
 const SPELL_ATTR_EX2_NOT_AN_ACTION: u32 = 0x1000_0000;

@@ -1,7 +1,7 @@
 //! A pass reads each unit's equipped Items, Aura rows and unit row once: ADR 0012 §5 and §11.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use spacetimedb::{ReducerContext, Timestamp};
@@ -32,15 +32,18 @@ pub(crate) struct Pass {
 
 #[derive(Default)]
 struct Reads {
-    units: HashMap<u64, Rc<WorldEntity>>,
-    auras: HashMap<u64, Rc<[Aura]>>,
+    units: BTreeMap<u64, Rc<WorldEntity>>,
+    spell_auras: BTreeMap<u64, Rc<[Aura]>>,
     combat: crate::combat::reads::Catalogue,
     without_leg: BTreeSet<u64>,
     ground_areas: Option<u64>,
     charms: Option<u64>,
 }
 
+type AuraRows = HashMap<u64, Rc<[Aura]>>;
+
 thread_local! {
+    static AURAS: RefCell<Option<AuraRows>> = const { RefCell::new(None) };
     static READS: RefCell<Option<Reads>> = const { RefCell::new(None) };
     static PASS: RefCell<Option<Pass>> = const { RefCell::new(None) };
 }
@@ -86,7 +89,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                     depth: 1,
                     opened_at: ctx.timestamp,
                     equipped: HashMap::new(),
-                    attacks: HashMap::new(),
+                    attacks: Default::default(),
                 })
             }
         }
@@ -214,20 +217,43 @@ pub(crate) fn audit<T: PartialEq + std::fmt::Debug>(
     }
 }
 
-/// Cast gates, periodic effects and movement share reads without deferring combat or packets.
-pub(crate) fn hold_reads() -> impl Drop {
-    struct Scope(bool);
-    impl Drop for Scope {
-        fn drop(&mut self) {
-            if self.0 {
-                READS.take();
-            }
+pub(crate) struct Scope {
+    reads: bool,
+    auras: bool,
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        if self.auras {
+            AURAS.take();
+        }
+        if self.reads {
+            READS.take();
         }
     }
-    READS.with_borrow_mut(|rows| {
+}
+
+/// Movement and combat share their Aura rows, even across casts.
+pub(crate) fn hold_reads() -> impl Drop {
+    let mut scope = hold_spell_reads();
+    scope.auras = AURAS.with_borrow_mut(|rows| {
         let first = rows.is_none();
+        rows.get_or_insert_with(HashMap::new);
+        first
+    });
+    scope
+}
+
+// Extra spell scopes use ordered maps. Creating more HashMaps would change the
+// iteration order of later health flushes, which controls packet order in WASM.
+pub(crate) fn hold_spell_reads() -> Scope {
+    READS.with_borrow_mut(|rows| {
+        let reads = rows.is_none();
         rows.get_or_insert_with(Reads::default);
-        Scope(first)
+        Scope {
+            reads,
+            auras: false,
+        }
     })
 }
 
@@ -296,14 +322,15 @@ fn scan(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<Item = Aura> {
 }
 
 fn unit_auras(ctx: &ReducerContext, unit_guid: u64) -> Option<Rc<[Aura]>> {
-    let rows = READS.with_borrow_mut(|held| {
-        Some(
-            held.as_mut()?
-                .auras
+    let load = || scan(ctx, unit_guid).collect();
+    let rows = AURAS.with_borrow_mut(|held| match held {
+        Some(rows) => Some(rows.entry(unit_guid).or_insert_with(load).clone()),
+        None => with_reads(|rows| {
+            rows.spell_auras
                 .entry(unit_guid)
-                .or_insert_with(|| scan(ctx, unit_guid).collect())
-                .clone(),
-        )
+                .or_insert_with(load)
+                .clone()
+        }),
     })?;
     let encoded = |rows: &mut dyn Iterator<Item = &Aura>| -> Vec<Vec<u8>> {
         rows.map(|aura| spacetimedb::sats::bsatn::to_vec(aura).unwrap_or_default())
@@ -348,17 +375,41 @@ pub(crate) fn auras_on(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<It
     }
 }
 
+/// A moved Aura can be missing from this target's rows. Its ID still finds it.
+pub(crate) fn current_aura(ctx: &ReducerContext, aura: &Aura) -> Option<Aura> {
+    let find = || ctx.db.game_aura().id().find(aura.id);
+    let guid = &aura.target_guid;
+    let held = AURAS.with_borrow(|held| match held {
+        Some(rows) => rows.get(guid).cloned(),
+        None => with_reads(|rows| rows.spell_auras.get(guid).cloned()).flatten(),
+    });
+    let Some(row) = held
+        .as_ref()
+        .and_then(|rows| rows.iter().find(|r| r.id == aura.id))
+    else {
+        return find();
+    };
+    let bytes = |a: &Aura| spacetimedb::sats::bsatn::to_vec(a).unwrap_or_default();
+    audit(
+        "a single Aura",
+        || Some(bytes(row)),
+        || find().as_ref().map(bytes),
+    );
+    Some(row.clone())
+}
+
 /// Drops the held Aura rows of a unit whose Aura rows changed.
 pub(crate) fn forget_auras(unit_guid: u64) {
     #[cfg(feature = "conformance_test_fixture")]
     if KEEP_STALE_AURAS.with(std::cell::Cell::get) {
         return;
     }
-    READS.with_borrow_mut(|rows| {
+    AURAS.with_borrow_mut(|rows| {
         if let Some(rows) = rows {
-            rows.auras.remove(&unit_guid);
+            rows.remove(&unit_guid);
         }
     });
+    with_reads(|rows| rows.spell_auras.remove(&unit_guid));
 }
 
 fn with_reads<T>(f: impl FnOnce(&mut Reads) -> T) -> Option<T> {
@@ -371,7 +422,7 @@ pub(crate) fn with_catalogue<T>(
     with_reads(|rows| f(&mut rows.combat))
 }
 
-/// The unit's row: held once per pass and read again after a write to it; read outside a pass.
+/// The current unit row, including changes from earlier hits in this pass.
 pub(crate) fn unit(ctx: &ReducerContext, guid: u64) -> Option<Rc<WorldEntity>> {
     let find = || ctx.db.game_world_entity().guid().find(guid);
     let Some(held) = with_reads(|rows| rows.units.get(&guid).cloned()) else {
@@ -396,18 +447,26 @@ pub(crate) fn unit(ctx: &ReducerContext, guid: u64) -> Option<Rc<WorldEntity>> {
     Some(row)
 }
 
-/// Holds a row a pass has just read, such as one the creature sweep scanned.
+pub(crate) fn owned_unit(ctx: &ReducerContext, guid: u64) -> Option<WorldEntity> {
+    if READS.with_borrow(Option::is_some) {
+        unit(ctx, guid).map(Rc::unwrap_or_clone)
+    } else {
+        ctx.db.game_world_entity().guid().find(guid)
+    }
+}
+
+/// Holds a row a pass has just read or written.
 pub(crate) fn hold_unit(row: WorldEntity) {
     with_reads(|rows| rows.units.insert(row.guid, Rc::new(row)));
 }
 
-/// Drops the held row of a unit whose row was written.
-pub(crate) fn forget_unit(guid: u64) {
+/// Drops the previous row and reports whether the pass was holding it.
+pub(crate) fn forget_unit(guid: u64) -> bool {
     #[cfg(feature = "conformance_test_fixture")]
     if KEEP_STALE_UNITS.with(std::cell::Cell::get) {
-        return;
+        return false;
     }
-    with_reads(|rows| rows.units.remove(&guid));
+    with_reads(|rows| rows.units.remove(&guid).is_some()).unwrap_or(false)
 }
 
 #[cfg(test)]

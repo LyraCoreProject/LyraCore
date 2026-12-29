@@ -29,20 +29,24 @@ pub fn tick_melee(ctx: &ReducerContext, _schedule: MeleeSchedule) {
 
 fn melee_pass(ctx: &ReducerContext) {
     crate::gameobject::lifecycle::advance_deadlines(ctx);
-    super::inactive_grid::evade_inactive_grids(ctx);
-    leash_pass(ctx);
+    // The grid check needs the same attackers as the following leash pass.
+    let melee = ctx.db.game_melee_attack();
+    let mut attacks: Vec<_> = melee.iter().inspect(MeleeAttack::hold).collect();
+    if super::inactive_grid::evade_inactive_grids(ctx) {
+        attacks = melee.iter().collect();
+    }
+    leash_pass(ctx, attacks);
     ranged_aggro_pass(ctx);
     resolve_swing(ctx);
 }
 
-fn leash_pass(ctx: &ReducerContext) {
-    let melee = ctx.db.game_melee_attack();
+fn leash_pass(ctx: &ReducerContext, mut attacks: Vec<MeleeAttack>) {
     let now_ms = crate::time::now_ms_u32(ctx);
 
     // Refresh the shared clock before testing any peer, independent of melee row order.
     let pulse = now_ms % 3_000 < 100;
     if pulse {
-        let held: Vec<_> = melee
+        let held: Vec<_> = attacks
             .iter()
             .filter(|row| !super::swing_clock::is_character(row.attacker_guid))
             .filter(|row| {
@@ -59,13 +63,21 @@ fn leash_pass(ctx: &ReducerContext) {
         for guid in held {
             super::refresh_leash(ctx, guid);
         }
+        attacks = ctx.db.game_melee_attack().iter().collect();
     }
     let mut decisions = Vec::new();
     let mut chasers = Vec::new();
     let mut routs = Vec::new();
-    for atk in melee.iter() {
+    for atk in attacks {
         // A Character's attack has no leash; its guid says so before any read.
         if super::swing_clock::is_character(atk.attacker_guid) {
+            continue;
+        }
+        if !pulse
+            && atk.rout_ends_ms <= crate::creatures::ROUT_SPENT_MS
+            && !atk.chase_sample.is_some_and(|sample| sample.due(now_ms))
+            && !super::leash::pursuit_due(now_ms, atk.pursuit_ends_ms)
+        {
             continue;
         }
         let Some(attacker) = crate::pass::unit(ctx, atk.attacker_guid) else {
@@ -1772,11 +1784,7 @@ fn land_main_hand(
 
 // Read before the hit lands, since the hit stands the Character up.
 fn seated_character(ctx: &ReducerContext, guid: u64) -> bool {
-    ctx.db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .is_some_and(|unit| unit.is_player() && !unit.is_standing_up())
+    crate::pass::unit(ctx, guid).is_some_and(|unit| unit.is_player() && !unit.is_standing_up())
 }
 
 // vmangos HITINFO_AFFECTS_VICTIM: the swing connected and either dealt damage or was blocked.

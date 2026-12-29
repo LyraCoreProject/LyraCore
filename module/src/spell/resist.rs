@@ -4,7 +4,7 @@ use lyracore_shared::spell::taxonomy::{
 };
 use spacetimedb::ReducerContext;
 
-use crate::{game_world_entity, Spell, WorldEntity};
+use crate::{Spell, WorldEntity};
 
 // SpellCaster::GetSpellResistChance applies penetration before level resistance. A
 // nonnegative school resistance cannot become a vulnerability from penetration.
@@ -60,11 +60,7 @@ pub(crate) fn apply_resistance(
     dmg: i32,
     spell_id: u32,
 ) -> i32 {
-    let caster_level = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(caster_guid)
+    let caster_level = crate::pass::unit(ctx, caster_guid)
         .map(|c| c.level)
         .unwrap_or(0);
     resist_magic_damage(

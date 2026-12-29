@@ -24,12 +24,12 @@ const IMPACT_EFFECTS: u8 = 3;
 
 // Spell::CanDelaySpellDueToBatching. The source effects used for classification
 // are retained at import, including cases where several DBC effects fold into one.
-pub(super) fn batches(
+pub(super) fn launch_flags(
     ctx: &ReducerContext,
     spell: &LoadedSpell,
     caster: u64,
     triggered: bool,
-) -> bool {
+) -> (bool, bool) {
     use crate::game_creature_ai_spell_metadata;
     use lyracore_shared::spell::taxonomy::E_INTERRUPT;
     let hdr = &spell.header;
@@ -44,12 +44,14 @@ pub(super) fn batches(
         && !hdr.channelled()
         && !spell.effects.iter().any(|e| e.kind == E_INTERRUPT)
         && crate::spell::stacking::dr_category(hdr, &spell.effects, false).is_some();
-    batch_cast(
+    let later_source = metadata.as_ref().is_some_and(|row| row.later_source);
+    let batch = batch_cast(
         metadata.map_or(0, |row| row.effect_delay),
         crowd_control,
         triggered,
         lyracore_shared::guid::high(caster) == 0,
-    )
+    );
+    (batch, later_source)
 }
 
 fn batch_cast(mode: u8, crowd_control: bool, triggered: bool, player: bool) -> bool {

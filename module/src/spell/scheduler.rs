@@ -26,7 +26,9 @@ pub(crate) fn fire_pending_cast(ctx: &ReducerContext, sched: PendingCast) {
         crate::battleground::complete_opening(ctx, sched.scheduled_id, sched.spell_id, |object| {
             let mut request = sched.request();
             request.battleground_object = object;
-            complete_cast(ctx, &request, sched.began_at(), sched.scheduled_id)
+            crate::vmap::with_query_cache(|| {
+                complete_cast(ctx, &request, sched.began_at(), sched.scheduled_id)
+            })
         });
     clear_dead_callback_cast_admission(ctx, sched.caster_guid, sched.spell_id);
     crate::native::spell::refresh_cast_target(
@@ -647,7 +649,7 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
 }
 
 pub(crate) fn aura_pass(ctx: &ReducerContext) {
-    let _reads = crate::pass::hold_reads();
+    let _reads = crate::pass::hold_spell_reads();
     crate::native::aura::relay_scope(ctx, || tick_auras_in_scope(ctx));
 }
 
@@ -1369,7 +1371,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     // Death handling may delete or change due auras; advance only surviving rows.
     let now_micros = now.to_micros_since_unix_epoch();
     for a in due {
-        let Some(mut a2) = auras.id().find(a.id) else {
+        let Some(mut a2) = crate::pass::current_aura(ctx, &a) else {
             continue;
         };
         // Keep the last child on the aura so a late scheduler pass advances by one
@@ -1671,9 +1673,8 @@ fn flush_pool(
     pool: &std::collections::HashMap<u64, u32>,
     set: impl Fn(&mut WorldEntity, u32),
 ) {
-    let entities = ctx.db.game_world_entity();
     for (&guid, &value) in pool {
-        if let Some(mut target) = entities.guid().find(guid) {
+        if let Some(mut target) = crate::pass::owned_unit(ctx, guid) {
             set(&mut target, value);
             target.update(ctx);
         }

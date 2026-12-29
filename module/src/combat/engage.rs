@@ -559,10 +559,9 @@ pub(crate) fn engage_passive_creature(ctx: &ReducerContext, creature_guid: u64, 
     {
         return;
     }
-    let entities = ctx.db.game_world_entity();
     let (Some(creature), Some(source)) = (
-        entities.guid().find(creature_guid),
-        entities.guid().find(source_guid),
+        crate::pass::unit(ctx, creature_guid),
+        crate::pass::unit(ctx, source_guid),
     ) else {
         return;
     };

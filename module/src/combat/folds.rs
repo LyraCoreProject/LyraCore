@@ -1,8 +1,7 @@
 use spacetimedb::ReducerContext;
 
 use crate::{
-    game_item_template, game_spell, game_spell_effect, game_world_entity, ItemInstance,
-    ItemTemplate, WorldEntity,
+    game_item_template, game_spell, game_spell_effect, ItemInstance, ItemTemplate, WorldEntity,
 };
 
 use super::queued_strike::{QueuedStrike, QueuedStrikeDamage};
@@ -125,9 +124,8 @@ pub(crate) fn react_window_active(until_ms: u64, now_ms: u64) -> bool {
 }
 
 pub(crate) fn arm_react(ctx: &ReducerContext, guid: u64, kind: ReactKind) {
-    let entities = ctx.db.game_world_entity();
     let now_ms = crate::time::now_ms(ctx);
-    if let Some(mut e) = entities.guid().find(guid) {
+    if let Some(mut e) = crate::pass::owned_unit(ctx, guid) {
         kind.arm(&mut e, now_ms);
         e.update(ctx);
     }

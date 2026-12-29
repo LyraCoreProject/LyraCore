@@ -73,11 +73,13 @@ pub(crate) enum HealDelivery {
     Periodic,
 }
 
-fn spell_threat(ctx: &ReducerContext, spell_id: u32) -> Option<SpellThreat> {
-    let rows = ctx.db.game_spell_threat();
-    let first = crate::spell::first_rank(ctx, spell_id);
-    rank_threat(spell_id, first, rows.spell_id().find(spell_id), || {
-        rows.spell_id().find(first)
+fn spell_threat(ctx: &ReducerContext, spell_id: u32) -> Option<std::rc::Rc<SpellThreat>> {
+    crate::combat::reads::spell_threat(spell_id, || {
+        let rows = ctx.db.game_spell_threat();
+        let first = crate::spell::first_rank(ctx, spell_id);
+        rank_threat(spell_id, first, rows.spell_id().find(spell_id), || {
+            rows.spell_id().find(first)
+        })
     })
 }
 

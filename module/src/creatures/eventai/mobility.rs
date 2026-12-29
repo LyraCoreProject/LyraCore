@@ -593,15 +593,10 @@ pub(crate) fn ordinary_critter(ctx: &ReducerContext, guid: u64) -> bool {
     crate::pass::unit(ctx, guid).is_some_and(|unit| {
         !unit.is_player()
             && unit.owner_guid == 0
-            && ctx
-                .db
-                .game_creature_template()
-                .entry()
-                .find(unit.entry)
-                .is_some_and(|t| {
-                    t.creature_type == crate::spell::CRITTER_TYPE
-                        && t.traits & lyracore_shared::constants::creature_traits::GUARD_AI == 0
-                })
+            && crate::combat::reads::creature(ctx, unit.entry).is_some_and(|t| {
+                t.creature_type == crate::spell::CRITTER_TYPE
+                    && t.traits & lyracore_shared::constants::creature_traits::GUARD_AI == 0
+            })
             && super::combat::definition_for(ctx, guid).rules.is_empty()
     })
 }

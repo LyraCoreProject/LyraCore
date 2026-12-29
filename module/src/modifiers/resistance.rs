@@ -7,7 +7,7 @@ use lyracore_shared::spell::taxonomy::{
 use spacetimedb::ReducerContext;
 
 use super::{aura_amounts, percent_factor, AuraAmount};
-use crate::creatures::catalogue::{game_creature_defense, CreatureDefense};
+use crate::creatures::catalogue::CreatureDefense;
 use crate::{Aura, WorldEntity};
 
 // vmangos UpdateResistances sets the Holy resistance field to 0 whatever Auras name it.
@@ -280,8 +280,8 @@ fn resistance_with(
         if let Some(value) = scripted_resistance(ctx, unit.guid, school_mask) {
             return value;
         }
-        let defense = ctx.db.game_creature_defense().entry().find(unit.entry);
-        return creature_resistance(defense.as_ref(), school_mask, auras);
+        let defense = crate::combat::reads::defense(ctx, unit.entry);
+        return creature_resistance(defense.as_deref(), school_mask, auras);
     }
     let mut terms = unit_gear_terms(ctx, unit.guid, school_mask).with_auras(school_mask, auras);
     if terms.intellect_pct != 0 && school_mask == RESIST_ARMOR && unit.is_player() {
