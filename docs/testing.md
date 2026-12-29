@@ -224,6 +224,20 @@ holds the Disposable Host; `native-host/headless.py` holds the Headless Client a
 `--help` gives the arguments. [ADR 0012](./adr/0012-narrow-unit-rows.md) §2 states the phases of the
 unit-cost run and what each value means.
 
+#### Database reads per move and creature round
+
+`native-host/unit_bench.py --host <binary> --check-reads` puts 80 Characters and 200 creatures in one
+place. It counts the index lookups and the rows read by one creature round, and what one move adds to
+them. It fails above a limit in [`native-host/read-limits.json`](../native-host/read-limits.json). The
+counts hardly depend on the speed of the machine. The run takes about a minute after the Host starts, and
+the Native Host workflow makes it with the native checks.
+
+When the check fails, find the new read first. Raise a limit only when the rule needs that read, and name
+the rule and the old and new count in the pull request. Lower the limit in a change that saves reads.
+Keep a limit 3% to 5% above the highest count of three runs, because the count of the same build varies
+by about 2%. At 455 lookups per move the check finds one more lookup for each nearby player. It does not
+find one more lookup per move.
+
 The independent Benilla codec checks and opcode inventory are described in
 [`benilla-compatibility.md`](./benilla-compatibility.md).
 
@@ -317,6 +331,7 @@ presentation or world capacity.
 | Slow readers | Add `slow-readers` | A blocked output connection closes while another client stays responsive |
 | Movement load | `native-host/load.py` | Throughput, latency and final observer positions for the stated fixture |
 | Unit cost | `native-host/unit_bench.py` | Reducer time, rows and index entries written, commit log growth and Host CPU per phase ([ADR 0012](./adr/0012-narrow-unit-rows.md) §2) |
+| Database reads | `native-host/unit_bench.py --host <binary> --check-reads` | Index lookups and rows read by one move in a crowd and by one creature round stay under their limits |
 | Real client | WoW build 5875 | Presentation and client interaction |
 
 The load check uses the full Module with seed fixtures, pre-established world-session keys and

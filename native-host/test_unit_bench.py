@@ -1,8 +1,9 @@
+import json
 import unittest
 
 from unit_bench import (
-    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, comparison, delta, missing_metrics, outfit,
-    parse_metrics, stopped_early, window_costs,
+    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, READ_LIMITS, comparison, delta, missing_metrics, outfit,
+    over_limit, parse_metrics, reads, stopped_early, window_costs,
 )
 
 SHARD = 'c200aa'
@@ -62,6 +63,36 @@ class ParseMetricsTest(unittest.TestCase):
         samples = parse_metrics('spacetime_reducer_plus_query_duration_sec_count{db="c200aa",reducer="r"} 1\n')
         self.assertIn('spacetime_num_bytes_written_total', missing_metrics(samples))
         self.assertNotIn('spacetime_reducer_plus_query_duration_sec', missing_metrics(samples))
+
+
+class ReadLimitTest(unittest.TestCase):
+    @staticmethod
+    def phases(move_seeks=30, moves=50):
+        def window(seeks, rows, **firings):
+            return {'seconds': 10, 'per_second': {'index_seeks': seeks, 'rows_scanned': rows},
+                    'reducers': {name: {'firings': count} for name, count in firings.items()}}
+        moving = window(800 + moves * move_seeks, 400 + moves * 12, tick_creatures=80, native_world_motion=moves * 10)
+        return {'idle': {'windows': [window(800, 400, tick_creatures=80)] * 2}, 'motion': {'windows': [moving] * 2}}
+
+    def test_counts_a_creature_round_and_what_a_move_adds(self):
+        self.assertEqual(reads(self.phases()), {
+            'index_seeks per creature round': 100, 'index_seeks per move': 30,
+            'rows_scanned per creature round': 50, 'rows_scanned per move': 12})
+        self.assertEqual(reads(self.phases(moves=90)), reads(self.phases()))
+
+    def test_one_more_read_per_move_is_over_the_limit(self):
+        limits = reads(self.phases())
+        self.assertEqual(over_limit(reads(self.phases()), limits), [])
+        self.assertEqual(over_limit(reads(self.phases(move_seeks=31)), limits), ['index_seeks per move'])
+
+    def test_a_run_without_moves_or_with_other_limits_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, 'native_world_motion did not run'):
+            reads(self.phases(moves=0))
+        with self.assertRaises(ValueError):
+            over_limit(reads(self.phases()), {'index_seeks per move': 30})
+
+    def test_the_committed_limits_name_every_count(self):
+        self.assertEqual(json.loads(READ_LIMITS.read_text()).keys(), reads(self.phases()).keys())
 
 
 class WindowCostsTest(unittest.TestCase):
