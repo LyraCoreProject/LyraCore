@@ -44,12 +44,12 @@ struct Shard {
 
 impl Shard {
     fn open(db: Arc<RelationalDB>, fresh: bool) -> Result<Self> {
-        let shard = Self::with_image(db, fresh, "native_module")?;
+        let shard = Self::with_image(db, fresh, image("native_module")?)?;
         assert_eq!(shard.host.info().module_def.tables().count(), 6);
         Ok(shard)
     }
 
-    fn with_image(db: Arc<RelationalDB>, fresh: bool, name: &str) -> Result<Self> {
+    fn with_image(db: Arc<RelationalDB>, fresh: bool, image: Image) -> Result<Self> {
         let (env, runtime) = instance_env(db.clone())?;
         let _entered = runtime.enter();
         let (scheduler, starter) = Scheduler::open(db.clone());
@@ -60,7 +60,7 @@ impl Shard {
             program_hash: Hash::ZERO,
             energy_monitor: Arc::new(NullEnergyMonitor),
         };
-        let module = image(name)?.make_actor(context, Default::default())?;
+        let module = image.make_actor(context, Default::default())?;
         let ModuleWithInstance::Native(actor) = &module else {
             unreachable!()
         };
@@ -334,7 +334,7 @@ fn rejects_wrong_version_before_reading_the_table() {
 #[test]
 #[ignore = "requires handles cdylib"]
 fn generated_table_handles_use_both_stores() -> Result<()> {
-    let shard = Shard::with_image(TestDB::in_memory()?.db, true, "examples/handles")?;
+    let shard = Shard::with_image(TestDB::in_memory()?.db, true, image("examples/handles")?)?;
     shard.call("exercise", None)?;
     let err = shard.call("refuse", None).unwrap_err();
     assert!(err.to_string().contains("both go back"), "{err:#}");
@@ -355,5 +355,6 @@ fn generated_table_handles_use_both_stores() -> Result<()> {
     Ok(())
 }
 
+mod names;
 mod query;
 mod subscription;

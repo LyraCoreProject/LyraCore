@@ -1,10 +1,23 @@
 use crate::{Serialize, bsatn};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 type Effect = (String, String, Vec<u8>);
 
 thread_local! {
     static TRACE: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
+    static UNDO: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn undo() {
+    UNDO.set(true);
+}
+
+pub fn end(result: Result<(), Box<str>>) -> Result<(), Box<str>> {
+    if UNDO.take() {
+        result.and(Err("undone by the replay".into()))
+    } else {
+        result
+    }
 }
 
 pub fn record<T: Serialize>(op: &str, name: &str, value: &T) {

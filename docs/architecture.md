@@ -18,9 +18,9 @@ keep AOI Grants stable through entity, GameObject, Corpse, DynamicObject and ste
 Packet codecs live in the WASM-compatible [protocol crate](../crates/lyracore-protocol/src/lib.rs).
 
 The [host extension](../native-host/src/mod.rs) adds logon and world TCP listeners to SpacetimeDB
-standalone. It uses in-process Core connections and one private output subscription per Shard, shared by
-that Shard's native clients, with no SDK or WebSocket connection to the Module. It passes native reducer arguments as
-BSATN. BSATN has no field names and the reducer call does not check for trailing bytes, so the
+standalone. It uses in-process Core connections, with no SDK or WebSocket connection to the Module. One
+private reader per Shard takes the output rows of each commit once the commit is durable, and writes them
+to that Shard's native clients. The Host passes native reducer arguments as BSATN. BSATN has no field names and the reducer call does not check for trailing bytes, so the
 Host's arguments must match the reducer parameters' order and layout. The Host owns secure random
 seeds, header ciphers, framing, socket deadlines and bounded output queues. It applies the grant and
 revoke instructions the Module issues; it does not calculate spatial visibility or gameplay Gates.
@@ -41,7 +41,7 @@ movement and every other packet always reach the client in order.
 `game_native_packet.id` orders delivery instructions within a transaction. A grant's CREATE comes
 before the packets delivered through that grant. A revoke removes its recipient before later
 packets can use it. Logout clears every delivery permission of the connection before it returns to
-Character selection. The Host applies these instructions in order. A failed output subscription
+Character selection. The Host applies these instructions in order. A failed output reader
 closes its native clients, because the Host cannot continue from a missed instruction.
 
 A Handoff marker moves a World Session to another Shard on the same Host. The Host writes the

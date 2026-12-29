@@ -1,0 +1,238 @@
+diff --git a/crates/datastore/src/locking_tx_datastore/datastore.rs b/crates/datastore/src/locking_tx_datastore/datastore.rs
+--- a/crates/datastore/src/locking_tx_datastore/datastore.rs
++++ b/crates/datastore/src/locking_tx_datastore/datastore.rs
+@@ -31,4 +31,6 @@ use anyhow::anyhow;
+ use core::ops::RangeBounds;
+ use parking_lot::RwLock;
++#[cfg(feature = "metrics")]
++use prometheus::{Histogram, IntCounter, IntGauge};
+ use spacetimedb_data_structures::map::{HashCollectionExt, HashMap};
+ use spacetimedb_lib::{db::auth::StAccess, metrics::ExecutionMetrics};
+@@ -922,7 +924,9 @@ impl TxMetrics {
+         reducer: Option<&ReducerName>,
+         get_exec_counter: impl FnOnce(WorkloadType) -> &'a R,
++        counters: &mut TxCounters,
+     ) {
+         let workload = &self.workload;
+         let db = &self.database_identity;
++        let call = (self.workload, self.committed, reducer.cloned());
+
+         let cpu_time = self.elapsed_time - self.lock_wait_time;
+@@ -933,19 +937,24 @@ impl TxMetrics {
+         let reducer = reducer.map(|r| &**r).unwrap_or_default();
+
+-        // Increment tx counter
+-        DB_METRICS
+-            .rdb_num_txns
+-            .with_label_values(workload, db, reducer, &self.committed)
+-            .inc();
+-        // Record tx cpu time
+-        DB_METRICS
+-            .rdb_txn_cpu_time_sec
+-            .with_label_values(workload, db, reducer)
+-            .observe(cpu_time);
+-        // Record tx elapsed time
+-        DB_METRICS
+-            .rdb_txn_elapsed_time_sec
+-            .with_label_values(workload, db, reducer)
+-            .observe(elapsed_time);
++        let call = counters.0.entry(call).or_insert_with(|| CallCounters {
++            transactions: DB_METRICS
++                .rdb_num_txns
++                .with_label_values(workload, db, reducer, &self.committed),
++            cpu_time: DB_METRICS.rdb_txn_cpu_time_sec.with_label_values(workload, db, reducer),
++            elapsed_time: DB_METRICS
++                .rdb_txn_elapsed_time_sec
++                .with_label_values(workload, db, reducer),
++            tables: HashMap::default(),
++        });
++        call.transactions.inc();
++        call.cpu_time.observe(cpu_time);
++        call.elapsed_time.observe(elapsed_time);
++        let mut report_table = |table: &TableReport| {
++            call.tables
++                .entry(table.table_id)
++                .or_insert_with(|| TableCounters::new(workload, db, reducer, table))
++                .add(workload, db, reducer, table);
++        };
++        let mut dropped = Vec::new();
+
+         get_exec_counter(self.workload).record(&self.exec_metrics);
+@@ -958,20 +967,16 @@ impl TxMetrics {
+                 let Some(stats) = self.table_stats.get(&table_id) else { continue };
+                 if let Some(stats) = stats {
+-                    report_table(
+-                        workload,
+-                        db,
+-                        reducer,
+-                        &TableReport {
+-                            table_id,
+-                            table_name: table_name.clone(),
+-                            row_count: stats.row_count,
+-                            bytes: stats.bytes_occupied_overestimate,
+-                            num_indices: stats.num_indices,
+-                            inserted: table_entry.inserts.len() as u64,
+-                            deleted: table_entry.deletes.len() as u64,
+-                        },
+-                    );
++                    report_table(&TableReport {
++                        table_id,
++                        table_name: table_name.clone(),
++                        row_count: stats.row_count,
++                        bytes: stats.bytes_occupied_overestimate,
++                        num_indices: stats.num_indices,
++                        inserted: table_entry.inserts.len() as u64,
++                        deleted: table_entry.deletes.len() as u64,
++                    });
+                 } else {
+                     // Table was dropped, remove the metrics.
++                    dropped.push(table_id);
+                     let _ = DB_METRICS
+                         .rdb_num_table_rows
+@@ -1011,40 +1016,73 @@ impl TxMetrics {
+             }
+         }
+-        for table in &self.live_tables {
+-            report_table(workload, db, reducer, table);
++        self.live_tables.iter().for_each(report_table);
++        for table in dropped {
++            counters.0.values_mut().for_each(|call| drop(call.tables.remove(&table)));
+         }
+     }
+ }
+
++/// The counters that one database's transactions use, so that a label is looked up once.
+ #[cfg(feature = "metrics")]
+-fn report_table(workload: &WorkloadType, db: &Identity, reducer: &str, table: &TableReport) {
+-    let (id, name) = (&table.table_id.0, &table.table_name);
+-    DB_METRICS
+-        .rdb_num_table_rows
+-        .with_label_values(db, id, name)
+-        .set(table.row_count as i64);
+-    DB_METRICS
+-        .rdb_table_size
+-        .with_label_values(db, id, name)
+-        .set(table.bytes as i64);
+-    DB_METRICS
+-        .rdb_num_rows_inserted
+-        .with_label_values(workload, db, reducer, id, name)
+-        .inc_by(table.inserted);
+-    DB_METRICS
+-        .rdb_num_rows_deleted
+-        .with_label_values(workload, db, reducer, id, name)
+-        .inc_by(table.deleted);
+-    // Every row has an entry in every index.
+-    let indices = table.num_indices as u64;
+-    if indices > 0 {
+-        DB_METRICS
+-            .rdb_num_index_entries_inserted
+-            .with_label_values(workload, db, reducer, id, name)
+-            .inc_by(table.inserted * indices);
+-        DB_METRICS
+-            .rdb_num_index_entries_deleted
+-            .with_label_values(workload, db, reducer, id, name)
+-            .inc_by(table.deleted * indices);
++#[derive(Default)]
++pub struct TxCounters(HashMap<(WorkloadType, bool, Option<ReducerName>), CallCounters>);
++
++#[cfg(feature = "metrics")]
++struct CallCounters {
++    transactions: IntCounter,
++    cpu_time: Histogram,
++    elapsed_time: Histogram,
++    tables: HashMap<TableId, TableCounters>,
++}
++
++#[cfg(feature = "metrics")]
++struct TableCounters {
++    rows: IntGauge,
++    bytes: IntGauge,
++    inserted: IntCounter,
++    deleted: IntCounter,
++    /// Index entries inserted and deleted, once the table has an index.
++    index_entries: Option<[IntCounter; 2]>,
++}
++
++#[cfg(feature = "metrics")]
++impl TableCounters {
++    fn new(workload: &WorkloadType, db: &Identity, reducer: &str, table: &TableReport) -> Self {
++        let (id, name) = (&table.table_id.0, &table.table_name);
++        Self {
++            rows: DB_METRICS.rdb_num_table_rows.with_label_values(db, id, name),
++            bytes: DB_METRICS.rdb_table_size.with_label_values(db, id, name),
++            inserted: DB_METRICS
++                .rdb_num_rows_inserted
++                .with_label_values(workload, db, reducer, id, name),
++            deleted: DB_METRICS
++                .rdb_num_rows_deleted
++                .with_label_values(workload, db, reducer, id, name),
++            index_entries: None,
++        }
++    }
++
++    fn add(&mut self, workload: &WorkloadType, db: &Identity, reducer: &str, table: &TableReport) {
++        self.rows.set(table.row_count as i64);
++        self.bytes.set(table.bytes as i64);
++        self.inserted.inc_by(table.inserted);
++        self.deleted.inc_by(table.deleted);
++        // Every row has an entry in every index.
++        let indices = table.num_indices as u64;
++        if indices > 0 {
++            let (id, name) = (&table.table_id.0, &table.table_name);
++            let [inserted, deleted] = self.index_entries.get_or_insert_with(|| {
++                [
++                    DB_METRICS
++                        .rdb_num_index_entries_inserted
++                        .with_label_values(workload, db, reducer, id, name),
++                    DB_METRICS
++                        .rdb_num_index_entries_deleted
++                        .with_label_values(workload, db, reducer, id, name),
++                ]
++            });
++            inserted.inc_by(table.inserted * indices);
++            deleted.inc_by(table.deleted * indices);
++        }
+     }
+ }
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -18,5 +18,5 @@ use std::sync::Arc;
+ use enum_map::EnumMap;
+ use spacetimedb_datastore::execution_context::WorkloadType;
+-use spacetimedb_datastore::locking_tx_datastore::datastore::TxMetrics;
++use spacetimedb_datastore::locking_tx_datastore::datastore::{TxCounters, TxMetrics};
+ use spacetimedb_datastore::traits::TxData;
+ pub use spacetimedb_lib::identity;
+@@ -81,4 +81,5 @@ fn record_metrics(
+         counters,
+     }: MetricsMessage,
++    tx_counters: &mut TxCounters,
+ ) {
+     if let Some(tx_metrics) = metrics_for_writer {
+@@ -89,4 +90,5 @@ fn record_metrics(
+             reducer.as_ref(),
+             |wl| &counters[wl],
++            tx_counters,
+         );
+     }
+@@ -99,4 +101,5 @@ fn record_metrics(
+             reducer.as_ref(),
+             |wl| &counters[wl],
++            tx_counters,
+         );
+     }
+@@ -127,10 +130,11 @@ pub fn spawn_tx_metrics_recorder(
+     let abort_handle = handle
+         .spawn(async move {
++            let mut counters = TxCounters::default();
+             while let Some(metrics) = rx.recv().await {
+-                record_metrics(metrics);
++                record_metrics(metrics, &mut counters);
+                 handle_clone.sleep(TX_METRICS_RECORDING_INTERVAL).await;
+                 loop {
+                     match rx.try_recv() {
+-                        Ok(metrics) => record_metrics(metrics),
++                        Ok(metrics) => record_metrics(metrics, &mut counters),
+                         // All senders have been dropped, so no more metrics can arrive.
+                         // Exit the recorder task.

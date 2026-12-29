@@ -1,45 +1,34 @@
 diff --git a/crates/core/src/host/mod.rs b/crates/core/src/host/mod.rs
-index b18abef..ac507d8 100644
 --- a/crates/core/src/host/mod.rs
 +++ b/crates/core/src/host/mod.rs
-@@ -17,6 +17,7 @@ pub mod idc_actor;
- mod module_common;
+@@ -18,4 +18,5 @@ mod module_common;
  #[allow(clippy::too_many_arguments)]
  pub mod module_host;
 +pub mod native;
  pub mod scheduler;
  pub mod wasmtime;
-
 diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
-index 32f63ec..3c6342e 100644
 --- a/crates/core/src/host/module_host.rs
 +++ b/crates/core/src/host/module_host.rs
-@@ -426,6 +426,7 @@ impl ReducersMap {
- }
+@@ -427,4 +427,5 @@ impl ReducersMap {
 
  pub enum ModuleWithInstance {
 +    Native(Box<super::native::Actor>),
      Wasm {
          module: super::wasmtime::Module,
-         procedure_module: super::wasmtime::ProcedureModule,
-@@ -441,6 +442,7 @@ pub enum ModuleWithInstance {
- }
+@@ -442,4 +443,5 @@ pub enum ModuleWithInstance {
 
  enum ModuleHostInner {
 +    Native(Box<super::native::Actor>),
      Wasm(Box<WasmtimeModuleHost>),
      Js(Box<V8ModuleHost>),
- }
-@@ -1924,6 +1926,7 @@ macro_rules! call_instance {
-     ) => {
+@@ -1925,4 +1927,5 @@ macro_rules! call_instance {
          $self
              .call(
 +                |$wasm_arg, $wasm_inst| $wasm,
                  $label,
                  $arg,
-                 |$wasm_arg, $wasm_inst| $wasm,
-@@ -1960,6 +1963,10 @@ impl ModuleHost {
-     ) -> Self {
+@@ -1961,4 +1964,8 @@ impl ModuleHost {
          let info;
          let inner = match module {
 +            ModuleWithInstance::Native(actor) => {
@@ -48,17 +37,13 @@ index 32f63ec..3c6342e 100644
 +            }
              ModuleWithInstance::Wasm {
                  module,
-                 procedure_module,
-@@ -2073,6 +2080,7 @@ impl ModuleHost {
-     /// The function is run on the module's worker thread for both WASM and V8.
+@@ -2074,4 +2081,5 @@ impl ModuleHost {
      async fn call<A, R>(
          &self,
 +        native: impl FnOnce(A, &mut super::native::Writer) -> R + Send + 'static,
          label: &str,
          arg: A,
-         wasm: impl FnOnce(A, &mut ModuleInstance) -> R + Send + 'static,
-@@ -2091,6 +2099,13 @@ impl ModuleHost {
-         });
+@@ -2092,4 +2100,11 @@ impl ModuleHost {
 
          Ok(match &*self.inner {
 +            ModuleHostInner::Native(host) => {
@@ -70,25 +55,19 @@ index 32f63ec..3c6342e 100644
 +            }
              ModuleHostInner::Wasm(host) => {
                  let executor = host.executor.clone();
-                 executor
-@@ -2135,6 +2150,7 @@ impl ModuleHost {
-         });
+@@ -2136,4 +2151,5 @@ impl ModuleHost {
 
          Ok(match &*self.inner {
 +            ModuleHostInner::Native(_) => return Err(NoSuchModule),
              ModuleHostInner::Wasm(host) => {
                  let executor = host.executor.clone();
-                 let instance_manager = host.procedure_instances.clone();
-@@ -2167,6 +2183,7 @@ impl ModuleHost {
-         panic_kind: &'static str,
+@@ -2168,4 +2184,5 @@ impl ModuleHost {
          label: &str,
          arg: A,
 +        native: impl FnOnce(A, &mut super::native::Writer, Arc<ModuleInfo>) + Send + 'static,
          js: impl FnOnce(A, JsMainInstance, JsFatalHook) -> JsFut,
          wasm: impl FnOnce(A, &WasmtimeModuleHost, JsFatalHook, CallTimerGuard) -> Result<(), NoSuchModule>,
-     ) -> Result<(), NoSuchModule>
-@@ -2181,6 +2198,16 @@ impl ModuleHost {
-         });
+@@ -2182,4 +2199,14 @@ impl ModuleHost {
 
          match &*self.inner {
 +            ModuleHostInner::Native(host) => {
@@ -103,9 +82,7 @@ index 32f63ec..3c6342e 100644
 +            }
              ModuleHostInner::Js(js_host) => {
                  self.guard_closed()?;
-                 let on_panic = self.on_panic.clone();
-@@ -2210,6 +2237,12 @@ impl ModuleHost {
-             "websocket view operation",
+@@ -2211,4 +2238,10 @@ impl ModuleHost {
              label,
              (cmd, metric),
 +            |(cmd, metric), inst, info| {
@@ -116,9 +93,7 @@ index 32f63ec..3c6342e 100644
 +            },
              |(cmd, metric), inst, on_panic| async move { inst.enqueue_call_view(cmd, metric, on_panic).await },
              move |(cmd, metric), wasm_host, on_panic, timer_guard| {
-                 let info = wasm_host.module.info();
-@@ -2708,6 +2741,13 @@ impl ModuleHost {
-         self.guard_closed()?;
+@@ -2709,4 +2742,11 @@ impl ModuleHost {
          let timer_guard = self.start_call_timer(reducer_name);
          match &*self.inner {
 +            ModuleHostInner::Native(host) => {
@@ -130,9 +105,7 @@ index 32f63ec..3c6342e 100644
 +            }
              ModuleHostInner::Wasm(host) => {
                  let executor = host.executor.clone();
-                 executor
-@@ -3056,6 +3096,9 @@ impl ModuleHost {
-                     "websocket reducer operation",
+@@ -3057,4 +3097,7 @@ impl ModuleHost {
                      reducer_name,
                      call.params,
 +                    |params, inst, _| {
@@ -140,9 +113,7 @@ index 32f63ec..3c6342e 100644
 +                    },
                      |params, inst, on_panic| async move { inst.enqueue_reducer(params, on_panic).await },
                      move |params, wasm_host, on_panic, timer_guard| {
-                         wasm_host.enqueue_with_main_instance(
-@@ -3284,6 +3327,9 @@ impl ModuleHost {
-         }
+@@ -3285,4 +3328,7 @@ impl ModuleHost {
 
          match &*self.inner {
 +            ModuleHostInner::Native(_) => {
@@ -150,9 +121,7 @@ index 32f63ec..3c6342e 100644
 +            }
              ModuleHostInner::Js(host) => {
                  let lease = host.procedure_instances.get_instance().await;
-                 let call = lease.instance.enqueue_procedure(params).await;
-@@ -3970,6 +4016,13 @@ impl ModuleHost {
-             "websocket one-off query operation",
+@@ -3971,4 +4017,11 @@ impl ModuleHost {
              label,
              request,
 +            |request, _, info| {
@@ -164,37 +133,41 @@ index 32f63ec..3c6342e 100644
 +            },
              |request, inst, on_panic| async move { inst.enqueue_one_off_query(request, on_panic).await },
              move |request, wasm_host, on_panic, timer_guard| {
-                 let executor = wasm_host.executor.clone();
-@@ -4291,6 +4344,7 @@ impl ModuleHost {
-
+@@ -4292,4 +4345,5 @@ impl ModuleHost {
      pub(crate) fn replica_ctx(&self) -> &ReplicaContext {
          match &*self.inner {
 +            ModuleHostInner::Native(host) => host.module.replica_ctx(),
              ModuleHostInner::Wasm(wasm) => wasm.module.replica_ctx(),
              ModuleHostInner::Js(js) => js.module.replica_ctx(),
-         }
-@@ -4298,6 +4352,7 @@ impl ModuleHost {
-
+@@ -4299,4 +4353,5 @@ impl ModuleHost {
      fn scheduler(&self) -> &Scheduler {
          match &*self.inner {
 +            ModuleHostInner::Native(host) => host.module.scheduler(),
              ModuleHostInner::Wasm(wasm) => wasm.module.scheduler(),
              ModuleHostInner::Js(js) => js.module.scheduler(),
-         }
-@@ -4305,6 +4360,7 @@ impl ModuleHost {
-
+@@ -4306,4 +4361,5 @@ impl ModuleHost {
      fn idc_sender(&self) -> super::idc_actor::IdcActorSender {
          match &*self.inner {
 +            ModuleHostInner::Native(host) => host.module.idc_sender(),
              ModuleHostInner::Wasm(wasm) => wasm.module.idc_sender(),
              ModuleHostInner::Js(js) => js.module.idc_sender(),
-         }
+diff --git a/crates/core/src/worker_metrics/mod.rs b/crates/core/src/worker_metrics/mod.rs
+--- a/crates/core/src/worker_metrics/mod.rs
++++ b/crates/core/src/worker_metrics/mod.rs
+@@ -634,4 +634,9 @@ metrics_group!(
+         pub idc_actor_errors: IntCounterVec,
+
++        #[name = spacetime_native_forgets_total]
++        #[help = "Times that native rules dropped rows they hold: one table after saved_timer and answered_message, all after any other cause"]
++        #[labels(database_identity: Identity, cause: str)]
++        pub native_forgets: IntCounterVec,
++
+         #[name = spacetime_worker_wasm_instance_errors_total]
+         #[help = "The number of fatal WASM instance errors, such as reducer panics."]
 diff --git a/crates/standalone/src/main.rs b/crates/standalone/src/main.rs
-index 06114d6..11efd5c 100644
 --- a/crates/standalone/src/main.rs
 +++ b/crates/standalone/src/main.rs
-@@ -63,9 +63,11 @@ fn main() -> anyhow::Result<()> {
-     // take_hook() returns the default hook in case when a custom one is not set
+@@ -64,7 +64,9 @@ fn main() -> anyhow::Result<()> {
      let orig_hook = panic::take_hook();
      panic::set_hook(Box::new(move |panic_info| {
 -        // invoke the default handler and exit the process
@@ -206,4 +179,3 @@ index 06114d6..11efd5c 100644
 +        }
      }));
 
-     let cores = startup::pin_threads();

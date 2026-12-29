@@ -1,0 +1,86 @@
+diff --git a/crates/table/src/table_index/same_key_entry.rs b/crates/table/src/table_index/same_key_entry.rs
+--- a/crates/table/src/table_index/same_key_entry.rs
++++ b/crates/table/src/table_index/same_key_entry.rs
+@@ -1,8 +1,21 @@
+ use crate::{indexes::RowPointer, static_assert_size};
+-use core::slice;
++use core::{hash::BuildHasher, slice};
++use foldhash::fast::{FixedState, FoldHasher};
++use hashbrown::{hash_set, HashSet};
+ use smallvec::SmallVec;
+-use spacetimedb_data_structures::map::{hash_set, HashCollectionExt, HashSet};
+ use spacetimedb_memory_usage::MemoryUsage;
+
++/// Hashes the same in each process. Unlike [`FixedState`] it takes no space.
++#[derive(Clone, Copy, Default)]
++pub struct FixedHasher;
++
++impl BuildHasher for FixedHasher {
++    type Hasher = FoldHasher<'static>;
++
++    fn build_hasher(&self) -> Self::Hasher {
++        FixedState::default().build_hasher()
++    }
++}
++
+ /// A supporting type for multimap implementations
+ /// that handles all the values for the same key,
+@@ -36,8 +49,7 @@ pub enum SameKeyEntry {
+     /// See [`SameKeyEntry::LARGE_AFTER_LEN`] for details.
+     ///
+-    /// Note that using a `HashSet`, with `S = RandomState`,
+-    /// entails that the iteration order is not deterministic.
++    /// The same pushes and deletes give the same iteration order in each process.
+     /// This is observed when doing queries against the index.
+-    Large(HashSet<RowPointer>),
++    Large(HashSet<RowPointer, FixedHasher>),
+ }
+
+@@ -76,5 +88,5 @@ impl SameKeyEntry {
+             Self::Small(list) => {
+                 // Reconstruct into a set.
+-                let mut set = HashSet::with_capacity(list.len() + 1);
++                let mut set = HashSet::with_capacity_and_hasher(list.len() + 1, FixedHasher);
+                 set.extend(list.drain(..));
+
+@@ -199,2 +211,40 @@ impl<'a, OI: Iterator<Item = &'a SameKeyEntry>> Iterator for ManySameKeyEntryIte
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn key(rows: usize) -> SameKeyEntry {
++        let mut key = SameKeyEntry::default();
++        (0..rows as u64).for_each(|row| key.push(RowPointer(row * 64)));
++        key
++    }
++
++    #[test]
++    fn a_small_key_keeps_the_order_of_its_pushes() {
++        let rows = SameKeyEntry::LARGE_AFTER_LEN + 1;
++        let key = key(rows);
++        assert!(matches!(key, SameKeyEntry::Small(_)));
++        assert!(key.iter().eq((0..rows as u64).map(|row| RowPointer(row * 64))));
++    }
++
++    // A random seed is drawn once per process, so only a second process can show a different order.
++    #[test]
++    #[allow(clippy::disallowed_macros)]
++    fn a_large_key_has_the_same_order_in_each_process() {
++        let key = key(2 * SameKeyEntry::LARGE_AFTER_LEN);
++        assert!(matches!(key, SameKeyEntry::Large(_)));
++        let order = format!("{:?}", key.iter().map(|row| row.0).collect::<Vec<_>>());
++        if std::env::var_os("PRINT_ORDER").is_some() {
++            return println!("{order}");
++        }
++        let other = std::process::Command::new(std::env::current_exe().unwrap())
++            .args(["a_large_key_has_the_same_order_in_each_process", "--nocapture"])
++            .env("PRINT_ORDER", "1")
++            .output()
++            .unwrap();
++        let other = String::from_utf8(other.stdout).unwrap();
++        assert!(other.contains(&order), "this process: {order}\nthe other one: {other}");
++    }
++}

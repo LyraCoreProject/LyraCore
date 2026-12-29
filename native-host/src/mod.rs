@@ -43,6 +43,8 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(90);
 const LOADING_LIMIT: Duration = Duration::from_secs(300);
 /// What the system may hold for a client that the Host slows down. The client then has to wait.
 const UNREAD_BYTES: u32 = 64 * 1024;
+/// Room for the packets that a playing client sends in one moment.
+const CLIENT_BUFFER: usize = 512;
 /// How long an entry waits for its turn. A Handoff waits 30 s for its adoption.
 const ENTRY_TURN_LIMIT: Duration = Duration::from_secs(10);
 
@@ -79,7 +81,7 @@ impl Silence {
         };
     }
 
-    /// Returns whether the packet changed the limit.
+    /// Returns whether the packet changed the limit. `changes_silence` names the opcodes.
     fn sent(&mut self, opcode: Option<u16>, body: &[u8], now: tokio::time::Instant) -> bool {
         *self = match (opcode, body) {
             (Some(SMSG_AUTH_RESPONSE), [AUTH_WAIT_QUEUE, ..]) => Self::Queued,
@@ -89,6 +91,10 @@ impl Silence {
         };
         true
     }
+}
+
+fn changes_silence(opcode: Option<u16>) -> bool {
+    matches!(opcode, Some(SMSG_AUTH_RESPONSE | SMSG_NEW_WORLD))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -356,7 +362,7 @@ async fn attach(
         .get_database_by_identity(&database)
         .await?
         .context("native database missing")?;
-    let feed = feed::shared(ctx.clone(), database, db.owner_identity).await?;
+    let feed = feed::shared(ctx.clone(), database).await?;
     let leader = ctx.leader(db.id).await?;
     let mut module_rx = leader.module_watcher().await?;
     let replica_id = leader.replica_id;
@@ -527,14 +533,20 @@ async fn serve(
     let handshake = async {
         request(client, "native_world_open", &(seed.seed(),)).await?;
         request(client, "native_world_peer", &(peer.as_str(),)).await?;
-        let challenge = deliveries.recv().await.context("native feed closed")?;
+        let challenge = deliveries
+            .recv(&mut None)
+            .await
+            .context("native feed closed")?;
         wire::write_plain(&mut socket, challenge).await?;
         let proof = wire::read_client(&mut socket, None);
         let (opcode, body) = stop::unless_begun(&mut stopping, proof).await?;
         // The client can take its time, and a Shard may have closed since it connected.
         admit(ctx).await?;
         request(client, "native_world_receive", &(opcode, body)).await?;
-        let reply = deliveries.recv().await.context("native feed closed")?;
+        let reply = deliveries
+            .recv(&mut None)
+            .await
+            .context("native feed closed")?;
         let Some(cipher) = reply.cipher else {
             wire::write_plain(&mut socket, reply).await?;
             bail!("Module did not authorize world encryption");
@@ -559,14 +571,19 @@ async fn serve(
         for packet in &reply.packets {
             silence.sent(packet.opcode, &packet.body, now);
         }
-        wire::write_encrypted(&mut socket, &mut encrypt, reply.packets).await?;
+        wire::write_packets(&mut socket, Vec::new(), Some(&mut encrypt), reply.packets).await?;
         Ok::<_, anyhow::Error>((encrypt, decrypt, cipher, silence))
     };
-    let (mut encrypt, mut decrypt, established, silence) = tokio::select! {
+    let (encrypt, mut decrypt, established, silence) = tokio::select! {
         result = tokio::time::timeout(Duration::from_secs(10), handshake) => result??,
         _ = closed => return Ok(()),
     };
-    let (mut reader, mut writer) = socket.into_split();
+    let (reader, writer) = socket.into_split();
+    let mut reader = tokio::io::BufReader::with_capacity(CLIENT_BUFFER, reader);
+    let mut line = Some(wire::Line {
+        socket: writer,
+        cipher: encrypt,
+    });
     let (silence, mut silence_rx) = watch::channel(silence);
     let output_silence = silence.clone();
     // A request that was in flight to the Shard before a Handoff may fail once that Shard lets go.
@@ -581,7 +598,12 @@ async fn serve(
             let packet = wire::read_client(&mut reader, Some(&mut decrypt));
             let (opcode, body) = stop::unless_begun(&mut stopping, packet).await?;
             let now = std::time::Instant::now();
-            silence.send_modify(|silence| silence.heard(opcode, now.into()));
+            // `idle` finds a later deadline itself.
+            silence.send_if_modified(|silence| {
+                let before = silence.deadline();
+                silence.heard(opcode, now.into());
+                silence.deadline() < before
+            });
             let slowdown = allowance.lock().receive(motion::is_movement(opcode), now);
             for limit in slowdown.report {
                 log::warn!("Account {username} reached its {limit}, so the Host slows it down");
@@ -633,7 +655,7 @@ async fn serve(
         let mut adopting = false;
         loop {
             let delivery = tokio::select! {
-                delivery = shard.deliveries.recv() => delivery,
+                delivery = shard.deliveries.recv(&mut line) => delivery,
                 _ = &mut shard.closed => None,
             };
             let Some(delivery) = delivery else {
@@ -658,7 +680,8 @@ async fn serve(
                     silence.sent(packet.opcode, &packet.body, now) || changed
                 })
             });
-            wire::write_encrypted(&mut writer, &mut encrypt, packets).await?;
+            let line = line.as_mut().context("the Feed kept the socket")?;
+            line.send(delivery.unsent, packets).await?;
             if let Some(database) = target {
                 let next = attach(ctx, database, connection_id).await?;
                 {
@@ -676,15 +699,19 @@ async fn serve(
     let idle = async move {
         loop {
             let deadline = silence_rx.borrow_and_update().deadline();
+            ensure!(
+                deadline.is_none_or(|end| end > tokio::time::Instant::now()),
+                "the client went silent"
+            );
             let changed = async {
                 match deadline {
                     Some(end) => tokio::time::timeout_at(end, silence_rx.changed())
                         .await
-                        .context("the client went silent"),
-                    None => Ok(silence_rx.changed().await),
+                        .unwrap_or(Ok(())),
+                    None => silence_rx.changed().await,
                 }
             };
-            stop::unless_begun(&mut idle_stopping, changed).await??;
+            stop::unless_begun(&mut idle_stopping, changed).await?;
         }
         #[allow(unreachable_code)]
         Ok::<(), anyhow::Error>(())
@@ -727,7 +754,10 @@ async fn serve_logon(
                 admit(ctx).await?;
             }
             request(&client, "native_logon_receive", &(frame, entropy::<32>())).await?;
-            let delivery = deliveries.recv().await.context("native feed closed")?;
+            let delivery = deliveries
+                .recv(&mut None)
+                .await
+                .context("native feed closed")?;
             wire::write_logon(&mut socket, delivery).await
         };
         authenticated |= tokio::select! {

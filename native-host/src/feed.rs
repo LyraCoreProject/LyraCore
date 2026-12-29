@@ -1,17 +1,28 @@
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
-use spacetimedb::client::{ClientActorId, ClientConnection, OutboundMessage};
-use spacetimedb_auth::identity::ConnectionAuthCtx;
+use spacetimedb::host::native::{live_commits, LiveCommit};
+use spacetimedb::host::ModuleHost;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
-use spacetimedb_client_api_messages::websocket::v2;
-use spacetimedb_lib::{bsatn, identity::AuthCtx, ConnectionId, Identity, SpacetimeType};
+use spacetimedb_data_structures::map::{HashMap, HashSet};
+use spacetimedb_lib::{bsatn, ConnectionId, Identity, SpacetimeType};
+use tokio::sync::{mpsc::Receiver, watch};
 
+use super::wire::Line;
 use crate::StandaloneEnv;
 
 const WORLD_ENTITY: u8 = 0;
+
+const TABLES: [&str; 3] = [
+    "volatile_game_native_motion_permit",
+    "volatile_game_native_cipher",
+    "volatile_game_native_packet",
+];
+const PERMITS: usize = 0;
+const CIPHERS: usize = 1;
+const PACKETS: usize = 2;
 
 #[derive(SpacetimeType, PartialEq)]
 #[sats(crate = spacetimedb_lib)]
@@ -117,14 +128,24 @@ impl Packet {
             _ => None,
         }
     }
+
+    /// Whether more than the write follows from this packet.
+    fn needs_task(&self) -> bool {
+        self.close_after || self.handoff().is_some() || super::changes_silence(self.opcode)
+    }
 }
 
 const OUTPUT_BYTES: usize = 2 * 1024 * 1024;
 const RELAY_FLUSH: Duration = Duration::from_millis(20);
+/// After relays went to `CROWD` connections. A crowd gives each write enough movers, and writes cost most.
+const CROWD_FLUSH: Duration = Duration::from_millis(28);
+const CROWD: usize = 150;
 const SLOT_BYTES: usize = std::mem::size_of::<Option<Arc<Packet>>>();
 
 #[derive(Default)]
 pub(super) struct Delivery {
+    /// The end of an earlier write, which the socket did not take yet.
+    pub unsent: Vec<u8>,
     pub cipher: Option<Cipher>,
     pub packets: Vec<Arc<Packet>>,
 }
@@ -132,6 +153,10 @@ pub(super) struct Delivery {
 /// Output one connection has not taken yet; superseded Coalescible Motion leaves an empty slot.
 #[derive(Default)]
 struct Queue {
+    /// Lent by the connection's task while it waits.
+    line: Option<Line>,
+    needs_task: bool,
+    unsent: Vec<u8>,
     cipher: Option<Cipher>,
     slots: VecDeque<Option<Arc<Packet>>>,
     motion: HashMap<u64, usize>,
@@ -149,6 +174,7 @@ impl Queue {
             }
             self.bytes += cipher.size();
             self.cipher = Some(cipher);
+            self.needs_task = true;
         }
         for packet in packets {
             if let Some(mover) = packet.motion_mover() {
@@ -158,19 +184,35 @@ impl Queue {
                     }
                 }
             }
+            self.needs_task |= packet.needs_task();
             self.bytes += SLOT_BYTES + packet.size();
             self.slots.push_back(Some(packet));
         }
         self.bytes <= OUTPUT_BYTES
     }
 
+    /// Encodes relays at once for a connection that has nothing else to send.
+    fn push_relays(&mut self, relays: Vec<&Arc<Packet>>) -> bool {
+        let empty = self.cipher.is_none() && self.slots.is_empty() && self.unsent.is_empty();
+        match &mut self.line {
+            Some(line) if empty => {
+                self.unsent = line.encode(&relays);
+                self.bytes = self.unsent.len();
+                self.bytes <= OUTPUT_BYTES
+            }
+            _ => self.push(None, relays.into_iter().cloned().collect()),
+        }
+    }
+
     fn take(&mut self) -> Option<Delivery> {
-        if self.cipher.is_none() && self.slots.is_empty() {
+        if self.cipher.is_none() && self.slots.is_empty() && self.unsent.is_empty() {
             return None;
         }
         self.motion.clear();
         self.bytes = 0;
+        self.needs_task = false;
         Some(Delivery {
+            unsent: std::mem::take(&mut self.unsent),
             cipher: self.cipher.take(),
             packets: self.slots.drain(..).flatten().collect(),
         })
@@ -194,23 +236,52 @@ impl Outbox {
         self.lock().closed = true;
         self.ready.notify_one();
     }
+
+    /// Writes the queued packets, or wakes the connection's task if only that can.
+    fn flush(&self) {
+        let mut queue = self.lock();
+        if queue.line.is_some() && !queue.needs_task {
+            let Delivery {
+                unsent, packets, ..
+            } = queue.take().unwrap_or_default();
+            let line = queue.line.as_mut().expect("nobody else takes the line");
+            match line.try_send(unsent, packets) {
+                Ok(unsent) if unsent.is_empty() => return,
+                Ok(unsent) => {
+                    queue.bytes = unsent.len();
+                    queue.unsent = unsent;
+                }
+                Err(error) => {
+                    log::debug!("native world output: {error:#}");
+                    queue.closed = true;
+                }
+            }
+        }
+        drop(queue);
+        self.ready.notify_one();
+    }
 }
 
 /// One connection's output; queued transactions arrive together as one Delivery.
 pub(super) struct Deliveries(Arc<Outbox>);
 
 impl Deliveries {
-    /// The next Delivery, or None once the connection's output has closed and drained.
-    pub(super) async fn recv(&mut self) -> Option<Delivery> {
+    /// The next Delivery, or None once the connection's output has closed and drained. While it waits,
+    /// the `Feed` has the line and sends what needs no task.
+    pub(super) async fn recv(&mut self, line: &mut Option<Line>) -> Option<Delivery> {
         loop {
             {
                 let mut queue = self.0.lock();
+                if queue.line.is_some() {
+                    *line = queue.line.take();
+                }
                 if let Some(delivery) = queue.take() {
                     return Some(delivery);
                 }
                 if queue.closed {
                     return None;
                 }
+                queue.line = line.take();
             }
             self.0.ready.notified().await;
         }
@@ -238,6 +309,7 @@ struct State {
 
 struct Relay {
     connection: ConnectionId,
+    mover: u64,
     packet: Arc<Packet>,
 }
 
@@ -247,45 +319,49 @@ impl State {
         self.router.clear(connection);
     }
 
-    fn flush_relays(&mut self) {
+    /// Returns the outboxes to flush once the state is unlocked.
+    fn queue_relays(&mut self) -> Vec<Arc<Outbox>> {
         self.last_relay.clear();
-        let mut deliveries = HashMap::<ConnectionId, Delivery>::new();
-        for relay in std::mem::take(&mut self.relays) {
-            let Audience::Aoi(aoi) = relay.packet.audience else {
-                continue;
-            };
-            if self.permits.get(&relay.connection) != Some(&aoi.entity_guid) {
+        let mut relays = std::mem::take(&mut self.relays);
+        relays.retain(|relay| self.permits.get(&relay.connection) == Some(&relay.mover));
+        let newest_motion: HashMap<u64, usize> = relays
+            .iter()
+            .enumerate()
+            .filter_map(|(index, relay)| Some((relay.packet.motion_mover()?, index)))
+            .collect();
+        let mut seen = HashMap::<ConnectionId, Vec<&Arc<Packet>>>::default();
+        for (index, relay) in relays.iter().enumerate() {
+            let motion = relay.packet.motion_mover();
+            if motion.is_some_and(|mover| newest_motion[&mover] != index) {
                 continue;
             }
-            let Some(viewers) = self.router.recipients.get(&(aoi.layer, aoi.entity_guid)) else {
-                continue;
-            };
-            for &viewer in viewers {
-                if Some(viewer) == aoi.exclude_connection {
-                    continue;
+            let viewers = self.router.recipients.get(&(WORLD_ENTITY, relay.mover));
+            for &viewer in viewers.into_iter().flatten() {
+                if viewer != relay.connection {
+                    seen.entry(viewer)
+                        .or_insert_with(|| Vec::with_capacity(relays.len() - index))
+                        .push(&relay.packet);
                 }
-                deliveries
-                    .entry(viewer)
-                    .or_default()
-                    .packets
-                    .push(relay.packet.clone());
             }
         }
-        self.deliver(deliveries);
+        seen.into_iter()
+            .filter_map(|(viewer, relays)| self.queue(viewer, |queue| queue.push_relays(relays)))
+            .collect()
     }
 
-    fn deliver(&mut self, deliveries: impl IntoIterator<Item = (ConnectionId, Delivery)>) {
-        for (connection, delivery) in deliveries {
-            let Some(Client(outbox)) = self.clients.get(&connection) else {
-                continue;
-            };
-            if outbox.lock().push(delivery.cipher, delivery.packets) {
-                outbox.ready.notify_one();
-            } else {
-                self.remove(connection);
-                log::warn!("native output byte limit reached for connection {connection}");
-            }
+    /// Returns the connection's outbox. A connection over its byte limit loses it.
+    fn queue(
+        &mut self,
+        connection: ConnectionId,
+        push: impl FnOnce(&mut Queue) -> bool,
+    ) -> Option<Arc<Outbox>> {
+        let outbox = self.clients.get(&connection)?.0.clone();
+        let within_limit = push(&mut outbox.lock());
+        if !within_limit {
+            self.remove(connection);
+            log::warn!("native output byte limit reached for connection {connection}");
         }
+        within_limit.then_some(outbox)
     }
 }
 
@@ -302,7 +378,7 @@ impl Router {
         mut packets: Vec<Arc<Packet>>,
         registered: impl Fn(&ConnectionId) -> bool,
     ) -> HashMap<ConnectionId, Vec<Arc<Packet>>> {
-        let mut deliveries = HashMap::<ConnectionId, Vec<Arc<Packet>>>::new();
+        let mut deliveries = HashMap::<ConnectionId, Vec<Arc<Packet>>>::default();
         // Host relays carry id 0 and keep their arrival order.
         packets.sort_by_key(|packet| packet.id);
         for packet in packets {
@@ -449,6 +525,7 @@ impl Registration {
             });
         let relay = Relay {
             connection: self.connection_id,
+            mover,
             packet,
         };
         match replaced {
@@ -503,21 +580,33 @@ impl Drop for FeedLifetime {
     }
 }
 
-/// Sends a relay at once, or `RELAY_FLUSH` after the last ones, so one write carries many movers.
+/// Sends a relay at once, or `RELAY_FLUSH` or `CROWD_FLUSH` after the last ones, so one write carries
+/// many movers.
 async fn send_relays(feed: Arc<Feed>) {
     while !feed.closed() {
         feed.2.notified().await;
-        feed.flush_relays();
-        tokio::time::sleep(RELAY_FLUSH).await;
+        tokio::time::sleep(relay_pause(feed.flush_relays())).await;
+    }
+}
+
+fn relay_pause(connections: usize) -> Duration {
+    if connections < CROWD {
+        RELAY_FLUSH
+    } else {
+        CROWD_FLUSH
     }
 }
 
 impl Feed {
-    fn flush_relays(&self) {
-        self.0
+    /// Returns how many connections the relays went to.
+    fn flush_relays(&self) -> usize {
+        let queued = self
+            .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .flush_relays();
+            .queue_relays();
+        queued.iter().for_each(|outbox| outbox.flush());
+        queued.len()
     }
 
     fn closed(&self) -> bool {
@@ -535,7 +624,7 @@ impl Feed {
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        ensure!(!state.closed, "native output subscription stopped");
+        ensure!(!state.closed, "native output stopped");
         ensure!(
             !state.clients.contains_key(&connection_id),
             "native connection id collision"
@@ -551,78 +640,44 @@ impl Feed {
         ))
     }
 
-    fn apply(&self, message: OutboundMessage) -> Result<bool> {
-        let OutboundMessage::V2(message) = message else {
-            bail!("native feed requires protocol v2")
-        };
-        let mut deliveries = HashMap::<ConnectionId, Delivery>::new();
+    /// Delivers the packets of one commit.
+    fn apply(&self, commit: LiveCommit) -> Result<()> {
+        let mut deliveries = HashMap::<ConnectionId, Delivery>::default();
         let mut packets = Vec::<Arc<Packet>>::new();
         let mut permits = Vec::<(MotionPermit, bool)>::new();
-        let mut row = |table: &str, bytes: &[u8], insert: bool| -> Result<()> {
-            match table {
-                "volatile_game_native_motion_permit" => {
-                    permits.push((bsatn::from_slice(bytes)?, insert))
+        for rows in &commit.tables {
+            match rows.table {
+                PERMITS => {
+                    for (rows, insert) in [(&rows.removed, false), (&rows.added, true)] {
+                        for row in rows.iter() {
+                            permits.push((bsatn::from_slice(row)?, insert));
+                        }
+                    }
                 }
-                "volatile_game_native_cipher" => {
-                    if insert {
-                        let cipher: Cipher = bsatn::from_slice(bytes)?;
+                CIPHERS => {
+                    for row in rows.added.iter() {
+                        let cipher: Cipher = bsatn::from_slice(row)?;
                         let delivery = deliveries.entry(cipher.connection_id).or_default();
                         ensure!(delivery.cipher.is_none(), "multiple native cipher records");
                         delivery.cipher = Some(cipher);
                     }
                 }
-                "volatile_game_native_packet" => {
-                    if insert {
-                        packets.push(Arc::new(bsatn::from_slice(bytes)?));
+                PACKETS => {
+                    for row in rows.added.iter() {
+                        packets.push(Arc::new(bsatn::from_slice(row)?));
                     }
                 }
-                _ => bail!("unexpected native table {table}"),
+                table => bail!("unexpected native table {table}"),
             }
-            Ok(())
-        };
-        let initial = matches!(&message, v2::ServerMessage::SubscribeApplied(_));
-        match message {
-            v2::ServerMessage::SubscribeApplied(applied) => {
-                for table in &applied.rows.tables {
-                    for bytes in &table.rows {
-                        row(table.table.as_ref(), &bytes, true)?;
-                    }
-                }
-            }
-            v2::ServerMessage::TransactionUpdate(update) => {
-                for query in &update.query_sets {
-                    for table in &query.tables {
-                        for rows in &table.rows {
-                            match rows {
-                                v2::TableUpdateRows::PersistentTable(rows) => {
-                                    for bytes in &rows.deletes {
-                                        row(table.table_name.as_ref(), &bytes, false)?;
-                                    }
-                                    for bytes in &rows.inserts {
-                                        row(table.table_name.as_ref(), &bytes, true)?;
-                                    }
-                                }
-                                v2::TableUpdateRows::EventTable(rows) => {
-                                    for bytes in &rows.events {
-                                        row(table.table_name.as_ref(), &bytes, true)?;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            v2::ServerMessage::SubscriptionError(_) => bail!("native output subscription failed"),
-            _ => {}
         }
         let mut state = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let state = &mut *state;
         // Relays the Host queued before a permit change precede that transaction's packets.
+        let mut queued = Vec::new();
         if !permits.is_empty() {
-            state.flush_relays();
+            queued = state.queue_relays();
         }
         for (permit, insert) in permits {
             if insert {
@@ -633,20 +688,31 @@ impl Feed {
                 state.permits.remove(&permit.connection_id);
             }
         }
-        let routed = state
-            .router
-            .route(packets, |connection| state.clients.contains_key(connection));
+        let State {
+            clients, router, ..
+        } = &mut *state;
+        let routed = router.route(packets, |connection| clients.contains_key(connection));
         for (connection, packets) in routed {
             deliveries.entry(connection).or_default().packets = packets;
         }
-        state.deliver(deliveries);
-        Ok(initial)
+        for (
+            connection,
+            Delivery {
+                cipher, packets, ..
+            },
+        ) in deliveries
+        {
+            queued.extend(state.queue(connection, |queue| queue.push(cipher, packets)));
+        }
+        drop(state);
+        queued.iter().for_each(|outbox| outbox.flush());
+        Ok(())
     }
 }
 
 type FeedSlot = Arc<tokio::sync::Mutex<Option<Arc<Feed>>>>;
 
-/// Each Shard's `Feed`; while one Shard's output subscription is created, only its attaches wait.
+/// Each Shard's `Feed`; while one Shard's output is created, only its attaches wait.
 #[derive(Default)]
 struct Feeds(Mutex<BTreeMap<Identity, FeedSlot>>);
 
@@ -674,113 +740,77 @@ impl Feeds {
             Ok::<_, anyhow::Error>(feed)
         })
         .await
-        .context("native output subscription creation stopped")?
+        .context("native output creation stopped")?
     }
 }
 
-pub(super) async fn shared(
-    ctx: Arc<StandaloneEnv>,
-    database: Identity,
-    owner: Identity,
-) -> Result<Arc<Feed>> {
+pub(super) async fn shared(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>> {
     static FEEDS: Feeds = Feeds(Mutex::new(BTreeMap::new()));
     FEEDS
         .open(database, move || async move {
-            tokio::time::timeout(Duration::from_secs(10), create(ctx, database, owner))
+            tokio::time::timeout(Duration::from_secs(10), create(ctx, database))
                 .await
-                .context("native output subscription timed out")?
+                .context("native output timed out")?
         })
         .await
 }
 
-async fn create(ctx: Arc<StandaloneEnv>, database: Identity, owner: Identity) -> Result<Arc<Feed>> {
+async fn create(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>> {
     let db = ctx
         .get_database_by_identity(&database)
         .await?
         .context("native database missing")?;
     let leader = ctx.leader(db.id).await?;
     let mut module_rx = leader.module_watcher().await?;
-    let id = ClientActorId {
-        identity: owner,
-        connection_id: super::new_connection_id(),
-        name: ctx.client_actor_index().next_client_name(),
-    };
-    let auth = ConnectionAuthCtx {
-        identity: owner,
-        jwt_payload: None,
-    };
-    let connected =
-        ClientConnection::call_client_connected_maybe_reject(&mut module_rx, id, auth.clone())
-            .await?;
+    let module = module_rx.borrow_and_update().clone();
+    let (sender, commits) = live_commits();
+    spacetimedb::util::asyncify(move || module.read_live(&TABLES, sender)).await?;
     let feed = Arc::new(Feed::default());
-    let actor_feed = feed.clone();
-    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-    let (keep, kept) = tokio::sync::oneshot::channel::<()>();
-    let client = ClientConnection::spawn(
-        id,
-        auth,
-        AuthCtx::new(owner, owner),
-        super::config(),
-        leader.replica_id,
-        module_rx,
-        move |mut client, mut receiver| async move {
-            let _client_lifetime = super::ClientLifetime(client.clone());
-            let _feed_lifetime = FeedLifetime(actor_feed.clone());
-            let process = async move {
-                let mut ready = Some(ready_tx);
-                let mut messages = Vec::with_capacity(32);
-                while receiver.recv_many(&mut messages, 32).await != 0 {
-                    for message in messages.drain(..) {
-                        match actor_feed.apply(message) {
-                            Ok(true) => {
-                                if let Some(tx) = ready.take() {
-                                    let _ = tx.send(());
-                                }
-                            }
-                            Ok(false) => {}
-                            Err(error) => {
-                                log::error!("native output subscription: {error:#}");
-                                return;
-                            }
-                        }
-                    }
-                    tokio::task::yield_now().await;
+    let lifetime = FeedLifetime(feed.clone());
+    tokio::spawn(async move {
+        let _lifetime = lifetime;
+        let module_gone = async {
+            let mut module_rx = module_rx.clone();
+            while module_rx.changed().await.is_ok() {}
+        };
+        tokio::select! {
+            result = read_commits(&_lifetime.0, commits, &module_rx) => {
+                if let Err(error) = result {
+                    log::error!("native output: {error:#}");
                 }
-            };
-            tokio::select! {
-                _ = process => {},
-                // `create` drops `keep` unsent when it does not hand back this `Feed`.
-                Err(_) = kept => {},
-                _ = client.watch_module_host() => {},
             }
-        },
-        connected,
-    )
-    .await;
-    client
-        .subscribe_v2(
-            v2::Subscribe {
-                request_id: 1,
-                query_set_id: v2::QuerySetId::new(1),
-                query_strings: vec![
-                    "SELECT * FROM game_native_cipher".into(),
-                    "SELECT * FROM game_native_packet".into(),
-                    "SELECT * FROM game_native_motion_permit".into(),
-                ]
-                .into_boxed_slice(),
-            },
-            Instant::now(),
-        )
-        .await?;
-    ready_rx.await?;
-    ensure!(keep.send(()).is_ok(), "native output subscription stopped");
+            _ = module_gone => {}
+        }
+    });
     tokio::spawn(send_relays(feed.clone()));
     Ok(feed)
+}
+
+async fn read_commits(
+    feed: &Feed,
+    mut commits: Receiver<LiveCommit>,
+    module: &watch::Receiver<ModuleHost>,
+) -> Result<()> {
+    let mut batch = Vec::with_capacity(32);
+    while commits.recv_many(&mut batch, 32).await != 0 {
+        // A player sees only what is saved.
+        let durable = module.borrow().durable_tx_offset();
+        if let (Some(mut durable), Some(last)) = (durable, batch.last()) {
+            durable.wait_for(last.offset).await?;
+        }
+        for commit in batch.drain(..) {
+            feed.apply(commit)?;
+        }
+        tokio::task::yield_now().await;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spacetimedb::host::native::{EncodedRows, LiveRows};
+    use std::collections::HashMap;
 
     include!("native_delivery_rows.rs");
 
@@ -862,30 +892,26 @@ mod tests {
         router
     }
 
-    fn transaction(packet: Packet) -> OutboundMessage {
-        let bytes = bsatn::to_vec(&packet).unwrap();
-        let events = v2::BsatnRowList::new(
-            spacetimedb_client_api_messages::websocket::v1::RowSizeHint::FixedSize(
-                bytes.len().try_into().unwrap(),
-            ),
-            bytes.into(),
-        );
-        OutboundMessage::V2(v2::ServerMessage::TransactionUpdate(
-            v2::TransactionUpdate {
-                query_sets: vec![v2::QuerySetUpdate {
-                    query_set_id: v2::QuerySetId::new(1),
-                    tables: vec![v2::TableUpdate {
-                        table_name: "volatile_game_native_packet".into(),
-                        rows: vec![v2::TableUpdateRows::EventTable(v2::EventTableRows {
-                            events,
-                        })]
-                        .into(),
-                    }]
-                    .into(),
-                }]
-                .into(),
-            },
-        ))
+    fn rows(encoded: Option<Vec<u8>>) -> EncodedRows {
+        let mut rows = EncodedRows::default();
+        encoded.iter().for_each(|row| rows.push(row));
+        rows
+    }
+
+    fn commit(table: usize, added: EncodedRows, removed: EncodedRows) -> LiveCommit {
+        LiveCommit {
+            offset: 0,
+            tables: vec![LiveRows {
+                table,
+                added,
+                removed,
+            }],
+        }
+    }
+
+    fn transaction(packet: Packet) -> LiveCommit {
+        let packet = rows(Some(bsatn::to_vec(&packet).unwrap()));
+        commit(PACKETS, packet, rows(None))
     }
 
     fn take(deliveries: &Deliveries) -> Option<Delivery> {
@@ -935,38 +961,16 @@ mod tests {
     }
 
     fn permit(feed: &Feed, connection_id: ConnectionId, character_guid: u64, insert: bool) {
-        let bytes = bsatn::to_vec(&MotionPermit {
+        let permit = bsatn::to_vec(&MotionPermit {
             connection_id,
             character_guid,
-        })
-        .unwrap();
-        let rows = |present: bool| {
-            let bytes = if present { bytes.clone() } else { Vec::new() };
-            v2::BsatnRowList::new(
-                spacetimedb_client_api_messages::websocket::v1::RowSizeHint::FixedSize(24),
-                bytes.into(),
-            )
+        });
+        let changed = rows(Some(permit.unwrap()));
+        let (added, removed) = match insert {
+            true => (changed, rows(None)),
+            false => (rows(None), changed),
         };
-        let update = v2::TableUpdate {
-            table_name: "volatile_game_native_motion_permit".into(),
-            rows: vec![v2::TableUpdateRows::PersistentTable(
-                v2::PersistentTableRows {
-                    inserts: rows(insert),
-                    deletes: rows(!insert),
-                },
-            )]
-            .into(),
-        };
-        feed.apply(OutboundMessage::V2(v2::ServerMessage::TransactionUpdate(
-            v2::TransactionUpdate {
-                query_sets: vec![v2::QuerySetUpdate {
-                    query_set_id: v2::QuerySetId::new(1),
-                    tables: vec![update].into(),
-                }]
-                .into(),
-            },
-        )))
-        .unwrap();
+        feed.apply(commit(PERMITS, added, removed)).unwrap();
     }
 
     #[test]
@@ -1121,6 +1125,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn in_a_crowd_relays_wait_longer_and_an_answer_does_not_wait() {
+        assert_eq!(relay_pause(CROWD - 1), RELAY_FLUSH);
+        assert_eq!(relay_pause(CROWD), CROWD_FLUSH);
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let mut crowd = Vec::new();
+        for viewer in 0..CROWD as u128 {
+            let recipient = Recipient {
+                connection_id: ConnectionId::from_u128(100 + viewer),
+                layer: WORLD_ENTITY,
+                entity_guid: SUBJECT,
+            };
+            crowd.push(feed.register(recipient.connection_id).unwrap());
+            let grant = row(1, Audience::Grant(recipient), None, Vec::new());
+            feed.apply(transaction(grant)).unwrap();
+        }
+        let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        let sending = tokio::spawn(send_relays(feed.clone()));
+        assert!(mover.relay(0x0ee, &[1]));
+        tokio::task::yield_now().await;
+        assert_eq!(ids(take(&deliveries).unwrap()), [0]);
+        assert!(mover.relay(0x0ee, &[2]));
+        let answer = row(7, Audience::Connection(VIEWER), Some(0x1dd), Vec::new());
+        feed.apply(transaction(answer)).unwrap();
+        assert_eq!(ids(take(&deliveries).unwrap()), [7]);
+        tokio::time::sleep(CROWD_FLUSH * 4).await;
+        assert_eq!(ids(take(&deliveries).unwrap()), [0]);
+        sending.abort();
+    }
+
+    #[tokio::test]
     async fn a_relay_goes_out_after_a_permit_change_sent_the_queued_ones() {
         let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
         let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
@@ -1163,6 +1198,131 @@ mod tests {
                 .collect();
             assert_eq!(bodies, sent);
             assert!(take(&deliveries).is_none());
+        }
+    }
+
+    /// A world socket after its handshake: the Host's half and the client's.
+    async fn line() -> (
+        Line,
+        tokio::net::TcpStream,
+        wow_srp::vanilla_header::HeaderCrypto,
+    ) {
+        use wow_srp::vanilla_header::ProofSeed;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let client = tokio::net::TcpStream::connect(address).await.unwrap();
+        let (_, socket) = listener.accept().await.unwrap().0.into_split();
+        socket.writable().await.unwrap();
+        let name = wow_srp::normalized_string::NormalizedString::new("A").unwrap();
+        let (client_seed, server_seed) = (ProofSeed::new(), ProofSeed::new());
+        let (seed, server) = (client_seed.seed(), server_seed.seed());
+        let (proof, decrypt) = client_seed.into_client_header_crypto(&name, [7; 40], server);
+        let crypto = server_seed.into_server_header_crypto(&name, [7; 40], proof, seed);
+        let (cipher, _) = crypto.unwrap().split();
+        (Line { socket, cipher }, client, decrypt)
+    }
+
+    async fn read(
+        socket: &mut tokio::net::TcpStream,
+        crypto: &mut wow_srp::vanilla_header::HeaderCrypto,
+    ) -> (u16, Vec<u8>) {
+        use tokio::io::AsyncReadExt;
+        let mut header = [0; 4];
+        socket.read_exact(&mut header).await.unwrap();
+        let header = crypto.decrypt_server_header(header);
+        let mut body = vec![0; usize::from(header.size) - 2];
+        socket.read_exact(&mut body).await.unwrap();
+        (header.opcode, body)
+    }
+
+    #[tokio::test]
+    async fn a_commit_writes_to_a_waiting_connection_and_its_task_sends_what_the_socket_refused() {
+        const LARGE: usize = 50_000;
+        let feed = Arc::new(Feed::default());
+        let (_registration, mut deliveries) = feed.register(VIEWER).unwrap();
+        let (line, mut client, mut crypto) = line().await;
+        let mut line = Some(line);
+        let send = |id: u64, size: usize| {
+            let body = [&id.to_le_bytes()[..], &vec![1; size]].concat();
+            let to = Audience::Connection(VIEWER);
+            feed.apply(transaction(row(id, to, Some(0x1dd), body)))
+                .unwrap();
+        };
+        let mut sent = 0;
+        let delivery = {
+            let mut waiting = std::pin::pin!(deliveries.recv(&mut line));
+            tokio::select! {
+                biased;
+                _ = &mut waiting => panic!("nothing was sent"),
+                _ = std::future::ready(()) => {}
+            }
+            send(0, 0);
+            assert_eq!(read(&mut client, &mut crypto).await, (0x1dd, vec![0; 8]));
+            let accepted = || {
+                let state = feed.0.lock().unwrap();
+                let queue = state.clients[&VIEWER].0.lock();
+                queue.unsent.is_empty()
+            };
+            while accepted() {
+                sent += 1;
+                send(sent, LARGE);
+            }
+            send(sent + 1, 0);
+            waiting.await.unwrap()
+        };
+        let task = tokio::spawn(async move {
+            let mut line = line.unwrap();
+            line.send(delivery.unsent, delivery.packets).await.unwrap();
+        });
+        for id in 1..=sent + 1 {
+            let (_, body) = read(&mut client, &mut crypto).await;
+            assert_eq!(body[..8], id.to_le_bytes());
+        }
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn what_the_socket_refused_counts_toward_the_byte_limit() {
+        const LARGE: usize = 60_000;
+        let feed = Arc::new(Feed::default());
+        let (_registration, deliveries) = feed.register(VIEWER).unwrap();
+        let (line, _client, _) = line().await;
+        while line.socket.try_write(&[0; LARGE]).is_ok() {}
+        deliveries.0.lock().line = Some(line);
+        for id in 0..200 {
+            let to = Audience::Connection(VIEWER);
+            feed.apply(transaction(row(id, to, Some(0x1dd), vec![0; LARGE])))
+                .unwrap();
+            assert!(deliveries.0.lock().unsent.len() <= OUTPUT_BYTES);
+        }
+        assert!(closed(&deliveries));
+    }
+
+    #[tokio::test]
+    async fn relays_and_commits_reach_a_waiting_connection_in_their_order() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        let (line, mut client, mut crypto) = line().await;
+        deliveries.0.lock().line = Some(line);
+        let commit = || {
+            let to = Audience::Connection(VIEWER);
+            feed.apply(transaction(row(1, to, Some(0x1dd), Vec::new())))
+                .unwrap();
+        };
+        // The second heartbeat replaces the first; the turn between them stays.
+        for (opcode, info) in [(0x0ee, 1), (0x0bc, 2), (0x0ee, 3)] {
+            assert!(mover.relay(opcode, &[info]));
+        }
+        commit();
+        feed.flush_relays();
+        commit();
+        for sent in [None, Some((0x0bc, 2)), Some((0x0ee, 3)), None] {
+            let (opcode, body) = read(&mut client, &mut crypto).await;
+            assert_eq!(
+                sent.unwrap_or((0x1dd, 100)),
+                (opcode, *body.last().unwrap_or(&100))
+            );
         }
     }
 
@@ -1502,11 +1662,11 @@ mod tests {
     }
 
     fn not_created() -> Result<Arc<Feed>> {
-        bail!("the Shard's output subscription was created again")
+        bail!("the Shard's output was created again")
     }
 
     fn panicked() -> Result<Arc<Feed>> {
-        panic!("the Shard's output subscription creation panicked")
+        panic!("the Shard's output creation panicked")
     }
 
     #[tokio::test]

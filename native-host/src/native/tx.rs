@@ -1,7 +1,8 @@
-use super::{Image, Instance, callbacks};
+use super::{Image, Instance, callbacks, subscription::LiveDelta};
 use crate::host::{instance_env::InstanceEnv, scheduler::ArmedTimer};
 use anyhow::{Context, Result, ensure};
 use lyracore_rules_abi as abi;
+use spacetimedb_data_structures::map::{HashCollectionExt, IntMap};
 use spacetimedb_datastore::locking_tx_datastore::state_view::StateView;
 use spacetimedb_datastore::traits::TxData;
 use spacetimedb_lib::ProductValue;
@@ -10,7 +11,6 @@ use spacetimedb_schema::{
     def::ModuleDef,
     schema::{Schema, TableSchema},
 };
-use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -27,7 +27,7 @@ impl Table {
 }
 
 #[derive(Clone, Default)]
-pub(super) struct Tables(pub(super) HashMap<TableId, Table>);
+pub(super) struct Tables(pub(super) IntMap<TableId, Table>);
 
 impl Tables {
     pub fn saved(&mut self, id: TableId) -> Result<&mut Table> {
@@ -73,7 +73,7 @@ impl World {
         def: &ModuleDef,
         tx: &spacetimedb_datastore::locking_tx_datastore::MutTxId,
     ) -> Result<Self> {
-        let mut tables = Tables(HashMap::new());
+        let mut tables = Tables(IntMap::new());
         for table in def.tables() {
             let id = tx
                 .table_id_from_name(&table.name)?
@@ -161,33 +161,50 @@ impl World {
     }
 }
 
-#[derive(Default)]
-struct Delta {
-    added: Vec<ProductValue>,
-    removed: Vec<ProductValue>,
-}
-
 struct Staging<'a> {
     tables: &'a Tables,
     env: &'a InstanceEnv,
-    rows: HashMap<TableId, Delta>,
+    rows: Vec<LiveDelta>,
     timers: Vec<ArmedTimer>,
     failure: Option<abi::Status>,
 }
 
 impl Staging<'_> {
     fn stage(&mut self, id: TableId, kind: u32, bytes: &[u8]) -> Result<()> {
-        let schema = &self.tables.live(id)?.schema;
+        // The rules send the rows of one table together.
+        let at = match self.rows.iter().rposition(|d| d.schema.table_id == id) {
+            Some(at) => at,
+            None => {
+                let schema = self.tables.live(id)?.schema.clone();
+                let decoded = schema.schedule.is_some()
+                    || self.env.replica_ctx.subscriptions.queries_read_table(id);
+                self.rows.push(LiveDelta::new(schema, decoded));
+                self.rows.len() - 1
+            }
+        };
+        let delta = &mut self.rows[at];
+        let schema = &delta.schema;
         ensure!(schema.is_event == (kind == abi::EVENT), "wrong event kind");
+        ensure!(
+            matches!(kind, abi::ADDED | abi::EVENT | abi::REMOVED),
+            "unknown delta"
+        );
+        let added = kind != abi::REMOVED;
+        if added {
+            delta.added.push(bytes);
+        } else {
+            delta.removed.push(bytes);
+        }
+        let Some([inserts, deletes]) = &mut delta.decoded else {
+            return Ok(());
+        };
         let mut input = bytes;
         let row = ProductValue::decode(&schema.row_type, &mut input)?;
         ensure!(input.is_empty(), "trailing live row bytes");
-        let delta = self.rows.entry(id).or_default();
-        if kind == abi::REMOVED {
-            delta.removed.push(row);
+        if !added {
+            deletes.push(row);
             return Ok(());
         }
-        ensure!(matches!(kind, abi::ADDED | abi::EVENT), "unknown delta");
         if schema.schedule.is_some() {
             self.timers.push(super::timers::arm(
                 self.env,
@@ -197,7 +214,7 @@ impl Staging<'_> {
                 self.env.start_time,
             )?);
         }
-        delta.added.push(row);
+        inserts.push(row);
         Ok(())
     }
 }
@@ -223,7 +240,9 @@ unsafe extern "C" fn emit(ctx: abi::Handle, id: u32, kind: u32, row: abi::Bytes)
 }
 
 pub(crate) struct Prepared {
+    /// The live rows that a subscription or a timer reads.
     changes: TxData,
+    rows: Vec<LiveDelta>,
     timers: Vec<ArmedTimer>,
 }
 
@@ -234,7 +253,7 @@ impl Instance {
         let mut stage = Staging {
             tables: &world.tables,
             env: &self.env,
-            rows: HashMap::new(),
+            rows: Vec::new(),
             timers: Vec::new(),
             failure: None,
         };
@@ -247,21 +266,23 @@ impl Instance {
         let status = stage.failure.unwrap_or(status);
         ensure!(status == abi::OK, "live prepare failed ({status})");
         let mut changes = TxData::default();
-        for (id, delta) in stage.rows {
-            let name = &world.tables.live(id)?.schema.table_name;
-            changes.set_inserts_for_table(id, name, delta.added.into());
-            changes.set_deletes_for_table(id, name, delta.removed.into());
+        for delta in &mut stage.rows {
+            if let Some([inserts, deletes]) = delta.decoded.take() {
+                let (id, name) = (delta.schema.table_id, &delta.schema.table_name);
+                changes.set_inserts_for_table(id, name, inserts.into());
+                changes.set_deletes_for_table(id, name, deletes.into());
+            }
         }
         // Only a known successful finish can reopen this writer after downgrade starts.
         self.fenced = true;
         Ok(Prepared {
             changes,
+            rows: stage.rows,
             timers: stage.timers,
         })
     }
 
     pub(crate) fn undo(&mut self) {
-        self.last_writer = Default::default();
         if let Some(world) = &self.world {
             self.fenced |= unsafe { (world.rules.undo)(world.handle) } != abi::OK;
         }
@@ -277,6 +298,7 @@ impl Instance {
             return saved;
         }
         self.fenced = false;
+        self.committed_live = prepared.rows;
         self.commit_timers(&saved, &prepared.changes);
         for timer in prepared.timers {
             timer.send();

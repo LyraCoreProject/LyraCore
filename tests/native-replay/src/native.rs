@@ -22,6 +22,7 @@ use std::{cell::RefCell, sync::Arc};
 use tokio::runtime::Runtime;
 
 type Trace = unsafe extern "C" fn(abi::Sink) -> abi::Status;
+type Undo = unsafe extern "C" fn();
 
 thread_local! {
     static COMMITTED: RefCell<Option<Arc<TxData>>> = const { RefCell::new(None) };
@@ -34,6 +35,7 @@ pub fn capture(changes: Arc<TxData>) {
 pub struct Host {
     image: Image,
     trace: Trace,
+    undo: Undo,
 }
 
 impl Host {
@@ -44,7 +46,8 @@ impl Host {
             let image = Image::load(&path)?;
             let library = libloading::Library::new(&path)?;
             let trace = *library.get::<Trace>(b"replay_trace")?;
-            Ok(Self { image, trace })
+            let undo = *library.get::<Undo>(b"replay_undo")?;
+            Ok(Self { image, trace, undo })
         }
     }
 }
@@ -59,6 +62,9 @@ pub struct Native {
     host: ModuleHost,
     actor: Box<Actor>,
     trace: Trace,
+    undo: Undo,
+    /// A planted fault: the Host deletes rows of this table and does not tell the rules.
+    pub untold: Option<&'static str>,
     tables: Arc<BTreeMap<String, Table>>,
     // The recording supplies timer calls. Do not race them with wall-clock delivery.
     _timers: SchedulerStarter,
@@ -117,6 +123,8 @@ impl Native {
             host,
             actor,
             trace: source.trace,
+            undo: source.undo,
+            untold: None,
             tables: Arc::new(tables),
             _timers: timers,
             runtime,
@@ -126,10 +134,10 @@ impl Native {
     pub fn step(&mut self, input: &Input) -> Result<Observed> {
         let tables = self.tables.clone();
         let Input::Call(call) = input else {
-            let input = input.clone();
+            let (input, untold) = (input.clone(), self.untold);
             return self.runtime.block_on(
                 self.actor
-                    .inspect(move |instance| fixture(instance, &tables, &input)),
+                    .inspect(move |instance| fixture(instance, &tables, &input, untold)),
             );
         };
         let def = &self.host.info().module_def;
@@ -152,7 +160,11 @@ impl Native {
         params.caller_connection_id =
             ConnectionId::from_le_byte_array(call.connection.to_le_bytes());
         let trace = self.trace;
+        let undo = call.undo.then_some(self.undo);
         self.runtime.block_on(self.actor.run(move |writer| {
+            if let Some(undo) = undo {
+                unsafe { undo() };
+            }
             let mut result = Observed::default();
             let outcome = writer.call_reducer(params).outcome.into_result();
             let committed = COMMITTED.take();
@@ -197,10 +209,13 @@ fn fixture(
     instance: &mut Instance,
     tables: &BTreeMap<String, Table>,
     input: &Input,
+    untold: Option<&str>,
 ) -> Result<Observed> {
     let db = instance.env.replica_ctx.relational_db().clone();
     let mut tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
-    db.writers.count();
+    if !matches!(input, Input::Finish { .. }) {
+        db.writers.count();
+    }
     let world = instance.world.as_ref().context("missing world")?;
     let edit = |table: &Table, kind, row: &[u8]| -> Result<()> {
         let mut count = 0;
@@ -223,6 +238,22 @@ fn fixture(
             } else {
                 let (generated, _, _) = db.insert(&mut tx, table.id, row)?;
                 ensure!(generated.is_empty(), "fixture needs explicit ids");
+            }
+        }
+        Input::Finish { table, row } if tables[table].live => {
+            instance.remove_schedule(tables[table].id, row)?;
+        }
+        Input::Finish { table: name, row } => {
+            let id = tables[name].id;
+            let mut finished = None;
+            for stored in db.iter_mut(&tx, id)? {
+                if stored.to_bsatn_vec()? == *row {
+                    finished = Some(stored.pointer());
+                }
+            }
+            ensure!(db.delete(&mut tx, id, finished) == 1, "missing row");
+            if untold != Some(name.as_str()) {
+                instance.wrote(id, "replay");
             }
         }
         Input::Restart { tables: names } => {

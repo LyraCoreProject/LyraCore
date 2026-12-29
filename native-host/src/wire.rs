@@ -2,10 +2,13 @@ use anyhow::{ensure, Context, Result};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::tcp::OwnedWriteHalf;
 use wow_srp::vanilla_header::{DecrypterHalf, EncrypterHalf};
 
 use super::feed::{Delivery, Packet};
 use super::update_object;
+
+const HEADER_BYTES: usize = 4;
 
 pub(super) async fn read_logon(reader: &mut (impl AsyncRead + Unpin)) -> Result<Vec<u8>> {
     let opcode = reader.read_u8().await?;
@@ -104,23 +107,59 @@ pub(super) async fn write_plain(
         delivery.cipher.is_none(),
         "unexpected cipher before authentication"
     );
-    write_packets(writer, None, delivery.packets).await
+    write_packets(writer, Vec::new(), None, delivery.packets).await
 }
 
-pub(super) async fn write_encrypted(
-    writer: &mut (impl AsyncWrite + Unpin),
-    cipher: &mut EncrypterHalf,
-    packets: Vec<Arc<Packet>>,
-) -> Result<()> {
-    write_packets(writer, Some(cipher), packets).await
+/// One player's world socket and the cipher of its packet headers.
+pub(super) struct Line {
+    pub socket: OwnedWriteHalf,
+    pub cipher: EncrypterHalf,
 }
 
-async fn write_packets(
+impl Line {
+    /// Returns the relays as the client reads them. The next bytes that it gets must be these.
+    pub(super) fn encode(&mut self, relays: &[&Arc<Packet>]) -> Vec<u8> {
+        let bodies: usize = relays.iter().map(|relay| relay.body.len()).sum();
+        let mut bytes = Vec::with_capacity(bodies + relays.len() * HEADER_BYTES);
+        for relay in relays {
+            // `motion` lets only the few bytes of one movement through.
+            let size = relay.body.len() as u16 + 2;
+            let opcode = relay.opcode.unwrap_or_default();
+            bytes.extend_from_slice(&header(Some(&mut self.cipher), size, opcode));
+            bytes.extend_from_slice(&relay.body);
+        }
+        bytes
+    }
+
+    /// Sends what the socket takes at once and returns the rest.
+    pub(super) fn try_send(
+        &mut self,
+        mut bytes: Vec<u8>,
+        packets: Vec<Arc<Packet>>,
+    ) -> Result<Vec<u8>> {
+        let close = frame_packets(&mut bytes, Some(&mut self.cipher), packets)?;
+        ensure!(!close, "Module closed the native connection");
+        if !bytes.is_empty() {
+            // The connection's own task meets the same error and ends the connection.
+            let sent = self.socket.try_write(&bytes).unwrap_or(0);
+            bytes.drain(..sent);
+        }
+        Ok(bytes)
+    }
+
+    /// Sends the encoded bytes, then the packets.
+    pub(super) async fn send(&mut self, bytes: Vec<u8>, packets: Vec<Arc<Packet>>) -> Result<()> {
+        write_packets(&mut self.socket, bytes, Some(&mut self.cipher), packets).await
+    }
+}
+
+pub(super) async fn write_packets(
     writer: &mut (impl AsyncWrite + Unpin),
+    mut bytes: Vec<u8>,
     cipher: Option<&mut EncrypterHalf>,
     packets: Vec<Arc<Packet>>,
 ) -> Result<()> {
-    let (bytes, close) = frame_packets(cipher, packets)?;
+    let close = frame_packets(&mut bytes, cipher, packets)?;
     // The deadline bounds each chunk's progress, so a joined Delivery gets no shorter allowance.
     for chunk in bytes.chunks(64 * 1024) {
         tokio::time::timeout(Duration::from_secs(2), writer.write_all(chunk)).await??;
@@ -129,11 +168,20 @@ async fn write_packets(
     Ok(())
 }
 
-/// Returns the bytes to write and whether the connection closes after them.
+fn header(cipher: Option<&mut EncrypterHalf>, size: u16, opcode: u16) -> [u8; HEADER_BYTES] {
+    if let Some(cipher) = cipher {
+        return cipher.encrypt_server_header(size, opcode);
+    }
+    let ([a, b], [c, d]) = (size.to_be_bytes(), opcode.to_le_bytes());
+    [a, b, c, d]
+}
+
+/// Appends the packets to `bytes` and returns whether the connection closes after them.
 fn frame_packets(
+    bytes: &mut Vec<u8>,
     mut cipher: Option<&mut EncrypterHalf>,
     packets: Vec<Arc<Packet>>,
-) -> Result<(Vec<u8>, bool)> {
+) -> Result<bool> {
     let mut close = false;
     let mut sent = Vec::with_capacity(packets.len());
     // A Delivery can join several transactions; output after a close is not sent.
@@ -151,17 +199,10 @@ fn frame_packets(
         };
         sent.push((opcode, &packet.body[..]));
     }
-    let mut bytes = Vec::new();
     for (opcode, body) in update_object::compress(&sent) {
         let size = u16::try_from(body.len() + 2).context("oversized world response")?;
-        match cipher.as_deref_mut() {
-            Some(cipher) => bytes.extend_from_slice(&cipher.encrypt_server_header(size, opcode)),
-            None => {
-                bytes.extend_from_slice(&size.to_be_bytes());
-                bytes.extend_from_slice(&opcode.to_le_bytes());
-            }
-        }
+        bytes.extend_from_slice(&header(cipher.as_deref_mut(), size, opcode));
         bytes.extend_from_slice(&body);
     }
-    Ok((bytes, close))
+    Ok(close)
 }

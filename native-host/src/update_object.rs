@@ -1,6 +1,7 @@
 //! Joins neighbouring object updates and deflates them; docs/benilla-compatibility.md has the rules.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::io::Write;
 
@@ -17,6 +18,12 @@ const UPDATE_HEADER_BYTES: usize = 5;
 const MIN_COMPRESSED_BYTES: usize = 512;
 const LEVEL: Compression = Compression::new(3);
 const MAX_JOINED_BYTES: usize = 16 * 1024;
+
+thread_local! {
+    // A new encoder takes some 300 KB, which costs more than the compression of a packet.
+    static ENCODER: RefCell<ZlibEncoder<Vec<u8>>> =
+        RefCell::new(ZlibEncoder::new(Vec::new(), LEVEL));
+}
 
 pub(super) type Frame<'a> = (u16, Cow<'a, [u8]>);
 
@@ -109,13 +116,15 @@ fn deflate(bodies: &[&[u8]]) -> Option<Vec<u8>> {
         plain_bytes += rest.len();
     }
     let size = u32::try_from(plain_bytes).ok()?;
-    let mut encoder = ZlibEncoder::new(size.to_le_bytes().to_vec(), LEVEL);
-    encoder.write_all(&blocks.to_le_bytes()).ok()?;
-    encoder.write_all(&[transport]).ok()?;
-    for body in bodies {
-        encoder.write_all(&body[UPDATE_HEADER_BYTES..]).ok()?;
-    }
-    encoder.finish().ok()
+    ENCODER.with_borrow_mut(|encoder| {
+        encoder.get_mut().extend(size.to_le_bytes());
+        encoder.write_all(&blocks.to_le_bytes()).ok()?;
+        encoder.write_all(&[transport]).ok()?;
+        for body in bodies {
+            encoder.write_all(&body[UPDATE_HEADER_BYTES..]).ok()?;
+        }
+        encoder.reset(Vec::new()).ok()
+    })
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ pub struct Faults(BTreeSet<&'static str>);
 
 impl Faults {
     pub fn finish(&self) -> Result<()> {
-        ensure!(self.0.len() == 17, "only caught these faults: {:?}", self.0);
+        ensure!(self.0.len() == 19, "only caught these faults: {:?}", self.0);
         println!("Caught all {} planted faults", self.0.len());
         Ok(())
     }
@@ -26,6 +26,12 @@ impl Faults {
         Ok(())
     }
 
+    /// The Host deleted a row of this table and did not tell the rules.
+    pub fn untold(&mut self, table: &'static str, result: Result<()>) -> Result<()> {
+        let result = result.map_err(|error| anyhow::anyhow!("{error:#}"));
+        self.check(table, "read_finished", result)
+    }
+
     pub fn observe(
         &mut self,
         def: &ModuleDef,
@@ -33,7 +39,7 @@ impl Faults {
         clean: &Observed,
         rows: &Tables,
     ) -> Result<()> {
-        if self.0.len() == 17 {
+        if self.0.len() >= 17 {
             return Ok(());
         }
         let mut test = |name, expected: &str, change: fn(&mut Observed)| -> Result<()> {

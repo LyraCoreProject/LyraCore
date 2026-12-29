@@ -28,21 +28,34 @@ struct Call {
     clock_micros: u64,
     seed: u64,
     args: Vec<u8>,
+    /// Fail after the last write of the reducer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    undo: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Input {
     Call(Call),
-    Insert { table: String, row: Vec<u8> },
-    Restart { tables: Vec<String> },
+    Insert {
+        table: String,
+        row: Vec<u8>,
+    },
+    /// The Host deletes the row of a finished timer or of an answered message.
+    Finish {
+        table: String,
+        row: Vec<u8>,
+    },
+    Restart {
+        tables: Vec<String>,
+    },
 }
 
 impl Input {
     fn name(&self) -> &str {
         match self {
             Self::Call(c) => &c.reducer,
-            Self::Insert { table, .. } => table,
+            Self::Insert { table, .. } | Self::Finish { table, .. } => table,
             Self::Restart { .. } => "restart",
         }
     }
@@ -161,6 +174,7 @@ impl Pair {
         compare::tables(&self.def, "snapshot", &self.rows, &native)
             .context("expected WASM, observed native")?;
         if input.name() == "native_shard_start"
+            && left.error.is_none()
             && let Some(before) = self.saved.take()
         {
             recovery::check(before, recovery::capture(&self.def, &self.rows)?)?;
@@ -216,24 +230,34 @@ fn compare_rules() -> Result<()> {
         let (_, def) = wasm::Wasm::open(&module)?;
         args = cases::suite(&def)?;
     }
-    let mut summary = cases::Summary::default();
-    for case in &args {
-        let time = Instant::now();
+    let run = |case: &str, summary: &mut cases::Summary, untold: Option<&'static str>| {
         std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .stack_size(32 << 20)
                 .spawn_scoped(scope, || {
                     let mut pair = Pair::open(&module, &host)?;
+                    pair.native.untold = untold;
                     if case.ends_with(".jsonl") {
                         pair.play(Path::new(case))
                     } else {
-                        cases::record(&mut pair, case, &mut summary)
+                        cases::record(&mut pair, case, summary)
                     }
                 })?
                 .join()
                 .map_err(|_| anyhow::anyhow!("writer panicked"))?
         })
-        .with_context(|| format!("case {case}"))?;
+        .with_context(|| format!("case {case}"))
+    };
+    let mut summary = cases::Summary::default();
+    if args.iter().any(|case| case == "finished") {
+        for table in ["game_transport_crossing", "game_peer_report"] {
+            let result = run("finished", &mut Default::default(), Some(table));
+            summary.faults.untold(table, result)?;
+        }
+    }
+    for case in &args {
+        let time = Instant::now();
+        run(case, &mut summary, None)?;
         println!("{case} matched in {:.2?}", time.elapsed());
     }
     summary.report(full)?;

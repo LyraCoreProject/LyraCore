@@ -44,6 +44,7 @@ pub(super) fn forget_group(leader: u64) {
 }
 
 pub(super) fn rest_of(ctx: &ReducerContext, leader: u64) -> Rest {
+    super::settle_import(ctx.timestamp);
     if let Some(rest) = VERDICTS.with_borrow(|held| held.get(&leader).copied()) {
         return rest;
     }
@@ -251,4 +252,18 @@ fn heard_near(chat_type: u8) -> bool {
 fn sounds_near(sound: ScriptSound) -> bool {
     const IN_ZONE: u32 = 4;
     sound.flags & IN_ZONE == 0
+}
+
+#[test]
+fn a_verdict_that_an_import_read_ends_with_its_call() {
+    let call = spacetimedb::Timestamp::from_micros_since_unix_epoch;
+    let hold = || VERDICTS.with_borrow_mut(|held| held.insert(7, Rest::OnRoute));
+    super::forget_imported(call(1));
+    hold();
+    super::settle_import(call(1));
+    assert_eq!(hold(), Some(Rest::OnRoute));
+    super::settle_import(call(2));
+    assert_eq!(hold(), None);
+    super::settle_import(call(3));
+    assert_eq!(hold(), Some(Rest::OnRoute));
 }

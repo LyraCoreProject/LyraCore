@@ -8,10 +8,13 @@ use std::path::Path;
 pub(super) type Import =
     unsafe extern "C" fn(abi::Handle, u32, abi::Bytes, abi::Slice<usize>) -> abi::Status;
 
+type OutsideWrite = unsafe extern "C" fn(abi::Handle, u32) -> abi::Status;
+
 #[cfg_attr(test, derive(Clone))]
 pub struct Image {
     pub(super) import: Option<Import>,
     pub(super) forget: Option<unsafe extern "C" fn()>,
+    pub(super) outside_write: Option<OutsideWrite>,
     pub(super) rules: &'static abi::Rules,
 }
 
@@ -37,11 +40,15 @@ impl Image {
         let forget = unsafe { library.get::<unsafe extern "C" fn()>(b"lyracore_forget") }
             .ok()
             .map(|f| *f);
+        let outside_write = unsafe { library.get::<OutsideWrite>(b"lyracore_outside_write_v1") }
+            .ok()
+            .map(|f| *f);
         // TLS destructors can outlive the last actor. Keep accepted images mapped.
         std::mem::forget(library);
         Ok(Self {
             import,
             forget,
+            outside_write,
             rules: unsafe { &*ptr.cast() },
         })
     }
