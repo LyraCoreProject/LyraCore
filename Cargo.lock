@@ -2560,8 +2560,7 @@ dependencies = [
 [[package]]
 name = "spacetimedb"
 version = "2.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a32778e9b981092981049d049076c9d4ecd0439d35eaa6255ded2a26528c0e3d"
+source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=73cb62262c3a32167582a850a160c772452854c0#73cb62262c3a32167582a850a160c772452854c0"
 dependencies = [
  "anyhow",
  "bytemuck",

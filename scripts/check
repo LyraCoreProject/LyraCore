@@ -62,9 +62,15 @@ link_packages() {
   done
 }
 
+# Cargo only warns when a version bump leaves a fork in Cargo.toml unused.
+no_unused_patch() {
+  ! grep -A2 -F '[[patch.unused]]' Cargo.lock
+}
+
 stage_fmt() {
   step cargo fmt --all -- --check
   step no_print_macros
+  step no_unused_patch
   step python3 -B -m unittest scripts/tests/test_docs.py scripts/tests/test_glossary.py \
     scripts/tests/test_source_comments.py scripts/tests/test_skills.py scripts/tests/test_check.py
 }
