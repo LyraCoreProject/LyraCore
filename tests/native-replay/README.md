@@ -40,13 +40,15 @@ accessor and BSATN row. Restarts list the live tables.
 Each outcome records the exact error or null, ordered effects (operation, table or index, BSATN
 bytes), generated IDs, committed insertions and deletions per table, and packet IDs in delivery
 order per connection. Packet rows contain the recipient and payload. Scheduled table changes arm
-and cancel timers. Effects include reads, attempted writes and random draws even on rollback.
+and cancel timers. Effects include attempted writes and random draws even on rollback. Native rules
+keep rows between calls, so a recording leaves out the reads of game calls. The fixture reducers
+(`replay_*`) record every read. The native build also compares each held row with a fresh read.
 Each step also compares the two stores, sequence state and Character index. The first failure
 identifies the case and call, then the affected effect, table and column or connection and packet.
 
 ## Ordering
 
-There are no comparison exceptions. The checker preserves the order of scans, hash iteration,
+There are no comparison exceptions. The checker preserves the order of fixture scans, hash iteration,
 row changes, packets, timer changes, IDs and draws. The Host's Router orders packets by ID for
 each connection. We compare the original packet rows too. Table names and independent connections
 are map keys. Choosing the next synthetic timer happens before recording its input.
