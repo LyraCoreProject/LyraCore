@@ -166,7 +166,7 @@ impl Cell {
         let whole = self.triangles(ctx)?;
         let reach = || whole.iter().map(|tri| vertical_reach(place, tri)).collect();
         let reach = self.reach.get_or_init(reach);
-        let triangles = Triangles::from(column.triangles(&whole, reach));
+        let triangles: Triangles = column.triangles(&whole, reach);
         geometry(ctx, |held| held.grew(size_of_val(&*triangles)));
         self.columns.borrow_mut().insert(column, triangles.clone());
         Some(triangles)
