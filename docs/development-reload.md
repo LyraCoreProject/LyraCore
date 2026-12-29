@@ -152,6 +152,10 @@ It writes one row through the running Module. A Rust constant still needs a code
 The build cache is in `.lyracore/dev-reload-target/`, and the frozen source copy is in
 `.lyracore/dev-native-source/`. Keep both between edits.
 
+The cache takes about 11 GB, most of it the compiler's own record of the last builds. A change of
+dependencies starts a second record of about 8 GB and leaves the first one. To free the space, stop
+the watcher and delete `.lyracore/dev-reload-target/`. The next start compiles everything again.
+
 ### Realm data
 
 The Host records a reference to the installed library in the database. Keep
