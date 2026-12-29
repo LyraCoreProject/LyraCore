@@ -1,0 +1,126 @@
+name: Native images
+run-name: Native images of ${{ inputs.ref || 'native-rules' }} ${{ inputs.label }}
+
+# Builds the native rules library and the Host of one commit, with the flags of the measurement lab.
+# This branch holds only this workflow. It is never merged.
+#
+#   gh workflow run native-images.yml -R LyraCoreProject/LyraCore --ref ci/native-images -f ref=<branch or full commit id>
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or full 40-digit commit id of LyraCore
+        default: native-rules
+      build:
+        description: What to build
+        type: choice
+        options: [both, rules, host]
+        default: both
+      features:
+        description: Features of the rules
+        default: debug_reducers
+      rules_flags:
+        description: More RUSTFLAGS for the rules
+        default: ""
+      host_flags:
+        description: More RUSTFLAGS for the Host
+        default: ""
+      label:
+        description: A word for the names of the run and of the artifacts
+        default: ""
+  # The first push makes the workflow known to GitHub, so that it can be started by hand.
+  push:
+    branches: [ci/native-images]
+    paths: [.github/workflows/native-images.yml]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The flags of the measurement lab.
+  RUSTUP_TOOLCHAIN: 1.97.1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_STRIP: none
+  CARGO_PROFILE_RELEASE_DEBUG: 0
+  REF: ${{ inputs.ref || 'native-rules' }}
+  LABEL: ${{ inputs.label }}
+
+jobs:
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON((inputs.build || 'both') == 'both' && '["rules","host"]' || format('["{0}"]', inputs.build)) }}
+    name: ${{ matrix.part }}
+    # The oldest runner, as for a Release, so that the image runs on older systems too.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      PART: ${{ matrix.part }}
+      FEATURES: ${{ inputs.features || 'debug_reducers' }}
+      FLAGS: ${{ matrix.part == 'rules' && inputs.rules_flags || matrix.part == 'host' && inputs.host_flags || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      # Profiles for -Cprofile-use, by the path profiles/<name> of this branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .ci-images
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - if: matrix.part == 'host'
+        run: python3 native-host/prepare-host.py --checkout engine
+      - name: Build
+        run: |
+          mkdir image
+          commit=$(git rev-parse HEAD)
+          target=()
+          # With a target, the flags do not reach build scripts and macros.
+          if [ -n "$FLAGS" ]; then
+            flags=${FLAGS//profiles\//$PWD/.ci-images/profiles/}
+            # These flags replace the one that SpacetimeDB sets in its own configuration.
+            [ "$PART" = rules ] || flags="--cfg tokio_unstable $flags"
+            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="$flags"
+            target=(--target x86_64-unknown-linux-gnu)
+          fi
+          if [ "$PART" = rules ]; then
+            command=(cargo build --release --locked -p lyracore-module --lib --features "$FEATURES")
+            directory=. file=liblyracore_module.so
+          else
+            command=(cargo build --release --locked -p spacetimedb-standalone)
+            directory=engine file=spacetimedb-standalone
+          fi
+          used() { awk '/^MemTotal|^SwapTotal/{all+=$2} /^MemAvailable|^SwapFree/{free+=$2} END{print int((all-free)/1024)}' /proc/meminfo; }
+          ( most=0; while sleep 1; do now=$(used); if (( now > most )); then most=$now; echo "$most" > "$RUNNER_TEMP/most"; fi; done ) &
+          watch=$!
+          before=$(used) start=$SECONDS
+          (cd "$directory" && "${command[@]}" "${target[@]}")
+          seconds=$((SECONDS - start)); kill "$watch"
+          cp "$directory/target/${target[1]:+${target[1]}/}release/$file" image/
+          {
+            echo "commit $commit"
+            [ "$PART" = host ] && echo "SpacetimeDB $(git -C engine rev-parse HEAD) with native-host/ of the commit"
+            grep -hoE 'spacetimedb-bindings\?rev=[0-9a-f]+' Cargo.lock | sort -u | sed 's/?rev=/ /'
+            echo "command ${command[*]} ${target[*]}"
+            echo "flags ${FLAGS:-none}"
+            echo "build $seconds s, memory in use $before MiB before and at most $(cat "$RUNNER_TEMP/most") MiB"
+            echo "needs $(objdump -T "image/$file" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)"
+            rustc -vV
+          } > image/BUILD.txt
+          (cd image && sha256sum "$file" | tee -a BUILD.txt > SHA256SUMS)
+          tee -a "$GITHUB_STEP_SUMMARY" < image/BUILD.txt
+          size --format=sysv "image/$file" | grep -E '^\.(text|rodata|data|eh_frame|bss) '
+          echo "NAME=$PART-${commit:0:9}${LABEL:+-$LABEL}" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NAME }}
+          path: image
+          if-no-files-found: error
+          retention-days: 14
