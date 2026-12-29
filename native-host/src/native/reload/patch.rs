@@ -9,13 +9,18 @@ pub(super) const KINDS: &[&str] = if cfg!(all(target_os = "linux", target_arch =
     &["whole"]
 };
 
-pub(super) fn active(writer: &mut Writer) -> bool {
-    writer
-        .native_instance()
-        .image
-        .as_ref()
-        .and_then(|image| image.dispatch)
-        .is_some_and(|dispatch| unsafe { dispatch(false, None) })
+pub(super) fn load_address(writer: &mut Writer) -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    {
+        use nix::libc;
+        let dispatch = writer.native_instance().image.as_ref()?.dispatch?;
+        let mut info = std::mem::MaybeUninit::<libc::Dl_info>::uninit();
+        // dladdr fills Dl_info on success. The address belongs to the pinned whole image.
+        if unsafe { libc::dladdr(dispatch as *const _, info.as_mut_ptr()) } != 0 {
+            return Some(unsafe { info.assume_init() }.dli_fbase as usize);
+        }
+    }
+    None
 }
 
 fn open(digest: &str, base: &str) -> Result<(Library, Lookup)> {
@@ -49,7 +54,6 @@ impl Session {
             None
         };
         let prepare_us = started.elapsed().as_micros();
-        let was_active = self.active;
         let pause_us = actor
             .run(move |writer| {
                 let start = Instant::now();
@@ -57,7 +61,6 @@ impl Session {
                     Arc::ptr_eq(&writer.native_info(), &old),
                     "stale writer generation"
                 );
-                ensure!(active(writer) == was_active, "stale patch revision");
                 let dispatch = writer
                     .native_instance()
                     .image
@@ -74,9 +77,7 @@ impl Session {
             })
             .await??;
         self.revision += 1;
-        self.active = request.kind == "replace";
-        self.panicked = false;
-        self.patches += usize::from(self.active);
+        self.patches += usize::from(request.kind == "replace");
         Ok(json!({
             "request_id":request.request_id,"session":self.nonce,"shard":request.shard,
             "generation":self.generation,"patch_revision":self.revision,"program":program,

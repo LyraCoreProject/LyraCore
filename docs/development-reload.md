@@ -50,14 +50,19 @@ another publish changes the rules, restart `lyracore dev watch` to attach to the
 
 ### Changed function bodies
 
-On Linux x86-64 the watcher can compile an independent function body on its own.
-This includes simple rules over integers, booleans and text. A save can change several such
-functions. Reverting them all restores the last whole Module immediately. A panic in a patch
-removes the changes and rolls back the call. Fix the source and save again.
+The watcher can replace reducer bodies, methods and ordinary functions under `module/src`.
+They can use `ReducerContext`, tables, private helpers and other Module code. You can add a
+helper in the same file as its callers. Each save includes every changed body since the last
+whole build. Reverting all of them clears the patch immediately.
 
-Edits to methods, reducers, types, signatures, constants or Packages build the whole Module.
-A body that needs another Module function also builds whole. Use `lyracore dev watch --whole`
-to request this for every edit. Only the last whole build survives a Host restart.
+If a replacement panics or returns an error from the reducer, the call rolls back and the
+patch stays installed. Fix the source and save again. A Host restart restores the last whole
+Module. Starting watch again installs the current sources.
+
+Edits to signatures, types, constants, generic functions or Packages build the whole Module.
+The watcher prints the reason for each whole build. Use `lyracore dev watch --whole` to build
+the original files on every change. The faster mode opens private items in the development
+copy so a patch can name them. Regular builds still check privacy.
 
 ## What it reloads
 

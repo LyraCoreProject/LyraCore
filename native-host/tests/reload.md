@@ -52,17 +52,25 @@ is separate and reusable.
 
 ## Single functions
 
-On Linux x86-64 the handshake also offers `replace` and `clear`. Both use the whole protocol
-with the current generation and patch revision. A replace stages an immutable library. Its exported
-`lyracore_base_v1` must hold the SHA-256 of the exact program string from the handshake. A clear
-has an empty artifact. Both advance only the revision. A whole install resets it to zero.
+On supported Hosts the handshake offers `replace` and `clear` and reports `patch_abi` 2.
+Status and whole receipts include the load address of the running development image on Linux,
+or null when unavailable. Like the other reload state it is visible only to the local Operator.
+Use only the address for the acknowledged Host session, generation and program.
 
-The writer checks the generation again, then sets the development Module's lookup function once
-for the complete changed set. A replacement panic drops the dispatch before the Module rolls back.
-Status reports `patch_panicked` and advances the revision. No patch enters the stored program.
-The Host retains up to 256 patch images per session because a Rust TLS destructor can outlive
-a call. The integer and chat edits in the real Module used 308 to 324 KiB per library on Linux
-x86-64, plus a separate staged file per distinct digest. Restart the Host to release the mappings.
+A replace stages an immutable library. Its exported `lyracore_base_v1` must hold the SHA-256
+of the exact program string from the handshake. The writer passes `lyracore_lookup_v1` to the
+Module's `lyracore_dispatch_v2` between calls. The lookup returns the new address for each slot,
+or null to restore its original body. A clear sends an empty artifact and resets every slot.
+Both operations advance the revision. A whole install resets it to zero.
+
+A panic unwinding through a replacement marks the call for rollback. The Module catches the
+unwind at the existing ABI boundary. The Host checks the marker after each call, rolls back
+live and saved writes and keeps the patch installed. A Host panic still fences the Shard.
+An ordinary refusal also rolls back the call. Neither failure changes the revision.
+
+No patch enters the stored program. The Host retains up to 256 patch images per session
+because a Rust TLS destructor can outlive a call. Restart the development Host to release
+the mappings. Reattach the watcher to install the sources on disk.
 
 ## Loopback check
 

@@ -256,14 +256,14 @@ impl Instance {
         };
         let mut result = None;
         let dispatch = self.image.as_ref().and_then(|image| image.dispatch);
-        let patched = || dispatch.is_some_and(|set| unsafe { set(false, None) });
-        let active = patched();
         let status =
             unsafe { (world.rules.call)(world.handle, &call, callbacks::output(&mut result)) };
-        // A replacement self-clears only after catching its panic. Roll back even if the caller caught it.
-        if active && !patched() && callbacks.failure != Some(abi::PANIC) {
+        // Only an unwind through a replacement is recoverable. A Host panic still fences.
+        if dispatch.is_some_and(|take| unsafe { take(false, None) })
+            && callbacks.failure != Some(abi::PANIC)
+        {
             return Ok(Err(ExecutionError::User(
-                "development patch panicked and was removed".into(),
+                "development patch panicked".into(),
             )));
         }
         let status = match (status, callbacks.failure) {

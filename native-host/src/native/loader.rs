@@ -34,7 +34,7 @@ impl Image {
             "incompatible native rules ABI {}",
             header.version
         );
-        let dispatch = unsafe { library.get::<Dispatch>(b"lyracore_dispatch_v1") }
+        let dispatch = unsafe { library.get::<Dispatch>(b"lyracore_dispatch_v2") }
             .ok()
             .map(|f| *f);
         let import = unsafe { library.get::<Import>(b"lyracore_import_v1") }
