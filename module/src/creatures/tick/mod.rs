@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use lyracore_shared::spatial;
 use spacetimedb::{log, reducer, table, ReducerContext, ScheduleAt, Table};
 

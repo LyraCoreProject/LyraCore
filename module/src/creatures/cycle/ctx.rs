@@ -355,7 +355,7 @@ pub(crate) fn initialize_chase(
     ) else {
         return (false, false);
     };
-    let chase = world.chase_motion(&actor, leg.as_ref(), crate::time::now_micros(ctx), None);
+    let chase = world.chase_motion(&actor, leg.as_deref(), crate::time::now_micros(ctx), None);
     if !super::chase_allowed(&world, actor.guid, &chase)
         || super::must_stand(&world, actor.guid, &chase)
     {
@@ -828,7 +828,7 @@ impl<'a> CtxWorld<'a> {
         project: impl FnOnce(&WorldEntity) -> PursuitTarget,
     ) -> Option<Pursuit> {
         let (c, victim, leg) = self.pursuit_pair(scope, guid, target)?;
-        let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
+        let at = crate::world::position_on_leg(&c, leg.as_deref(), now_micros);
         let projected = project(&victim);
         let victim_at = projected.at;
         Some(Pursuit {
@@ -863,7 +863,7 @@ impl<'a> CtxWorld<'a> {
                 }),
             combat_reach: combat_reach(self.ctx, &c),
             victim_combat_reach: projected.combat_reach,
-            motion: self.chase_motion(&c, leg.as_ref(), now_micros, attack),
+            motion: self.chase_motion(&c, leg.as_deref(), now_micros, attack),
             chase_distance: if crate::creatures::alterac_troops::rider(&c) {
                 25.0
             } else if c.entry == crate::creatures::daphne::ENTRY {
@@ -1036,9 +1036,9 @@ impl<'a> CtxWorld<'a> {
     fn follow_pose(&self, unit: &WorldEntity) -> (Point, f32, bool) {
         let leg = self.leg_of(unit);
         let now = crate::time::now_micros(self.ctx);
-        let pos = crate::world::position_on_leg(unit, leg.as_ref(), now);
+        let pos = crate::world::position_on_leg(unit, leg.as_deref(), now);
         let moving = unit.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
-            || crate::world::leg_in_flight(unit, leg.as_ref(), now);
+            || crate::world::leg_in_flight(unit, leg.as_deref(), now);
         (
             Point {
                 x: pos.x,
@@ -1312,7 +1312,7 @@ impl MotionSink for CtxWorld<'_> {
             if let Some(row) = CreatureSpline::find(self.ctx, leg.guid)
                 .filter(|row| row.start_micros == leg.started_micros)
             {
-                row.continue_path(self.ctx, (at.x, at.y, at.z), sample.next);
+                Rc::unwrap_or_clone(row).continue_path(self.ctx, (at.x, at.y, at.z), sample.next);
             }
         }
         true
@@ -4444,7 +4444,7 @@ impl PursuitSink for CtxWorld<'_> {
             .filter_map(|row| {
                 let (caller, _, leg) =
                     self.pursuit_pair(scope, row.attacker_guid, row.target_guid)?;
-                let at = crate::world::position_on_leg(&caller, leg.as_ref(), now);
+                let at = crate::world::position_on_leg(&caller, leg.as_deref(), now);
                 Some((
                     caller.guid,
                     row.target_guid,
