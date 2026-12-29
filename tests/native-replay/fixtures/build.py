@@ -114,6 +114,8 @@ def prepare(root, work, native):
     (work / 'Cargo.toml').write_text(manifest)
     (work / 'packages').mkdir(exist_ok=True)
     replace(work / "module/Cargo.toml", 'crate-type = ["cdylib", "rlib"]', 'crate-type = ["cdylib"]')
+    # The replay driver runs no Shard Start, so `init` runs it in both builds.
+    replace(work / 'module/src/seed.rs', ', target_arch = "wasm32"))]', '))]')
     module = work / 'module/src/native'
     shutil.copy(HERE / 'fixtures.rs', module / 'replay.rs')
     with (module / 'mod.rs').open('a') as out:

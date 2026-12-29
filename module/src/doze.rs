@@ -50,9 +50,10 @@ pub(crate) fn dozing(creature_pass: &CreatureMoveSchedule) -> bool {
 }
 
 pub(crate) fn is_dozing(ctx: &ReducerContext) -> bool {
-    let timers = ctx.db.game_creature_move_schedule();
-    let dozes = timers.iter().any(|timer| dozing(&timer));
-    dozes
+    ctx.db
+        .game_creature_move_schedule()
+        .iter()
+        .any(|timer| dozing(&timer))
 }
 
 fn whole_world_every(creature_pass: &CreatureMoveSchedule, micros: i64) -> bool {

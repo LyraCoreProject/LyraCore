@@ -630,6 +630,7 @@ fn segment_hit(a: [f32; 3], dir: [f32; 3], tri: [[f32; 3]; 3]) -> f32 {
     let qvec = cross3(tvec, e1);
     let v = dot3(dir, qvec) * inv_det;
     let t = dot3(e2, qvec) * inv_det;
+    #[allow(clippy::manual_range_contains)] // `contains` has a branch.
     let within = |x: f32| (x >= 0.0) & (x <= 1.0);
     if (det.abs() < RAY_EPS) | !within(u) | (v < 0.0) | (u + v > 1.0) | !within(t) {
         MISS

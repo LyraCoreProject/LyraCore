@@ -1,3 +1,7 @@
+#![allow(
+    clippy::needless_borrows_for_generic_args,
+    reason = "a WASM table read takes `&key`, and 470 reads still use that form"
+)]
 #![cfg_attr(
     test,
     allow(

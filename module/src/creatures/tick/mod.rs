@@ -795,14 +795,15 @@ pub(crate) fn active_cell_creatures(
         }
         let cells = entities.by_cell().filter((map, instance, first..=last));
         for creature in cells.shared() {
-            if !creature.is_player() && slice.owns(creature.guid) && awake.insert(creature.guid) {
-                if sense
-                    && blackrock_spire::needs_immolate(&creature, |id| {
-                        crate::spell::has_aura(ctx, creature.guid, id)
-                    })
-                {
-                    beasts.push((creature.guid, creature.level as u8));
-                }
+            if !creature.is_player()
+                && slice.owns(creature.guid)
+                && awake.insert(creature.guid)
+                && sense
+                && blackrock_spire::needs_immolate(&creature, |id| {
+                    crate::spell::has_aura(ctx, creature.guid, id)
+                })
+            {
+                beasts.push((creature.guid, creature.level as u8));
             }
         }
     }
