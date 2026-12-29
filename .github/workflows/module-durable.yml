@@ -32,6 +32,9 @@ permissions:
 
 # A PR runs these jobs once, when the full-ci label is added.
 # Later pushes skip them; remove the label and add it again to rerun them. Pushes to main run them too.
+env:
+  NATIVE_RULES: ${{ github.head_ref == 'native-rules' || github.base_ref == 'native-rules' }}
+
 jobs:
   # The shards test one fixture Module, so one job builds it for all of them.
   module:
@@ -39,18 +42,31 @@ jobs:
       github.event_name == 'push' ||
       (github.event.action == 'labeled' && github.event.label.name == 'full-ci')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_LTO: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Build the module wasm
-        run: cargo build --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture,conformance_test_fixture
+        if: env.NATIVE_RULES == 'false'
+        run: |
+          cargo build --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture,conformance_test_fixture
+          mkdir fixture-module
+          cp target/wasm32-unknown-unknown/release/lyracore_module.wasm fixture-module/
+      - name: Build one native library per feature set
+        if: env.NATIVE_RULES == 'true'
+        run: python3 scripts/build-durable-native.py fixture-module
+      - name: Build the loopback test Host
+        if: env.NATIVE_RULES == 'true'
+        run: python3 scripts/build-durable-native.py fixture-module --host-checkout "$RUNNER_TEMP/durable-host"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: fixture-module
-          path: target/wasm32-unknown-unknown/release/lyracore_module.wasm
+          path: fixture-module
           if-no-files-found: error
           retention-days: 7
 
@@ -58,7 +74,6 @@ jobs:
     needs: module
     runs-on: ubuntu-latest
     env:
-      # The Module that the `module` job built.
       LYRACORE_TEST_FIXTURE_MODULE: ${{ github.workspace }}/fixture-module/lyracore_module.wasm
     # Main also repeats the roll checks with the merge seed.
     timeout-minutes: ${{ github.event_name == 'push' && 90 || 60 }}
@@ -84,9 +99,20 @@ jobs:
           name: fixture-module
           path: fixture-module
 
+      - name: Use the native fixture for this group and the importer
+        if: env.NATIVE_RULES == 'true'
+        run: |
+          chmod +x fixture-module/lyracore-durable-host
+          echo "LYRACORE_TEST_FIXTURE_MODULE=$GITHUB_WORKSPACE/fixture-module" >> "$GITHUB_ENV"
+
       - name: Check the IDC bindings match the Module's idc_ reducers
         if: matrix.shard == 0
-        run: python3 scripts/idc-bindings.py "$LYRACORE_TEST_FIXTURE_MODULE" --check
+        run: |
+          if [ "$NATIVE_RULES" = true ]; then
+            python3 scripts/idc-bindings.py --module-def fixture-module/definition.json --check
+          else
+            python3 scripts/idc-bindings.py "$LYRACORE_TEST_FIXTURE_MODULE" --check
+          fi
 
       - name: Check populated items reimports
         if: matrix.shard == 0
@@ -108,6 +134,7 @@ jobs:
       # The Native Host loads a published Module once, and upstream four times. This is the binary that
       # native-host.yml built from the same inputs. Without one the tests run on upstream, only slower.
       - id: native-host
+        if: env.NATIVE_RULES == 'false'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: spacetimedb-standalone
@@ -117,6 +144,7 @@ jobs:
 
       # The first publish compiles the Module into the shared Wasm cache; do it once here.
       - name: Warm the Module compile caches
+        if: env.NATIVE_RULES == 'false'
         run: cargo test -p lyracore-module --test gm_level -- --ignored
 
       # Each test owns a standalone process; one thread per core keeps memory use in bounds.

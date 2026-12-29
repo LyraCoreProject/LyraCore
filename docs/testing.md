@@ -128,36 +128,41 @@ because each starts its own SpacetimeDB standalone on a free loopback port, publ
 and calls reducers. The `lyracore-test-support` crate owns that fixture. Standalone logs go to
 `lyracore-standalone-logs` under the system temp directory.
 
-Upstream SpacetimeDB has no [Shard Start](../CONTEXT.md#realm-topology) and keeps the rows of Volatile
-Tables on disk. The fixture build therefore starts its Shard at the end of `init`. A test that needs a
-second start calls `Standalone::start_shard_again`.
+A pull request from or into `native-rules` runs the native fixture. The build job compiles one
+library per feature set, then the six groups share those libraries and a loopback Host. To run one
+target locally, point `LYRACORE_TEST_FIXTURE_MODULE` at the directory that holds both.
 
-`LYRACORE_TEST_NATIVE_HOST` names a [Native Host](#native-protocol-tier) binary that runs the fixtures in
-place of upstream. It loads a published Module once, where upstream loads it four times, so the tests take
-about a third less time. It also does a Shard Start of its own when a test restarts it. CI uses the binary
-that `native-host.yml` last built from the same inputs, and upstream when there is none. A test must pass
-on both.
+```bash
+fixture="$PWD/target/durable"
+python3 scripts/build-durable-native.py "$fixture"
+python3 scripts/build-durable-native.py "$fixture" --host-checkout "$PWD/target/durable-host"
+LYRACORE_TEST_FIXTURE_MODULE="$fixture" cargo test -p lyracore-module --test weather -- --ignored
+```
 
-The Native Host refuses a caller without the Operator's token before the Module sees the call. A test of
-what the Module refuses such a caller uses `Standalone::start_for_strangers`, which always runs upstream.
+Only use a disposable Host checkout, as preparation resets it. The test binary binds to loopback
+and leaves supervision to the test, so a crash test can kill the Host directly. A test that calls
+`Standalone::start_for_strangers` sends anonymous requests to the Module through this binary.
+The production Host refuses those requests at the HTTP port.
 
-CI builds the Module first, so a build failure shows before any fixture starts. To run a whole target the
-same way:
+A Wasm file in the same variable selects the prebuilt Wasm fixture. Without the variable the harness
+builds Wasm itself, as it does for the other feature sets in `native_debug_gate` on this path.
 
 ```bash
 cargo build --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture,conformance_test_fixture
 cargo test -p lyracore-module --test weather -- --ignored
 ```
 
+Upstream SpacetimeDB has no [Shard Start](../CONTEXT.md#realm-topology) and keeps the rows of Volatile
+Tables on disk. The Wasm fixture therefore starts its Shard at the end of `init`. A test that needs a
+second start calls `Standalone::start_shard_again`. For Wasm, `LYRACORE_TEST_NATIVE_HOST` can name
+a [Native Host](#native-protocol-tier) that loads a published Module once, where upstream loads it
+four times. This Host also runs Shard Start on a restart. Anonymous Wasm tests always use upstream.
+
 The Deadmines targets need the separately installed dungeons Package, so CI skips them.
 `scripts/durable-test-targets.py` assigns targets to the CI jobs by the durations in
 `.github/durable-test-seconds.json`; refresh them with `scripts/durable-test-seconds.py RUN_ID...`; its
 `--help` says how. The last job runs only the white melee rolls of `native_conformance`, one test of 15 to
 25 minutes; the other jobs skip it. On `main`, a `scoreboard` job joins the tier 1 evidence of both.
-The workflow builds the fixture Module in one job. The other jobs read it from
-`LYRACORE_TEST_FIXTURE_MODULE`; without that variable a test builds the Module itself.
-`native_debug_gate` always builds the Module, with other features, and this replaces the fixture in
-`target`. After it, a local run without the variable builds the fixture again.
 
 The `debug_accelerate_session_reaper` control is for disposable test instances; its shorter interval
 persists if used on an existing Shard.
