@@ -1279,12 +1279,32 @@ mod equipped_summary_tripwire {
 
     #[test]
     fn writes_drop_the_held_grants_and_cameras() {
+        // `AoiGrant::write` runs the write that it gets, then calls `changed`.
+        const WRITE: &str = "self.write(ctx,";
         let file = "module/src/aoi/grants.rs";
         let source = std::fs::read_to_string(crate::test_scan::repo_root().join(file)).unwrap();
+        let silent = |source: &str, table| {
+            let code = crate::source_scan::code_only(source);
+            let lines: Vec<&str> = code.lines().collect();
+            let mut silent = writes_without(&[".changed("], source, table);
+            silent.retain(|&line| {
+                !lines[..line]
+                    .iter()
+                    .rev()
+                    .take_while(|line| !line.contains("fn "))
+                    .any(|line| line.contains(WRITE))
+            });
+            silent
+        };
         for table in ["game_aoi_grant", "game_aoi_viewer"] {
-            let lines = writes_without(&[".changed("], &source, table);
+            let lines = silent(&source, table);
             assert!(lines.is_empty(), "{file}:{lines:?} writes {table} silently");
         }
+        assert!(source.contains("grant.changed(ctx.timestamp)"));
+        assert_eq!(
+            silent(&source.replace(WRITE, "run("), "game_aoi_grant").len(),
+            3
+        );
     }
 
     #[test]

@@ -43,7 +43,9 @@ pub fn replay_delete(ctx: &ReducerContext, rollback: bool) -> Result<(), String>
 pub fn replay_held(ctx: &ReducerContext, end: u8) -> Result<(), String> {
     let table = ctx.db.game_creature_waypoint();
     let read = || {
-        let rows: Vec<_> = (1u64..=5).flat_map(|guid| table.by_creature().filter(guid)).collect();
+        let rows: Vec<_> = (1u64..=5)
+            .flat_map(|guid| table.by_creature().filter(guid))
+            .collect();
         for id in 1..=rows.iter().map(|row| row.id).max().unwrap_or(0) + 1 {
             table.id().find(id);
         }
@@ -77,7 +79,11 @@ pub fn replay_held(ctx: &ReducerContext, end: u8) -> Result<(), String> {
         table.clear();
         read();
     }
-    if end == 0 { Ok(()) } else { Err("undo the waypoints".into()) }
+    if end == 0 {
+        Ok(())
+    } else {
+        Err("undo the waypoints".into())
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
