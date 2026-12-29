@@ -1,0 +1,201 @@
+diff --git a/crates/datastore/src/locking_tx_datastore/tx_state.rs b/crates/datastore/src/locking_tx_datastore/tx_state.rs
+--- a/crates/datastore/src/locking_tx_datastore/tx_state.rs
++++ b/crates/datastore/src/locking_tx_datastore/tx_state.rs
+@@ -20,6 +20,16 @@
+ /// A mapping to find the actual index given an `IndexId`.
+ pub(super) type IndexIdMap = IntMap<IndexId, TableId>;
+
++#[derive(Clone, Copy)]
++pub(super) struct ReservedIds {
++    pub next: i128,
++    pub end: i128,
++}
++
++impl MemoryUsage for ReservedIds {}
++
++pub(super) type Reservations = BTreeMap<SequenceId, ReservedIds>;
++
+ /// `TxState` tracks all of the modifications made during a particular transaction.
+ /// Rows inserted during a transaction will be added to insert_tables, and similarly,
+ /// rows deleted in the transaction will be added to delete_tables.
+@@ -48,6 +58,7 @@
+ ///   - any row cannot be in both `insert_tables` and `delete_tables`
+ #[derive(Default)]
+ pub(super) struct TxState {
++    pub(super) reservations: Reservations,
+     //NOTE: Need to preserve order to correctly restore the db after reopen
+     /// For any `TableId` that has had a row inserted into it in this TX
+     /// (which may have since been deleted),
+@@ -78,7 +89,7 @@
+     pub(super) pending_schema_changes: ThinVec<PendingSchemaChange>,
+ }
+
+-static_assert_size!(TxState, 96);
++static_assert_size!(TxState, 120);
+
+ impl MemoryUsage for TxState {
+     fn heap_usage(&self) -> usize {
+@@ -87,11 +98,13 @@
+             delete_tables,
+             blob_store,
+             pending_schema_changes,
++            reservations,
+         } = self;
+         insert_tables.heap_usage()
+             + delete_tables.heap_usage()
+             + blob_store.heap_usage()
+             + pending_schema_changes.heap_usage()
++            + reservations.heap_usage()
+     }
+ }
+
+diff --git a/crates/datastore/src/locking_tx_datastore/committed_state.rs b/crates/datastore/src/locking_tx_datastore/committed_state.rs
+--- a/crates/datastore/src/locking_tx_datastore/committed_state.rs
++++ b/crates/datastore/src/locking_tx_datastore/committed_state.rs
+@@ -101,6 +101,7 @@
+     ///     - Tables which back views.
+     ///     - Volatile user tables, see [`TableSchema::is_volatile`].
+     pub(super) ephemeral_tables: EphemeralTables,
++    pub(super) reservations: super::tx_state::Reservations,
+
+     /// RNG source for deciding when advancing a sequence should simulate a reallocation.
+     ///
+@@ -147,6 +148,7 @@
+             read_sets,
+             view_instances,
+             ephemeral_tables,
++            reservations,
+             // Don't include the PRNG; it doesn't live on or use the heap,
+             // and it's easier to just ignore it here than to write a trait impl that returns zero.
+             sequence_advance_simulate_reallocation_rng: _,
+@@ -160,6 +162,7 @@
+             + read_sets.heap_usage()
+             + view_instances.heap_usage()
+             + ephemeral_tables.heap_usage()
++            + reservations.heap_usage()
+     }
+ }
+
+@@ -231,6 +234,7 @@
+             page_pool,
+             datastore_page_bytes: 0,
+             ephemeral_tables: <_>::default(),
++            reservations: <_>::default(),
+             sequence_advance_simulate_reallocation_rng: {
+                 #[cfg(any(test, feature = "portable"))]
+                 {
+@@ -632,6 +636,9 @@
+             let tables = &self.tables;
+             // The deletes of a dropped table were marked above, so its id has no further use.
+             self.ephemeral_tables.retain(|table_id| tables.contains_key(table_id));
++            self.reservations.clear();
++        } else {
++            self.reservations.extend(tx_state.reservations);
+         }
+
+         // If the TX will be logged, record its projected tx offset,
+diff --git a/crates/datastore/src/locking_tx_datastore/mut_tx.rs b/crates/datastore/src/locking_tx_datastore/mut_tx.rs
+--- a/crates/datastore/src/locking_tx_datastore/mut_tx.rs
++++ b/crates/datastore/src/locking_tx_datastore/mut_tx.rs
+@@ -614,10 +614,7 @@
+     pub(crate) _not_send: PhantomData<std::rc::Rc<()>>,
+ }
+
+-// Grew by one word when `ReducerName` became fully qualified: it now holds a
+-// `NamespacedIdentifier` (segments + joined rendering) rather than a single `Identifier`.
+-// One per transaction, not per row.
+-static_assert_size!(MutTxId, 576);
++static_assert_size!(MutTxId, 592);
+
+ impl MutTxId {
+     /// Record that a view performs a table scan in this transaction's read set
+@@ -2277,8 +2274,6 @@
+     committed_state: &mut CommittedState,
+     seq_id: SequenceId,
+ ) -> Result<i128> {
+-    // Allocate a new sequence value
+-    // Read and update the `st_sequence` row to record the new value.
+     let old_seq_row_ref = iter_by_col_eq(
+         tx_state,
+         committed_state,
+@@ -2292,30 +2287,44 @@
+     let (seq_row, value) = {
+         let mut seq_row = StSequenceRow::try_from(old_seq_row_ref)?;
+
+-        let value = seq_row.allocated;
+-
+-        // We don't want users to depend on sequence values being strictly sequential,
+-        // as we have in the past and may in the future used optimizations that would cause values to be skipped.
+-        // To prevent this, skip sequence values at a low rate.
+-        if should_simulate_sequence_reallocation(&mut committed_state.sequence_advance_simulate_reallocation_rng) {
+-            // Simulate an event where you skip to the next block of 4096 values.
+-            // Do this by masking off the low 11 bits of the counter,
+-            // then incrementing the 12th bit,
+-            // resulting in a value that is strictly larger than the previous value,
+-            // and which is divisible by 4096.
+-            let mask = !(SEQUENCE_SIMULATED_ALLOCATION_CHUNK as i128 - 1);
+-            let lower = seq_row.allocated & mask;
+-            let higher = lower
+-                .checked_add(SEQUENCE_SIMULATED_ALLOCATION_CHUNK as i128)
+-                .ok_or(SequenceError::Overflow(value))?;
+-            assert!(higher > value);
+-
+-            seq_row.allocated = higher;
++        let allocated = seq_row.allocated;
++        let reserve = committed_state.get_schema(seq_row.table_id).is_some_and(|schema| {
++            schema.is_volatile()
++                && schema
++                    .get_column(usize::from(seq_row.col_pos.0))
++                    .is_some_and(|col| col.col_type == spacetimedb_sats::AlgebraicType::U64)
++        });
++        let value = if reserve {
++            tx_state
++                .reservations
++                .get(&seq_id)
++                .or_else(|| committed_state.reservations.get(&seq_id))
++                .filter(|ids| ids.end == allocated)
++                .map_or(allocated, |ids| ids.next)
+         } else {
+-            seq_row.allocated = value
+-                .checked_add(SequenceSchema::INCREMENT)
+-                .ok_or(SequenceError::Overflow(value))?;
++            allocated
+         };
++
++        let chunk = i128::from(SEQUENCE_SIMULATED_ALLOCATION_CHUNK);
++        let boundary = || (value & !(chunk - 1)).checked_add(chunk);
++        let next = if should_simulate_sequence_reallocation(&mut committed_state.sequence_advance_simulate_reallocation_rng) {
++            boundary()
++        } else {
++            value.checked_add(SequenceSchema::INCREMENT)
++        }
++        .ok_or(SequenceError::Overflow(value))?;
++
++        if reserve {
++            // Only the exclusive end survives a restart. Rollback drops this cursor.
++            let end = boundary().unwrap_or(i128::MAX);
++            tx_state.reservations.insert(seq_id, super::tx_state::ReservedIds { next, end });
++            if end == allocated {
++                return Ok(value);
++            }
++            seq_row.allocated = end;
++        } else {
++            seq_row.allocated = next;
++        }
+
+         (seq_row, value)
+     };
+diff --git a/crates/datastore/src/system_tables.rs b/crates/datastore/src/system_tables.rs
+--- a/crates/datastore/src/system_tables.rs
++++ b/crates/datastore/src/system_tables.rs
+@@ -1443,9 +1443,8 @@
+     pub start: i128,
+     pub min_value: i128,
+     pub max_value: i128,
+-    // Allocated is a lower bound on the next value of the sequence.
+-    // This exists so that we don't need to update this row every time we allocate a value from the sequence.
++    // The first unreserved value. A restart skips any unused part of a reservation.
+     pub allocated: i128,
+ }
+
+ impl TryFrom<RowRef<'_>> for StSequenceRow {
