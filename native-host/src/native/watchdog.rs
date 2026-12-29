@@ -1,8 +1,8 @@
 use super::Writer;
+use crate::host::module_host::ModuleInfo;
 use crate::{host::ReducerId, util::jobs::SingleThreadedExecutor};
 use anyhow::{Context, Result, bail, ensure};
 use parking_lot::Mutex;
-use spacetimedb_schema::def::ModuleDef;
 use std::{
     collections::HashMap,
     env,
@@ -33,7 +33,7 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 pub(super) struct Probe {
     id: u64,
     shard: String,
-    schema: Arc<ModuleDef>,
+    pub(super) info: parking_lot::RwLock<Arc<ModuleInfo>>,
     current: Arc<AtomicU32>,
     previous: Arc<AtomicBool>,
     executor: SingleThreadedExecutor<Writer>,
@@ -42,14 +42,14 @@ pub(super) struct Probe {
 impl Probe {
     pub(super) fn register(
         shard: String,
-        schema: Arc<ModuleDef>,
+        info: Arc<ModuleInfo>,
         current: Arc<AtomicU32>,
         executor: SingleThreadedExecutor<Writer>,
     ) -> Arc<Self> {
         let probe = Arc::new(Self {
             id: NEXT.fetch_add(1, Relaxed),
             shard,
-            schema,
+            info: parking_lot::RwLock::new(info),
             current,
             executor,
             previous: Arc::new(AtomicBool::new(false)),
@@ -70,7 +70,9 @@ fn heartbeat() -> Blocked {
         if probe.previous.swap(true, Relaxed) {
             let id = ReducerId(probe.current.load(Relaxed));
             let name = probe
-                .schema
+                .info
+                .read()
+                .module_def
                 .get_reducer_by_id(id)
                 .map(|d| d.name.to_string())
                 .unwrap_or_else(|| "writer job".into());

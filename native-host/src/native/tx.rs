@@ -13,6 +13,7 @@ use spacetimedb_schema::{
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[derive(Clone)]
 pub(super) struct Table {
     pub schema: Arc<TableSchema>,
     pub offsets: Option<Vec<u16>>,
@@ -25,7 +26,7 @@ impl Table {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Tables(pub(super) HashMap<TableId, Table>);
 
 impl Tables {
@@ -63,13 +64,21 @@ impl Drop for World {
 
 impl World {
     pub fn open(image: &Image, env: &InstanceEnv, def: &ModuleDef) -> Result<Self> {
-        let tx = env.tx.get()?;
+        Self::from_tx(image, env, def, &*env.tx.get()?)
+    }
+
+    pub(super) fn from_tx(
+        image: &Image,
+        env: &InstanceEnv,
+        def: &ModuleDef,
+        tx: &spacetimedb_datastore::locking_tx_datastore::MutTxId,
+    ) -> Result<Self> {
         let mut tables = Tables(HashMap::new());
         for table in def.tables() {
             let id = tx
                 .table_id_from_name(&table.name)?
                 .context("missing native table")?;
-            let schema = env.relational_db().schema_for_table_mut(&tx, id)?;
+            let schema = env.relational_db().schema_for_table_mut(tx, id)?;
             schema.check_compatible(def, table)?;
             ensure!(schema.is_event == table.is_event, "event flag mismatch");
             let schedule_index = if schema.schedule.is_some() {
@@ -96,6 +105,10 @@ impl World {
             }
             ensure!(tables.0.insert(id, bound).is_none(), "duplicate table");
         }
+        Self::from_tables(image, env, tables)
+    }
+
+    pub(super) fn from_tables(image: &Image, env: &InstanceEnv, tables: Tables) -> Result<Self> {
         let mut names = Vec::new();
         let mut indexes = Vec::new();
         for table in tables.0.values() {
@@ -134,9 +147,11 @@ impl World {
         };
         let rules = image.rules;
         let mut handle = std::ptr::null_mut();
+        let status = unsafe { (rules.open)(&args, &mut handle) };
+        ensure!(status != abi::PANIC, "native open panicked");
         ensure!(
-            unsafe { (rules.open)(&args, &mut handle) } == abi::OK && !handle.is_null(),
-            "native open failed"
+            status == abi::OK && !handle.is_null(),
+            "native open failed ({status})"
         );
         Ok(Self {
             rules,
