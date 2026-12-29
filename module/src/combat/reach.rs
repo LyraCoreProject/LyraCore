@@ -33,7 +33,7 @@ pub(crate) struct MeleeBody {
 
 impl MeleeBody {
     pub(crate) fn of(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
-        Self::on_leg(ctx, unit, crate::pass::leg(ctx, unit.guid))
+        Self::on_leg(ctx, unit, CreatureSpline::find(ctx, unit.guid))
     }
 
     /// The unit's body when the caller already read its leg row.
@@ -59,7 +59,7 @@ pub(crate) struct Placed {
 }
 
 pub(crate) fn placed(ctx: &ReducerContext, unit: &WorldEntity) -> Placed {
-    let leg = crate::pass::leg(ctx, unit.guid);
+    let leg = CreatureSpline::find(ctx, unit.guid);
     place_on_leg(
         unit,
         leg.as_ref(),

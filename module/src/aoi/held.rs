@@ -73,7 +73,7 @@ impl Footprint {
             x: unit.x,
             y: unit.y,
             radius: bounding_radius(ctx, unit),
-            leg: crate::pass::leg(ctx, unit.guid)
+            leg: crate::creatures::tick::CreatureSpline::find(ctx, unit.guid)
                 .filter(|leg| leg.dur_ms > 0)
                 .map(|leg| circle(&leg)),
             open: !may_hide(unit)

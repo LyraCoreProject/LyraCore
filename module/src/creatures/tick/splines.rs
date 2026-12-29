@@ -57,7 +57,9 @@ pub(in crate::creatures) fn on_leg(guid: u64) -> bool {
 impl CreatureSpline {
     pub(crate) fn find(ctx: &ReducerContext, guid: u64) -> Option<Self> {
         let read = || ctx.db.game_creature_spline().guid().find(guid);
-        let Some(row) = held(guid) else { return read() };
+        let Some(row) = held(guid) else {
+            return crate::pass::leg(ctx, guid);
+        };
         let encoded = |leg: Option<&Self>| {
             leg.map(|s| spacetimedb::sats::bsatn::to_vec(s).unwrap_or_default())
         };
