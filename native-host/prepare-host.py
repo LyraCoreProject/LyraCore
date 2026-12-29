@@ -26,7 +26,10 @@ PATCHES = ('host-lock.patch', 'dev-reload.patch', 'compile-cache.patch', 'cranel
     'retention.patch', 'independent-snapshots.patch', 'dev-reload-speed.patch', 'dev-reload-bodies.patch',
     'dev-reload-patch.patch', 'volatile-tables.patch', 'shard-stop.patch', 'open-shards.patch',
     'http-door.patch', 'parallel-snapshot-reads.patch', 'start-schemas.patch', 'mixed-row-encoding.patch', 'idle-wakeups.patch', 'timer-rollback.patch',
-    'outside-writes.patch')
+    'outside-writes.patch', 'native-build.patch', 'native-actor.patch', 'native-tx.patch')
+PATCHES += tuple(name for name in ('native-timers.patch', 'native-query.patch', 'native-idc.patch',
+    'native-subscription.patch', 'native-program.patch', 'native-reload.patch', 'native-open.patch')
+    if (ROOT / name).is_file())
 # Registry crates the patches change. Each is copied to `.lyracore-patched/` at its locked version.
 PATCHED_CRATES = {'cranelift-codegen': '0.126.1', 'wasmtime-internal-cranelift': '39.0.1'}
 
@@ -108,9 +111,12 @@ def main():
     }
     files = {ROOT / f'src/{name}.rs': destination for name, destination in sources.items()}
     files[ROOT.parent / 'crates/lyracore-shared/src/movement_flags.rs'] = 'crates/standalone/src/native_movement_flags.rs'
+    for source in sorted((ROOT / 'src/native').rglob('*.rs')):
+        files[source] = Path('crates/core/src/host') / source.relative_to(ROOT / 'src')
     for source, destination in files.items():
         target = checkout / destination
         if not target.is_file() or source.read_bytes() != target.read_bytes():
+            target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
     if args.build:
         env = dict(os.environ, CARGO_BUILD_JOBS=os.environ.get('CARGO_BUILD_JOBS', '3'),

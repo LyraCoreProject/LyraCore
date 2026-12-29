@@ -1,0 +1,39 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index d64594b..46edbc6 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4322,6 +4322,11 @@ dependencies = [
+  "tracing-subscriber",
+ ]
+
++[[package]]
++name = "lyracore-rules-abi"
++version = "1.0.0"
++source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=2955b8c6b64c07a1718ebb6e6cf1d918266e0724#2955b8c6b64c07a1718ebb6e6cf1d918266e0724"
++
+ [[package]]
+ name = "lzma-rust2"
+ version = "0.21.0"
+@@ -8449,7 +8454,9 @@ dependencies = [
+  "itertools 0.12.1",
+  "jsonwebtoken",
+  "lazy_static",
++ "libloading",
+  "log",
++ "lyracore-rules-abi",
+  "memchr",
+  "nix 0.30.1",
+  "nohash-hasher",
+diff --git a/crates/core/Cargo.toml b/crates/core/Cargo.toml
+index eace5c7..97b23c1 100644
+--- a/crates/core/Cargo.toml
++++ b/crates/core/Cargo.toml
+@@ -15,6 +15,8 @@ path = "src/lib.rs"  # The source file of the target.
+ bench = false
+
+ [dependencies]
++libloading = "=0.8.9"
++lyracore-rules-abi = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "2955b8c6b64c07a1718ebb6e6cf1d918266e0724" }
+ spacetimedb-auth.workspace = true
+ spacetimedb-data-structures.workspace = true
+ spacetimedb-lib = { workspace = true, features = ["serde", "metrics_impls"] }

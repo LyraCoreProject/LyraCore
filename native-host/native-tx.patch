@@ -1,0 +1,200 @@
+diff --git a/crates/core/src/host/scheduler.rs b/crates/core/src/host/scheduler.rs
+index e6cb982..d88c799 100644
+--- a/crates/core/src/host/scheduler.rs
++++ b/crates/core/src/host/scheduler.rs
+@@ -690,7 +690,7 @@ fn call_scheduled_reducer_until_done(
+     let db = &**module_info.relational_db();
+     let tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
+
+-    let params = reducer_call_params_for_queued_item(module_info, db, &tx, item);
++    let params = reducer_call_params_for_queued_item(module_info, db, &tx, item, inst);
+     let (timestamp, _instant, params) = match params {
+         // If the function was already deleted, leave the `ScheduledFunction`
+         // in the database for when the module restarts.
+@@ -893,6 +893,27 @@ fn delete_scheduled_function_row_with_tx(
+     inst_common: &mut InstanceCommon,
+     inst: &mut impl WasmInstance,
+ ) -> Option<ScheduleAt> {
++    if let Some(writer) = inst.native()
++        && writer.live_schedule(id.table_id)
++    {
++        if writer.fenced {
++            return None;
++        }
++        let Ok(Some((row, at))) = writer.schedule_row(id.table_id, id.schedule_id, row_hash) else {
++            return None;
++        };
++        if matches!(at, ScheduleAt::Interval(_)) {
++            return Some(at);
++        }
++        if let Err(err) = writer.remove_schedule(id.table_id, &row) {
++            db.rollback_mut_tx(tx);
++            writer.undo();
++            log::error!("live schedule cleanup: {err:#}");
++        } else if let (Err(err), _) = inst_common.refresh_views_then_commit_and_broadcast(tx, inst) {
++            log::error!("live schedule commit: {err:#}");
++        }
++        return None;
++    }
+     let Ok(Some(schedule_row)) = get_schedule_row_mut(&tx, db, id) else {
+         return None;
+     };
+@@ -934,7 +955,24 @@ fn reducer_call_params_for_queued_item(
+     db: &RelationalDB,
+     tx: &MutTxId,
+     item: QueueItem,
++    inst: &mut impl WasmInstance,
+ ) -> anyhow::Result<Option<(Timestamp, Instant, CallReducerParams)>> {
++    if let QueueItem::Id {
++        id,
++        function_name,
++        at,
++        row_hash,
++        ..
++    } = &item
++        && let Some(writer) = inst.native()
++        && writer.live_schedule(id.table_id)
++    {
++        let Some((row, _)) = writer.schedule_row(id.table_id, id.schedule_id, *row_hash)? else {
++            return Ok(None);
++        };
++        let args = FunctionArgs::Bsatn(row.into());
++        return function_to_reducer_call_params(module, function_name, args, Some(*at)).map(Some);
++    }
+     call_params_for_queued_item(module, db, tx, item, function_to_reducer_call_params)
+ }
+
+diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
+index 0241423..951e14c 100644
+--- a/crates/core/src/host/wasm_common/module_host_actor.rs
++++ b/crates/core/src/host/wasm_common/module_host_actor.rs
+@@ -86,6 +86,10 @@ pub trait WasmInstancePre: Send + Sync + 'static {
+ // TODO: Technically this trait is also used for V8.
+ // We should rename and move to some place more appropriate.
+ pub trait WasmInstance {
++    fn native(&mut self) -> Option<&mut crate::host::native::Instance> {
++        None
++    }
++
+     fn extract_descriptions(&mut self) -> Result<RawModuleDef, DescribeError>;
+
+     fn replica_ctx(&self) -> &Arc<ReplicaContext>;
+@@ -491,6 +495,25 @@ impl<T: WasmModule> WasmModuleHostActor<T> {
+     }
+ }
+
++impl WasmModuleInstance<crate::host::native::Instance> {
++    pub(in crate::host) fn new_native(instance: crate::host::native::Instance, module: &ModuleCommon) -> Self {
++        Self {
++            instance,
++            common: InstanceCommon::new(module),
++            trapped: false,
++        }
++    }
++
++    pub(in crate::host) fn fenced(&self) -> bool {
++        self.instance.fenced
++    }
++
++    #[cfg(test)]
++    pub(in crate::host) fn native_instance(&mut self) -> &mut crate::host::native::Instance {
++        &mut self.instance
++    }
++}
++
+ pub struct WasmModuleInstance<T: WasmInstance> {
+     instance: T,
+     common: InstanceCommon,
+@@ -1309,7 +1332,9 @@ impl InstanceCommon {
+             ViewOutcome::Success => status,
+         };
+         if matches!(status, EventStatus::Committed(_)) {
+-            tx_slot.send_timers();
++            if inst.native().is_none() {
++                tx_slot.send_timers();
++            }
+         } else {
+             reducer_return_value = None;
+         }
+@@ -1334,8 +1359,11 @@ impl InstanceCommon {
+             request_id,
+             timer,
+         };
+-        let CommitAndBroadcastEventSuccess { event, tx_offset, .. } =
+-            commit_and_broadcast_event(&info.subscriptions, client, event, out.tx);
++        let CommitAndBroadcastEventSuccess { event, tx_offset, .. } = info
++            .subscriptions
++            .commit_with_live(client, event, out.tx, inst.native())
++            .expect("commit and broadcast")
++            .unwrap_or_else(|_| unreachable!("serializable writer"));
+
+         let res = ReducerCallResult {
+             outcome: ReducerOutcome::from(&event.status),
+@@ -1742,7 +1770,7 @@ impl InstanceCommon {
+         let result = self
+             .info
+             .subscriptions
+-            .commit_and_broadcast_event(None, event, view_result.tx)
++            .commit_with_live(None, event, view_result.tx, inst.native())
+             .map(|_| ())
+             .map_err(anyhow::Error::from)
+             .and(outcome);
+diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/core/src/subscription/module_subscription_actor.rs
+index d3b22f5..2777ff0 100644
+--- a/crates/core/src/subscription/module_subscription_actor.rs
++++ b/crates/core/src/subscription/module_subscription_actor.rs
+@@ -2039,11 +2039,33 @@ impl ModuleSubscriptions {
+     /// The returned [`ExecutionMetrics`] are reported in this method via `report_tx_metrics`.
+     /// They are returned for testing purposes but should not be reported separately.
+     pub fn commit_and_broadcast_event(
++        &self,
++        caller: Option<Arc<ClientConnectionSender>>,
++        event: ModuleEvent,
++        tx: MutTx,
++    ) -> Result<CommitAndBroadcastEventResult, DBError> {
++        self.commit_with_live(caller, event, tx, None)
++    }
++
++    pub(crate) fn commit_with_live(
+         &self,
+         caller: Option<Arc<ClientConnectionSender>>,
+         mut event: ModuleEvent,
+         tx: MutTx,
++        mut writer: Option<&mut crate::host::native::Instance>,
+     ) -> Result<CommitAndBroadcastEventResult, DBError> {
++        let mut prepared = None;
++        if matches!(event.status, EventStatus::Committed(_))
++            && let Some(instance) = writer.as_deref_mut()
++        {
++            match instance.prepare() {
++                Ok(live) => prepared = Some(live),
++                Err(err) => {
++                    event.status = EventStatus::FailedInternal(err.to_string());
++                    event.reducer_return_value = None;
++                }
++            }
++        }
+         let subscription_metrics = &self.metrics.update;
+
+         // Take a read lock on `subscriptions` before committing tx
+@@ -2061,6 +2083,10 @@ impl ModuleSubscriptions {
+         let (read_tx, tx_data, tx_metrics_mut) = match &mut event.status {
+             EventStatus::Committed(db_update) => {
+                 let (tx_data, tx_metrics, read_tx) = stdb.commit_tx_downgrade(tx, Workload::Update);
++                let tx_data = match writer.zip(prepared) {
++                    Some((instance, live)) => instance.finish(live, tx_data),
++                    None => tx_data,
++                };
+                 *db_update = DatabaseUpdate::from_writes(&tx_data);
+                 (read_tx, tx_data, tx_metrics)
+             }
+@@ -2070,6 +2096,9 @@ impl ModuleSubscriptions {
+
+                 let event = Arc::new(event);
+                 let tx_offset = Self::rollback_mut_tx(stdb, tx);
++                if let Some(instance) = writer {
++                    instance.undo();
++                }
+                 if let Some(client) = caller {
+                     match client.config.version {
+                         WsVersion::V1 => {
