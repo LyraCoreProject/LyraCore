@@ -246,8 +246,8 @@ pub(crate) fn place(
     }
     if farsight {
         refresh_camera(ctx, caster_guid);
-    } else {
-        Reach::of(ctx, &area).give(ctx, now, true);
+    } else if let Some(caster) = entities.guid().find(caster_guid) {
+        Reach::of(ctx, &area, caster).give(ctx, now, true);
     }
 }
 
@@ -378,6 +378,10 @@ fn aura_end(now: Timestamp, area_end: Timestamp, duration_ms: u32, channelled: b
 
 /// One vmangos `DynamicObject::Update` for every area: leavers, newcomers, due ticks, ended areas.
 pub(crate) fn run_pass(ctx: &ReducerContext) {
+    if !any_placed(ctx) && ctx.db.game_ground_area_aura().count() == 0 {
+        ctx.db.game_ground_area_pass().id().delete(0);
+        return;
+    }
     let now = crate::time::now(ctx);
     let now_micros = now.to_micros_since_unix_epoch();
     let refreshes = crosses_refresh(last_pass_micros(ctx, now_micros), now_micros);
@@ -387,20 +391,14 @@ pub(crate) fn run_pass(ctx: &ReducerContext) {
     let mut areas: Vec<GroundArea> = ctx.db.game_ground_area().iter().collect();
     areas.sort_unstable_by_key(|area| area.id);
     for area in &areas {
-        if ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(area.caster_guid)
-            .is_none()
-        {
+        let Some(caster) = ctx.db.game_world_entity().guid().find(area.caster_guid) else {
             end(ctx, area);
             continue;
-        }
+        };
         if area.farsight {
             continue;
         }
-        let reach = Reach::of(ctx, area);
+        let reach = Reach::of(ctx, area, caster);
         reach.take_from_leavers(ctx);
         reach.give(ctx, now, false);
     }
@@ -482,16 +480,16 @@ fn shed_auras_without_area(ctx: &ReducerContext) {
 /// One area with the rows its pass reads: who it reaches, and what it gives them.
 struct Reach {
     area: GroundArea,
-    caster: Option<WorldEntity>,
+    caster: WorldEntity,
     spell: Option<Spell>,
     effect: Option<SpellEffect>,
 }
 
 impl Reach {
-    fn of(ctx: &ReducerContext, area: &GroundArea) -> Self {
+    fn of(ctx: &ReducerContext, area: &GroundArea, caster: WorldEntity) -> Self {
         let effects = ctx.db.game_spell_effect();
         Self {
-            caster: ctx.db.game_world_entity().guid().find(area.caster_guid),
+            caster,
             spell: ctx.db.game_spell().spell_id().find(area.spell_id),
             effect: effects.id().find(area.effect_id).map(as_ground_area_effect),
             area: area.clone(),
@@ -529,10 +527,10 @@ impl Reach {
 
     /// vmangos `DynamicObjectUpdater::VisitHelper` for each unit; `placing` is the cast's pass.
     fn give(&self, ctx: &ReducerContext, now: Timestamp, placing: bool) {
-        let (Some(caster), Some(spell), Some(effect)) = (&self.caster, &self.spell, &self.effect)
-        else {
+        let (Some(spell), Some(effect)) = (&self.spell, &self.effect) else {
             return;
         };
+        let caster = &self.caster;
         let area = &self.area;
         if area.radius_yd <= 0.0 || (outlasts_leaving(spell) && !placing) {
             return;
