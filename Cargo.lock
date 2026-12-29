@@ -1470,6 +1470,7 @@ dependencies = [
  "lyracore-test-support",
  "piccolo",
  "regex",
+ "rustc-hash",
  "serde",
  "serde_json",
  "spacetimedb",
