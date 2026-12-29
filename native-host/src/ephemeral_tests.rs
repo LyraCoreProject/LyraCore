@@ -68,3 +68,42 @@ fn a_view_is_not_a_volatile_table() {
     });
     assert!(!schema.is_volatile());
 }
+
+#[test]
+fn a_reserved_volatile_id_rolls_back_and_needs_no_new_log_offset() -> ResultTest<()> {
+    use spacetimedb_primitives::SequenceId;
+    use spacetimedb_schema::schema::SequenceSchema;
+
+    let datastore = Locking::bootstrap(Identity::ZERO, PagePool::new_for_test())?;
+    let mut tx = begin_mut_tx(&datastore);
+    let mut table = TableSchema::from_product_type(ProductType::from([("id", AlgebraicType::U64)]));
+    table.table_name = TableName::for_test("volatile_unit");
+    let table_id = datastore.create_table_mut_tx(&mut tx, table)?;
+    let sequence = datastore.create_sequence_mut_tx(
+        &mut tx,
+        SequenceSchema {
+            sequence_id: SequenceId::SENTINEL,
+            table_id,
+            col_pos: 0.into(),
+            sequence_name: "unit_id".into(),
+            start: 1,
+        },
+    )?;
+    commit(&datastore, tx)?;
+
+    let mut tx = begin_mut_tx(&datastore);
+    let first = tx.get_next_sequence_value(sequence)?;
+    let reservation = commit(&datastore, tx)?;
+    assert!(reservation.tx_offset().is_some());
+
+    let mut tx = begin_mut_tx(&datastore);
+    let second = tx.get_next_sequence_value(sequence)?;
+    assert!(second > first);
+    let _ = datastore.rollback_mut_tx(tx);
+
+    let mut tx = begin_mut_tx(&datastore);
+    assert_eq!(tx.get_next_sequence_value(sequence)?, second);
+    let within_reservation = commit(&datastore, tx)?;
+    assert!(within_reservation.tx_offset().is_none());
+    Ok(())
+}

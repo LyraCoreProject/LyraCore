@@ -47,6 +47,16 @@ impl Fake {
         GRANTS.with_borrow_mut(|rows| rows.by_subject.read(now, key, load, |list| list.rows.len()))
     }
 
+    fn health_reads(&self, now: Timestamp) -> (Option<AoiViewer>, bool) {
+        let camera = || self.cameras.iter().find(|v| v.guid == 1).cloned();
+        let own = || self.grants.contains(&grant(1, 1));
+        GRANTS.with_borrow_mut(|rows| {
+            let viewer = rows.cameras.read(now, 1, camera, |_| 1);
+            let granted = rows.self_grants.read(now, 1, own, |_| 1);
+            (viewer.as_ref().clone(), *granted)
+        })
+    }
+
     fn column(&self, now: Timestamp, instance: u64, x: i32) -> Rc<Vec<AoiViewer>> {
         let key = (0, instance, x);
         let mine = |v: &&AoiViewer| v.column() == key;
@@ -65,6 +75,27 @@ fn warm() -> Fake {
     db.subject(time(0));
     db.column(time(0), 0, 0);
     db
+}
+
+#[test]
+fn raw_health_follows_camera_and_grant_changes_even_on_rollback() {
+    let db = warm();
+    let before = (Some(camera(1)), true);
+    assert_eq!(db.health_reads(time(0)), before);
+    let empty = Fake::default();
+    db.grants[2].changed(time(1));
+    db.cameras[0].changed(time(1), None);
+    assert_eq!(empty.health_reads(time(1)), (None, false));
+    assert_eq!(db.health_reads(time(1)), before);
+    assert_eq!(db.health_reads(time(2)), before);
+    crate::outside_writes::lyracore_forget();
+    assert_eq!(empty.health_reads(time(3)), (None, false));
+    db.grants[2].changed(time(4));
+    db.cameras[0].changed(time(4), None);
+    assert_eq!(db.health_reads(time(4)), before);
+    assert_eq!(db.health_reads(time(5)), before);
+    forget(time(6));
+    assert_eq!(empty.health_reads(time(6)), (None, false));
 }
 
 #[test]
@@ -114,6 +145,34 @@ fn a_new_viewer_joins_its_column() {
     new.changed(time(1), None);
     db.cameras.push(new);
     assert_eq!(db.column(time(2), 0, 0).len(), 3);
+}
+
+#[test]
+fn an_outside_grant_needs_reconciliation_even_without_local_viewers() {
+    let mut db = Fake::default();
+    assert!(db.subject(time(0)).rows.is_empty());
+    db.grants.push(grant(3, 1));
+    crate::outside_writes::lyracore_forget();
+    GRANTS.with_borrow_mut(|rows| rows.unwatched = Some((0, 7)));
+    assert!(!can_skip_subject((0, 7), || !db
+        .subject(time(1))
+        .rows
+        .is_empty()));
+    assert!(can_skip_subject((0, 7), || false));
+    assert!(!can_skip_subject((0, 8), || panic!("unrelated partition")));
+    start_over();
+}
+
+#[test]
+fn a_camera_entering_a_new_instance_ends_the_empty_viewer_shortcut() {
+    let mut viewer = camera(1);
+    GRANTS.with_borrow_mut(|rows| rows.unwatched = Some((0, 7)));
+    viewer.changed(time(1), None);
+    assert_eq!(GRANTS.with_borrow(|rows| rows.unwatched), Some((0, 7)));
+    let old = viewer.clone();
+    viewer.instance_id = 7;
+    viewer.changed(time(2), Some(&old));
+    assert_eq!(GRANTS.with_borrow(|rows| rows.unwatched), None);
 }
 
 #[test]
@@ -205,6 +264,25 @@ fn a_viewer_that_crosses_columns_leaves_the_old_one() {
     db.cameras[0].changed(time(1), Some(&old));
     assert_eq!(db.column(time(2), 0, 0).as_slice(), [camera(3)]);
     assert_eq!(db.column(time(2), 0, 5).len(), 1);
+}
+
+#[test]
+fn leaving_the_cell_keeps_the_elevator_but_loses_the_chest() {
+    let lift = AoiGrant {
+        layer: GAME_OBJECT,
+        elevator: true,
+        ..grant(1, 2)
+    };
+    let chest = AoiGrant {
+        layer: GAME_OBJECT,
+        ..grant(1, 3)
+    };
+    let objects = of_viewer([lift, chest.clone()].into_iter());
+    let mut seen = Seen::nothing(&objects);
+    seen.keep_elevators();
+    assert_eq!(seen.all(), BTreeSet::from([(GAME_OBJECT, 2)]));
+    assert_eq!(seen.gone().collect::<Vec<_>>(), [&chest]);
+    assert!(seen.new.is_empty());
 }
 
 #[test]

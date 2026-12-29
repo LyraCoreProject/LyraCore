@@ -36,6 +36,7 @@ pub struct CreatureDefense {
 }
 
 #[table(accessor = game_creature_level_stats, public, index(accessor = by_entry, btree(columns = [entry])))]
+#[derive(Clone, Copy)]
 pub struct CreatureLevelStats {
     #[primary_key]
     pub id: u64,
@@ -223,6 +224,7 @@ pub struct CreatureEquipment {
 
 /// A display's combat reach and bounding radius in yards, measured at `display_scale`, its
 /// CreatureDisplayInfo.dbc scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[table(accessor = game_display_combat_reach, public)]
 pub struct DisplayCombatReach {
     #[primary_key]
@@ -265,16 +267,22 @@ pub(crate) fn level_stats(
 ) -> Option<CreatureLevelStats> {
     let table = ctx.db.game_creature_level_stats();
     // Presence preserves the imported stat convention through Package template edits.
-    table.by_entry().filter(template.entry).next()?;
-    if level < template.level || level > template.max_level.max(template.level) {
+    let levels: Vec<_> = table.by_entry().filter(template.entry).collect();
+    if levels.is_empty() || level < template.level || level > template.max_level.max(template.level)
+    {
         return None;
     }
     let key = |level| (u64::from(template.entry) << 8) | u64::from(level);
+    let read = |level| {
+        let id = key(level);
+        levels
+            .iter()
+            .find(|row| row.id == id)
+            .copied()
+            .or_else(|| table.id().find(id))
+    };
     if level <= 255 && template.level <= 255 && template.max_level <= 255 {
-        if let (Some(base), Some(last)) = (
-            table.id().find(key(template.level)),
-            table.id().find(key(template.max_level)),
-        ) {
+        if let (Some(base), Some(last)) = (read(template.level), read(template.max_level)) {
             if base.health == template.health
                 && last.health == template.max_level_health
                 && base.damage_min == template.damage_min
@@ -283,7 +291,7 @@ pub(crate) fn level_stats(
                 && base.mana == template.mana
                 && last.mana == template.max_level_mana
             {
-                return table.id().find(key(level));
+                return read(level);
             }
         }
     }
@@ -294,9 +302,7 @@ pub(crate) fn level_stats(
         template.max_level_health,
         level.saturating_sub(template.level),
     );
-    let imported = (level <= 255)
-        .then(|| table.id().find(key(level)))
-        .flatten();
+    let imported = (level <= 255).then(|| read(level)).flatten();
     Some(CreatureLevelStats {
         id: key(level),
         entry: template.entry,

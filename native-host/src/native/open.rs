@@ -126,3 +126,32 @@ impl Host {
         Ok(())
     }
 }
+
+impl HostController {
+    pub async fn native_reload(
+        &self,
+        replica_id: u64,
+        request: Option<crate::host::native::reload::Request>,
+        lookup: Option<String>,
+    ) -> anyhow::Result<serde_json::Value> {
+        anyhow::ensure!(
+            std::env::var_os("LYRACORE_NATIVE_DEV").is_some_and(|v| v == "1"),
+            "development Host required"
+        );
+        // A lost HTTP reply must not cancel an install or lose its receipt.
+        let guard = self.acquire_read_lock(replica_id).await?;
+        tokio::spawn(async move {
+            let host = guard.as_ref().context("missing Shard")?;
+            anyhow::ensure!(host.started(), "Shard is closed");
+            let module = host.module.borrow().clone();
+            let actor = module.native_actor().context("native Shard required")?;
+            actor
+                .reload
+                .lock()
+                .await
+                .request(actor, &host.module, request, lookup)
+                .await
+        })
+        .await?
+    }
+}

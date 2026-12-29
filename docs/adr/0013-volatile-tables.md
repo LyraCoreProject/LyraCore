@@ -90,7 +90,14 @@ already does for the tables behind views.
 | Rollback | As for any table |
 | A table changes between durable and volatile | One table is removed and another added. The publish aborts if the old one holds rows, and rows from old history cannot return in the new one. The Host refuses to rename a table across the prefix |
 
-An `auto_inc` sequence stays durable, so a restart does not reuse an id. The log also keeps the name
+An `auto_inc` sequence stays durable, so a restart does not reuse an id.
+[`volatile-sequences.patch`](../../native-host/volatile-sequences.patch) reserves IDs for a Volatile
+Table's `u64` sequence up to the next multiple of 4,096. The first allocation in the block writes
+that exclusive end to `st_sequence` in the same transaction as the other changes. A rollback drops
+the transaction's cursor and any new reservation. After a restart, either Host resumes at the stored
+end. A schema change also discards unused IDs. An ID can have gaps, as before.
+
+The log also keeps the name
 and arguments of each reducer call that changed a durable row, so volatile data passed as an
 argument still reaches it.
 

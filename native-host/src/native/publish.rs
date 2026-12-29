@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail, ensure};
 use bytes::Bytes;
 use lyracore_rules_abi as abi;
 use openssl::sha::Sha256;
-use spacetimedb_datastore::traits::Program;
+use spacetimedb_datastore::{system_tables::ModuleKind, traits::Program};
 use spacetimedb_lib::{RawModuleDef, bsatn, hash_bytes};
 use spacetimedb_schema::{
     auto_migrate::{AutoMigrateStep, MigratePlan},
@@ -17,7 +17,7 @@ use spacetimedb_schema::{
 };
 use std::{
     env, fs,
-    io::Read,
+    io::{Read, Write},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::atomic::Ordering::Relaxed,
@@ -54,23 +54,25 @@ fn installed(path: &Path, directory: bool) -> Result<()> {
     Ok(())
 }
 
-fn load(digest: &str, expected: Option<&Receipt>) -> Result<(Receipt, Image)> {
-    ensure!(
-        digest.len() == 64
-            && digest
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-        "expected a SHA-256 digest"
-    );
+pub(super) fn digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn load(hash: &str, expected: Option<&Receipt>, reload: bool) -> Result<(Receipt, Image)> {
+    ensure!(digest(hash), "expected a SHA-256 digest");
     let root =
         PathBuf::from(env::var_os("LYRACORE_RULES_DIR").context("LYRACORE_RULES_DIR is not set")?);
     ensure!(root.is_absolute(), "rules directory must be absolute");
     installed(&root, true)?;
-    let dir = root.join(digest);
+    let dir = root.join(hash);
     installed(&dir, true)?;
     let receipt = dir.join("receipt.json");
     installed(&receipt, false)?;
-    let receipt: Receipt = serde_json::from_slice(&fs::read(receipt)?)?;
+    let receipt_file = fs::File::open(receipt)?;
+    let receipt: Receipt = serde_json::from_reader(&receipt_file)?;
     let target = if cfg!(target_os = "macos") {
         "apple-darwin"
     } else {
@@ -85,13 +87,24 @@ fn load(digest: &str, expected: Option<&Receipt>) -> Result<(Receipt, Image)> {
         "invalid native version"
     );
     ensure!(
-        receipt.sha256 == digest && expected.is_none_or(|old| *old == receipt),
+        receipt.sha256 == hash && expected.is_none_or(|old| *old == receipt),
         "wrong native receipt"
     );
 
     let path = dir.join("rules").with_extension(env::consts::DLL_EXTENSION);
     installed(&path, false)?;
     let mut file = fs::File::open(&path)?;
+    let mut pinned = if reload {
+        for path in [&root, &dir] {
+            ensure!(
+                path.metadata()?.mode() & 0o077 == 0,
+                "private rules directory required"
+            );
+        }
+        Some(tempfile::NamedTempFile::new_in(&root)?)
+    } else {
+        None
+    };
     let mut sha = Sha256::new();
     let mut buffer = [0; 65536];
     loop {
@@ -100,18 +113,35 @@ fn load(digest: &str, expected: Option<&Receipt>) -> Result<(Receipt, Image)> {
             break;
         }
         sha.update(&buffer[..n]);
+        if let Some(copy) = &mut pinned {
+            copy.write_all(&buffer[..n])?;
+        }
     }
     let actual: String = sha.finish().iter().map(|b| format!("{b:02x}")).collect();
-    ensure!(actual == digest, "native library digest mismatch");
+    ensure!(actual == hash, "native library digest mismatch");
+    if let Some(copy) = pinned {
+        file.sync_all()?;
+        receipt_file.sync_all()?;
+        fs::File::open(&dir)?.sync_all()?;
+        fs::File::open(&root)?.sync_all()?;
+        // A unique inode keeps this generation's statics separate, even on a revert.
+        return Ok((receipt, unsafe { Image::load(copy.path())? }));
+    }
     // The Operator stages immutable, content-addressed images with trusted dependencies.
     Ok((receipt, unsafe { Image::load(&path)? }))
+}
+
+pub(super) fn candidate(digest: &str, reload: bool) -> Result<(Program, RawModuleDef, Image)> {
+    let (receipt, image) = load(digest, None, reload)?;
+    let raw = image.describe()?;
+    let bytes = bsatn::to_vec(&(serde_json::to_string(&receipt)?, &raw))?;
+    Ok((Program::from_bytes(ModuleKind::NATIVE, bytes), raw, image))
 }
 
 pub async fn descriptor(request: Bytes) -> Result<Bytes> {
     tokio::task::spawn_blocking(move || {
         let digest = std::str::from_utf8(&request)?;
-        let (receipt, image) = load(digest, None)?;
-        Ok(bsatn::to_vec(&(serde_json::to_string(&receipt)?, image.describe()?))?.into())
+        Ok(candidate(digest, false)?.0.bytes.into())
     })
     .await?
 }
@@ -128,7 +158,7 @@ pub(in crate::host) fn make_actor(
     let (receipt, raw): (String, RawModuleDef) = bsatn::from_slice(&program.bytes)?;
     ensure!(matches!(raw, RawModuleDef::V10(_)), "expected V10");
     let receipt: Receipt = serde_json::from_str(&receipt)?;
-    let checked = load(&receipt.sha256, Some(&receipt)).and_then(|(_, image)| {
+    let checked = load(&receipt.sha256, Some(&receipt), false).and_then(|(_, image)| {
         ensure!(
             bsatn::to_vec(&image.describe()?)? == bsatn::to_vec(&raw)?,
             "native schema mismatch"

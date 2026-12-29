@@ -283,6 +283,7 @@ pub(super) fn update_collectors(ctx: &ReducerContext) {
         15533, 15535, 15528, 15529,
     ];
     let transport = transport_day(ctx);
+    let mut piles = Piles::default();
     for entry in COLLECTORS {
         let Some((item, _)) = lyracore_shared::gossip::collector(entry) else {
             continue;
@@ -294,7 +295,7 @@ pub(super) fn update_collectors(ctx: &ReducerContext) {
             .filter(entry)
             .filter(|npc| !npc.dead)
         {
-            update_piles(ctx, &npc, item, transport);
+            update_piles(ctx, &npc, item, transport, &mut piles);
             if npc.npc_flags & npc_flags::QUESTGIVER != 0 && close_if_supplied(ctx, &mut npc, item)
             {
                 npc.update(ctx);
@@ -303,7 +304,19 @@ pub(super) fn update_collectors(ctx: &ReducerContext) {
     }
 }
 
-fn update_piles(ctx: &ReducerContext, npc: &WorldEntity, item: u32, transport: Option<u32>) {
+#[derive(Default)]
+struct Piles {
+    levels: [[Option<usize>; 2]; SHARED.len()],
+    objects: std::collections::HashMap<(u32, u32, u64), Vec<crate::gameobject::GameObject>>,
+}
+
+fn update_piles(
+    ctx: &ReducerContext,
+    npc: &WorldEntity,
+    item: u32,
+    transport: Option<u32>,
+    piles: &mut Piles,
+) {
     use crate::game_gameobject;
     let category = SHARED
         .iter()
@@ -311,14 +324,22 @@ fn update_piles(ctx: &ReducerContext, npc: &WorldEntity, item: u32, transport: O
         .or_else(|| FACTION.iter().position(|row| row.0 == item).map(|i| i / 4));
     let Some(category) = category else { return };
     let team = usize::from(!matches!(npc.faction_template, 12 | 55 | 80 | 875));
-    let count = tiers(category, team, transport, |id| get(ctx, id));
+    let count = *piles.levels[category][team]
+        .get_or_insert_with(|| tiers(category, team, transport, |id| get(ctx, id)));
     let at = crate::world::position(ctx, npc);
     for (i, entry) in PILES[category][team].into_iter().enumerate() {
-        let pile = ctx
-            .db
-            .game_gameobject()
-            .by_template_scope()
-            .filter((entry, npc.map_id, npc.instance_id))
+        let key = (entry, npc.map_id, npc.instance_id);
+        let pile = piles
+            .objects
+            .entry(key)
+            .or_insert_with(|| {
+                ctx.db
+                    .game_gameobject()
+                    .by_template_scope()
+                    .filter(key)
+                    .collect()
+            })
+            .iter()
             .filter_map(|go| {
                 let distance =
                     (go.x - at.x).powi(2) + (go.y - at.y).powi(2) + (go.z - at.z).powi(2);
@@ -327,7 +348,7 @@ fn update_piles(ctx: &ReducerContext, npc: &WorldEntity, item: u32, transport: O
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)));
         let Some((_, go)) = pile else { continue };
         if i < count && go.despawned {
-            let spawn = crate::gameobject::spawn_guid_of(ctx, &go);
+            let spawn = crate::gameobject::spawn_guid_of(ctx, go);
             if crate::gameobject::summon_from_relay(
                 ctx,
                 (go.map_id, go.instance_id),
@@ -341,15 +362,26 @@ fn update_piles(ctx: &ReducerContext, npc: &WorldEntity, item: u32, transport: O
             }
         } else if i >= count && !go.despawned {
             crate::gameobject::show_for_events(ctx, go.guid, false);
+        } else {
+            continue;
         }
+        *piles = Piles::default();
     }
 }
 
 pub(crate) fn append(ctx: &ReducerContext, states: &mut Vec<(u32, i32)>) {
     if super::running(ctx, CAMPAIGN) {
+        use crate::saved_variable::game_saved_variable;
+        // One small set of saved counters supplies all thirty objectives in this packet.
+        let stock: std::collections::BTreeMap<_, _> = ctx
+            .db
+            .game_saved_variable()
+            .iter()
+            .map(|row| (row.variable_id, row.value))
+            .collect();
         objectives(
             states,
-            |variable| get(ctx, variable),
+            |variable| stock.get(&variable).copied().unwrap_or_default(),
             |event| super::running(ctx, event),
         );
     }
@@ -384,7 +416,7 @@ fn objective(item: u32, horde: bool) -> Option<(u32, u32, u32)> {
 pub(crate) fn prepare_collector(ctx: &ReducerContext, npc: &mut WorldEntity) {
     if let Some((item, _)) = lyracore_shared::gossip::collector(npc.entry) {
         // npc_AQwar_collectorAI starts with a zero timer before its minute cadence.
-        update_piles(ctx, npc, item, transport_day(ctx));
+        update_piles(ctx, npc, item, transport_day(ctx), &mut Piles::default());
         close_if_supplied(ctx, npc, item);
     }
 }

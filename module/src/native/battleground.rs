@@ -517,10 +517,13 @@ pub(crate) fn scoreboard(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-pub(crate) fn roster(ctx: &ReducerContext, guid: u64, roster: &RosterPayload) {
-    if let Some(owner) = super::world_session(ctx, guid) {
-        super::party::send_roster(ctx, owner.connection_id, guid, roster);
-        super::visibility::refresh_player_flags(ctx, guid);
+pub(crate) fn roster(ctx: &ReducerContext, roster: RosterPayload) {
+    let state = super::party::RosterState::new(ctx, roster);
+    for guid in state.members() {
+        if let Some(owner) = super::world_session(ctx, guid) {
+            state.send(ctx, owner.connection_id, guid);
+            super::visibility::refresh_player_flags(ctx, guid);
+        }
     }
 }
 

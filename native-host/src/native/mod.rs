@@ -4,6 +4,7 @@ mod idc;
 mod loader;
 pub mod publish;
 pub(crate) mod query;
+pub mod reload;
 mod subscription;
 mod timers;
 mod tx;

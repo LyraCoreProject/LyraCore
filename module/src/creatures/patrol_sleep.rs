@@ -336,7 +336,7 @@ fn fall_asleep(ctx: &ReducerContext, leader: u64, watched: &[WakeCenter]) {
         for unit in &group {
             let mut unit = WorldEntity::clone(unit);
             super::leg::place_where_rendered(ctx, &mut unit);
-            ctx.db.game_creature_spline().guid().delete(unit.guid);
+            super::tick::CreatureSpline::remove(ctx, unit.guid);
             if unit.guid == leader {
                 unit.sleep_in(SLEEPING_LEADER);
                 unit.leg_ends_ms = cursor.leaves_ms;

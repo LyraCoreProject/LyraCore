@@ -28,14 +28,13 @@ pub(crate) fn skinned(ctx: &ReducerContext, guid: u64) {
 
 /// Player::KillPlayer replaces this flag on each death, even after a prior resurrection.
 pub(super) fn died(ctx: &ReducerContext, player: &crate::WorldEntity) {
-    use super::game_native_player;
     let Some(mut owner) = super::world_session(ctx, player.guid) else {
         return;
     };
     let release_timer = !crate::instance::is_instanceable(ctx, player.map_id);
     if owner.release_timer != release_timer {
         owner.release_timer = release_timer;
-        ctx.db.game_native_player().connection_id().update(owner);
+        owner.update(ctx);
         super::logout::show_player_field_bytes(ctx, player.guid);
     }
 }

@@ -1,0 +1,356 @@
+diff --git a/crates/client-api/src/routes/database.rs b/crates/client-api/src/routes/database.rs
+index b4ba47f..aa13eb6 100644
+--- a/crates/client-api/src/routes/database.rs
++++ b/crates/client-api/src/routes/database.rs
+@@ -1118,6 +1118,37 @@ where
+     .map_err(log_and_500)?
+ }
+
++#[derive(Deserialize)]
++struct ReloadQuery {
++    request_id: Option<String>,
++}
++
++async fn native_reload<S>(
++    State(ctx): State<S>,
++    Extension(ResolvedDatabase(database)): Extension<ResolvedDatabase>,
++    Extension(auth): Extension<SpacetimeAuth>,
++    Extension(listen): Extension<std::net::IpAddr>,
++    Query(query): Query<ReloadQuery>,
++    method: http::Method,
++    body: Bytes,
++) -> axum::response::Result<impl IntoResponse>
++where
++    S: NodeDelegate + ControlStateDelegate + Authorization + 'static,
++{
++    if !listen.is_loopback() || auth.claims.identity != database.owner_identity {
++        return Err(StatusCode::FORBIDDEN.into());
++    }
++    let request = if method == http::Method::POST {
++        Some(serde_json::from_slice(&body).map_err(|err| (StatusCode::BAD_REQUEST, err.to_string()))?)
++    } else {
++        None
++    };
++    let host = find_database_leader(&ctx, &database).await?;
++    let result = host.host_controller.native_reload(host.replica_id, request, query.request_id)
++        .await.map_err(|err| (StatusCode::BAD_REQUEST, format!("{err:#}")))?;
++    Ok(axum::Json(result))
++}
++
+ pub async fn sql_direct<S>(
+     worker_ctx: S,
+     database: Database,
+@@ -1999,8 +2030,18 @@ where
+             .route("/pre_publish", self.pre_publish)
+             .route("/reset", self.db_reset)
+             .route("/lock", self.lock_post)
+-            .route("/unlock", self.unlock_post)
+-            .route_layer(resolving_egress_metrics_middleware.clone());
++            .route("/unlock", self.unlock_post);
++        let counted_db_router = if env::var_os("LYRACORE_NATIVE_DEV").is_some_and(|v| v == "1") {
++            counted_db_router.route(
++                "/native/reload",
++                axum::routing::get(native_reload::<S>)
++                    .post(native_reload::<S>)
++                    .layer(axum::extract::DefaultBodyLimit::max(4096)),
++            )
++        } else {
++            counted_db_router
++        };
++        let counted_db_router = counted_db_router.route_layer(resolving_egress_metrics_middleware.clone());
+
+         // Publishing can create a database for a new name, so it bypasses existing-database resolution.
+         // Publish operations are infrequent and the responses are small, so we don't mind that we don't measure them.
+diff --git a/crates/core/src/host/host_controller.rs b/crates/core/src/host/host_controller.rs
+index c78e74c..e797e37 100644
+--- a/crates/core/src/host/host_controller.rs
++++ b/crates/core/src/host/host_controller.rs
+@@ -1429,11 +1429,7 @@ const PUBLISH_REDUCER: &str = "native_shard_publish";
+ /// The reducer that saves what a module keeps in volatile tables, before a planned stop of this host.
+ const STOP_REDUCER: &str = "native_shard_stop";
+
+-/// Calls `reducer` as the database itself, so that a module can refuse every other caller.
+-/// Its argument is the stored name of every table that this host treats as volatile.
+-async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::Result<()> {
+-    let info = module_host.info();
+-    let module_def = &info.module_def;
++pub(super) fn shard_tables(module_def: &ModuleDef) -> anyhow::Result<Vec<String>> {
+     let volatile: Vec<String> = module_def
+         .tables()
+         .map(|table| TableSchema::from_module_def(module_def, table, (), TableId::SENTINEL))
+@@ -1461,6 +1457,15 @@ async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::
+             "the module must declare `{name}` as a public reducer with {arguments}; its volatile tables are {volatile:?}"
+         );
+     }
++    Ok(volatile)
++}
++
++/// Calls `reducer` as the database itself, so that a module can refuse every other caller.
++/// Its argument is the stored name of every table that this host treats as volatile.
++async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::Result<()> {
++    let info = module_host.info();
++    let module_def = &info.module_def;
++    let volatile = shard_tables(module_def)?;
+     if module_def.reducer(reducer).is_none() {
+         return Ok(());
+     }
+diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
+index e9f818c..16cebde 100644
+--- a/crates/core/src/host/module_host.rs
++++ b/crates/core/src/host/module_host.rs
+@@ -2229,10 +2229,9 @@ impl ModuleHost {
+             ModuleHostInner::Native(host) => {
+                 self.guard_closed()?;
+                 let guard = self.start_call_timer(label);
+-                let info = host.module.info();
+                 host.enqueue(self.on_panic.clone(), move |inst| {
+                     drop(guard);
+-                    native(arg, inst, info);
++                    native(arg, inst, inst.native_info());
+                 });
+                 Ok(())
+             }
+@@ -2646,6 +2645,9 @@ impl ModuleHost {
+         reducer_name: &ReducerName,
+         params: CallReducerParams,
+     ) -> Result<ReducerCallResult, ReducerCallError> {
++        if self.native_actor().is_some() {
++            return Ok(self.call_reducer_with_params_and_offset(reducer_name, params).await?.result);
++        }
+         call_instance!(self, reducer_name, params, |p, inst| inst.call_reducer(p), |p, inst| {
+             inst.call_reducer(p).await
+         },)
+@@ -2657,14 +2659,18 @@ impl ModuleHost {
+         reducer_name: &ReducerName,
+         params: CallReducerParams,
+     ) -> Result<ReducerCallResultWithTxOffset, ReducerCallError> {
+-        call_instance!(
+-            self,
++        let info = self.info.clone();
++        self.call(
++            move |params, inst| {
++                let params = inst.rebind(&info, params)?;
++                Ok(inst.call_reducer_with_offset(params))
++            },
+             reducer_name,
+             params,
+-            |p, inst| inst.call_reducer_with_offset(p),
+-            |p, inst| { inst.call_reducer_with_offset(p).await },
++            |p, inst| Ok(inst.call_reducer_with_offset(p)),
++            async |p, inst| Ok(inst.call_reducer_with_offset(p).await),
+         )
+-        .map_err(Into::into)
++        .await?
+     }
+
+     /// Check an inbound IDC delivery for the ordered configuration
+@@ -2770,8 +2776,10 @@ impl ModuleHost {
+         let timer_guard = self.start_call_timer(reducer_name);
+         match &*self.inner {
+             ModuleHostInner::Native(host) => {
++                let info = self.info.clone();
+                 host.run(move |inst| {
+                     drop(timer_guard);
++                    let params = inst.rebind(&info, params)?;
+                     inst.call_idc_reducer(params, msg, on_success)
+                 })
+                 .await?
+@@ -2980,11 +2988,13 @@ impl ModuleHost {
+             args,
+             async |PreparedReducerCall { name, params }| {
+                 if let Some(actor) = self.native_actor() {
+-                    return Ok(actor.run(move |writer| {
++                    let info = self.info.clone();
++                    return actor.run(move |writer| {
++                        let params = writer.rebind(&info, params)?;
+                         let result = writer.call_reducer_with_offset(params);
+                         writer.native_instance().fenced = true;
+-                        result
+-                    }).await?);
++                        Ok(result)
++                    }).await?;
+                 }
+                 let ModuleHostInner::Wasm(wasm) = &*self.inner else {
+                     return self.call_reducer_with_params_and_offset(&name, params).await;
+@@ -3127,11 +3137,13 @@ impl ModuleHost {
+             args,
+             async |call| {
+                 let reducer_label = call.name;
++                let submitted = self.info.clone();
+                 self.enqueue_main_operation(
+                     "websocket reducer operation",
+                     reducer_name,
+                     call.params,
+-                    |params, inst, _| {
++                    move |params, inst, _| {
++                        let params = inst.rebind(&submitted, params).expect("reload preserves queued signatures");
+                         let _ = inst.call_reducer(params);
+                     },
+                     |params, inst, on_panic| async move { inst.enqueue_reducer(params, on_panic).await },
+@@ -4429,8 +4441,12 @@ impl WeakModuleHost {
+         let inner = self.inner.upgrade()?;
+         let on_panic = self.on_panic.upgrade()?;
+         let closed = self.closed.upgrade()?;
++        let info = match &*inner {
++            ModuleHostInner::Native(actor) => actor.info(),
++            _ => self.info.clone(),
++        };
+         Some(ModuleHost {
+-            info: self.info.clone(),
++            info,
+             inner,
+             on_panic,
+             closed,
+diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
+index 3b3b4a2..f896d9e 100644
+--- a/crates/core/src/host/wasm_common/module_host_actor.rs
++++ b/crates/core/src/host/wasm_common/module_host_actor.rs
+@@ -504,6 +504,10 @@ impl WasmModuleInstance<crate::host::native::Instance> {
+         }
+     }
+
++    pub(in crate::host) fn native_info(&self) -> Arc<ModuleInfo> {
++        self.common.info()
++    }
++
+     pub(in crate::host) fn fenced(&self) -> bool {
+         self.instance.fenced || self.instance.query_panic.get()
+     }
+@@ -743,6 +747,45 @@ impl UpdateEffects {
+     }
+ }
+
++pub(in crate::host) fn check_program(tx: &MutTxId, expected: Hash) -> anyhow::Result<()> {
++    use spacetimedb_datastore::system_tables::{StModuleFields, ST_MODULE_ID};
++    let row = tx
++        .iter(ST_MODULE_ID)?
++        .next()
++        .context("database program is not initialized")?;
++    let current_hash =
++        spacetimedb_datastore::system_tables::read_hash_from_col(row, StModuleFields::ProgramHash)?;
++    anyhow::ensure!(
++        current_hash == expected,
++        "database program changed before publication"
++    );
++    Ok(())
++}
++
++pub(in crate::host) fn commit_update(
++    info: Arc<ModuleInfo>,
++    execution_budget_used: FunctionBudget,
++    host_execution_duration: Duration,
++    tx: MutTxId,
++) -> TransactionOffset {
++    let event = ModuleEvent {
++        timestamp: Timestamp::now(),
++        caller_identity: info.owner_identity,
++        caller_connection_id: None,
++        function_call: ModuleFunctionCall::update(),
++        status: EventStatus::Committed(DatabaseUpdate::default()),
++        reducer_return_value: None,
++        execution_budget_used,
++        host_execution_duration,
++        request_id: None,
++        timer: None,
++    };
++    let CommitAndBroadcastEventSuccess { tx_offset, .. } =
++        commit_and_broadcast_event(&info.subscriptions, None, event, tx);
++
++    tx_offset
++}
++
+ pub struct InstanceCommon {
+     info: Arc<ModuleInfo>,
+     energy_monitor: Arc<dyn EnergyMonitor>,
+@@ -804,17 +847,7 @@ impl InstanceCommon {
+         let host_type = HostType::from(program.kind);
+         let tx = stdb.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
+         let (mut tx, _) = stdb.with_auto_rollback(tx, |tx| -> anyhow::Result<()> {
+-            use spacetimedb_datastore::system_tables::{StModuleFields, ST_MODULE_ID};
+-            let row = tx
+-                .iter(ST_MODULE_ID)?
+-                .next()
+-                .context("database program is not initialized")?;
+-            let current_hash =
+-                spacetimedb_datastore::system_tables::read_hash_from_col(row, StModuleFields::ProgramHash)?;
+-            anyhow::ensure!(
+-                current_hash == old_module_info.module_hash,
+-                "database program changed before publication"
+-            );
++            check_program(tx, old_module_info.module_hash)?;
+             crate::db::environment::replace(stdb, tx, self.info.module_def.environment(), &environment)?;
+             stdb.update_program(tx, program)?;
+             Ok(())
+@@ -837,28 +870,6 @@ impl InstanceCommon {
+                 system_logger.info("Database updated");
+                 log::info!("Database updated, {} host-type={}", stdb.database_identity(), host_type);
+
+-                let succeed = |info: Arc<ModuleInfo>,
+-                               execution_budget_used: FunctionBudget,
+-                               host_execution_duration: Duration,
+-                               tx: MutTxId|
+-                 -> TransactionOffset {
+-                    let event = ModuleEvent {
+-                        timestamp: Timestamp::now(),
+-                        caller_identity: info.owner_identity,
+-                        caller_connection_id: None,
+-                        function_call: ModuleFunctionCall::update(),
+-                        status: EventStatus::Committed(DatabaseUpdate::default()),
+-                        reducer_return_value: None,
+-                        execution_budget_used,
+-                        host_execution_duration,
+-                        request_id: None,
+-                        timer: None,
+-                    };
+-                    let CommitAndBroadcastEventSuccess { tx_offset, .. } =
+-                        commit_and_broadcast_event(&info.subscriptions, None, event, tx);
+-
+-                    tx_offset
+-                };
+                 let durable_offset = stdb.durable_tx_offset();
+
+                 let effects = UpdateEffects::after_migration(res, &tx);
+@@ -880,11 +891,11 @@ impl InstanceCommon {
+                         stdb.report_mut_tx_metrics(reducer, tx_metrics, None);
+                         UpdateDatabaseResult::ErrorExecutingMigration(anyhow::anyhow!(msg))
+                     } else {
+-                        let tx_offset = succeed(self.info.clone(), out.execution_budget_used, out.total_duration, tx);
++                        let tx_offset = commit_update(self.info.clone(), out.execution_budget_used, out.total_duration, tx);
+                         effects.committed(tx_offset, durable_offset)
+                     }
+                 } else {
+-                    let tx_offset = succeed(self.info.clone(), FunctionBudget::ZERO, Duration::ZERO, tx);
++                    let tx_offset = commit_update(self.info.clone(), FunctionBudget::ZERO, Duration::ZERO, tx);
+                     effects.committed(tx_offset, durable_offset)
+                 };
+
+diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/core/src/subscription/module_subscription_actor.rs
+index 9e379a7..974724c 100644
+--- a/crates/core/src/subscription/module_subscription_actor.rs
++++ b/crates/core/src/subscription/module_subscription_actor.rs
+@@ -416,6 +416,10 @@ impl ModuleSubscriptions {
+         }
+     }
+
++    pub(crate) fn reads_table(&self, id: spacetimedb_primitives::TableId) -> bool {
++        self.subscriptions.read().reads_table(id)
++    }
++
+     pub fn set_module_def_version(&self, version: RawModuleDefVersion) {
+         self.module_def_version
+             .store(Self::encode_module_def_version(version), Ordering::Release);
+diff --git a/crates/core/src/subscription/module_subscription_manager.rs b/crates/core/src/subscription/module_subscription_manager.rs
+index ececacf..f964421 100644
+--- a/crates/core/src/subscription/module_subscription_manager.rs
++++ b/crates/core/src/subscription/module_subscription_manager.rs
+@@ -699,6 +699,10 @@ impl SubscriptionManager {
+         }
+     }
+
++    pub(super) fn reads_table(&self, id: TableId) -> bool {
++        self.tables.get(&id).is_some_and(|queries| !queries.is_empty())
++    }
++
+     pub fn query(&self, hash: &QueryHash) -> Option<Query> {
+         self.queries.get(hash).map(|state| state.query.clone())
+     }

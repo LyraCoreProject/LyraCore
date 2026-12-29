@@ -1,8 +1,9 @@
 diff --git a/src/lib.rs b/src/lib.rs
-index 8651e8c..a887429 100644
+index 7affa25..1478d62 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1,6 +1,7 @@
+@@ -1,7 +1,8 @@
+ use spacetimedb::rt::registry::CallError;
 -use spacetimedb::native::{abi, rules, Context, Module, Row, Scan, Table};
 -use spacetimedb_lib::db::raw_def::{v10::RawModuleDefV10Builder, v9::btree};
 -use spacetimedb_lib::{bsatn, AlgebraicType as Ty, ProductType, RawModuleDef, ScheduleAt, Timestamp};
@@ -13,7 +14,7 @@ index 8651e8c..a887429 100644
 
  #[unsafe(no_mangle)]
  pub extern "C" fn lyracore_rules() -> *const abi::Header {
-@@ -9,17 +10,21 @@ pub extern "C" fn lyracore_rules() -> *const abi::Header {
+@@ -10,17 +11,21 @@ pub extern "C" fn lyracore_rules() -> *const abi::Header {
  }
 
  const REDUCERS: &[&str] = &[
@@ -40,7 +41,7 @@ index 8651e8c..a887429 100644
      "verify",
  ];
  const KEY: u64 = 7;
-@@ -36,6 +41,31 @@ fn schema() -> RawModuleDef {
+@@ -37,6 +42,31 @@ fn schema() -> RawModuleDef {
          .with_unique_constraint(0u16)
          .with_index(btree(0u16), "live_key", "id")
          .finish();
@@ -72,7 +73,7 @@ index 8651e8c..a887429 100644
      let timer = def
          .build_table_with_new_type(
              "volatile_alarm",
-@@ -51,11 +81,25 @@ fn schema() -> RawModuleDef {
+@@ -52,11 +82,25 @@ fn schema() -> RawModuleDef {
      def.add_schedule("volatile_alarm", 1u16, "fire");
      for &name in REDUCERS {
          let params = match name {
@@ -99,7 +100,7 @@ index 8651e8c..a887429 100644
      }
      RawModuleDef::V10(def.finish())
  }
-@@ -67,6 +111,11 @@ struct Live {
+@@ -68,6 +112,11 @@ struct Live {
  }
 
  struct Sample {
@@ -111,7 +112,7 @@ index 8651e8c..a887429 100644
      saved: Table,
      key: u32,
      live: Table,
-@@ -130,6 +179,17 @@ impl Sample {
+@@ -131,6 +180,17 @@ impl Sample {
          self.rows.alarm = Some((key, ScheduleAt::Time(at)));
      }
 
@@ -129,7 +130,7 @@ index 8651e8c..a887429 100644
      fn exercise(&self, ctx: &mut Context<'_>) {
          ctx.log(2, "saved callbacks").unwrap();
          assert_eq!(ctx.sender().unwrap(), [9; 32]);
-@@ -169,8 +229,13 @@ impl Module for Sample {
+@@ -170,8 +230,13 @@ impl Module for Sample {
          schema()
      }
 
@@ -144,7 +145,7 @@ index 8651e8c..a887429 100644
              saved: Table(id(tables, "saved")?),
              key: id(indexes, "saved_id_idx_btree")?,
              live: Table(id(tables, "volatile_live")?),
-@@ -197,16 +262,120 @@ impl Module for Sample {
+@@ -198,16 +263,120 @@ impl Module for Sample {
              "empty" => {
                  assert!(self.rows.value.is_none() && self.rows.alarm.is_none());
              }
@@ -170,17 +171,17 @@ index 8651e8c..a887429 100644
 +                let mut names: Vec<String> = bsatn::from_slice(args).unwrap();
 +                names.sort();
 +                if names != ["volatile_alarm", "volatile_live", "volatile_notice"] {
-+                    return Err("volatile list mismatch".into());
++                    return Err(CallError::User("volatile list mismatch".into()));
 +                }
 +                if REDUCERS[id as usize] == "native_shard_start" {
 +                    assert!(self.rows.value.is_none() && self.rows.alarm.is_none());
 +                    self.started = true;
 +                    self.record(ctx, 2);
 +                    if self.read(ctx) == Some(666) && env!("LIFE_VARIANT") == "first" {
-+                        return Err("broken shard".into());
++                        return Err(CallError::User("broken shard".into()));
 +                    }
 +                    if env!("LIFE_VARIANT") == "broken" {
-+                        return Err("broken start".into());
++                        return Err(CallError::User("broken start".into()));
 +                    }
 +                    self.rows.alarm = Some((10, ScheduleAt::Time(Timestamp::from_micros_since_unix_epoch(1))));
 +                } else if env!("LIFE_VARIANT") == "live" {
@@ -193,7 +194,7 @@ index 8651e8c..a887429 100644
 +                assert_eq!(ctx.sender().unwrap(), self.identity);
 +                self.record(ctx, 3);
 +                if self.read(ctx) == Some(999) {
-+                    return Err("broken stop".into());
++                    return Err(CallError::User("broken stop".into()));
 +                }
 +            }
 +            "block" => loop {
@@ -207,7 +208,7 @@ index 8651e8c..a887429 100644
 +                    self.rows.alarm = None;
 +                }
 +                if abort {
-+                    return Err("cancel refused".into());
++                    return Err(CallError::User("cancel refused".into()));
 +                }
 +            }
 +            "schedule" => {
@@ -232,7 +233,7 @@ index 8651e8c..a887429 100644
 +                    self.rows.alarm = Some((key, at));
 +                }
 +                if abort {
-+                    return Err("arm refused".into());
++                    return Err(CallError::User("arm refused".into()));
 +                }
 +            }
 +            "fire" | "fire_saved" => {
@@ -251,7 +252,7 @@ index 8651e8c..a887429 100644
 +                }
 +                if key == 50 || (key == 51 && self.attempts == 0) {
 +                    self.attempts += 1;
-+                    return Err("failed firing".into());
++                    return Err(CallError::User("failed firing".into()));
 +                }
 +                if key == 60 && matches!(at, ScheduleAt::Interval(_)) {
 +                    let next = ScheduleAt::Time(Timestamp::from_micros_since_unix_epoch(ctx.time().unwrap() + 200_000));

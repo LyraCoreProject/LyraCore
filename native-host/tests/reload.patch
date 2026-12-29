@@ -1,0 +1,248 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index 72146ec..3dfc8c5 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,4 +1,19 @@
+-mod query;
++mod query {
++    include!("query.rs");
++
++    impl Values {
++        pub fn import<'a>(&mut self, rows: impl Iterator<Item = &'a [u8]>, lose: bool) {
++            self.rows = rows.map(|row| {
++                let key = u64::from_le_bytes(row[..8].try_into().unwrap());
++                let value = u32::from_le_bytes(row[8..].try_into().unwrap());
++                (key, value)
++            }).collect();
++            if lose {
++                self.rows.remove(&KEY);
++            }
++        }
++    }
++}
+
+ use spacetimedb::rt::registry::CallError;
+ use spacetimedb::native::{abi, rules, Context, Module, Row, Scan, Table};
+@@ -11,7 +26,9 @@ pub extern "C" fn lyracore_rules() -> *const abi::Header {
+     &RULES.header
+ }
+
++const VARIANT: &str = env!("RELOAD_VARIANT");
+ const REDUCERS: &[&str] = &[
++    "added_call",
+     "arm",
+     "bad_delta",
+     "bad_finish",
+@@ -33,10 +50,23 @@ const REDUCERS: &[&str] = &[
+ ];
+ const KEY: u64 = 7;
+
++fn reducers() -> &'static [&'static str] {
++    if VARIANT == "first" { &REDUCERS[1..] } else { REDUCERS }
++}
++
++fn signal(name: &str) {
++    let root = std::path::PathBuf::from(std::env::var_os("LYRACORE_RULES_DIR").unwrap());
++    std::fs::write(root.join(name), std::process::id().to_string()).unwrap();
++}
++
+ fn schema() -> RawModuleDef {
+     let mut def = RawModuleDefV10Builder::new();
+     let row = [("id", Ty::U64), ("value", Ty::U32)];
+-    def.build_table_with_new_type("saved", row.clone(), false)
++    let mut saved = def.build_table_with_new_type("saved", row.clone(), false);
++    if VARIANT != "first" {
++        saved = saved.with_index(btree(1u16), "by_value", "value");
++    }
++    saved
+         .with_access(spacetimedb_lib::db::raw_def::v9::TableAccess::Private)
+         .with_auto_inc_primary_key(0u16)
+         .with_index(btree(0u16), "saved_key", "id")
+@@ -60,9 +90,23 @@ fn schema() -> RawModuleDef {
+         .finish();
+     query::tables(&mut def);
+     def.add_schedule("volatile_alarm", 1u16, "fire");
+-    for &name in REDUCERS {
++    if VARIANT != "first" {
++        if matches!(VARIANT, "append" | "lost" | "kill") {
++            for name in ["added", "volatile_added"] {
++                def.build_table_with_new_type(name, [("n", Ty::U32), ("other", Ty::U32)], true)
++                    .with_default_column_value(1u16, 17u32.into())
++                    .finish();
++            }
++        } else {
++            for name in ["added", "volatile_added"] {
++                def.build_table_with_new_type(name, [("n", Ty::U32)], true).finish();
++            }
++        }
++    }
++    for &name in reducers() {
+         let params = match name {
+             "native_shard_publish" | "native_shard_start" => ProductType::from([("tables", Ty::array(Ty::String))]),
++            "native_shard_stop" if VARIANT == "layout" => ProductType::from([("bad", Ty::U32)]),
+             "fire" => ProductType::from([("alarm", Ty::Ref(timer))]),
+             "put" | "verify" => ProductType::from([("value", Ty::U32)]),
+             _ => ProductType::unit(),
+@@ -74,10 +118,13 @@ fn schema() -> RawModuleDef {
+
+ #[derive(Clone, Copy, Default)]
+ struct Live {
++    extra: Option<([u8; 8], usize)>,
+     alarm: Option<(u64, ScheduleAt)>,
+ }
+
+ struct Sample {
++    added: Option<Table>,
++    history: Table,
+     saved: Table,
+     key: u32,
+     live: Table,
+@@ -113,6 +160,12 @@ fn read_page(row: Row<'_>) -> Result<u32, abi::Status> {
+ }
+
+ impl Sample {
++    fn extra(&mut self, row: &[u8]) {
++        let mut bytes = [0; 8];
++        bytes[..row.len()].copy_from_slice(row);
++        self.rows.extra = Some((bytes, row.len()));
++    }
++
+     fn begin(&mut self) {
+         self.before.get_or_insert(self.rows);
+     }
+@@ -138,7 +191,8 @@ impl Sample {
+     fn arm(&mut self, ctx: &Context<'_>) {
+         self.begin();
+         let key = ctx.next(self.alarm, 0).unwrap().try_into().unwrap();
+-        let at = Timestamp::from_micros_since_unix_epoch(ctx.time().unwrap());
++        let delay = if VARIANT == "first" { 900_000 } else { 120_000 };
++        let at = Timestamp::from_micros_since_unix_epoch(ctx.time().unwrap() + delay);
+         self.rows.alarm = Some((key, ScheduleAt::Time(at)));
+     }
+
+@@ -182,7 +236,10 @@ impl Module for Sample {
+     }
+
+     fn open(_: [u8; 32], tables: &[abi::Binding], indexes: &[abi::Binding]) -> Result<Self, abi::Status> {
++        assert_ne!(VARIANT, "panic", "panicking open");
+         Ok(Self {
++            added: id(tables, "volatile_added").ok().map(Table),
++            history: Table(id(tables, "ordinary")?),
+             saved: Table(id(tables, "saved")?),
+             key: id(indexes, "saved_id_idx_btree")?,
+             live: Table(id(tables, "volatile_live")?),
+@@ -200,8 +257,15 @@ impl Module for Sample {
+     fn call(&mut self, ctx: &mut Context<'_>, id: u32, args: &[u8]) -> Result<Option<Vec<u8>>, CallError> {
+         self.begin();
+         let forgot = query::forgot();
+-        match REDUCERS[id as usize] {
+-            "native_shard_publish" | "native_shard_start" | "native_shard_stop" => (),
++        match reducers()[id as usize] {
++            "native_shard_publish" => {
++                signal("pid");
++                if VARIANT == "slow" {
++                    signal("preparing");
++                    std::thread::sleep(std::time::Duration::from_millis(500));
++                }
++            }
++            "native_shard_start" | "native_shard_stop" | "added_call" => (),
+             "forgot" => assert!(forgot),
+             "many" => {
+                 for id in 1..=50_000 {
+@@ -209,7 +273,10 @@ impl Module for Sample {
+                 }
+             }
+             "notices" => self.events.extend([41, 7, 41, 12]),
+-            "put" => self.put(ctx, bsatn::from_slice(args).unwrap()),
++            "put" => {
++                let n: u32 = bsatn::from_slice(args).unwrap();
++                self.put(ctx, n * 10 + u32::from(matches!(VARIANT, "second" | "append")));
++            }
+             "verify" => {
+                 let value = bsatn::from_slice(args).unwrap();
+                 assert_eq!(self.values.value(), Some(value));
+@@ -226,9 +293,13 @@ impl Module for Sample {
+                 self.bad_finish = true;
+             }
+             "fire" => {
+-                assert_eq!(ctx.sender().unwrap(), [0; 32]);
+-                assert_eq!(Some(bsatn::from_slice(args).unwrap()), self.rows.alarm);
+-                self.put(ctx, self.values.value().unwrap_or_default() + 1);
++                let (key, at): (u64, ScheduleAt) = bsatn::from_slice(args).unwrap();
++                assert_eq!(self.rows.alarm, Some((key, at)));
++                let record = bsatn::to_vec(&(0u64, key as u32)).unwrap();
++                ctx.edit(self.history, abi::INSERT, Scan::All, &record).unwrap();
++                if option_env!("DOUBLE_TIMER").is_some() {
++                    ctx.edit(self.history, abi::INSERT, Scan::All, &record).unwrap();
++                }
+             }
+             failure => {
+                 self.put(ctx, 77);
+@@ -258,6 +329,10 @@ impl Module for Sample {
+     ) -> Result<(), abi::Status> {
+         let old = self.before.unwrap_or(self.rows);
+         self.values.prepare(|kind, row| emit(self.live, kind, row))?;
++        if self.rows.extra != old.extra {
++            let (row, len) = self.rows.extra.unwrap();
++            emit(self.added.unwrap(), abi::ADDED, &row[..len])?;
++        }
+         if self.rows.alarm != old.alarm {
+             if let Some(row) = old.alarm {
+                 emit(self.alarm, abi::REMOVED, &bsatn::to_vec(&row).unwrap())?;
+@@ -301,6 +376,11 @@ impl Module for Sample {
+             scan.kind == abi::ALL || (scan.kind == abi::POINT && unsafe { scan.key.get() } == id.to_le_bytes())
+         };
+         match Table(scan.table) {
++            table if Some(table) == self.added => {
++                if let Some((row, len)) = self.rows.extra {
++                    visit(&row[..len])?;
++                }
++            }
+             table if table == self.live => return self.values.scan(scan, visit),
+             table if table == self.alarm => {
+                 if let Some(row) = self.rows.alarm.filter(|row| matches(row.0)) {
+@@ -317,6 +397,11 @@ impl Module for Sample {
+         if Table(scan.table) == self.live {
+             return self.values.edit(kind, row);
+         }
++        if Some(Table(scan.table)) == self.added && kind == abi::INSERT {
++            self.begin();
++            self.extra(row);
++            return Ok((0, vec![]));
++        }
+         if Table(scan.table) == self.event && kind == abi::INSERT {
+             self.events.push(bsatn::from_slice(row).map_err(|_| abi::FAILURE)?);
+             return Ok((0, vec![]));
+@@ -333,7 +418,9 @@ impl Module for Sample {
+     }
+
+     fn count(&self, table: Table) -> Result<u64, abi::Status> {
+-        if table == self.event {
++        if Some(table) == self.added {
++            Ok(self.rows.extra.is_some().into())
++        } else if table == self.event {
+             Ok(0)
+         } else if table == self.live {
+             Ok(self.values.len())
+@@ -343,4 +430,21 @@ impl Module for Sample {
+             Err(abi::FAILURE)
+         }
+     }
++
++    fn import<'a>(&mut self, table: Table, mut rows: impl ExactSizeIterator<Item = &'a [u8]>) -> Result<(), abi::Status> {
++        if table == self.live {
++            if VARIANT == "kill" {
++                signal("paused");
++                std::thread::sleep(std::time::Duration::from_secs(20));
++            }
++            self.values.import(rows, VARIANT == "lost");
++        } else if table == self.alarm {
++            self.rows.alarm = Some(bsatn::from_slice(rows.next().unwrap()).unwrap());
++        } else if Some(table) == self.added {
++            self.extra(rows.next().unwrap());
++        } else {
++            return Err(abi::FAILURE)
++        }
++        Ok(())
++    }
+ }

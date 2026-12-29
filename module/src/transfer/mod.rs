@@ -27,7 +27,7 @@ use spacetimedb::{
 
 use crate::auth::game_guid_range;
 use crate::helpers::require_operator;
-use crate::{game_character, game_creature_spline, game_world_entity};
+use crate::{game_character, game_world_entity};
 
 const BOT_TRANSFER_CLAIM_MICROS: i64 = 5_000_000;
 const BOT_TRANSFER_PENDING_LIMIT: usize = 64;
@@ -176,7 +176,7 @@ pub(crate) fn emit_bot_transfer_intent(
         .expect("the Transfer Intent Gate requires a live Character");
     let intents = ctx.db.game_bot_transfer_intent();
     crate::combat::stop_attack_for(ctx, bot_guid);
-    ctx.db.game_creature_spline().guid().delete(bot_guid);
+    crate::CreatureSpline::remove(ctx, bot_guid);
     crate::world::teleport(
         ctx,
         bot_guid,

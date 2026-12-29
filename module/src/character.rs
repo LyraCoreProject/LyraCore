@@ -1072,7 +1072,7 @@ pub(crate) fn apply_player_login(
         skill_start,
     );
 
-    crate::skill::ensure_player_skills(
+    let starting = crate::skill::ensure_player_skills(
         ctx,
         character.guid,
         character.level as u32,
@@ -1085,6 +1085,7 @@ pub(crate) fn apply_player_login(
         character_guid,
         entry == WorldEntry::Login,
         character.first_login,
+        &starting,
     );
     if entry == WorldEntry::Login {
         crate::items::check_saved_slots(ctx, character_guid)?;

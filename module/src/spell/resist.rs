@@ -4,7 +4,7 @@ use lyracore_shared::spell::taxonomy::{
 };
 use spacetimedb::ReducerContext;
 
-use crate::{game_spell, game_world_entity, Spell, WorldEntity};
+use crate::{Spell, WorldEntity};
 
 // SpellCaster::GetSpellResistChance applies penetration before level resistance. A
 // nonnegative school resistance cannot become a vulnerability from penetration.
@@ -60,11 +60,7 @@ pub(crate) fn apply_resistance(
     dmg: i32,
     spell_id: u32,
 ) -> i32 {
-    let caster_level = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(caster_guid)
+    let caster_level = crate::pass::unit(ctx, caster_guid)
         .map(|c| c.level)
         .unwrap_or(0);
     resist_magic_damage(
@@ -126,26 +122,21 @@ pub(super) fn resistance_roll(
     if school_mask == 0 || school_mask & RESIST_ARMOR != 0 {
         return (0, 0);
     }
-    let flags = ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(spell_id)
-        .map_or(0, |spell| spell.cast_flags);
+    let flags = crate::combat::reads::spell(ctx, spell_id).map_or(0, |spell| spell.cast_flags);
     if flags & CAST_FLAG_IGNORE_RESISTANCES != 0 {
         return (0, 0);
     }
-    let target = ctx.db.game_world_entity().guid().find(target_guid);
+    let target = crate::pass::unit(ctx, target_guid);
     let (guid, level) = caster;
-    let caster = ctx.db.game_world_entity().guid().find(guid);
+    let caster = crate::pass::unit(ctx, guid);
     let (caster_level, target_level) =
-        opponent_levels(ctx, caster.as_ref(), level, target.as_ref());
+        opponent_levels(ctx, caster.as_deref(), level, target.as_deref());
     let chance = super::rolls::resistance_chance(
-        resistance_against(ctx, guid, target.as_ref(), school_mask),
+        resistance_against(ctx, guid, target.as_deref(), school_mask),
         level,
         caster_level,
         target_level,
-        target.as_ref().is_some_and(|target| target.is_player()),
+        target.as_deref().is_some_and(|target| target.is_player()),
         true,
     );
     if flags & CAST_FLAG_BINARY != 0 && chance >= 0.0 {

@@ -166,7 +166,14 @@ def logged_tables(host, segments):
 @contextmanager
 def subscription(host):
     """Subscribes to the tick. Yields an iterator over the ticks that each message deletes and inserts."""
-    with socket.create_connection(('127.0.0.1', host.http_port), timeout=SETTLE_SECONDS) as connection:
+    with subscribe(host, [f'SELECT * FROM {CURSOR}']) as stream:
+        yield read_changes(stream)
+
+
+@contextmanager
+def subscribe(host, queries):
+    with (socket.create_connection(('127.0.0.1', host.http_port), timeout=SETTLE_SECONDS) as connection,
+          connection.makefile('rb') as stream):
         connection.sendall('\r\n'.join((
             f'GET /v1/database/{host.database}/subscribe?compression=None&confirmed=true HTTP/1.1',
             f'Host: 127.0.0.1:{host.http_port}',
@@ -177,15 +184,15 @@ def subscription(host):
             'Sec-WebSocket-Protocol: v1.json.spacetimedb',
             f'Authorization: Bearer {host.token}',
             '', '')).encode())
-        stream = connection.makefile('rb')
         status = stream.readline()
         assert b' 101 ' in status, status
         while stream.readline().strip():
             pass
-        request = json.dumps({'Subscribe': {'query_strings': [f'SELECT * FROM {CURSOR}'], 'request_id': 0}}).encode()
+        request = json.dumps({'Subscribe': {'query_strings': queries, 'request_id': 0}}).encode()
         # One masked text frame; a mask of zeros leaves the text as it is.
-        connection.sendall(b'\x81' + bytes([0x80 | len(request)]) + bytes(4) + request)
-        yield read_changes(stream)
+        size = bytes([0x80 | len(request)]) if len(request) < 126 else b'\xfe' + len(request).to_bytes(2, 'big')
+        connection.sendall(b'\x81' + size + bytes(4) + request)
+        yield stream
 
 
 def read_changes(stream):

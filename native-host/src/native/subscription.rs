@@ -5,8 +5,16 @@ use spacetimedb_primitives::TableId;
 use spacetimedb_sats::size_of::SizeOf;
 use std::collections::HashMap;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct LiveSizes(HashMap<TableId, (u64, usize)>);
+
+impl LiveSizes {
+    pub(super) fn add_columns(&mut self, old: TableId, new: TableId, added: usize) {
+        if let Some((rows, bytes)) = self.0.remove(&old) {
+            self.0.insert(new, (rows, bytes + added * rows as usize));
+        }
+    }
+}
 
 impl Instance {
     pub(crate) fn report_live(&mut self, changes: &TxData, metrics: &mut TxMetrics) {

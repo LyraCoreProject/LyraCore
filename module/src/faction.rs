@@ -269,8 +269,11 @@ fn creature_relation(rank: u8) -> crate::combat::Relation {
 }
 
 pub(crate) fn is_hostile(ctx: &ReducerContext, attacker_faction: u32, target_faction: u32) -> bool {
-    let ft = ctx.db.game_faction_template();
-    match (ft.id().find(attacker_faction), ft.id().find(target_faction)) {
+    use crate::combat::reads::faction_template;
+    match (
+        faction_template(ctx, attacker_faction),
+        faction_template(ctx, target_faction),
+    ) {
         (Some(a), Some(b)) => compute_hostile(&a, &b),
         _ => false,
     }
@@ -281,8 +284,11 @@ pub(crate) fn is_friendly(
     attacker_faction: u32,
     target_faction: u32,
 ) -> bool {
-    let ft = ctx.db.game_faction_template();
-    match (ft.id().find(attacker_faction), ft.id().find(target_faction)) {
+    use crate::combat::reads::faction_template;
+    match (
+        faction_template(ctx, attacker_faction),
+        faction_template(ctx, target_faction),
+    ) {
         (Some(a), Some(b)) => compute_friendly(&a, &b),
         _ => false,
     }

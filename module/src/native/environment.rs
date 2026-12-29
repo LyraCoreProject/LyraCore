@@ -22,7 +22,7 @@ pub(crate) fn trigger_cinematic(ctx: &ReducerContext, guid: u64, sequence: u32) 
     if let Some(mut player) = super::world_session(ctx, guid) {
         player.cinematic_active = sequence != 0;
         let connection = player.connection_id;
-        ctx.db.game_native_player().connection_id().update(player);
+        player.update(ctx);
         start_camera(ctx, connection, guid, sequence);
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
         super::send_raw(ctx, connection, opcode, body, false);
@@ -67,7 +67,7 @@ pub(super) fn zone_changed(ctx: &ReducerContext, entity: &WorldEntity) {
         crate::pvp::silithyst::leave(ctx, entity.guid, owner.zone_id);
         owner.zone_id = entity.zone_id;
         let connection = owner.connection_id;
-        ctx.db.game_native_player().connection_id().update(owner);
+        owner.update(ctx);
         enter_zone(ctx, connection, entity);
         crate::pvp::plaguelands::enter(ctx, entity);
         crate::pvp::silithyst::enter(ctx, entity);

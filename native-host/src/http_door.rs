@@ -92,6 +92,7 @@ where
     S: NodeDelegate + Clone + 'static,
 {
     router
+        .layer(axum::Extension(listen))
         .layer(from_fn_with_state(ctx, refuse_strangers::<S>))
         .layer(from_fn_with_state(listen, refuse_other_sites))
 }

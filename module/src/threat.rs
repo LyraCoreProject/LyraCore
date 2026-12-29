@@ -73,11 +73,13 @@ pub(crate) enum HealDelivery {
     Periodic,
 }
 
-fn spell_threat(ctx: &ReducerContext, spell_id: u32) -> Option<SpellThreat> {
-    let rows = ctx.db.game_spell_threat();
-    let first = crate::spell::first_rank(ctx, spell_id);
-    rank_threat(spell_id, first, rows.spell_id().find(spell_id), || {
-        rows.spell_id().find(first)
+fn spell_threat(ctx: &ReducerContext, spell_id: u32) -> Option<std::rc::Rc<SpellThreat>> {
+    crate::combat::reads::spell_threat(spell_id, || {
+        let rows = ctx.db.game_spell_threat();
+        let first = crate::spell::first_rank(ctx, spell_id);
+        rank_threat(spell_id, first, rows.spell_id().find(spell_id), || {
+            rows.spell_id().find(first)
+        })
     })
 }
 
@@ -89,7 +91,8 @@ fn rank_threat(
     first_rank_row: impl FnOnce() -> Option<SpellThreat>,
 ) -> Option<SpellThreat> {
     match own {
-        Some(row) if row.threat != 0 || first_rank == spell_id => Some(row),
+        row if first_rank == spell_id => row,
+        Some(row) if row.threat != 0 => Some(row),
         _ => first_rank_row(),
     }
 }
@@ -116,7 +119,7 @@ fn spell_threat_amount(
     if spell_id == 0 {
         return school_threat(ctx, caster, 1, base);
     }
-    let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
+    let Some(spell) = crate::combat::reads::spell(ctx, spell_id) else {
         return school_threat(ctx, caster, 1, base);
     };
     let mut amount = crate::spell::modified_threat(ctx, caster, &spell, base);
@@ -271,11 +274,7 @@ fn credit_allowed_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
         .find(|r| r.source_guid == source_guid)
         .unwrap_or_else(|| {
             // A first pull can establish the attack before it creates the hostile reference.
-            let initial = ctx
-                .db
-                .game_melee_attack()
-                .attacker_guid()
-                .find(creature_guid)
+            let initial = crate::MeleeAttack::get(ctx, creature_guid)
                 .is_some_and(|attack| attack.target_guid == source_guid)
                 && !threats
                     .by_creature()
@@ -306,18 +305,15 @@ fn credit_allowed_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
 /// as a pet, a guardian or a totem, puts that owner on the creature's threat list at zero threat
 /// when the creature can target it. The owner can stay a target after its pet dies.
 fn list_owner_of(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) {
-    let entities = ctx.db.game_world_entity();
-    let Some(owner_guid) = entities
-        .guid()
-        .find(source_guid)
+    let Some(owner_guid) = crate::pass::unit(ctx, source_guid)
         .map(|source| source.owner_guid)
         .filter(|&owner| owner != 0 && owner != creature_guid && owner != source_guid)
     else {
         return;
     };
     let (Some(creature), Some(owner)) = (
-        entities.guid().find(creature_guid),
-        entities.guid().find(owner_guid),
+        crate::pass::unit(ctx, creature_guid),
+        crate::pass::unit(ctx, owner_guid),
     ) else {
         return;
     };
@@ -734,12 +730,7 @@ pub(crate) fn taunt(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) 
     else {
         return false;
     };
-    let attacking = ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(creature_guid)
-        .map(|attack| attack.target_guid);
+    let attacking = crate::MeleeAttack::get(ctx, creature_guid).map(|attack| attack.target_guid);
     let current = current_reference(ctx, creature_guid).map(|row| row.threat);
     let target = match taunt_action(attacking, source_guid, current) {
         Taunt::Redundant => return true,
@@ -865,12 +856,7 @@ fn taunt_lands(ctx: &ReducerContext, aura: &Aura) {
     {
         return;
     }
-    match ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(creature.guid)
-    {
+    match crate::MeleeAttack::get(ctx, creature.guid) {
         Some(row) if row.target_guid == taunter.guid => {}
         Some(_) => crate::creatures::cycle::direct_attack(ctx, creature.guid, taunter.guid),
         None => {
@@ -1028,7 +1014,7 @@ pub(crate) fn add_spell_heal_threat(
     if effective_heal == 0 {
         return;
     }
-    let Some(healer) = ctx.db.game_world_entity().guid().find(healer_guid) else {
+    let Some(healer) = crate::pass::unit(ctx, healer_guid) else {
         return;
     };
     let threat = scaled_threat(
@@ -1075,12 +1061,7 @@ pub(crate) fn add_periodic_power_threat(
 
 /// vmangos `HostileRefManager::threatAssist`: the creatures fighting `helped_guid` share `threat`.
 fn add_assist_threat(ctx: &ReducerContext, helper_guid: u64, helped_guid: u64, threat: f32) {
-    let entities = ctx.db.game_world_entity();
-    if !entities
-        .guid()
-        .find(helper_guid)
-        .is_some_and(|helper| helper.is_player())
-    {
+    if !crate::pass::unit(ctx, helper_guid).is_some_and(|helper| helper.is_player()) {
         return;
     }
     let mut creatures: Vec<u64> = ctx
@@ -1096,15 +1077,12 @@ fn add_assist_threat(ctx: &ReducerContext, helper_guid: u64, helped_guid: u64, t
                 .filter(&helped_guid)
                 .map(|entry| entry.creature_guid),
         )
-        .filter(|g| {
-            entities
-                .guid()
-                .find(g)
-                .is_some_and(|e| !e.is_player() && permits_threat(&e))
-        })
         .collect();
     creatures.sort_unstable();
     creatures.dedup();
+    creatures.retain(|&guid| {
+        crate::pass::unit(ctx, guid).is_some_and(|e| !e.is_player() && permits_threat(&e))
+    });
     let each = threat_share(threat, creatures.len());
     for creature in creatures {
         let share = if refuses_assist_threat(ctx, creature) {
@@ -1154,7 +1132,7 @@ pub(crate) fn add_table_threat(
     let Some(row) = spell_threat(ctx, spell_id).filter(|row| row.threat != 0) else {
         return;
     };
-    let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
+    let Some(spell) = crate::combat::reads::spell(ctx, spell_id) else {
         return;
     };
     let effects: Vec<_> = ctx
@@ -1170,13 +1148,12 @@ pub(crate) fn add_table_threat(
     if harmful != 0 && harmful != effects.len() {
         return;
     }
-    let entities = ctx.db.game_world_entity();
     let amount = spell_threat_amount(ctx, caster_guid, spell_id, f32::from(row.threat), false);
     for &(target_guid, effect_mask) in landed {
         if (effect_mask & !row.inverse_effect_mask) == 0 {
             continue;
         }
-        let Some(target) = entities.guid().find(target_guid).filter(|t| !t.dead) else {
+        let Some(target) = crate::pass::unit(ctx, target_guid).filter(|t| !t.dead) else {
             continue;
         };
         if harmful == 0 {
@@ -1427,6 +1404,11 @@ mod tests {
     #[test]
     fn a_first_rank_keeps_its_own_row_without_flat_threat() {
         assert_eq!(chosen_rank(Some(threat_row(10, 0))), Some(10));
+    }
+
+    #[test]
+    fn a_missing_first_rank_does_not_look_itself_up_again() {
+        assert!(rank_threat(10, 10, None, || panic!("already read rank 10")).is_none());
     }
 
     #[test]

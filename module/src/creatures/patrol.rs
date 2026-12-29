@@ -1,7 +1,10 @@
 //! A spawn patrol's state between its waypoints, as vmangos `WaypointMovementGenerator<Creature>`.
 
 use crate::encounter::blackrock_depths::thunderbrew;
-use spacetimedb::{table, ReducerContext};
+use crate::outside_writes::Remembered;
+use spacetimedb::{table, ReducerContext, Timestamp};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 use super::cycle::{Home, PatrolProgress, PatrolStep, Point, Waypoint};
 use crate::{game_creature_spawn, game_creature_waypoint, game_world_entity, CreatureWaypoint};
@@ -76,6 +79,7 @@ pub(crate) fn script_route(ctx: &ReducerContext, origin: u8, owner: u32) -> Vec<
     accessor = game_creature_formation,
     index(accessor = by_leader, btree(columns = [leader_guid]))
 )]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CreatureFormation {
     #[primary_key]
     pub source_guid: u64,
@@ -91,6 +95,84 @@ pub struct CreatureFormation {
 }
 
 crate::outside_table_catalog!(game_creature_formation);
+
+#[derive(Default)]
+struct Imported {
+    routes: BTreeMap<u64, bool>,
+    formations: BTreeMap<u64, Option<CreatureFormation>>,
+}
+
+thread_local! {
+    static IMPORTED: RefCell<Remembered<Imported>> = RefCell::default();
+}
+
+pub(crate) fn start_over() {
+    IMPORTED.take();
+}
+
+// Call before changing a route or an imported formation, including on instance copies.
+pub(crate) fn forget_imported(call: Timestamp) {
+    IMPORTED.with_borrow_mut(|held| held.forget(call));
+}
+
+fn imported<T: Copy + PartialEq + std::fmt::Debug>(
+    call: Timestamp,
+    guid: u64,
+    select: impl FnOnce(&mut Imported) -> &mut BTreeMap<u64, T>,
+    load: impl Fn() -> T,
+) -> T {
+    if !crate::aoi::held::host_reports() {
+        return load();
+    }
+    let answer = IMPORTED.with_borrow_mut(|held| {
+        let rows = select(held.read(call, Imported::default));
+        // Bound negative answers for temporary summons.
+        if rows.len() >= 65_536 {
+            rows.clear();
+        }
+        *rows.entry(guid).or_insert_with(&load)
+    });
+    crate::pass::audit("imported patrol", || answer, load);
+    answer
+}
+
+pub(super) fn has_route(ctx: &ReducerContext, guid: u64) -> bool {
+    imported(
+        ctx.timestamp,
+        guid,
+        |held| &mut held.routes,
+        || {
+            ctx.db
+                .game_creature_waypoint()
+                .by_creature()
+                .filter(guid)
+                .next()
+                .is_some()
+        },
+    )
+}
+
+pub(super) fn imported_slot(ctx: &ReducerContext, source: u64) -> Option<CreatureFormation> {
+    imported(
+        ctx.timestamp,
+        source,
+        |held| &mut held.formations,
+        || ctx.db.game_creature_formation().source_guid().find(source),
+    )
+}
+
+#[test]
+fn a_route_added_to_an_idle_spawn_is_visible_even_if_the_edit_rolls_back() {
+    let call = Timestamp::from_micros_since_unix_epoch;
+    let route = |n, present| imported(call(n), 7, |held| &mut held.routes, || present);
+    crate::outside_writes::lyracore_forget();
+    assert!(!route(1, false));
+    forget_imported(call(2));
+    assert!(route(2, true));
+    assert!(!route(3, false));
+    crate::outside_writes::lyracore_forget();
+    assert!(route(4, true));
+}
 
 pub(crate) use super::u2_b::{clear as clear_groups, members, slot};
 
@@ -222,6 +304,38 @@ pub(crate) fn group_leader_of(ctx: &ReducerContext, unit: &crate::WorldEntity) -
         .map(|member| member.leader_guid)
 }
 
+/// Candidates only. A scripted leave or a different formation can override a slot.
+pub(crate) fn group_candidates(
+    ctx: &ReducerContext,
+    leader: u64,
+) -> impl Fn(&crate::WorldEntity) -> bool + '_ {
+    use super::u2_b::game_patrol_member;
+    let mut guids: std::collections::BTreeSet<u64> = ctx
+        .db
+        .game_patrol_member()
+        .by_leader()
+        .filter(leader)
+        .map(|row| row.creature_guid)
+        .collect();
+    let spawns = ctx.db.game_creature_spawn();
+    for row in ctx.db.game_creature_formation().by_leader().filter(leader) {
+        guids.insert(row.source_guid);
+        if row.source_guid != 0 {
+            guids.extend(
+                spawns
+                    .by_source_guid()
+                    .filter(row.source_guid)
+                    .map(|spawn| spawn.guid),
+            );
+        }
+    }
+    move |unit| {
+        guids.contains(&unit.guid)
+            || unit.owner_guid != 0
+            || summoned_squad_of(ctx, unit).is_some_and(|(slot, _)| slot.leader_guid == leader)
+    }
+}
+
 pub(crate) fn group_peers(ctx: &ReducerContext, guid: u64, option: u32) -> Vec<u64> {
     let Some(unit) = crate::pass::unit(ctx, guid) else {
         return Vec::new();
@@ -249,7 +363,16 @@ pub(crate) fn formation(
     ctx: &ReducerContext,
     member: &crate::WorldEntity,
 ) -> Option<(CreatureFormation, Option<u64>)> {
-    if let Some(slot) = slot(ctx, member.guid) {
+    let spawn = ctx.db.game_creature_spawn().guid().find(member.guid);
+    formation_at(ctx, member, spawn.as_ref())
+}
+
+pub(super) fn formation_at(
+    ctx: &ReducerContext,
+    member: &crate::WorldEntity,
+    spawn: Option<&crate::CreatureSpawn>,
+) -> Option<(CreatureFormation, Option<u64>)> {
+    if let Some(slot) = super::u2_b::slot_at(ctx, member.guid, spawn) {
         if slot.source_guid == slot.leader_guid || !slot.moves_in_formation() {
             return None;
         }
@@ -525,6 +648,13 @@ pub(crate) fn base_home(
     intent: Option<&super::eventai::movement::CreatureAiMovementIntent>,
 ) -> Option<Home> {
     let spawn = ctx.db.game_creature_spawn().guid().find(creature_guid);
+    spawn_home(spawn, intent)
+}
+
+pub(super) fn spawn_home(
+    spawn: Option<crate::CreatureSpawn>,
+    intent: Option<&super::eventai::movement::CreatureAiMovementIntent>,
+) -> Option<Home> {
     let at = intent
         .and_then(|i| i.home)
         .map(|home| home.point())

@@ -10,6 +10,9 @@ use spacetimedb::Timestamp;
 #[unsafe(no_mangle)]
 pub extern "C" fn lyracore_forget() {
     crate::aoi::held::start_over();
+    crate::combat::reach::start_over();
+    crate::hunter_trap::start_over();
+    crate::creatures::patrol::start_over();
     crate::creatures::patrol_sleep::forget_imported();
     crate::quest::reward_casts::forget();
     crate::rest::start_over();
@@ -26,6 +29,11 @@ pub(crate) struct Remembered<T> {
 }
 
 impl<T> Remembered<T> {
+    /// A call that writes may roll back, so its reads cannot be shared.
+    pub(crate) fn can_hold(&self, call: Timestamp) -> bool {
+        self.written != Some(call) && crate::aoi::held::host_reports()
+    }
+
     pub(crate) fn read(&mut self, call: Timestamp, load: impl FnOnce() -> T) -> &mut T {
         self.read_on(crate::aoi::held::host_reports(), call, load)
     }

@@ -291,7 +291,13 @@ pub(super) fn order_proficiencies(
     }
 }
 
-pub(crate) fn load_skill_slots(ctx: &ReducerContext, guid: u64, login: bool, first: bool) {
+pub(crate) fn load_skill_slots(
+    ctx: &ReducerContext,
+    guid: u64,
+    login: bool,
+    first: bool,
+    starting: &[u32],
+) {
     let table = ctx.db.game_skill_slots();
     if !login && table.character_guid().find(guid).is_some() {
         return;
@@ -299,7 +305,6 @@ pub(crate) fn load_skill_slots(ctx: &ReducerContext, guid: u64, login: bool, fir
     let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
     };
-    let starting = crate::skill::starting_lines(ctx, &entity);
     let mut rows: Vec<_> = ctx
         .db
         .game_player_skill()

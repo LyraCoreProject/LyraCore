@@ -670,7 +670,8 @@ pub(crate) fn settings(ctx: &ReducerContext) -> Settings {
         let mut cache = cache.borrow_mut();
         match cache.as_mut() {
             Some(cache) => *cache.settings.get_or_insert_with(load),
-            None => load(),
+            None => crate::pass::with_catalogue(|c| *c.settings.get_or_insert_with(load))
+                .unwrap_or_else(load),
         }
     })
 }

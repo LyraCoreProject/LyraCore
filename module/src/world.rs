@@ -982,6 +982,8 @@ fn relocate(
     aboard: Option<crate::transport::Aboard>,
     mode: Relocation,
 ) -> Result<(), crate::actor::ActionRefusal> {
+    let _reads = crate::pass::hold_reads();
+    let _recipients = crate::native::hold_recipients();
     let keep_combat = !matches!(mode, Relocation::Teleport);
     let destination = travel_gate(ctx, player_guid, map_id, instance_id)?;
     crate::corpse::revive_ghost_bound_for_corpse_map(ctx, player_guid, map_id);
@@ -1260,7 +1262,7 @@ fn apply_movement(
     if mover.dead && mover.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
         return Ok(());
     }
-    let _auras = crate::pass::hold_auras();
+    let _reads = crate::pass::hold_reads();
     // vmangos drops a packet for a mover the server moves.
     if !spline_done && crate::spell::charm::moves_on_its_own(ctx, &mover) {
         return Ok(());
@@ -1592,8 +1594,7 @@ fn set_stand_state(ctx: &ReducerContext, mut actor: WorldEntity, state: u32) {
 
 // The client does not stand itself when hit.
 pub(crate) fn stand_up_on_damage(ctx: &ReducerContext, target_guid: u64) {
-    let entities = ctx.db.game_world_entity();
-    let Some(target) = entities.guid().find(target_guid) else {
+    let Some(target) = crate::pass::owned_unit(ctx, target_guid) else {
         return;
     };
     if !target.is_player() || target.mount_display_id != 0 || target.is_standing_up() {

@@ -1,6 +1,6 @@
 //! Build 5875 fields shared by CREATE and later VALUES. Keep the stored unit's
 //! flags separate so a departing aura cannot clear a template or logout bit.
-use crate::{game_spell, game_world_entity, Aura, WorldEntity};
+use crate::{game_world_entity, Aura, WorldEntity};
 use lyracore_protocol::codec::{
     self,
     update_mask::{idx, UpdateMaskValues},
@@ -70,15 +70,11 @@ impl Fields {
             unit.unit_flags & unit_flags::TAXI_FLIGHT != 0,
             || crate::combat::is_totem(ctx, unit),
             |id| {
-                ctx.db
-                    .game_spell()
-                    .spell_id()
-                    .find(id)
-                    .map_or_else(Header::default, |spell| Header {
-                        frost: spell.school_mask & 0x10 != 0,
-                        seal: crate::spell::cast::is_seal(&spell),
-                        purges: !spell.negative() && spell.attributes_ex & 0x8000 != 0,
-                    })
+                crate::combat::reads::spell(ctx, id).map_or_else(Header::default, |spell| Header {
+                    frost: spell.school_mask & 0x10 != 0,
+                    seal: crate::spell::cast::is_seal(&spell),
+                    purges: !spell.negative() && spell.attributes_ex & 0x8000 != 0,
+                })
             },
         )
     }
@@ -221,11 +217,7 @@ pub(super) fn relay(
                     | 121
                     | 170
             ) || (a.eff_kind == A_MOD_SPEED && a.eff_p0 == i32::from(SPEED_CAST))
-                || ctx
-                    .db
-                    .game_spell()
-                    .spell_id()
-                    .find(a.spell_id)
+                || crate::combat::reads::spell(ctx, a.spell_id)
                     .is_some_and(|s| crate::spell::cast::is_seal(&s))
         })
     {

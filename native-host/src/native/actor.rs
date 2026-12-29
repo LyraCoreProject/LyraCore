@@ -1,10 +1,10 @@
 use super::{Image, callbacks, tx::World};
 use crate::energy::FunctionBudget;
-use crate::host::NoSuchModule;
 use crate::host::instance_env::{InstanceEnv, TxSlot};
 use crate::host::module_common::{ModuleCommon, build_common_module_from_raw};
-use crate::host::module_host::ModuleWithInstance;
+use crate::host::module_host::{CallReducerParams, ModuleInfo, ModuleWithInstance};
 use crate::host::wasm_common::module_host_actor::*;
+use crate::host::{NoSuchModule, ReducerId};
 use crate::module_host_context::ModuleCreationContext;
 use crate::replica_context::ReplicaContext;
 use crate::subscription::module_subscription_manager::TransactionOffset;
@@ -13,7 +13,7 @@ use anyhow::{Result, anyhow, ensure};
 use bytes::Bytes;
 use lyracore_rules_abi as abi;
 use spacetimedb_lib::{Hash, RawModuleDef};
-use spacetimedb_schema::def::ModuleDef;
+use spacetimedb_schema::def::{ModuleDef, ReducerDef};
 use std::sync::{
     Arc,
     atomic::{AtomicU32, Ordering::Relaxed},
@@ -26,7 +26,8 @@ pub type Writer = WasmModuleInstance<Instance>;
 pub struct Actor {
     pub(in crate::host) module: ModuleCommon,
     executor: SingleThreadedExecutor<Writer>,
-    _watch: Arc<super::watchdog::Probe>,
+    pub(super) watch: Arc<super::watchdog::Probe>,
+    pub(in crate::host) reload: Arc<tokio::sync::Mutex<super::reload::Session>>,
     pub(in crate::host) fence: tokio::sync::watch::Sender<bool>,
 }
 
@@ -47,6 +48,30 @@ impl Actor {
         raw: RawModuleDef,
         image: Option<Image>,
     ) -> Result<ModuleWithInstance> {
+        let (module, mut writer) = Self::prepare(context, raw, image)?;
+        let info = module.info();
+        let current = writer.native_instance().current.clone();
+        let fence = tokio::sync::watch::Sender::new(writer.fenced());
+        let executor = core.spawn_executor(writer, format!("rules-{}", info.database_identity));
+        Ok(ModuleWithInstance::Native(Box::new(Actor {
+            watch: super::watchdog::Probe::register(
+                info.database_identity.to_string(),
+                info,
+                current,
+                executor.clone(),
+            ),
+            reload: Default::default(),
+            module,
+            executor,
+            fence,
+        })))
+    }
+
+    pub(super) fn prepare(
+        context: ModuleCreationContext,
+        raw: RawModuleDef,
+        image: Option<Image>,
+    ) -> Result<(ModuleCommon, Writer)> {
         let module = build_common_module_from_raw(context, raw)?;
         let info = module.info();
         let def = &info.module_def;
@@ -58,7 +83,6 @@ impl Actor {
             "unsupported native function"
         );
         let current = Arc::new(AtomicU32::new(u32::MAX));
-        let fence = tokio::sync::watch::Sender::new(image.is_none());
         let instance = Instance {
             env: InstanceEnv::new(
                 module.replica_ctx().clone(),
@@ -66,7 +90,7 @@ impl Actor {
                 module.idc_sender(),
             ),
             def: def.clone(),
-            current: current.clone(),
+            current,
             fenced: image.is_none(),
             image,
             world: None,
@@ -75,22 +99,15 @@ impl Actor {
             last_writer: Default::default(),
         };
         let writer = Writer::new_native(instance, &module);
-        let executor = core.spawn_executor(writer, format!("rules-{}", info.database_identity));
-        Ok(ModuleWithInstance::Native(Box::new(Actor {
-            _watch: super::watchdog::Probe::register(
-                info.database_identity.to_string(),
-                def.clone(),
-                current,
-                executor.clone(),
-            ),
-            module,
-            executor,
-            fence,
-        })))
+        Ok((module, writer))
     }
 }
 
 impl Actor {
+    pub(in crate::host) fn info(&self) -> Arc<ModuleInfo> {
+        self.watch.info.read().clone()
+    }
+
     pub(in crate::host) async fn run<R: Send + 'static>(
         &self,
         f: impl FnOnce(&mut Writer) -> R + Send + 'static,
@@ -150,6 +167,34 @@ impl Actor {
         self.executor
             .run_sync_job(move |w| f(w.native_instance()))
             .await
+    }
+}
+
+impl ModuleInfo {
+    pub(super) fn resolve_reducer(&self, submitted: &Self, old: &ReducerDef) -> Option<ReducerId> {
+        let (id, new) = self.module_def.reducer_by_name(&old.name)?;
+        (new.lifecycle == old.lifecycle
+            && new.visibility == old.visibility
+            && self.reducer_signature_hash(&new.name)
+                == submitted.reducer_signature_hash(&old.name))
+        .then_some(id)
+    }
+}
+
+impl Writer {
+    pub(in crate::host) fn rebind(
+        &self,
+        submitted: &ModuleInfo,
+        mut params: CallReducerParams,
+    ) -> Result<CallReducerParams, NoSuchModule> {
+        let current = self.native_info();
+        if current.module_hash != submitted.module_hash {
+            let old = submitted.module_def.reducer_by_id(params.reducer_id);
+            params.reducer_id = current
+                .resolve_reducer(submitted, old)
+                .ok_or(NoSuchModule)?;
+        }
+        Ok(params)
     }
 }
 
