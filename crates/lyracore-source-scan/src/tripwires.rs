@@ -1145,9 +1145,18 @@ mod equipped_summary_tripwire {
     }
 
     fn writes_without(clears: &[&str], source: &str, table: &'static str) -> Vec<usize> {
+        changes_without(clears, source, table, super::writes_row)
+    }
+
+    fn changes_without(
+        clears: &[&str],
+        source: &str,
+        table: &'static str,
+        changes: impl Fn(&str, usize) -> bool,
+    ) -> Vec<usize> {
         let code = crate::source_scan::code_only(source);
         let lines: Vec<&str> = code.lines().collect();
-        crate::test_scan::raw_table_reads(&code, &[table], super::writes_row)
+        crate::test_scan::raw_table_reads(&code, &[table], changes)
             .into_iter()
             .map(|(line, _)| line)
             .filter(|&line| {
@@ -1233,6 +1242,46 @@ mod equipped_summary_tripwire {
             let source = std::fs::read_to_string(root.join(file)).expect("readable Module source");
             let lines = writes_without(&SIGHT, &source, table);
             assert!(lines.is_empty(), "{file}:{lines:?} writes {table} silently");
+        }
+    }
+
+    #[test]
+    fn a_new_leg_or_a_change_in_camera_count_drops_the_pass_read() {
+        let root = crate::test_scan::repo_root().join("module/src");
+        for (file, table, notice) in [
+            (
+                "creatures/tick/mod.rs",
+                "game_creature_spline",
+                "pass::leg_started(",
+            ),
+            ("spell/charm/mod.rs", "game_charm", "Count::Charms.changed("),
+            (
+                "spell/ground_area.rs",
+                "game_ground_area",
+                "Count::GroundAreas.changed(",
+            ),
+        ] {
+            let source = std::fs::read_to_string(root.join(file)).unwrap();
+            let check = |source: &str| {
+                changes_without(&[notice], source, table, |code, offset| {
+                    let tail = super::tail(code, offset);
+                    super::calls(
+                        &tail,
+                        &["insert(", "try_insert("],
+                        &["insert_or_update(", "try_insert_or_update("],
+                    ) || table != "game_creature_spline"
+                        && super::calls(&tail, &["delete(", "clear("], &["delete("])
+                })
+            };
+            let lines = check(&source);
+            assert!(
+                lines.is_empty(),
+                "{file}:{lines:?} changes {table} silently"
+            );
+            assert!(
+                !check(&source.replace(notice, "")).is_empty(),
+                "missed a silent write in {file}"
+            );
         }
     }
 
@@ -1330,7 +1379,7 @@ mod equipped_summary_tripwire {
         tables.dedup();
         assert_eq!(
             tables,
-            ["game_aura", "game_world_entity"],
+            ["game_aura", "game_creature_spline", "game_world_entity"],
             "the pass memo reads a new table"
         );
         let units = std::fs::read_to_string(root.join(UNIT_ROWS)).expect("readable Module source");

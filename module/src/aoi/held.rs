@@ -73,11 +73,7 @@ impl Footprint {
             x: unit.x,
             y: unit.y,
             radius: bounding_radius(ctx, unit),
-            leg: ctx
-                .db
-                .game_creature_spline()
-                .guid()
-                .find(unit.guid)
+            leg: crate::pass::leg(ctx, unit.guid)
                 .filter(|leg| leg.dur_ms > 0)
                 .map(|leg| circle(&leg)),
             open: !may_hide(unit)
@@ -282,6 +278,8 @@ pub(crate) fn touched(ctx: &ReducerContext, guid: u64, unit: Option<&WorldEntity
 /// For a change that names no unit, such as an import.
 pub(crate) fn forget(ctx: &ReducerContext) {
     grants::forget(ctx.timestamp);
+    crate::combat::reach::forget_displays(ctx.timestamp);
+    crate::hunter_trap::forget_visibility(ctx.timestamp);
     HELD.with_borrow_mut(|held| held.forget(ctx.timestamp));
 }
 

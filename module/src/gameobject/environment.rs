@@ -371,6 +371,13 @@ fn mine_veto(name: &str, hostile: impl FnOnce() -> bool) -> Option<bool> {
     (name == "go_av_landmine").then(|| !hostile())
 }
 
+#[derive(Default)]
+struct TrapSearch {
+    visited: HashSet<u64>,
+    templates: HashMap<u32, Option<ProximityTrap>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ProximityTrap {
     settings: GameObjectTrap,
     radius: i32,
@@ -379,8 +386,15 @@ struct ProximityTrap {
     custom_anim: bool,
 }
 
-// Use the template as the first and only lookup for non-traps. Only
-// trap candidates need their raw query words and optional spell metadata.
+impl TrapSearch {
+    fn trap(&mut self, ctx: &ReducerContext, entry: u32) -> Option<ProximityTrap> {
+        let load = || proximity_trap(ctx, entry);
+        let trap = *self.templates.entry(entry).or_insert_with(load);
+        crate::pass::audit("proximity trap", || trap, load);
+        trap
+    }
+}
+
 fn proximity_trap(ctx: &ReducerContext, entry: u32) -> Option<ProximityTrap> {
     let template = ctx.db.game_gameobject_template().entry().find(entry)?;
     if template.type_id != go_type::TRAP {
@@ -453,7 +467,7 @@ fn activate(
 }
 
 // A charged summon can spring on an NPC even when no player is nearby.
-fn owned_traps(ctx: &ReducerContext, now_secs: u64, visited: &mut HashSet<u64>) {
+fn owned_traps(ctx: &ReducerContext, now_secs: u64, search: &mut TrapSearch) {
     use super::script::game_script_object;
     for row in ctx.db.game_script_object().iter() {
         if row.owner_guid == 0 || is_gameobject_guid(row.owner_guid) {
@@ -469,7 +483,7 @@ fn owned_traps(ctx: &ReducerContext, now_secs: u64, visited: &mut HashSet<u64>) 
             continue;
         };
         let entry = object.template_entry;
-        let Some(data) = proximity_trap(ctx, entry) else {
+        let Some(data) = search.trap(ctx, entry) else {
             continue;
         };
         let Some(radius) = owned_radius(entry, data.radius, data.charges) else {
@@ -484,7 +498,7 @@ fn owned_traps(ctx: &ReducerContext, now_secs: u64, visited: &mut HashSet<u64>) 
         else {
             continue;
         };
-        visited.insert(object.guid);
+        search.visited.insert(object.guid);
         if ready(ctx, object.guid, now_secs) {
             if let Some(target) =
                 crate::hunter_trap::nearest_enemy(ctx, &owner, &object, radius, false)
@@ -498,9 +512,9 @@ fn owned_traps(ctx: &ReducerContext, now_secs: u64, visited: &mut HashSet<u64>) 
 pub(super) fn advance(ctx: &ReducerContext) -> usize {
     advance_arming(ctx);
     crate::creatures::dire_maul_reactions::fixed_traps(ctx);
-    let mut visited = HashSet::new();
+    let mut traps = TrapSearch::default();
     let now_secs = crate::time::now_secs(ctx);
-    owned_traps(ctx, now_secs, &mut visited);
+    owned_traps(ctx, now_secs, &mut traps);
     for session in ctx.db.game_native_player().iter() {
         let guid = session.character_guid;
         let Ok(player) = crate::helpers::live_entity(ctx, guid) else {
@@ -511,9 +525,9 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
         }
         // go_sapphiron_birth has its own encounter state and summon timer.
         crate::encounter::dungeons::naxxramas::frostwyrm_lair::approach(ctx, &player);
-        search(ctx, &player, now_secs, &mut visited, false);
+        search(ctx, &player, now_secs, &mut traps, false);
     }
-    visited.len()
+    traps.visited.len()
 }
 
 // Keep only players near a ready trap on the fast clock. The normal
@@ -540,7 +554,7 @@ pub(crate) fn approach(ctx: &ReducerContext, player: &crate::WorldEntity) -> boo
         ctx,
         player,
         crate::time::now_secs(ctx),
-        &mut HashSet::new(),
+        &mut TrapSearch::default(),
         true,
     ) {
         return false;
@@ -551,7 +565,7 @@ pub(crate) fn approach(ctx: &ReducerContext, player: &crate::WorldEntity) -> boo
 
 pub(super) fn check_approaches(ctx: &ReducerContext) {
     let pending = ctx.db.game_trap_approach();
-    let mut visited = HashSet::new();
+    let mut traps = TrapSearch::default();
     for row in pending.iter() {
         pending.guid().delete(row.guid);
         let Some(session) = crate::native::world_session(ctx, row.guid) else {
@@ -561,13 +575,7 @@ pub(super) fn check_approaches(ctx: &ReducerContext) {
             continue;
         };
         if !player.dead && session.teleport.is_none() {
-            search(
-                ctx,
-                &player,
-                crate::time::now_secs(ctx),
-                &mut visited,
-                false,
-            );
+            search(ctx, &player, crate::time::now_secs(ctx), &mut traps, false);
         }
     }
 }
@@ -576,7 +584,7 @@ fn search(
     ctx: &ReducerContext,
     player: &crate::WorldEntity,
     now_secs: u64,
-    visited: &mut HashSet<u64>,
+    search: &mut TrapSearch,
     probing: bool,
 ) -> bool {
     let guid = player.guid;
@@ -596,7 +604,7 @@ fn search(
         if object.despawned
             || dedicated(object.map_id, object.template_entry)
             || banded_local_id(HUNTER_TRAP_BAND, object.guid).is_some()
-            || visited.contains(&object.guid)
+            || search.visited.contains(&object.guid)
         {
             continue;
         }
@@ -607,7 +615,7 @@ fn search(
             continue;
         }
         let entry = object.template_entry;
-        let Some(data) = proximity_trap(ctx, entry) else {
+        let Some(data) = search.trap(ctx, entry) else {
             continue;
         };
         let radius = proximity_radius(entry, data.radius);
@@ -627,7 +635,7 @@ fn search(
             return true;
         }
         // PlayerSearcher selects a player before AI::OnUse can veto the cast.
-        visited.insert(object.guid);
+        search.visited.insert(object.guid);
         activate(ctx, object, &data, owner.as_ref(), player);
         // A teleport or lethal spell invalidates the original search position.
         if crate::native::is_world_porting(ctx, guid)

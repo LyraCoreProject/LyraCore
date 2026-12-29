@@ -947,14 +947,11 @@ pub(crate) fn model_extents(
     ctx: &ReducerContext,
     unit: &crate::WorldEntity,
 ) -> lyracore_protocol::codec::ModelExtents {
-    use super::catalogue::{game_creature_display, game_display_combat_reach};
+    use super::catalogue::game_creature_display;
     let (combat_reach, scale) = crate::combat::reach::unit_reach_and_scale(ctx, unit);
     // A Character's display has no `game_creature_display` row.
     let bounding_radius = if unit.is_player() {
-        ctx.db
-            .game_display_combat_reach()
-            .display_id()
-            .find(unit.display_id)
+        crate::combat::reach::display(ctx, unit.display_id)
             .filter(|display| display.bounding_radius > 0.0)
             .map(|display| display.bounding_radius)
     } else {

@@ -1,11 +1,12 @@
 //! A pass reads each unit's equipped Items, Aura rows and unit row once: ADR 0012 §5 and §11.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use spacetimedb::{ReducerContext, Timestamp};
 
+use crate::creatures::tick::{game_creature_spline, CreatureSpline};
 use crate::items::EquippedSummary;
 use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 
@@ -29,10 +30,16 @@ pub(crate) struct Pass {
     units: HashMap<u64, Rc<WorldEntity>>,
 }
 
-type AuraRows = HashMap<u64, Rc<[Aura]>>;
+#[derive(Default)]
+struct Reads {
+    auras: HashMap<u64, Rc<[Aura]>>,
+    without_leg: HashSet<u64>,
+    ground_areas: Option<u64>,
+    charms: Option<u64>,
+}
 
 thread_local! {
-    static AURAS: RefCell<Option<AuraRows>> = const { RefCell::new(None) };
+    static READS: RefCell<Option<Reads>> = const { RefCell::new(None) };
     static PASS: RefCell<Option<Pass>> = const { RefCell::new(None) };
 }
 
@@ -83,7 +90,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
         }
     });
     let exit = Exit;
-    let auras = hold_auras();
+    let reads = hold_reads();
     let result = body();
     if let Some(casts) = with_open(|pass| {
         if pass.depth == 1 {
@@ -121,7 +128,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
         })
     })
     .flatten();
-    drop(auras);
+    drop(reads);
     drop(exit);
     if let Some((
         departures,
@@ -205,21 +212,81 @@ pub(crate) fn audit<T: PartialEq + std::fmt::Debug>(
     }
 }
 
-/// Movement shares the pass's Aura reads without deferring combat or packet delivery.
-pub(crate) fn hold_auras() -> impl Drop {
+/// Movement shares the pass's reads without deferring combat or packet delivery.
+pub(crate) fn hold_reads() -> impl Drop {
     struct Scope(bool);
     impl Drop for Scope {
         fn drop(&mut self) {
             if self.0 {
-                AURAS.take();
+                READS.take();
             }
         }
     }
-    AURAS.with_borrow_mut(|rows| {
+    READS.with_borrow_mut(|rows| {
         let first = rows.is_none();
-        rows.get_or_insert_with(HashMap::new);
+        rows.get_or_insert_with(Reads::default);
         Scope(first)
     })
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Count {
+    GroundAreas,
+    Charms,
+}
+
+impl Count {
+    fn slot(self, reads: &mut Reads) -> &mut Option<u64> {
+        match self {
+            Self::GroundAreas => &mut reads.ground_areas,
+            Self::Charms => &mut reads.charms,
+        }
+    }
+
+    pub(crate) fn read(self, count: impl Fn() -> u64) -> u64 {
+        let n = READS.with_borrow_mut(|held| match held {
+            Some(reads) => *self.slot(reads).get_or_insert_with(&count),
+            None => count(),
+        });
+        audit("camera sources", || n, count);
+        n
+    }
+
+    pub(crate) fn changed(self) {
+        READS.with_borrow_mut(|held| {
+            if let Some(reads) = held {
+                *self.slot(reads) = None;
+            }
+        });
+    }
+}
+
+/// Only a missing leg is shared. A delete or an update cannot turn a miss into a hit.
+pub(crate) fn leg(ctx: &ReducerContext, guid: u64) -> Option<CreatureSpline> {
+    read_leg(guid, || ctx.db.game_creature_spline().guid().find(guid))
+}
+
+fn read_leg(guid: u64, find: impl FnOnce() -> Option<CreatureSpline>) -> Option<CreatureSpline> {
+    READS.with_borrow_mut(|held| {
+        let Some(reads) = held else { return find() };
+        if reads.without_leg.contains(&guid) {
+            audit("absent leg", || true, || find().is_none());
+            return None;
+        }
+        let leg = find();
+        if leg.is_none() {
+            reads.without_leg.insert(guid);
+        }
+        leg
+    })
+}
+
+pub(crate) fn leg_started(guid: u64) {
+    READS.with_borrow_mut(|held| {
+        if let Some(reads) = held {
+            reads.without_leg.remove(&guid);
+        }
+    });
 }
 
 fn scan(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<Item = Aura> {
@@ -227,9 +294,10 @@ fn scan(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<Item = Aura> {
 }
 
 fn unit_auras(ctx: &ReducerContext, unit_guid: u64) -> Option<Rc<[Aura]>> {
-    let rows = AURAS.with_borrow_mut(|held| {
+    let rows = READS.with_borrow_mut(|held| {
         Some(
             held.as_mut()?
+                .auras
                 .entry(unit_guid)
                 .or_insert_with(|| scan(ctx, unit_guid).collect())
                 .clone(),
@@ -284,9 +352,9 @@ pub(crate) fn forget_auras(unit_guid: u64) {
     if KEEP_STALE_AURAS.with(std::cell::Cell::get) {
         return;
     }
-    AURAS.with_borrow_mut(|rows| {
+    READS.with_borrow_mut(|rows| {
         if let Some(rows) = rows {
-            rows.remove(&unit_guid);
+            rows.auras.remove(&unit_guid);
         }
     });
 }
@@ -328,6 +396,36 @@ pub(crate) fn forget_unit(guid: u64) {
         return;
     }
     with_open(|pass| pass.units.remove(&guid));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starting_a_leg_makes_a_nested_pass_read_it_again() {
+        let _pass = hold_reads();
+        assert!(read_leg(7, || None).is_none());
+        let _nested = hold_reads();
+        leg_started(7);
+        let mut read = false;
+        assert!(read_leg(7, || {
+            read = true;
+            None
+        })
+        .is_none());
+        assert!(read);
+    }
+
+    #[test]
+    fn a_charm_can_start_and_end_in_one_pass() {
+        let _pass = hold_reads();
+        assert_eq!(Count::Charms.read(|| 0), 0);
+        Count::Charms.changed();
+        assert_eq!(Count::Charms.read(|| 1), 1);
+        Count::Charms.changed();
+        assert_eq!(Count::Charms.read(|| 0), 0);
+    }
 }
 
 #[cfg(feature = "conformance_test_fixture")]

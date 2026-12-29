@@ -1260,7 +1260,7 @@ fn apply_movement(
     if mover.dead && mover.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
         return Ok(());
     }
-    let _auras = crate::pass::hold_auras();
+    let _reads = crate::pass::hold_reads();
     // vmangos drops a packet for a mover the server moves.
     if !spline_done && crate::spell::charm::moves_on_its_own(ctx, &mover) {
         return Ok(());

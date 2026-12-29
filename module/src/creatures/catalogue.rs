@@ -223,6 +223,7 @@ pub struct CreatureEquipment {
 
 /// A display's combat reach and bounding radius in yards, measured at `display_scale`, its
 /// CreatureDisplayInfo.dbc scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[table(accessor = game_display_combat_reach, public)]
 pub struct DisplayCombatReach {
     #[primary_key]

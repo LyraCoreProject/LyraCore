@@ -91,6 +91,7 @@ crate::character_owned!(delete, fn sweep_delete_game_charm(ctx, character_guid) 
     let charms = ctx.db.game_charm();
     charms.charmed_guid().delete(character_guid);
     charms.by_charmer().delete(character_guid);
+    crate::pass::Count::Charms.changed();
 });
 // A charm ends when either unit leaves its Shard.
 crate::character_owned!(not_transported, fn sweep_transfer_game_charm());
@@ -144,6 +145,10 @@ impl Hold {
     fn moves_the_unit(self) -> bool {
         self != Self::Charm
     }
+}
+
+pub(crate) fn count(ctx: &ReducerContext) -> u64 {
+    crate::pass::Count::Charms.read(|| ctx.db.game_charm().count())
 }
 
 /// Creature::GetCharmSpellCooldown uses an inclusive urand in milliseconds.
@@ -201,7 +206,7 @@ pub(crate) fn is_character_charm(unit: &WorldEntity) -> bool {
 /// The unit `charmer_guid` holds under charm or possession.
 pub(crate) fn charm_of(ctx: &ReducerContext, charmer_guid: u64) -> Option<Charm> {
     let charms = ctx.db.game_charm();
-    if charms.count() == 0 {
+    if count(ctx) == 0 {
         return None;
     }
     charms.by_charmer().filter(charmer_guid).next()
@@ -236,7 +241,7 @@ pub(crate) fn runs_pet_ai(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
 /// The charm that holds `charmed_guid`.
 pub(crate) fn held(ctx: &ReducerContext, charmed_guid: u64) -> Option<Charm> {
     let charms = ctx.db.game_charm();
-    if charms.count() == 0 {
+    if count(ctx) == 0 {
         return None;
     }
     charms.charmed_guid().find(charmed_guid)
@@ -306,7 +311,7 @@ pub(crate) enum Mover {
 /// vmangos `Player::GetMover`, and nothing for a Character that is itself charmed.
 pub(crate) fn mover_of(ctx: &ReducerContext, character_guid: u64) -> Mover {
     let charms = ctx.db.game_charm();
-    if charms.count() == 0 {
+    if count(ctx) == 0 {
         return Mover::Itself;
     }
     if charms.charmed_guid().find(character_guid).is_some() {
@@ -465,7 +470,7 @@ pub(crate) fn mover_returned(ctx: &ReducerContext, character_guid: u64, unit_gui
 /// UNIT_FIELD_CHARM, UNIT_FIELD_CHARMEDBY and UNIT_FIELD_SUMMONEDBY as a viewer's CREATE shows
 /// them. The summoner remains visible even while another unit controls the creature.
 pub(crate) fn create_fields(ctx: &ReducerContext, unit: &WorldEntity) -> (u64, u64, u64) {
-    if ctx.db.game_charm().count() == 0 {
+    if count(ctx) == 0 {
         return (0, 0, unit.owner_guid);
     }
     let charm = charm_of(ctx, unit.guid).map_or(0, |charm| charm.charmed_guid);
@@ -524,7 +529,7 @@ fn release_quietly(ctx: &ReducerContext, charm: &Charm) {
 
 /// vmangos `Unit::Uncharm`: ends the charm `charmer_guid` holds.
 pub(crate) fn uncharm(ctx: &ReducerContext, charmer_guid: u64) {
-    if ctx.db.game_charm().count() == 0 {
+    if count(ctx) == 0 {
         return;
     }
     let held: Vec<u64> = ctx
@@ -542,7 +547,7 @@ pub(crate) fn uncharm(ctx: &ReducerContext, charmer_guid: u64) {
 /// vmangos `Unit::RemoveFromWorld`: ends the charms `unit_guid` holds and the one that holds it.
 pub(crate) fn left_world(ctx: &ReducerContext, unit_guid: u64) {
     let charms = ctx.db.game_charm();
-    if charms.count() == 0 {
+    if count(ctx) == 0 {
         return;
     }
     let held: Vec<Charm> = charms
@@ -713,6 +718,7 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
         camera_reset: false,
         next_cast_ms: 0,
     });
+    crate::pass::Count::Charms.changed();
     if charm.kind == AURA_MOD_CHARM {
         crate::creatures::eventai::mobility::charm_changed(ctx, unit.guid, true);
     }
@@ -823,6 +829,7 @@ fn free(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
         .game_charm()
         .charmed_guid()
         .delete(charm.charmed_guid);
+    crate::pass::Count::Charms.changed();
     let entities = ctx.db.game_world_entity();
     let hold = Hold::of_row(charm);
     let charmer = entities.guid().find(charm.charmer_guid);

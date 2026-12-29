@@ -97,6 +97,7 @@ pub struct GameObjectTemplate {
     pub bound_max_z: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[table(accessor = game_gameobject_trap)]
 pub struct GameObjectTrap {
     #[primary_key]
@@ -139,6 +140,7 @@ impl GameObjectCapturePoint {
 
 /// Only server-only templates and stealthed traps have a row. Server-only wins
 /// even if the trap is also stealthed and the viewer detects traps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[table(accessor = game_gameobject_visibility)]
 pub struct GameObjectVisibility {
     #[primary_key]
@@ -274,6 +276,21 @@ fn requirement_met(ctx: &ReducerContext, object: &GameObject, user: u64) -> bool
         .guid()
         .find(guid)
         .is_none_or(|unit| (unit.map_id, unit.instance_id) != scope || unit.dead)
+}
+
+impl GameObject {
+    pub(crate) fn has_own_sight(
+        &self,
+        ctx: &ReducerContext,
+        overrides: &[GameObjectSight],
+    ) -> bool {
+        !overrides.is_empty()
+            && placement_guid(ctx, self).is_some_and(|guid| {
+                overrides
+                    .iter()
+                    .any(|row| row.go_guid == guid && row.map_id == self.map_id)
+            })
+    }
 }
 
 pub(crate) fn sight(ctx: &ReducerContext, object: &GameObject) -> Option<GameObjectSight> {
@@ -5601,6 +5618,24 @@ mod tests {
             spawn_flags: 0,
             despawned: false,
         }
+    }
+
+    #[test]
+    fn only_the_placement_with_its_own_sight_on_this_map_skips_the_near_scan() {
+        let ctx = ReducerContext::__dummy();
+        let mut object = fixture_object();
+        let overrides = [GameObjectSight {
+            go_guid: object.guid,
+            map_id: object.map_id,
+            distance_yd: 350.,
+        }];
+        assert!(!object.has_own_sight(&ctx, &[]));
+        assert!(object.has_own_sight(&ctx, &overrides));
+        object.map_id = 0;
+        assert!(!object.has_own_sight(&ctx, &overrides));
+        object.map_id = 1;
+        object.guid += 1;
+        assert!(!object.has_own_sight(&ctx, &overrides));
     }
 
     #[test]

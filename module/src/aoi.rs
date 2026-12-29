@@ -13,7 +13,9 @@ use spacetimedb::{table, ReducerContext, Table};
 
 use crate::combat::reach::bounding_radius;
 use crate::corpse::{game_corpse, Corpse};
+#[cfg(feature = "conformance_test_fixture")]
 use crate::creatures::tick::game_creature_spline;
+use crate::gameobject::script::ViewerWorld;
 use crate::gameobject::{game_gameobject, game_gameobject_sight, sight, GameObject};
 use crate::spell::charm::game_charm;
 use crate::world::{game_world_entity, position, Position, WorldEntity};
@@ -273,12 +275,7 @@ impl AoiViewer {
             && subject.open(ctx)
             && self.looks_from_body(ctx)
             // A leg can carry the viewer farther before its next stored position.
-            && ctx
-                .db
-                .game_creature_spline()
-                .guid()
-                .find(self.guid)
-                .is_none()
+            && crate::pass::leg(ctx, self.guid).is_none()
     }
 
     /// Whether the stored cell follows the viewer's own body, and no other eye.
@@ -301,7 +298,8 @@ struct Sight {
     viewer: WorldEntity,
     eye: Position,
     radius: f32,
-    gm: bool,
+    gm: OnceCell<bool>,
+    world: ViewerWorld,
 }
 
 impl Sight {
@@ -328,11 +326,18 @@ impl Sight {
             radius = OBJECT_RADIUS;
         }
         Some(Self {
-            gm: crate::gm::in_mode(ctx, viewer.guid),
+            gm: OnceCell::new(),
+            world: ViewerWorld::new(viewer.guid),
             viewer,
             eye,
             radius,
         })
+    }
+
+    fn gm(&self, ctx: &ReducerContext) -> bool {
+        *self
+            .gm
+            .get_or_init(|| crate::gm::in_mode(ctx, self.viewer.guid))
     }
 
     fn sees(&self, ctx: &ReducerContext, subject: &Subject, held: bool) -> bool {
@@ -358,8 +363,8 @@ impl Sight {
         if subject.hidden(ctx)
             || (!viewer.dead
                 && viewer.player_flags & GHOST == 0
-                && !self.gm
-                && subject.hidden_from_living(ctx))
+                && subject.hidden_from_living(ctx)
+                && !self.gm(ctx))
         {
             return false;
         }
@@ -377,9 +382,9 @@ impl Sight {
                 return false;
             }
         }
-        self.gm
-            || viewer.guid == entity.owner_guid
+        viewer.guid == entity.owner_guid
             || !subject.veiled(ctx)
+            || self.gm(ctx)
             || !crate::spell::hidden_by_auras(ctx, viewer, entity, || {
                 self.detects_stealth(ctx, entity, at, held)
             })
@@ -445,7 +450,7 @@ impl Sight {
         let released = entity.player_flags & GHOST != 0;
         if !ghost && !released
             || crate::group::same_group(ctx, viewer.guid, entity.guid)
-            || self.gm
+            || self.gm(ctx)
                 && crate::auth::gm_level(ctx, viewer.account_id)
                     >= crate::auth::gm_level(ctx, entity.account_id)
         {
@@ -1047,7 +1052,7 @@ pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, new
 fn other_eyes(ctx: &ReducerContext, grants: usize) -> Option<BTreeSet<u64>> {
     let charms = ctx.db.game_charm();
     let areas = ctx.db.game_ground_area();
-    match charms.count() + areas.count() {
+    match crate::spell::charm::count(ctx) + crate::spell::ground_area::count(ctx) {
         0 => Some(BTreeSet::new()),
         n if n > grants as u64 => None,
         _ => Some(
@@ -1086,7 +1091,7 @@ pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newl
     }
     if crate::gameobject::script::is_elevator(ctx, object.template_entry) {
         let wanted = map_viewers(ctx, object.map_id, object.instance_id)
-            .filter(|v| sees_object(ctx, v.guid, object))
+            .filter(|v| ViewerWorld::new(v.guid).sees(ctx, object))
             .map(|v| v.guid)
             .collect();
         return replace_subject(ctx, GAME_OBJECT, object.guid, wanted, newly_added);
@@ -1112,12 +1117,6 @@ pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newl
     replace_subject(ctx, GAME_OBJECT, object.guid, wanted, newly_added);
 }
 
-fn sees_object(ctx: &ReducerContext, viewer: u64, object: &GameObject) -> bool {
-    !object.despawned
-        && crate::gameobject::script::visible_in_world(ctx, viewer, object.guid)
-        && crate::hunter_trap::shows_to(ctx, object, viewer)
-}
-
 // GameObject::IsVisibleForInState takes the larger of the map distance (including
 // the 10-yard grey distance for a held grant) and the spawn's visibility_mod.
 fn object_range(map_id: u32, modifier: f32, held: bool) -> f32 {
@@ -1138,8 +1137,7 @@ impl Sight {
         modifier: f32,
         held: impl FnOnce() -> bool,
     ) -> bool {
-        self.in_object_range(object.x, object.y, modifier, held)
-            && sees_object(ctx, self.viewer.guid, object)
+        self.in_object_range(object.x, object.y, modifier, held) && self.world.sees(ctx, object)
     }
 
     fn in_object_range(&self, x: f32, y: f32, modifier: f32, held: impl FnOnce() -> bool) -> bool {
@@ -1366,12 +1364,25 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
     let objects = ctx.db.game_dynamic_object();
     let have_corpses = corpses.count() != 0;
     let have_objects = objects.count() != 0;
+    let overrides: Vec<_> = ctx
+        .db
+        .game_gameobject_sight()
+        .by_map()
+        .filter(viewer.map_id)
+        .collect();
     for cells in cells(OBJECT_RADIUS) {
         for object in ctx.db.game_gameobject().by_cell().filter(cells.clone()) {
             let key = (GAME_OBJECT, object.guid);
-            if view.object(ctx, &object, 0., || existing.holds(key))
-                && sight(ctx, &object).is_none()
-            {
+            if !view.in_object_range(object.x, object.y, 0., || existing.holds(key)) {
+                continue;
+            }
+            let own_sight = object.has_own_sight(ctx, &overrides);
+            crate::pass::audit(
+                "GameObject sight",
+                || own_sight,
+                || sight(ctx, &object).is_some(),
+            );
+            if !own_sight && view.world.sees(ctx, &object) {
                 seen.add(key);
             }
         }
@@ -1392,12 +1403,7 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
             }
         }
     }
-    for row in ctx
-        .db
-        .game_gameobject_sight()
-        .by_map()
-        .filter(viewer.map_id)
-    {
+    for row in overrides {
         if let Some(object) = row.object(ctx, viewer.instance_id) {
             let key = (GAME_OBJECT, object.guid);
             if view.object(ctx, &object, row.distance_yd, || existing.holds(key)) {
@@ -1420,15 +1426,13 @@ fn refresh_viewer_scope(ctx: &ReducerContext, viewer: &AoiViewer, entering: bool
                 viewer.map_id,
                 viewer.instance_id,
             )) {
-                if sees_object(ctx, viewer.guid, &object) {
+                if view.world.sees(ctx, &object) {
                     seen.add((GAME_OBJECT, object.guid));
                 }
             }
         }
     } else {
-        for elevator in existing.rows.iter().filter(|grant| grant.elevator) {
-            seen.add((GAME_OBJECT, elevator.entity_guid));
-        }
+        seen.keep_elevators();
     }
     for transport in crate::transport::visible_on(ctx, viewer.map_id, viewer.instance_id) {
         seen.add((TRANSPORT, transport));
@@ -1698,6 +1702,30 @@ mod tests {
         assert!(sees(1, true, 101., 0.));
         assert!(!sees(1, true, 102., 0.));
         assert!(in_object_range(109., 0., object_range(1, 0., true), 0.4));
+    }
+
+    #[test]
+    fn a_living_game_master_can_see_a_spirit_healer() {
+        let ctx = ReducerContext::__dummy();
+        let mut healer = crate::helpers::tests::entity(2, 0, 7, 0, 0);
+        healer.npc_flags = lyracore_shared::constants::npc_flags::SPIRITHEALER;
+        let subject = Subject::of(&healer);
+        subject.at.set(Position::stored(&healer)).unwrap();
+        subject.veiled.set(false).unwrap();
+        let sees = |gm| {
+            let mut viewer = crate::helpers::tests::entity(1, 0, 7, 0, 0);
+            viewer.type_mask = lyracore_shared::constants::type_mask::PLAYER_BIT;
+            Sight {
+                gm: OnceCell::from(gm),
+                world: ViewerWorld::new(viewer.guid),
+                eye: Position::stored(&viewer),
+                viewer,
+                radius: OBJECT_RADIUS,
+            }
+            .sees(&ctx, &subject, false)
+        };
+        assert!(!sees(false));
+        assert!(sees(true));
     }
 
     #[test]
