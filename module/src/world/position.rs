@@ -3,7 +3,7 @@ use std::cell::Cell;
 use spacetimedb::ReducerContext;
 
 use super::WorldEntity;
-use crate::creatures::tick::{game_creature_spline, CreatureSpline};
+use crate::creatures::tick::CreatureSpline;
 
 /// Where a unit is: a point and a heading in radians.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -22,7 +22,7 @@ thread_local! {
 
 impl Position {
     pub(crate) fn for_cast(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
-        let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+        let leg = crate::pass::leg(ctx, unit.guid);
         let mut at = position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx));
         if let Some(row) = moving_leg(unit, leg.as_ref()) {
             if CAST_TURN.get() == Some((unit.guid, row.spline_id)) {
@@ -46,7 +46,7 @@ impl Position {
                 CAST_TURN.set(self.0);
             }
         }
-        let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+        let leg = crate::pass::leg(ctx, unit.guid);
         let _restore = moving_leg(&unit, leg.as_ref())
             .map(|row| Restore(CAST_TURN.replace(Some((unit.guid, row.spline_id)))));
         if unit.orientation != angle {
@@ -96,16 +96,15 @@ impl Position {
 
 /// Where `unit` is at the transaction's time: its Leg Position on a leg, its timetable's place as a
 /// sleeping patrol, else its stored position.
-/// One primary-key seek on `game_creature_spline`.
 pub(crate) fn position(ctx: &ReducerContext, unit: &WorldEntity) -> Position {
     if unit.sleeps() {
         return crate::creatures::patrol_sleep::sleeping_position(ctx, unit);
     }
-    let leg = ctx.db.game_creature_spline().guid().find(unit.guid);
+    let leg = crate::pass::leg(ctx, unit.guid);
     position_on_leg(unit, leg.as_ref(), crate::time::now_micros(ctx))
 }
 
-/// The squared 3D distance between where `a` and `b` are: two seeks.
+/// Uses the live positions in three dimensions.
 pub(crate) fn distance_sq(ctx: &ReducerContext, a: &WorldEntity, b: &WorldEntity) -> f32 {
     position(ctx, a).dist_sq(&position(ctx, b))
 }

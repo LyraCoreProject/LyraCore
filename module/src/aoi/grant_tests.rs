@@ -208,6 +208,25 @@ fn a_viewer_that_crosses_columns_leaves_the_old_one() {
 }
 
 #[test]
+fn leaving_the_cell_keeps_the_elevator_but_loses_the_chest() {
+    let lift = AoiGrant {
+        layer: GAME_OBJECT,
+        elevator: true,
+        ..grant(1, 2)
+    };
+    let chest = AoiGrant {
+        layer: GAME_OBJECT,
+        ..grant(1, 3)
+    };
+    let objects = of_viewer([lift, chest.clone()].into_iter());
+    let mut seen = Seen::nothing(&objects);
+    seen.keep_elevators();
+    assert_eq!(seen.all(), BTreeSet::from([(GAME_OBJECT, 2)]));
+    assert_eq!(seen.gone().collect::<Vec<_>>(), [&chest]);
+    assert!(seen.new.is_empty());
+}
+
+#[test]
 fn a_pass_names_what_is_new_and_what_is_gone() {
     let rows = [grant(9, 1), grant(3, 1), grant(5, 1)];
     let list = of_subject(rows.clone().into_iter());

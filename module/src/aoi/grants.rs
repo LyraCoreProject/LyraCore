@@ -86,6 +86,14 @@ impl<'a, K: Copy + Ord + Hash> Seen<'a, K> {
     }
 }
 
+impl Seen<'_, SubjectKey> {
+    pub(super) fn keep_elevators(&mut self) {
+        for grant in self.began.rows.iter().filter(|grant| grant.elevator) {
+            self.add((GAME_OBJECT, grant.entity_guid));
+        }
+    }
+}
+
 fn of_viewer(rows: impl Iterator<Item = AoiGrant>) -> List<SubjectKey> {
     let key = |grant: &AoiGrant| (grant.layer, grant.entity_guid);
     let mut rows: Vec<_> = rows.collect();

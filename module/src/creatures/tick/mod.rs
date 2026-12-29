@@ -147,7 +147,9 @@ impl CreatureSpline {
         let row = if replacing {
             table.guid().update(self)
         } else {
-            table.insert(self)
+            let row = table.insert(self);
+            crate::pass::leg_started(row.guid);
+            row
         };
         crate::aoi::held::touched(ctx, row.guid, None);
         // The server retains the destination, inform and clock of the whole route.

@@ -115,9 +115,7 @@ fn walk_speed(
     unit: &crate::WorldEntity,
     template: Option<&crate::CreatureTemplate>,
 ) -> f32 {
-    use crate::creatures::{
-        catalogue::game_display_combat_reach, dire_maul_reactions, pet, pet_power, plains_vision,
-    };
+    use crate::creatures::{dire_maul_reactions, pet, pet_power, plains_vision};
     use lyracore_shared::constants::speeds::WALK;
     if pet_power::is_character_pet(unit) {
         let following = pet::pet_command_state(ctx, unit.owner_guid).0 == pet::CMD_FOLLOW
@@ -142,10 +140,7 @@ fn walk_speed(
         rate,
         1.0,
         |id| {
-            ctx.db
-                .game_display_combat_reach()
-                .display_id()
-                .find(id)
+            crate::combat::reach::display(ctx, id)
                 .map(|row| row.walk_speed_rate)
                 .filter(|rate| *rate > 0.)
         },
@@ -172,7 +167,6 @@ fn base_creature_run_speed(
     unit: &crate::WorldEntity,
     template: Option<&crate::CreatureTemplate>,
 ) -> f32 {
-    use crate::creatures::catalogue::game_display_combat_reach;
     use lyracore_shared::constants::{creature_traits::NO_WOUNDED_SLOWDOWN, speeds};
     const WORLD_BOSS: u8 = 3;
     let speed = speeds::RUN
@@ -183,10 +177,7 @@ fn base_creature_run_speed(
             template.map_or(1.0, |t| t.run_speed_rate),
             1.14286,
             |id| {
-                ctx.db
-                    .game_display_combat_reach()
-                    .display_id()
-                    .find(id)
+                crate::combat::reach::display(ctx, id)
                     .map(|row| row.run_speed_rate)
                     .filter(|rate| *rate >= 0.0)
             },
