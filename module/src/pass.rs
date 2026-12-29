@@ -26,11 +26,13 @@ pub(crate) struct Pass {
     depth: u32,
     opened_at: Timestamp,
     pub(crate) equipped: HashMap<u64, Rc<EquippedSummary>>,
-    auras: HashMap<u64, Rc<[Aura]>>,
     units: HashMap<u64, Rc<WorldEntity>>,
 }
 
+type AuraRows = HashMap<u64, Rc<[Aura]>>;
+
 thread_local! {
+    static AURAS: RefCell<Option<AuraRows>> = const { RefCell::new(None) };
     static PASS: RefCell<Option<Pass>> = const { RefCell::new(None) };
 }
 
@@ -75,13 +77,13 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                     depth: 1,
                     opened_at: ctx.timestamp,
                     equipped: HashMap::new(),
-                    auras: HashMap::new(),
                     units: HashMap::new(),
                 })
             }
         }
     });
     let exit = Exit;
+    let auras = hold_auras();
     let result = body();
     if let Some(casts) = with_open(|pass| {
         if pass.depth == 1 {
@@ -119,6 +121,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
         })
     })
     .flatten();
+    drop(auras);
     drop(exit);
     if let Some((
         departures,
@@ -202,17 +205,36 @@ pub(crate) fn audit<T: PartialEq + std::fmt::Debug>(
     }
 }
 
+/// Movement shares the pass's Aura reads without deferring combat or packet delivery.
+pub(crate) fn hold_auras() -> impl Drop {
+    struct Scope(bool);
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            if self.0 {
+                AURAS.take();
+            }
+        }
+    }
+    AURAS.with_borrow_mut(|rows| {
+        let first = rows.is_none();
+        rows.get_or_insert_with(HashMap::new);
+        Scope(first)
+    })
+}
+
 fn scan(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<Item = Aura> {
     ctx.db.game_aura().by_target().filter(unit_guid)
 }
 
 fn unit_auras(ctx: &ReducerContext, unit_guid: u64) -> Option<Rc<[Aura]>> {
-    let held = with_open(|pass| pass.auras.get(&unit_guid).cloned())?;
-    let rows = held.unwrap_or_else(|| {
-        let rows: Rc<[Aura]> = scan(ctx, unit_guid).collect();
-        with_open(|pass| pass.auras.insert(unit_guid, rows.clone()));
-        rows
-    });
+    let rows = AURAS.with_borrow_mut(|held| {
+        Some(
+            held.as_mut()?
+                .entry(unit_guid)
+                .or_insert_with(|| scan(ctx, unit_guid).collect())
+                .clone(),
+        )
+    })?;
     let encoded = |rows: &mut dyn Iterator<Item = &Aura>| -> Vec<Vec<u8>> {
         rows.map(|aura| spacetimedb::sats::bsatn::to_vec(aura).unwrap_or_default())
             .collect()
@@ -262,7 +284,11 @@ pub(crate) fn forget_auras(unit_guid: u64) {
     if KEEP_STALE_AURAS.with(std::cell::Cell::get) {
         return;
     }
-    with_open(|pass| pass.auras.remove(&unit_guid));
+    AURAS.with_borrow_mut(|rows| {
+        if let Some(rows) = rows {
+            rows.remove(&unit_guid);
+        }
+    });
 }
 
 /// The unit's row: held once per pass and read again after a write to it; read outside a pass.
