@@ -45,12 +45,7 @@ fn geometry<T>(ctx: &ReducerContext, read: impl FnOnce(&mut Geometry) -> T) -> T
         ctx.db.game_vmap_indoor_cell().revision(),
         ctx.db.game_vmap_liquid_cell().revision(),
     ];
-    // Without revisions, geometry lasts for one query, which writes none.
-    let revision = revision.into_iter().sum::<Option<u64>>();
-    let revision = revision.or_else(|| {
-        let querying = LAST_AREA.with_borrow(Option::is_some);
-        querying.then(|| QUERIES.get())
-    });
+    let revision = or_this_query(revision.into_iter().sum());
     GEOMETRY.with_borrow_mut(|held| read(held.at(revision)))
 }
 

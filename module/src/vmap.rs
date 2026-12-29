@@ -1050,6 +1050,14 @@ pub(crate) fn rays_enabled(ctx: &ReducerContext) -> bool {
     crate::nav::settings(ctx).vmap_enabled
 }
 
+/// Without revisions, what a query read from content lasts until the query ends.
+pub(crate) fn or_this_query(revision: Option<u64>) -> Option<u64> {
+    revision.or_else(|| {
+        let querying = LAST_AREA.with_borrow(Option::is_some);
+        querying.then(|| QUERIES.get())
+    })
+}
+
 type Triangles = Rc<[VmapTri]>;
 
 fn cell(ctx: &ReducerContext, map_id: u32, cx: u16, cy: u16) -> Option<Rc<held::Cell>> {
