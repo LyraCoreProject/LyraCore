@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use lyracore_rules_abi as abi;
 use spacetimedb_datastore::locking_tx_datastore::state_view::StateView;
 use spacetimedb_datastore::traits::TxData;
-use spacetimedb_lib::{ProductValue, ScheduleAt, hash_bytes};
+use spacetimedb_lib::ProductValue;
 use spacetimedb_primitives::{IndexId, TableId};
 use spacetimedb_schema::{
     def::ModuleDef,
@@ -16,16 +16,17 @@ use std::sync::Arc;
 pub(super) struct Table {
     pub schema: Arc<TableSchema>,
     pub offsets: Option<Vec<u16>>,
-    schedule_index: Option<IndexId>,
+    pub(super) schedule_index: Option<IndexId>,
 }
 
 impl Table {
-    fn live(&self) -> bool {
+    pub(super) fn live(&self) -> bool {
         self.schema.is_event || self.schema.is_volatile()
     }
 }
 
-pub(super) struct Tables(HashMap<TableId, Table>);
+#[derive(Default)]
+pub(super) struct Tables(pub(super) HashMap<TableId, Table>);
 
 impl Tables {
     pub fn saved(&mut self, id: TableId) -> Result<&mut Table> {
@@ -110,10 +111,26 @@ impl World {
                 });
             }
         }
+        Self::bind(
+            image,
+            tables,
+            env.database_identity().to_byte_array(),
+            &names,
+            &indexes,
+        )
+    }
+
+    pub(super) fn bind(
+        image: &Image,
+        tables: Tables,
+        identity: [u8; 32],
+        names: &[abi::Binding],
+        indexes: &[abi::Binding],
+    ) -> Result<Self> {
         let args = abi::Open {
-            identity: env.database_identity().to_byte_array(),
-            tables: names.as_slice().into(),
-            indexes: indexes.as_slice().into(),
+            identity,
+            tables: names.into(),
+            indexes: indexes.into(),
         };
         let rules = image.rules;
         let mut handle = std::ptr::null_mut();
@@ -156,20 +173,12 @@ impl Staging<'_> {
             return Ok(());
         }
         ensure!(matches!(kind, abi::ADDED | abi::EVENT), "unknown delta");
-        if let Some(schedule) = &schema.schedule {
-            let key = schema.primary_key.context("schedule key")?;
-            let at = schedule.at_column;
-            let value = row.get_field(at.0 as usize, None)?.clone();
-            let time =
-                ScheduleAt::try_from(value).map_err(|_| anyhow::anyhow!("invalid schedule"))?;
-            self.timers.push(self.env.scheduler.schedule(
-                id,
-                row.field_as_u64(key.0 as usize, None)?,
-                time,
-                key,
-                at,
-                Arc::from(&schedule.function_name[..]),
-                hash_bytes(bytes),
+        if schema.schedule.is_some() {
+            self.timers.push(super::timers::arm(
+                self.env,
+                schema,
+                &row,
+                bytes,
                 self.env.start_time,
             )?);
         }
@@ -252,7 +261,7 @@ impl Instance {
             return saved;
         }
         self.fenced = false;
-        self.env.tx.send_timers();
+        self.commit_timers(&saved, &prepared.changes);
         for timer in prepared.timers {
             timer.send();
         }
@@ -273,82 +282,6 @@ impl Instance {
             combined.set_tx_offset(offset);
         }
         Arc::new(prepared.changes)
-    }
-}
-
-impl Instance {
-    pub(in crate::host) fn live_schedule(&self, id: TableId) -> bool {
-        self.world
-            .as_ref()
-            .is_some_and(|w| w.tables.live(id).is_ok())
-    }
-
-    pub(in crate::host) fn schedule_row(
-        &mut self,
-        id: TableId,
-        key: u64,
-        hash: spacetimedb_lib::Hash,
-    ) -> Result<Option<(Vec<u8>, ScheduleAt)>> {
-        unsafe extern "C" fn take(
-            ctx: abi::Handle,
-            bytes: abi::Bytes,
-            _: abi::Slice<u16>,
-        ) -> abi::Status {
-            callbacks::catch(|| {
-                let out = unsafe { &mut *ctx.cast::<Option<Vec<u8>>>() };
-                if out.is_some() {
-                    return abi::FAILURE;
-                }
-                *out = Some(unsafe { bytes.get() }.to_vec());
-                abi::OK
-            })
-        }
-        let world = self.world.as_ref().context("missing world")?;
-        let live = world.tables.live(id)?;
-        let table = &live.schema;
-        let index = live.schedule_index.context("missing schedule index")?;
-        let at = table
-            .schedule
-            .as_ref()
-            .context("missing schedule")?
-            .at_column;
-        let key = key.to_le_bytes();
-        let mut row: Option<Vec<u8>> = None;
-        let rows = abi::Rows {
-            ctx: std::ptr::from_mut(&mut row).cast(),
-            row: take,
-        };
-        let scan = abi::Scan {
-            index: index.0,
-            kind: abi::POINT,
-            key: key.as_slice().into(),
-            ..all(id)
-        };
-        let status = unsafe { (world.rules.scan)(world.handle, scan, rows) };
-        self.fenced |= status == abi::PANIC;
-        ensure!(status == abi::OK, "live schedule lookup failed");
-        let Some(bytes) = row.filter(|row| hash_bytes(row) == hash) else {
-            return Ok(None);
-        };
-        let value = ProductValue::decode(&table.row_type, &mut bytes.as_slice())?;
-        let time = ScheduleAt::try_from(value.get_field(at.0 as usize, None)?.clone())
-            .map_err(|_| anyhow::anyhow!("invalid scheduled_at"))?;
-        Ok(Some((bytes, time)))
-    }
-
-    pub(in crate::host) fn remove_schedule(&mut self, id: TableId, row: &[u8]) -> Result<()> {
-        let world = self.world.as_ref().context("missing world")?;
-        let mut n = 0;
-        let edit = abi::Edit {
-            kind: abi::DELETE,
-            scan: all(id),
-            row: row.into(),
-        };
-        let status =
-            unsafe { (world.rules.edit)(world.handle, edit, callbacks::output(&mut None), &mut n) };
-        self.fenced |= status == abi::PANIC;
-        ensure!(status == abi::OK && n == 1, "live schedule delete failed");
-        Ok(())
     }
 }
 

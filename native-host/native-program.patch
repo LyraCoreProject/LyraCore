@@ -1,0 +1,211 @@
+diff --git a/crates/client-api/src/routes/database.rs b/crates/client-api/src/routes/database.rs
+index ebd2e56..b4ba47f 100644
+--- a/crates/client-api/src/routes/database.rs
++++ b/crates/client-api/src/routes/database.rs
+@@ -1234,6 +1234,9 @@ pub async fn reset<S: NodeDelegate + ControlStateDelegate + Authorization>(
+
+     ctx.authorize_action(auth.claims.identity, database.database_identity, Action::ResetDatabase)
+         .await?;
++    if database.host_type == HostType::Native || host_type == HostType::Native {
++        return Err(bad_request("Native publication cannot reset a database".into()));
++    }
+
+     if ctx.is_database_locked(&database_identity).await.map_err(log_and_500)? {
+         return Err((
+@@ -1430,6 +1433,11 @@ pub async fn publish<S: NodeDelegate + ControlStateDelegate + Authorization>(
+         None
+     };
+
++    let program_bytes = if host_type == HostType::Native {
++        spacetimedb::host::native::publish::descriptor(program_bytes).await.map_err(publish_error)?
++    } else {
++        program_bytes
++    };
+     let schema_migration_policy = schema_migration_policy(policy, token)?;
+     let maybe_updated = ctx
+         .publish_database(
+@@ -1645,6 +1653,11 @@ pub async fn pre_publish<S: NodeDelegate + ControlStateDelegate + Authorization>
+         PrettyPrintStyle::AnsiColor => AutoMigratePrettyPrintStyle::AnsiColor,
+     };
+
++    let program_bytes = if host_type == HostType::Native {
++        spacetimedb::host::native::publish::descriptor(program_bytes).await.map_err(publish_error)?
++    } else {
++        program_bytes
++    };
+     debug!("planning migration for database {database_identity}");
+     let migrate_plan = ctx
+         .migrate_plan(
+diff --git a/crates/core/src/host/host_controller.rs b/crates/core/src/host/host_controller.rs
+index 5486416..4febb2a 100644
+--- a/crates/core/src/host/host_controller.rs
++++ b/crates/core/src/host/host_controller.rs
+@@ -729,7 +729,11 @@ impl HostController {
+         environment: spacetimedb_lib::environment::EnvironmentUpdate,
+     ) -> anyhow::Result<UpdateDatabaseResult> {
+         environment.validate()?;
+-        if self.runtimes.wasmtime.is_patch(&program_bytes) {
++        anyhow::ensure!(
++            (database.host_type == HostType::Native) == (host_type == HostType::Native),
++            "cannot change the native program kind"
++        );
++        if host_type != HostType::Native && self.runtimes.wasmtime.is_patch(&program_bytes) {
+             anyhow::ensure!(
+                 environment.values.is_empty() && environment.remove == spacetimedb_lib::environment::EnvironmentRemove::No,
+                 "a patch cannot change the environment"
+@@ -764,7 +768,7 @@ impl HostController {
+         self.update_module_inner(database, replica_id, async move |this, mut host| {
+             let update_result = async {
+                 let installed = host.module.borrow().info.module_hash;
+-                if program.hash == installed && this.runtimes.wasmtime.patched() && host.started() {
++                if host_type != HostType::Native && program.hash == installed && this.runtimes.wasmtime.patched() && host.started() {
+                     // The installed program is published whole, so it runs alone from here on.
+                     host.patch_module(
+                         this.runtimes.clone(),
+@@ -847,6 +851,10 @@ impl HostController {
+         program_bytes: Box<[u8]>,
+         style: PrettyPrintStyle,
+     ) -> anyhow::Result<MigratePlanResult> {
++        anyhow::ensure!(
++            (database.host_type == HostType::Native) == (host_type == HostType::Native),
++            "cannot change the native program kind"
++        );
+         let program = Program::from_bytes(host_type.into(), program_bytes);
+         trace!(
+             "migrate plan {}/{}: genesis={} update-to={}",
+@@ -1209,6 +1217,12 @@ async fn make_module_host(
+     };
+
+     match HostType::from(program.kind) {
++        HostType::Native => {
++            asyncify(move || {
++                let module = super::native::publish::make_actor(&program, mcc, core)?;
++                Ok((program, ModuleHost::new(module, unregister, database_identity)))
++            }).await
++        }
+         HostType::Wasm => {
+             asyncify(move || {
+                 let start = Instant::now();
+@@ -1446,7 +1460,11 @@ async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::
+         return Ok(());
+     }
+     let database_identity = info.database_identity;
+-    let args = FunctionArgs::Bsatn(spacetimedb_lib::bsatn::to_vec(&(&volatile,))?.into());
++    let args = spacetimedb_lib::bsatn::to_vec(&(&volatile,))?;
++    if reducer == PUBLISH_REDUCER && let Some(actor) = module_host.native_actor() {
++        return actor.run(move |writer| writer.native_instance().check_publish(&args)).await?;
++    }
++    let args = FunctionArgs::Bsatn(args.into());
+     let wasm_memory = WORKER_METRICS.wasm_memory_bytes.with_label_values(&database_identity);
+     let (wasm_before, resident_before) = (wasm_memory.get(), resident_memory());
+     let called = Instant::now();
+@@ -1591,6 +1609,10 @@ impl Host {
+         let (mut program, program_needs_init) = match db.program()? {
+             // Launch module with program from existing database.
+             Some(program) => {
++                anyhow::ensure!(
++                    (program.kind == ModuleKind::NATIVE) == (database.host_type == HostType::Native),
++                    "database and installed native program kind disagree"
++                );
+                 info!(
+                     "loaded program {} from the database host-type={}",
+                     program.hash,
+@@ -1627,7 +1649,7 @@ impl Host {
+
+         let relational_db = Arc::new(db);
+         let (program, launched) = match HostType::from(program.kind) {
+-            HostType::Js => {
++            HostType::Native | HostType::Js => {
+                 ModuleLauncher {
+                     database,
+                     replica_id,
+@@ -1713,6 +1735,9 @@ impl Host {
+         };
+
+         if program_needs_init {
++            if program.kind == ModuleKind::NATIVE {
++                call_shard_reducer(&launched.module_host, PUBLISH_REDUCER).await?;
++            }
+             let InitDatabaseResult { reducer, tx_offset } = launched
+                 .module_host
+                 .init_database_with_environment(program, initial_environment)
+@@ -2045,13 +2070,18 @@ impl Host {
+         );
+
+         let res = match ponder_migrate(&old_module.module_def, &module_def) {
+-            Ok(plan) => MigratePlanResult::Success {
+-                old_module_hash: old_module.module_hash,
+-                new_module_hash: program.hash,
+-                breaks_client: plan.breaks_client(),
+-                plan: plan.pretty_print(style)?.into(),
+-                major_version_upgrade,
+-            },
++            Ok(plan) => {
++                if host_type == HostType::Native {
++                    super::native::publish::additive(&plan)?;
++                }
++                MigratePlanResult::Success {
++                    old_module_hash: old_module.module_hash,
++                    new_module_hash: program.hash,
++                    breaks_client: plan.breaks_client(),
++                    plan: plan.pretty_print(style)?.into(),
++                    major_version_upgrade,
++                }
++            }
+             Err(e) => MigratePlanResult::AutoMigrationError {
+                 error: e,
+                 major_version_upgrade,
+diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
+index ec5dbd8..066093f 100644
+--- a/crates/core/src/host/wasm_common/module_host_actor.rs
++++ b/crates/core/src/host/wasm_common/module_host_actor.rs
+@@ -797,6 +797,9 @@ impl InstanceCommon {
+             }
+         };
+
++        if inst.native().is_some() {
++            crate::host::native::publish::additive(&plan)?;
++        }
+         let program_hash = program.hash;
+         let host_type = HostType::from(program.kind);
+         let tx = stdb.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
+diff --git a/crates/core/src/messages/control_db.rs b/crates/core/src/messages/control_db.rs
+index 8a28a95..9d8aa6d 100644
+--- a/crates/core/src/messages/control_db.rs
++++ b/crates/core/src/messages/control_db.rs
+@@ -99,6 +99,7 @@ pub enum HostType {
+     #[default]
+     Wasm = 0,
+     Js = 1,
++    Native = 2,
+ }
+
+ impl From<HostType> for ModuleKind {
+@@ -106,6 +107,7 @@ impl From<HostType> for ModuleKind {
+         match host_type {
+             HostType::Wasm => Self::WASM,
+             HostType::Js => Self::JS,
++            HostType::Native => Self::NATIVE,
+         }
+     }
+ }
+@@ -115,6 +117,7 @@ impl From<ModuleKind> for HostType {
+         match kind {
+             ModuleKind::WASM => Self::Wasm,
+             ModuleKind::JS => Self::Js,
++            ModuleKind::NATIVE => Self::Native,
+             x => unreachable!("missing mapping from module kind {x:?} to host type"),
+         }
+     }
+diff --git a/crates/datastore/src/system_tables.rs b/crates/datastore/src/system_tables.rs
+index 769aff3..cfaa518 100644
+--- a/crates/datastore/src/system_tables.rs
++++ b/crates/datastore/src/system_tables.rs
+@@ -1587,6 +1587,7 @@ impl ModuleKind {
+     pub const WASM: ModuleKind = ModuleKind(0);
+     /// The [`ModuleKind`] of JS modules.
+     pub const JS: ModuleKind = ModuleKind(1);
++    pub const NATIVE: ModuleKind = ModuleKind(2);
+ }
+
+ impl_serialize!([] ModuleKind, (self, ser) => self.0.serialize(ser));

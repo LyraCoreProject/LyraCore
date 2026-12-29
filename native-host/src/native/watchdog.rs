@@ -1,0 +1,195 @@
+use super::Writer;
+use crate::{host::ReducerId, util::jobs::SingleThreadedExecutor};
+use anyhow::{Context, Result, bail, ensure};
+use parking_lot::Mutex;
+use spacetimedb_schema::def::ModuleDef;
+use std::{
+    collections::HashMap,
+    env,
+    io::{Read, Write},
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::net::UnixStream,
+    },
+    process::Stdio,
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::Command,
+    signal::unix::{SignalKind, signal},
+    time::{sleep, timeout},
+};
+
+const CHILD: &str = "LYRACORE_WATCHDOG_CHILD";
+const TICK: Duration = Duration::from_millis(500);
+static WRITERS: Mutex<Vec<Weak<Probe>>> = Mutex::new(Vec::new());
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
+pub(super) struct Probe {
+    id: u64,
+    shard: String,
+    schema: Arc<ModuleDef>,
+    current: Arc<AtomicU32>,
+    previous: Arc<AtomicBool>,
+    executor: SingleThreadedExecutor<Writer>,
+}
+
+impl Probe {
+    pub(super) fn register(
+        shard: String,
+        schema: Arc<ModuleDef>,
+        current: Arc<AtomicU32>,
+        executor: SingleThreadedExecutor<Writer>,
+    ) -> Arc<Self> {
+        let probe = Arc::new(Self {
+            id: NEXT.fetch_add(1, Relaxed),
+            shard,
+            schema,
+            current,
+            executor,
+            previous: Arc::new(AtomicBool::new(false)),
+        });
+        WRITERS.lock().push(Arc::downgrade(&probe));
+        probe
+    }
+}
+
+type Blocked = HashMap<u64, String>;
+
+fn heartbeat() -> Blocked {
+    let mut blocked = Blocked::new();
+    WRITERS.lock().retain(|weak| {
+        let Some(probe) = weak.upgrade() else {
+            return false;
+        };
+        if probe.previous.swap(true, Relaxed) {
+            let id = ReducerId(probe.current.load(Relaxed));
+            let name = probe
+                .schema
+                .get_reducer_by_id(id)
+                .map(|d| d.name.to_string())
+                .unwrap_or_else(|| "writer job".into());
+            blocked.insert(probe.id, format!("Shard {} blocked in {name}", probe.shard));
+        } else {
+            let pending = probe.previous.clone();
+            probe
+                .executor
+                .enqueue_sync_job(move |_| pending.store(false, Relaxed));
+        }
+        true
+    });
+    blocked
+}
+
+fn respond(mut stream: UnixStream) -> Result<()> {
+    loop {
+        stream.read_exact(&mut [0])?;
+        serde_json::to_writer(&stream, &heartbeat())?;
+        stream.write_all(b"\n")?;
+    }
+}
+
+async fn monitor(socket: UnixStream, limit: Duration) -> Result<()> {
+    socket.set_nonblocking(true)?;
+    let mut socket = BufReader::new(tokio::net::UnixStream::from_std(socket)?);
+    let mut waiting = HashMap::new();
+    let mut report = String::new();
+    loop {
+        report.clear();
+        timeout(limit, async {
+            socket.get_mut().write_all(b"?").await?;
+            socket.read_line(&mut report).await
+        })
+        .await
+        .context("Host stopped answering the watchdog")??;
+        let blocked: Blocked = serde_json::from_str(&report)?;
+        waiting.retain(|id, _| blocked.contains_key(id));
+        for (id, label) in blocked {
+            let since = waiting.entry(id).or_insert_with(|| Instant::now() - TICK);
+            if since.elapsed() >= limit {
+                bail!("{label} for at least {limit:?}");
+            }
+        }
+        sleep(TICK).await;
+    }
+}
+
+async fn supervise() -> Result<()> {
+    let limit = env::var("LYRACORE_WATCHDOG_SECONDS").map_or(Ok(120), |v| v.parse::<u64>())?;
+    ensure!(limit > 0, "watchdog deadline must be positive");
+    let limit = Duration::from_secs(limit);
+    let mut stop = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut pause = 1;
+    loop {
+        let (parent, child) = UnixStream::pair()?;
+        let mut process = Command::new(env::current_exe()?)
+            .args(env::args_os().skip(1))
+            .env(CHILD, "1")
+            .stdin(Stdio::from(OwnedFd::from(child)))
+            .kill_on_drop(true)
+            .spawn()?;
+        let pid = process.id().context("Host did not start")?;
+        let started = Instant::now();
+        let monitoring = monitor(parent, limit);
+        tokio::pin!(monitoring);
+        let status = tokio::select! {
+            result = process.wait() => result?,
+            error = &mut monitoring => {
+                eprintln!("Native watchdog: Host {pid}: {:#}", error.unwrap_err());
+                process.start_kill()?;
+                process.wait().await?
+            }
+            _ = async { tokio::select! { _ = stop.recv() => (), _ = interrupt.recv() => () } } => {
+                unsafe extern "C" { safe fn kill(pid: i32, sig: i32) -> i32; }
+                kill(pid as i32, SignalKind::terminate().as_raw_value());
+                let status = timeout(Duration::from_secs(12), process.wait()).await??;
+                ensure!(status.success(), "Host stop failed ({status})");
+                return Ok(());
+            }
+        };
+        if status.success() {
+            return Ok(());
+        }
+        if started.elapsed() > Duration::from_secs(300) {
+            pause = 1;
+        }
+        eprintln!("Native watchdog: Host {pid} exited ({status}), restart in {pause}s");
+        tokio::select! {
+            _ = stop.recv() => return Ok(()),
+            _ = interrupt.recv() => return Ok(()),
+            _ = sleep(Duration::from_secs(pause)) => {}
+        }
+        pause = (pause * 2).min(60);
+    }
+}
+
+pub fn start() -> Result<bool> {
+    if env::args_os().nth(1).as_deref() != Some("start".as_ref())
+        || env::var_os("LYRACORE_RULES_DIR").is_none()
+    {
+        return Ok(false);
+    }
+    if env::var_os(CHILD).is_some() {
+        let socket = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned()?);
+        std::thread::Builder::new()
+            .name("watchdog".into())
+            .spawn(move || {
+                if respond(socket).is_err() {
+                    // Do not leave an orphan Host running after the supervisor has gone.
+                    std::process::exit(1);
+                }
+            })?;
+        return Ok(false);
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(supervise())?;
+    Ok(true)
+}

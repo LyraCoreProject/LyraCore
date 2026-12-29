@@ -1,0 +1,266 @@
+"""Run the native Shard lifecycle against the standalone Host with the bindings sample."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from host import Host, free_port
+
+
+def modules(bindings, target, root):
+    sample = root / 'native-module'
+    shutil.copytree(bindings / 'tests/native-module', sample, ignore=shutil.ignore_patterns('target'))
+    subprocess.run(['git', 'apply', HERE / 'life.patch'], cwd=sample, check=True,
+                   env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(root)))
+    manifest = sample / 'Cargo.toml'
+    manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"'))
+    platform = next(line.split()[1] for line in subprocess.check_output(
+        ['rustc', '-vV'], text=True).splitlines() if line.startswith('host:'))
+    suffix = '.dylib' if sys.platform == 'darwin' else '.so'
+    for variant in ['first', 'broken', 'second', 'volatile', 'event', 'rename', 'write', 'live', 'append']:
+        subprocess.run(['cargo', 'build', '--lib', '--quiet'], cwd=sample, check=True,
+                       env=dict(os.environ, LIFE_VARIANT=variant))
+        image = target / ('libnative_module' + suffix)
+        with image.open('rb') as stream:
+            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        directory = root / digest
+        directory.mkdir(mode=0o700)
+        shutil.copyfile(image, directory / ('rules' + suffix)).chmod(0o500)
+        receipt = dict(sha256=digest, abi=1, version=variant, platform=platform)
+        (directory / 'receipt.json').write_text(json.dumps(receipt))
+        yield variant, digest
+
+
+def refused(call, reason=''):
+    try:
+        call()
+    except RuntimeError as error:
+        assert reason in str(error), error
+    else:
+        raise AssertionError(f'expected a refusal containing {reason!r}')
+
+
+class Shard(Host):
+    def __init__(self, binary, root):
+        super().__init__(binary)
+        self.database = 'life'
+        self.data = root / 'data'
+        self.data.mkdir()
+        self.private, self.public = root / 'private.pem', root / 'public.pem'
+        subprocess.run(['openssl', 'genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256',
+                        '-out', self.private], check=True)
+        subprocess.run(['openssl', 'pkey', '-in', self.private, '-pubout', '-out', self.public], check=True)
+        self.operator_token = root / 'token'
+        self.http_port = free_port()
+        self.log_path = root / 'host.log'
+        self.log = self.log_path.open('w')
+
+    def start(self):
+        self.process = subprocess.Popen([
+            self.binary, 'start', '--listen-addr', f'127.0.0.1:{self.http_port}', '--non-interactive',
+            '--jwt-priv-key-path', self.private, '--jwt-pub-key-path', self.public,
+            '--data-dir', self.data, '--page_pool_max_size', '268435456'],
+            env=dict(os.environ, LYRACORE_NATIVE_OPERATOR_TOKEN=str(self.operator_token),
+                     LYRACORE_RULES_DIR=str(self.data.parent), LYRACORE_WATCHDOG_SECONDS='2'),
+            stdout=self.log, stderr=subprocess.STDOUT)
+        self.wait_until(lambda: self.process.poll() is not None or self.identify(), 'Host not ready', timeout=15)
+        assert self.process.poll() is None, self.log_text()[-500:]
+
+    def plan(self, digest):
+        result = self.request(f'/v1/database/{self.database}/pre_publish?host_type=Native',
+                              digest.encode(), 'POST', 'application/octet-stream')
+        plan = json.loads(result)
+        if 'ManualMigrate' in plan:
+            raise RuntimeError(plan['ManualMigrate']['reason'])
+        return plan['AutoMigrate']
+
+    def install(self, digest, database=None, token=None):
+        query = f'&policy=BreakClients&token={token}' if token else ''
+        return self.request(f'/v1/database/{database or self.database}?host_type=Native{query}',
+                            digest.encode(), 'PUT', 'application/octet-stream', timeout=25)
+
+    def history(self, database=None):
+        return [x for _, x in sorted(self.rows('SELECT * FROM history', database))]
+
+    def await_action(self, action, count=1):
+        def committed():
+            try:
+                return self.history().count(action) >= count
+            except (RuntimeError, OSError):
+                return False
+        self.wait_until(committed, f'missing action {action}', timeout=12)
+
+
+def timers(host, saved):
+    def schedule(key, delay, interval=False, abort=False):
+        host.call('schedule', [saved, key, delay, interval, abort])
+
+    def cancel(abort=False):
+        host.call('cancel', [saved, abort])
+
+    def empty():
+        if saved:
+            assert not host.rows('SELECT id FROM saved_alarm')
+        else:
+            host.call('empty')
+
+    offset = 1 if saved else 0
+    schedule(20, 350_000)
+    refused(lambda: schedule(20, 1, abort=True))
+    refused(lambda: cancel(True))
+    time.sleep(0.1)
+    assert host.history().count(20) == offset
+    host.await_action(20, offset + 1)
+    schedule(30, 150_000)
+    schedule(30, 400_000)
+    time.sleep(0.25)
+    assert host.history().count(30) == offset
+    host.await_action(30, offset + 1)
+    schedule(40, 100_000)
+    cancel()
+    schedule(50, -1)
+    time.sleep(0.25)
+    empty()
+    assert not set(host.history()).intersection([40, 50])
+    previous = host.history().count(51)
+    schedule(51, 100_000, True)
+    host.await_action(51, previous + 2)
+    cancel()
+    count = host.history().count(51)
+    time.sleep(0.25)
+    assert host.history().count(51) == count
+    schedule(60, 40_000, True)
+    host.await_action(60, 2 * (offset + 1))
+    time.sleep(0.1)
+    assert host.history().count(60) == 2 * (offset + 1)
+    empty()
+
+
+def lifecycle(host, images):
+    first, second = images['first'], images['second']
+    refused(lambda: host.install('../bad'))
+    refused(lambda: host.install('0' * 64))
+    wrong = host.data.parent / ('1' * 64)
+    shutil.copytree(host.data.parent / first, wrong)
+    receipt = wrong / 'receipt.json'
+    receipt.write_text(json.dumps(dict(json.loads(receipt.read_text()), sha256=wrong.name)))
+    refused(lambda: host.install(wrong.name), 'digest mismatch')
+    receipt.write_text(json.dumps(dict(json.loads(receipt.read_text()), platform='wrong')))
+    refused(lambda: host.install(wrong.name), 'wrong native platform')
+    refused(lambda: host.install(images['broken'], 'invalid'), 'broken start')
+    refused(lambda: host.install(images['live'], 'invalidlive'), 'native_shard_publish')
+    host.install(first)
+    assert host.rows('SELECT program_kind FROM st_module') == [[2]]
+    host.await_action(10)
+    assert host.history() == [1, 2, 10], host.history()
+    timers(host, False)
+    timers(host, True)
+    host.call('put', [42])
+    host.call('schedule', [True, 70, 1_000_000, False, False])
+    host.stop()
+    assert host.process.returncode == 0 and not (host.data / 'unsaved').exists()
+    host.start()
+    host.await_action(70)
+    assert host.history()[-4:] == [3, 2, 10, 70], host.history()
+    host.call('empty')
+    host.install(first, 'other')
+    host.call('put', [666], 'other')
+    host.stop()
+    host.start()
+    host.await_action(10, 3)
+    refused(lambda: host.call('empty', database='other'))
+    host.install(second, 'other')
+    assert host.rows('SELECT value FROM saved', 'other') == [[666]]
+    refused(lambda: host.install(images['broken'], 'other'), 'broken start')
+    refused(lambda: host.call('empty', database='other'))
+    host.install(second, 'other')
+    assert host.rows('SELECT value FROM saved', 'other') == [[666]]
+    refused(lambda: host.install(images['write']))
+    refused(lambda: host.install(images['live']), 'native_shard_publish')
+    host.install(second)
+    assert not host.rows('SELECT * FROM added')
+    for variant in ['rename', 'volatile', 'event', 'first']:
+        refused(lambda: host.plan(images[variant]))
+        refused(lambda: host.install(images[variant]))
+    assert host.rows('SELECT value FROM saved') == [[42]]
+    assert host.history().count(1) == 1 and 9 not in host.history()
+    host.stop()
+    directory = host.data.parent / second
+    receipt = directory / 'receipt.json'
+    original = receipt.read_text()
+    receipt.write_text(json.dumps(dict(json.loads(original), version='wrong')))
+    host.start()
+    refused(lambda: host.call('empty'))
+    receipt.write_text(original)
+    host.install(second)
+    assert host.rows('SELECT value FROM saved') == [[42]]
+    host.install(second, 'other')
+    host.sql('INSERT INTO added (n) VALUES (5)')
+    plan = host.plan(images['append'])
+    assert plan['break_clients'], plan
+    refused(lambda: host.install(images['append']))
+    host.install(images['append'], token=plan['token'])
+    assert host.rows('SELECT * FROM added') == [[5, 17]]
+
+
+def faults(host):
+    for reducer, value in [('panic', 42), ('bad_finish', 89)]:
+        starts = host.history().count(2)
+        try:
+            host.call(reducer)
+        except RuntimeError:
+            pass
+        host.await_action(10, starts + 1)
+        assert host.history().count(2) == starts + 1
+        assert 'restart in ' not in host.log_text()
+        assert host.rows('SELECT value FROM saved') == [[value]]
+        host.call('empty')
+
+    starts = host.history().count(2)
+    host.call('schedule', [True, 52, 200_000, False, False])
+    host.await_action(10, starts + 1)
+    assert not host.rows('SELECT id FROM saved_alarm')
+    assert 52 not in host.history()
+    assert 'restart in ' not in host.log_text()
+
+    for i in range(2):
+        starts = host.history().count(2)
+        try:
+            host.call('block')
+        except (RuntimeError, OSError):
+            pass
+        else:
+            raise AssertionError('a stuck call returned')
+        host.await_action(10, starts + 1)
+        assert host.history()[-3:] == [4, 2, 10], host.history()
+        assert host.rows('SELECT value FROM saved') == [[89]]
+        assert f'restart in {1 << i}s' in host.log_text() and 'blocked in block' in host.log_text()
+
+
+if __name__ == '__main__':
+    target = Path(os.environ['CARGO_TARGET_DIR']).resolve() / 'debug'
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        root = Path(tmp)
+        images = dict(modules(Path(sys.argv[1]).resolve(), target, root))
+        host = Shard(target / 'spacetimedb-standalone', root)
+        try:
+            host.start()
+            lifecycle(host, images)
+            faults(host)
+            host.call('put', [999], 'other')
+            host.stop()
+            assert host.process.returncode != 0 and (host.data / 'unsaved').is_file()
+            print('native Shard lifecycle passed')
+        except BaseException:
+            print(host.log_text()[-5000:], file=sys.stderr)
+            raise
+        finally:
+            host.stop()
+            host.log.close()
