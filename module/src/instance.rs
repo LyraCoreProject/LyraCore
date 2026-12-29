@@ -126,6 +126,7 @@ pub(crate) fn copy_spawn_waypoints(
             .max()
             .unwrap_or(0)
     });
+    crate::creatures::patrol::forget_imported(ctx.timestamp);
     for mut waypoint in route {
         *next = next.checked_add(1).ok_or("waypoint id exhausted")?;
         waypoint.id = *next;
@@ -138,6 +139,7 @@ pub(crate) fn copy_spawn_waypoints(
 pub(crate) fn remove_spawn_waypoints(ctx: &ReducerContext, guid: u64) {
     let waypoints = ctx.db.game_creature_waypoint();
     for waypoint in waypoints.by_creature().filter(guid).collect::<Vec<_>>() {
+        crate::creatures::patrol::forget_imported(ctx.timestamp);
         waypoints.id().delete(waypoint.id);
     }
 }

@@ -73,15 +73,21 @@ fn source(ctx: &ReducerContext, guid: u64) -> u64 {
 }
 
 pub(crate) fn slot(ctx: &ReducerContext, guid: u64) -> Option<CreatureFormation> {
+    let spawn = ctx.db.game_creature_spawn().guid().find(guid);
+    slot_at(ctx, guid, spawn.as_ref())
+}
+
+pub(super) fn slot_at(
+    ctx: &ReducerContext,
+    guid: u64,
+    spawn: Option<&crate::CreatureSpawn>,
+) -> Option<CreatureFormation> {
     effective_slot(sparse::find!(ctx.db.game_patrol_member(), guid), || {
-        let spawn = ctx.db.game_creature_spawn().guid().find(guid)?;
-        if super::students::unlinked(ctx, &spawn) {
+        let spawn = spawn?;
+        if super::students::unlinked(ctx, spawn) {
             return None;
         }
-        ctx.db
-            .game_creature_formation()
-            .source_guid()
-            .find(super::source_of(&spawn))
+        super::patrol::imported_slot(ctx, super::source_of(spawn))
     })
 }
 

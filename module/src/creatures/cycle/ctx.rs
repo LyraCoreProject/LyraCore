@@ -12,7 +12,7 @@ use spacetimedb::{ReducerContext, Table};
 use super::spell_list::SlotRefusal;
 use super::{
     run_cycle, AggroTarget, CastSink, CastWhen, Caster, Combatant, CreatureWorld, CycleOutcome,
-    EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdleSink, Leg,
+    EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdlePass, IdleSink, Leg,
     LegInFlight, ListCaster, ListSlot, ListTimers, ListUnit, MotionSink, Panicked, PatrolProgress,
     PatrolStep, Pet, PetAutocastSink, PetOrder, PetOwner, PetReact, PetSink, Point, Pull, Pursuit,
     PursuitSink, Recovering, RegenSink, RoutSink, Router, Sensor, SpellListSink, SpellOption,
@@ -1372,8 +1372,17 @@ impl MotionSink for CtxWorld<'_> {
 }
 
 pub(crate) fn home_of(ctx: &ReducerContext, guid: u64) -> Option<Home> {
+    use crate::game_creature_spawn;
+    home_at(ctx, guid, || ctx.db.game_creature_spawn().guid().find(guid))
+}
+
+fn home_at(
+    ctx: &ReducerContext,
+    guid: u64,
+    read: impl FnOnce() -> Option<crate::CreatureSpawn>,
+) -> Option<Home> {
     let intent = eventai::movement::intent(ctx, guid);
-    let spawn = || crate::creatures::patrol::base_home(ctx, guid, intent.as_ref());
+    let spawn = || crate::creatures::patrol::spawn_home(read(), intent.as_ref());
     if let Some(intent) = intent.as_ref().filter(|i| i.idle_active) {
         match intent.idle {
             AuthoredIdleMovement::RandomAroundCurrentPosition => {
@@ -1489,9 +1498,15 @@ impl IdleSink for CtxWorld<'_> {
             slot,
         )
     }
-    fn formation(&self, guid: u64) -> Option<super::Formation> {
-        let member = crate::pass::unit(self.ctx, guid)?;
-        let (slot, leader) = crate::creatures::patrol::formation(self.ctx, &member)?;
+    type Spawn = (u64, Option<crate::CreatureSpawn>);
+    fn idle_spawn(&self, guid: u64) -> Self::Spawn {
+        use crate::game_creature_spawn;
+        (guid, self.ctx.db.game_creature_spawn().guid().find(guid))
+    }
+    fn formation(&self, (guid, spawn): &Self::Spawn) -> Option<super::Formation> {
+        let member = crate::pass::unit(self.ctx, *guid)?;
+        let (slot, leader) =
+            crate::creatures::patrol::formation_at(self.ctx, &member, spawn.as_ref())?;
         if eventai::movement::intent_of(self.ctx, &member).is_some_and(|intent| intent.idle_active)
         {
             return None;
@@ -1522,8 +1537,7 @@ impl IdleSink for CtxWorld<'_> {
             })
             .collect()
     }
-    fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
-        let waypoints = self.ctx.db.game_creature_waypoint();
+    fn idle_creatures(&self, active: &HashSet<u64>, pass: IdlePass) -> Vec<IdleCreature> {
         // A no-threat spell can start flight without creating a combat reference.
         let fleeing: HashSet<_> = self
             .ctx
@@ -1539,23 +1553,21 @@ impl IdleSink for CtxWorld<'_> {
             .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
             .filter(|c| !c.is_player() && !c.dead)
             .filter(|c| c.entry != 11492 || !crate::creatures::u2_d::channeling(self.ctx, c.guid))
-            .map(|c| {
+            .filter_map(|c| {
                 let authored = eventai::movement::intent_of(self.ctx, &c);
-                // The Host reads a creature's whole route to answer this, so ask only when it decides.
-                let spawn_patrol = || waypoints.by_creature().filter(&c.guid).next().is_some();
                 let patrols = match &authored {
                     Some(intent) if intent.idle_active => {
                         intent.idle == AuthoredIdleMovement::Patrol
                     }
-                    _ => spawn_patrol(),
+                    _ => crate::creatures::patrol::has_route(self.ctx, c.guid),
                 };
-                IdleCreature {
+                (patrols || pass == IdlePass::Movement).then(|| IdleCreature {
                     guid: c.guid,
                     at: self.point_of(&c),
                     leg_ends_ms: c.leg_ends_ms,
                     wp_target: c.wp_target,
                     patrols,
-                }
+                })
             })
             .collect()
     }
@@ -1861,8 +1873,8 @@ impl IdleSink for CtxWorld<'_> {
             default,
         )
     }
-    fn home_of(&self, guid: u64) -> Option<Home> {
-        home_of(self.ctx, guid)
+    fn home_of(&self, (guid, spawn): Self::Spawn) -> Option<Home> {
+        home_at(self.ctx, guid, || spawn)
     }
     fn home_facing(&self, guid: u64) -> Option<f32> {
         if self.formation_reset(guid).is_some()

@@ -49,6 +49,12 @@ pub fn load_rows(
     require_operator(ctx)?;
     let replaced_spell_rows =
         family == lyracore_package_delta::SPELL_FAMILY && mode != LoadMode::Insert;
+    if matches!(
+        table.as_str(),
+        "game_creature_waypoint" | "game_creature_formation"
+    ) {
+        crate::creatures::patrol::forget_imported(ctx.timestamp);
+    }
     base_import::load(ctx, &family, &table, mode, &rows)?;
     crate::creatures::patrol_sleep::forget_imported();
     crate::aoi::held::forget(ctx);
