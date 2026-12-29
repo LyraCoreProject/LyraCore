@@ -107,6 +107,14 @@ pub(crate) fn imported_entrance_fallback(
         .or_else(|| entrance_fallback(map_id))
 }
 
+// The bindings expose only point lookups on a primary key, even when its index is a B-tree.
+fn waypoint_ids<T: Table, I: spacetimedb::table::IndexIsRanged>(
+    table: &T,
+    _id: spacetimedb::UniqueColumn<T, u64, I>,
+) -> spacetimedb::RangedIndex<T, (u64,), I> {
+    spacetimedb::RangedIndex::__new(table.__backend().clone())
+}
+
 pub(crate) fn copy_spawn_waypoints(
     ctx: &ReducerContext,
     source_guid: u64,
@@ -120,12 +128,14 @@ pub(crate) fn copy_spawn_waypoints(
     }
     route.sort_by_key(|waypoint| waypoint.id);
     let next = next_id.get_or_insert_with(|| {
-        waypoints
-            .iter()
+        // Even with gaps or a zero ID, N distinct IDs have a maximum of at least N - 1.
+        waypoint_ids(&waypoints, waypoints.id())
+            .filter(waypoints.count().saturating_sub(1)..)
             .map(|waypoint| waypoint.id)
             .max()
             .unwrap_or(0)
     });
+    crate::creatures::patrol::forget_imported(ctx.timestamp);
     for mut waypoint in route {
         *next = next.checked_add(1).ok_or("waypoint id exhausted")?;
         waypoint.id = *next;
@@ -138,6 +148,7 @@ pub(crate) fn copy_spawn_waypoints(
 pub(crate) fn remove_spawn_waypoints(ctx: &ReducerContext, guid: u64) {
     let waypoints = ctx.db.game_creature_waypoint();
     for waypoint in waypoints.by_creature().filter(guid).collect::<Vec<_>>() {
+        crate::creatures::patrol::forget_imported(ctx.timestamp);
         waypoints.id().delete(waypoint.id);
     }
 }
@@ -1495,15 +1506,13 @@ pub(crate) fn load_run(ctx: &ReducerContext, map: u32, instance: u64) -> Result<
         .filter(|row| row.at > crate::time::now(ctx))
         .map(|row| (row.source, row.at))
         .collect();
-    crate::creatures::eventai::with_definition_cache(|| {
-        populate_instance(
-            ctx,
-            instance,
-            map,
-            &deadlines,
-            snapshot.depleted_chests.as_deref().unwrap_or_default(),
-        )
-    })?;
+    populate_instance(
+        ctx,
+        instance,
+        map,
+        &deadlines,
+        snapshot.depleted_chests.as_deref().unwrap_or_default(),
+    )?;
     if let Some(blackwing) = snapshot.blackwing {
         blackwing.restore(ctx, instance);
     }
@@ -1544,46 +1553,40 @@ pub(crate) fn create_instance(
         return Ok(instance_id);
     }
 
-    crate::creatures::eventai::with_definition_cache(|| {
-        populate_instance(ctx, instance_id, map_id, &HashMap::new(), &[])
-    })?;
+    populate_instance(ctx, instance_id, map_id, &HashMap::new(), &[])?;
     Ok(instance_id)
 }
 
-fn populate_instance(
+fn population_slots(occupied: impl Iterator<Item = (u32, u64)>) -> HashMap<u32, u64> {
+    let mut slots = HashMap::<u32, u64>::new();
+    for (entry, guid) in occupied {
+        if guid & INSTANCE_POP_LOW_BAND != 0 {
+            let slot = slots.entry(entry).or_default();
+            *slot = (*slot).max(guid & (INSTANCE_POP_LOW_BAND - 1));
+        }
+    }
+    slots
+}
+
+fn populate_creatures(
     ctx: &ReducerContext,
     instance_id: u64,
     map_id: u32,
     deadlines: &HashMap<u64, Timestamp>,
-    depleted_chests: &[u128],
-) -> Result<(), String> {
-    // Restore reservations before the first selection or visibility update.
-    if !depleted_chests.is_empty() {
-        crate::gameobject::restore_depleted_chests(ctx, instance_id, depleted_chests);
-    }
+) -> Result<u32, String> {
+    // An event can change an earlier copy's entry. Snapshot all reservations before the first spawn.
     let entities = ctx.db.game_world_entity();
-    let mut max_band_low: HashMap<u32, u64> = HashMap::new();
-    for e in entities.iter() {
-        if e.is_player() || e.entry == 0 {
-            continue;
-        }
-        let low = e.guid & 0xFF_FFFF;
-        if low & INSTANCE_POP_LOW_BAND != 0 {
-            let seq = low & (INSTANCE_POP_LOW_BAND - 1);
-            let slot = max_band_low.entry(e.entry).or_insert(0);
-            if seq > *slot {
-                *slot = seq;
-            }
-        }
-    }
-
-    for spawn in ctx.db.game_creature_spawn().by_instance().filter(1u64..) {
-        let low = spawn.guid & 0xFF_FFFF;
-        if low & INSTANCE_POP_LOW_BAND != 0 {
-            let slot = max_band_low.entry(spawn.entry).or_insert(0);
-            *slot = (*slot).max(low & (INSTANCE_POP_LOW_BAND - 1));
-        }
-    }
+    let live = entities
+        .iter()
+        .filter(|unit| !unit.is_player() && unit.entry != 0)
+        .map(|unit| (unit.entry, unit.guid));
+    let copies = ctx
+        .db
+        .game_creature_spawn()
+        .by_instance()
+        .filter(1u64..)
+        .map(|spawn| (spawn.entry, spawn.guid));
+    let mut max_band_low = population_slots(live.chain(copies));
     let mut next_waypoint_id = None;
 
     let tracked_wave_guids: std::collections::HashSet<u64> = ctx
@@ -1602,10 +1605,10 @@ fn populate_instance(
     let templates = ctx.db.game_creature_template();
     spawns.sort_unstable_by_key(|s| s.guid);
     let mut spawned = 0u32;
-    for spawn in &spawns {
-        let mut copy = spawn.clone();
+    for mut copy in spawns {
+        let source = copy.guid;
         copy.instance_id = instance_id;
-        copy.source_guid = spawn.guid;
+        copy.source_guid = source;
         let Some(entry) = crate::creatures::population::entry_for_spawn(ctx, &copy) else {
             continue;
         };
@@ -1613,17 +1616,17 @@ fn populate_instance(
         let Some(tmpl) = templates.entry().find(entry) else {
             continue;
         };
-        let slot = max_band_low.entry(entry).or_insert(0);
+        let slot = max_band_low.entry(entry).or_default();
         copy.guid = population_guid(ctx, slot, entry)?;
         copy.life_seq = 1;
         copy.respawn_at = crate::time::timer_never(ctx);
         copy.despawn_at = crate::time::timer_never(ctx);
         // A hidden copy waits with its respawn off until its event or encounter reveals it.
-        let entity = if let Some(&at) = deadlines.get(&spawn.guid) {
+        let entity = if let Some(&at) = deadlines.get(&source) {
             copy.respawn_at = at;
             None
         } else if copy.spawn_flags & lyracore_shared::constants::creature_spawn_flags::DISABLED != 0
-            || !crate::game_events::spawn_shows(ctx, spawn.guid)
+            || !crate::game_events::spawn_shows(ctx, source)
             || crate::encounter::dungeons::hidden(ctx, &copy)
             || blackwing_lair::blocks_respawn(ctx, &copy)
             || molten_core::blocks_respawn(ctx, &copy)
@@ -1644,7 +1647,7 @@ fn populate_instance(
         };
         let copied_guid = copy.guid;
         ctx.db.game_creature_spawn().insert(copy);
-        copy_spawn_waypoints(ctx, spawn.guid, copied_guid, &mut next_waypoint_id)?;
+        copy_spawn_waypoints(ctx, source, copied_guid, &mut next_waypoint_id)?;
         if let Some(entity) = entity {
             spawned += u32::from(crate::creatures::spawn::try_insert_creature_entity(
                 ctx, entity,
@@ -1652,31 +1655,51 @@ fn populate_instance(
         }
     }
 
-    let gos = ctx.db.game_gameobject();
-    let first_go_seq = gos
-        .iter()
-        .filter(|g| {
-            crate::gameobject::is_gameobject_guid(g.guid)
-                && g.guid & GO_COPY_BAND != 0
-                && g.guid & crate::gameobject::POOL_TAG == 0
+    Ok(spawned)
+}
+
+fn populate_instance(
+    ctx: &ReducerContext,
+    instance_id: u64,
+    map_id: u32,
+    deadlines: &HashMap<u64, Timestamp>,
+    depleted_chests: &[u128],
+) -> Result<(), String> {
+    // Restore reservations before the first selection or visibility update.
+    if !depleted_chests.is_empty() {
+        crate::gameobject::restore_depleted_chests(ctx, instance_id, depleted_chests);
+    }
+    let _viewers = crate::aoi::populating(ctx, map_id, instance_id);
+    let spawned = crate::vmap::with_query_cache(|| {
+        let _colliders = crate::go_collider::placing();
+        let _reads = crate::pass::hold_reads();
+        let _recipients = crate::native::hold_recipients();
+        let _ranks = crate::spell::spellbook::hold_ranks();
+        crate::creatures::eventai::with_definition_cache(|| {
+            populate_creatures(ctx, instance_id, map_id, deadlines)
         })
-        .map(|g| g.guid & (GO_COPY_BAND - 1))
-        .max()
-        .unwrap_or(0)
-        + 1;
+    })?;
     let templates = ctx.db.game_gameobject_template();
-    let mut sources: Vec<crate::gameobject::GameObject> = gos
-        .iter()
-        .filter(|g| {
-            g.map_id == map_id
-                && g.instance_id == 0
-                && g.guid & crate::gameobject::POOL_TAG == 0
-                && g.guid & GO_COPY_BAND == 0
-                && !crate::gameobject::script::is_summon(g.guid)
-                && templates.entry().find(g.template_entry).is_some()
-        })
-        .collect();
-    sources.sort_unstable_by_key(|g| g.guid);
+    let mut first_go_seq = 1;
+    let mut sources = Vec::new();
+    // Copy IDs span all maps and follow the GUIDs of their sources.
+    for object in ctx.db.game_gameobject().iter() {
+        if object.guid & crate::gameobject::POOL_TAG != 0 {
+            continue;
+        }
+        if object.guid & GO_COPY_BAND != 0 {
+            if crate::gameobject::is_gameobject_guid(object.guid) {
+                first_go_seq = first_go_seq.max((object.guid & (GO_COPY_BAND - 1)) + 1);
+            }
+        } else if object.map_id == map_id
+            && object.instance_id == 0
+            && !crate::gameobject::script::is_summon(object.guid)
+            && templates.entry().find(object.template_entry).is_some()
+        {
+            sources.push(object);
+        }
+    }
+    sources.sort_unstable_by_key(|object| object.guid);
     let mut copied = 0u32;
     for (next_go_seq, src) in (first_go_seq..).zip(&sources) {
         let depleted = !depleted_chests.is_empty()
@@ -2729,6 +2752,23 @@ mod tests {
         for map in [0, 1, 30, 169, 249, 309, 409, 469, 509, 531, 533] {
             assert!(!resettable_map(map));
         }
+    }
+
+    #[test]
+    fn an_event_template_does_not_reserve_the_next_entrys_low() {
+        use lyracore_package_delta::packed_creature_spawn_guid as guid;
+        let mut live = vec![(3, guid(3, 0x800003))];
+        let dormant = [(3, guid(3, 0x800007)), (4, guid(4, 0x800009))];
+        let mut slots = population_slots(live.iter().chain(&dormant).copied());
+        let first = next_population_low(slots.entry(1).or_default(), |_| false).unwrap();
+        // The event changes the first creature's entry to 2 but leaves 1 in its GUID.
+        live.push((2, guid(1, first as u32)));
+        let second = next_population_low(slots.entry(2).or_default(), |low| {
+            live.iter().any(|&(_, id)| id == guid(2, low as u32))
+        });
+        assert_eq!(second, Some(0x800001));
+        assert_eq!(slots[&3], 7);
+        assert_eq!(slots[&4], 9);
     }
 
     #[test]

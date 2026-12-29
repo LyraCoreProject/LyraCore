@@ -141,7 +141,6 @@ fn no_owner_threat_suppresses_player_combat_and_creature_retaliation() {
 /// Unit::SetInCombatWithVictim, SetInCombatWithAggressor and AttackedBy.
 /// HostileReference::addThreat independently lists the source's owner at zero threat.
 pub(super) fn enter_hit_combat(ctx: &ReducerContext, attacker: u64, victim: u64) {
-    use crate::game_creature_template;
     enter_combat_with(ctx, attacker, victim);
     enter_combat_with(ctx, victim, attacker);
     for (guid, enemy, attacking) in [(attacker, victim, true), (victim, attacker, false)] {
@@ -162,12 +161,8 @@ pub(super) fn enter_hit_combat(ctx: &ReducerContext, attacker: u64, victim: u64)
         {
             continue;
         }
-        let suppressed = ctx
-            .db
-            .game_creature_template()
-            .entry()
-            .find(unit.entry)
-            .is_some_and(|t| t.no_owner_threat);
+        let suppressed =
+            crate::combat::reads::creature(ctx, unit.entry).is_some_and(|t| t.no_owner_threat);
         let targetable = if owner.is_player() {
             !owner.godmode
                 && flags_allow_harm(ctx, &other, &owner)
@@ -220,8 +215,7 @@ pub(crate) fn launch_hostile_missile(
 }
 
 fn enter_for(ctx: &ReducerContext, guid: u64, opponent: u64, duration_ms: u64) {
-    let entities = ctx.db.game_world_entity();
-    let Some(mut e) = entities.guid().find(guid) else {
+    let Some(e) = crate::pass::unit(ctx, guid) else {
         return;
     };
     if e.dead || e.is_flying() || returning_home(ctx, guid) {
@@ -235,6 +229,7 @@ fn enter_for(ctx: &ReducerContext, guid: u64, opponent: u64, duration_ms: u64) {
     {
         return;
     }
+    let mut e = std::rc::Rc::unwrap_or_clone(e);
     e.combat_until_ms = now_ms + duration_ms;
     e.unit_flags |= lyracore_shared::constants::unit_flags::IN_COMBAT;
     let is_player = e.is_player();
@@ -243,10 +238,7 @@ fn enter_for(ctx: &ReducerContext, guid: u64, opponent: u64, duration_ms: u64) {
         let enemy = if opponent != 0 {
             Some(opponent)
         } else {
-            ctx.db
-                .game_melee_attack()
-                .attacker_guid()
-                .find(guid)
+            MeleeAttack::get(ctx, guid)
                 .map(|attack| attack.target_guid)
                 .or_else(|| crate::threat::top_threat_target(ctx, guid))
         };
@@ -435,12 +427,7 @@ pub(crate) fn restart_creature_attack(ctx: &ReducerContext, attack: &MeleeAttack
     };
     if !can_restart()
         || !MeleeAttack::stop_attack(ctx, guid, AttackEnd::Restart)
-        || ctx
-            .db
-            .game_melee_attack()
-            .attacker_guid()
-            .find(guid)
-            .is_some()
+        || MeleeAttack::get(ctx, guid).is_some()
     {
         return;
     }
@@ -449,13 +436,7 @@ pub(crate) fn restart_creature_attack(ctx: &ReducerContext, attack: &MeleeAttack
         return;
     }
     // No attack to carry the shared timer. Do not detach a replacement.
-    if ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(guid)
-        .is_none()
-    {
+    if MeleeAttack::get(ctx, guid).is_none() {
         ctx.db
             .game_creature_group_pursuit()
             .creature_guid()
@@ -508,8 +489,7 @@ fn begin_creature_attack(
     {
         return false;
     }
-    let melee = ctx.db.game_melee_attack();
-    if melee.attacker_guid().find(creature_guid).is_some() {
+    if MeleeAttack::get(ctx, creature_guid).is_some() {
         return false;
     }
     // A first hit can put the defender in combat before it has an attack row to refresh.
@@ -579,10 +559,9 @@ pub(crate) fn engage_passive_creature(ctx: &ReducerContext, creature_guid: u64, 
     {
         return;
     }
-    let entities = ctx.db.game_world_entity();
     let (Some(creature), Some(source)) = (
-        entities.guid().find(creature_guid),
-        entities.guid().find(source_guid),
+        crate::pass::unit(ctx, creature_guid),
+        crate::pass::unit(ctx, source_guid),
     ) else {
         return;
     };
@@ -660,11 +639,9 @@ pub(crate) fn link_delayed_assistant(ctx: &ReducerContext, caller: u64, helper: 
 
 fn share_pursuit(ctx: &ReducerContext, caller: u64, helper: u64) {
     // AttackStart callbacks can end either fight before assistance returns.
-    let melee = ctx.db.game_melee_attack();
-    let (Some(leader), Some(mut member)) = (
-        melee.attacker_guid().find(caller),
-        melee.attacker_guid().find(helper),
-    ) else {
+    let (Some(leader), Some(mut member)) =
+        (MeleeAttack::get(ctx, caller), MeleeAttack::get(ctx, helper))
+    else {
         return;
     };
     if leader.pursuit_ends_ms != 0 && member.pursuit_ends_ms != leader.pursuit_ends_ms {
@@ -689,8 +666,7 @@ fn share_pursuit(ctx: &ReducerContext, caller: u64, helper: u64) {
 }
 
 pub(crate) fn refresh_leash(ctx: &ReducerContext, guid: u64) {
-    let melee = ctx.db.game_melee_attack();
-    let Some(mut row) = melee.attacker_guid().find(guid) else {
+    let Some(mut row) = MeleeAttack::get(ctx, guid) else {
         return;
     };
     let deadline = super::leash::last_protected_ms(crate::time::now_ms(ctx));
@@ -705,7 +681,7 @@ pub(crate) fn refresh_leash(ctx: &ReducerContext, guid: u64) {
         if member.creature_guid == guid {
             continue;
         }
-        let Some(mut peer) = melee.attacker_guid().find(member.creature_guid) else {
+        let Some(mut peer) = MeleeAttack::get(ctx, member.creature_guid) else {
             continue;
         };
         peer.pursuit_ends_ms = deadline;
@@ -766,12 +742,7 @@ crate::outside_table_catalog!(game_spell_victim);
 
 pub(super) fn remember_spell_victim(ctx: &ReducerContext, attacker_guid: u64, target_guid: u64) {
     let victims = ctx.db.game_spell_victim();
-    if ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(attacker_guid)
-        .is_none()
+    if MeleeAttack::get(ctx, attacker_guid).is_none()
         && victims.attacker_guid().find(attacker_guid).is_none()
     {
         victims.insert(SpellVictim {
@@ -920,15 +891,12 @@ fn disengage_with_combat_check(
 pub(crate) fn stop_duel_combat(ctx: &ReducerContext, first: &[u64], second: &[u64]) {
     use crate::game_threat;
 
-    let melee = ctx.db.game_melee_attack();
     let victims = ctx.db.game_spell_victim();
     let threats = ctx.db.game_threat();
     for (side, opponents) in [(first, second), (second, first)] {
         for &guid in side {
-            if let Some(attack) = melee
-                .attacker_guid()
-                .find(guid)
-                .filter(|a| opponents.contains(&a.target_guid))
+            if let Some(attack) =
+                MeleeAttack::get(ctx, guid).filter(|a| opponents.contains(&a.target_guid))
             {
                 crate::MeleeAttack::delete(ctx, guid);
                 clear_target(ctx, guid);
@@ -1046,7 +1014,7 @@ pub(crate) fn is_engaged(ctx: &ReducerContext, guid: u64) -> bool {
     let melee = ctx.db.game_melee_attack();
     use crate::game_threat;
     let threats = ctx.db.game_threat();
-    melee.attacker_guid().find(guid).is_some()
+    MeleeAttack::get(ctx, guid).is_some()
         || melee.by_target().filter(&guid).next().is_some()
         || threats.by_creature().filter(&guid).next().is_some()
         || threats.by_source().filter(&guid).next().is_some()
@@ -1159,6 +1127,7 @@ pub(crate) fn pvp_permits_help(
     index(accessor = by_target, btree(columns = [target_guid])),
     index(accessor = by_swing_check, btree(columns = [swing_check_ms]))
 )]
+#[derive(Clone)]
 pub struct MeleeAttack {
     #[primary_key]
     pub attacker_guid: u64,
@@ -1328,6 +1297,29 @@ enum AttackEnd {
 }
 
 impl MeleeAttack {
+    /// Swing callbacks can replace the attack or wake another unit before its turn.
+    pub(crate) fn get(ctx: &ReducerContext, guid: u64) -> Option<Self> {
+        let find = || ctx.db.game_melee_attack().attacker_guid().find(guid);
+        let Some(row) =
+            crate::pass::with_open(|pass| pass.attacks.entry(guid).or_insert_with(find).clone())
+        else {
+            return find();
+        };
+        let encoded = |row: Option<&Self>| {
+            row.map(|row| spacetimedb::sats::bsatn::to_vec(row).unwrap_or_default())
+        };
+        crate::pass::audit(
+            "a melee attack",
+            || encoded(row.as_ref()),
+            || encoded(find().as_ref()),
+        );
+        row
+    }
+
+    pub(super) fn hold(&self) {
+        crate::pass::with_open(|pass| pass.attacks.insert(self.attacker_guid, Some(self.clone())));
+    }
+
     pub(crate) fn routing(&self, now: u32) -> bool {
         self.rout_remaining_ms.is_some_and(|ms| ms != 0)
             || crate::creatures::rout_window_open(now, self.rout_ends_ms)
@@ -1351,6 +1343,7 @@ impl MeleeAttack {
             super::swing_clock::take_creature_reset(ctx, &mut row);
         }
         let row = ctx.db.game_melee_attack().insert(row);
+        row.hold();
         crate::creatures::pet_spell::victim_taken(ctx, row.attacker_guid);
         crate::native::combat::engagement_changed(ctx, None, Some(&row));
         row
@@ -1361,7 +1354,7 @@ impl MeleeAttack {
     /// `game_swing_clock`, as deleting the row does.
     pub(crate) fn update(ctx: &ReducerContext, mut row: Self) -> Self {
         let table = ctx.db.game_melee_attack();
-        let old = table.attacker_guid().find(row.attacker_guid);
+        let old = MeleeAttack::get(ctx, row.attacker_guid);
         if let Some(old) = &old {
             if super::swing_clock::is_character(row.attacker_guid)
                 && (old.target_guid, old.ranged_spell_id) != (row.target_guid, row.ranged_spell_id)
@@ -1398,6 +1391,7 @@ impl MeleeAttack {
             }
         }
         let row = table.attacker_guid().update(row);
+        row.hold();
         crate::native::combat::engagement_changed(ctx, old.as_ref(), Some(&row));
         row
     }
@@ -1407,7 +1401,11 @@ impl MeleeAttack {
     pub(super) fn schedule_check(mut self, ctx: &ReducerContext, due: u64) {
         if self.swing_check_ms != due {
             self.swing_check_ms = due;
-            ctx.db.game_melee_attack().attacker_guid().update(self);
+            ctx.db
+                .game_melee_attack()
+                .attacker_guid()
+                .update(self)
+                .hold();
         }
     }
 
@@ -1420,14 +1418,14 @@ impl MeleeAttack {
         sample: Option<ChaseSample>,
     ) -> bool {
         let table = ctx.db.game_melee_attack();
-        let Some(mut row) = table.attacker_guid().find(guid) else {
+        let Some(mut row) = MeleeAttack::get(ctx, guid) else {
             return false;
         };
         if row.target_guid != victim || row.chase_sample == sample {
             return false;
         }
         row.chase_sample = sample;
-        table.attacker_guid().update(row);
+        table.attacker_guid().update(row).hold();
         true
     }
 
@@ -1471,10 +1469,10 @@ impl MeleeAttack {
     /// Brings the swing check forward to the next tick, for a change the row does not record.
     pub(crate) fn wake(ctx: &ReducerContext, guid: u64) {
         let table = ctx.db.game_melee_attack();
-        if let Some(mut row) = table.attacker_guid().find(guid) {
+        if let Some(mut row) = MeleeAttack::get(ctx, guid) {
             if row.swing_check_ms != 0 {
                 row.swing_check_ms = 0;
-                table.attacker_guid().update(row);
+                table.attacker_guid().update(row).hold();
             }
         }
     }
@@ -1498,10 +1496,11 @@ impl MeleeAttack {
 
     fn stop_attack(ctx: &ReducerContext, guid: u64, end: AttackEnd) -> bool {
         let table = ctx.db.game_melee_attack();
-        let Some(old) = table.attacker_guid().find(guid) else {
+        let Some(old) = MeleeAttack::get(ctx, guid) else {
             return false;
         };
         table.attacker_guid().delete(guid);
+        crate::pass::with_open(|pass| pass.attacks.insert(guid, None));
         // Unit.cpp:4590–4645 distinguishes AttackStop(true) from CombatStop.
         // A vanished or invalid target must still detach from the old group.
         if !matches!(end, AttackEnd::Restart) {
@@ -1831,11 +1830,7 @@ fn start_attack(
         )
         .into());
     }
-    let current = ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(attacker_guid);
+    let current = MeleeAttack::get(ctx, attacker_guid);
     let on_target = current
         .as_ref()
         .filter(|attack| attack.target_guid == target_guid);
@@ -1878,13 +1873,7 @@ fn start_attack(
         chase_failed: false,
         chase_sample: None,
     };
-    if ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(attacker.guid)
-        .is_some()
-    {
+    if MeleeAttack::get(ctx, attacker.guid).is_some() {
         crate::MeleeAttack::update(ctx, row);
     } else {
         crate::MeleeAttack::insert(ctx, row);
@@ -1986,11 +1975,7 @@ pub(crate) fn apply_start_ranged_attack(
         }
     }
     crate::mount::dismount(ctx, attacker.guid);
-    let current = ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(attacker.guid);
+    let current = MeleeAttack::get(ctx, attacker.guid);
     let interval_ms = super::folds::ranged_swing_interval(ctx, attacker.guid, ranged_weapon.2);
     let first_shot = super::swing_clock::first_shot_stamp(
         ctx,

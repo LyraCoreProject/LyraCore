@@ -1,7 +1,7 @@
 use super::reach::bounding_radius;
 use super::tables::PURSUIT_WINDOW_MS;
 use crate::creatures::tick::{game_creature_spline, CreaturePathPoint};
-use crate::{game_creature_ai_state, game_creature_template, world, WorldEntity};
+use crate::{game_creature_ai_state, world, WorldEntity};
 use spacetimedb::ReducerContext;
 
 // The start belongs to the fight, even when the creature changes victims.
@@ -46,13 +46,17 @@ pub(super) enum LeashAction {
     SelectVictim,
 }
 
+pub(super) fn pursuit_due(now: u32, deadline: u32) -> bool {
+    deadline == 0 || expired(now, deadline)
+}
+
 pub(super) fn check_pursuit(
     now: u32,
     deadline: u32,
     direct: bool,
     outside: impl FnOnce() -> bool,
 ) -> Option<LeashAction> {
-    if (deadline != 0 && !expired(now, deadline)) || !outside() {
+    if !pursuit_due(now, deadline) || !outside() {
         return None;
     }
     Some(if deadline == 0 {
@@ -94,12 +98,8 @@ fn combat_origin(ctx: &ReducerContext, creature: &WorldEntity) -> Option<world::
 
 // Creature::Update checks this even in a dungeon, independently of pursuit extensions.
 pub(super) fn outside_template_leash(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
-    let Some(template) = ctx
-        .db
-        .game_creature_template()
-        .entry()
-        .find(creature.entry)
-        .filter(|t| t.leash_range > 0.)
+    let Some(template) =
+        crate::combat::reads::creature(ctx, creature.entry).filter(|t| t.leash_range > 0.)
     else {
         return false;
     };
@@ -141,12 +141,8 @@ pub(crate) fn outside_threat_area<'a>(
 }
 
 fn attack_distance(ctx: &ReducerContext, creature: &WorldEntity, victim: &WorldEntity) -> f32 {
-    let base = ctx
-        .db
-        .game_creature_template()
-        .entry()
-        .find(creature.entry)
-        .map_or(0., |t| t.detection_range());
+    let base =
+        crate::combat::reads::creature(ctx, creature.entry).map_or(0., |t| t.detection_range());
     let level = if victim.owner_guid == 0 {
         victim.level
     } else {

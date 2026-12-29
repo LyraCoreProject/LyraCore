@@ -1,5 +1,5 @@
 use crate::{game_character, game_operator, game_world_entity, Character, WorldEntity};
-use spacetimedb::ReducerContext;
+use spacetimedb::{ReducerContext, Table};
 
 pub(crate) fn require_operator(ctx: &ReducerContext) -> Result<(), String> {
     match ctx.db.game_operator().id().find(0) {
@@ -22,20 +22,43 @@ pub(crate) fn acting_entity_by_guid(ctx: &ReducerContext, guid: u64) -> Option<W
 }
 
 pub(crate) fn character_by_guid(ctx: &ReducerContext, guid: u64) -> Option<Character> {
-    gate_by_guid(ctx, ctx.db.game_character().guid().find(guid), |c| c.guid)
+    read_character(ctx, guid, true)
+}
+
+/// For a list built without changing either Transfer fence.
+pub(crate) fn characters_by_guid(ctx: &ReducerContext) -> impl Fn(u64) -> Option<Character> + '_ {
+    use crate::transfer::{game_transfer_in, game_transfer_out};
+    let transfers =
+        ctx.db.game_transfer_out().count() != 0 || ctx.db.game_transfer_in().count() != 0;
+    move |guid| read_character(ctx, guid, transfers)
+}
+
+fn read_character(ctx: &ReducerContext, guid: u64, transfers: bool) -> Option<Character> {
+    let character = ctx.db.game_character().guid().find(guid)?;
+    gate_in_transit(
+        Some(character),
+        transfers && crate::transfer::is_in_transit(ctx, guid),
+    )
 }
 
 pub(crate) fn character_account(ctx: &ReducerContext, guid: u64) -> Option<u64> {
+    account_of(ctx, guid, character_by_guid(ctx, guid))
+}
+
+pub(crate) fn character_accounts(ctx: &ReducerContext) -> impl Fn(u64) -> Option<u64> + '_ {
+    let local = characters_by_guid(ctx);
+    move |guid| account_of(ctx, guid, local(guid))
+}
+
+fn account_of(ctx: &ReducerContext, guid: u64, local: Option<Character>) -> Option<u64> {
     use crate::native::directory::game_character_profile;
-    crate::helpers::character_by_guid(ctx, guid)
-        .map(|character| character.account_id)
-        .or_else(|| {
-            ctx.db
-                .game_character_profile()
-                .guid()
-                .find(guid)
-                .map(|profile| profile.account_id)
-        })
+    local.map(|character| character.account_id).or_else(|| {
+        ctx.db
+            .game_character_profile()
+            .guid()
+            .find(guid)
+            .map(|profile| profile.account_id)
+    })
 }
 
 pub(crate) fn account_rank(ctx: &ReducerContext, guid: u64) -> u8 {
@@ -176,11 +199,7 @@ pub(crate) fn nearest_entity(
 }
 
 pub(crate) fn live_entity(ctx: &ReducerContext, guid: u64) -> Result<WorldEntity, String> {
-    ctx.db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .ok_or_else(|| format!("no live entity for guid {guid}"))
+    crate::pass::owned_unit(ctx, guid).ok_or_else(|| format!("no live entity for guid {guid}"))
 }
 
 #[cfg(feature = "debug_reducers")]
@@ -189,11 +208,8 @@ pub(crate) fn require_character(ctx: &ReducerContext, guid: u64) -> Result<Chara
 }
 
 pub(crate) fn grid_of(ctx: &ReducerContext, guid: u64) -> (u32, u64, i32, i32) {
-    ctx.db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .map(|e| (e.map_id, e.instance_id, e.grid_x, e.grid_y))
+    crate::pass::unit(ctx, guid)
+        .map(|e| entity_addr(&e))
         .unwrap_or((0, 0, 0, 0))
 }
 

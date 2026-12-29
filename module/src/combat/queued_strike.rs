@@ -64,12 +64,11 @@ fn release_global(ctx: &ReducerContext, unit: &WorldEntity, end: End) {
 }
 
 pub(crate) fn clear(ctx: &ReducerContext, guid: u64) {
-    if let Some(mut e) = ctx.db.game_world_entity().guid().find(guid) {
-        if e.next_swing_spell != 0 {
-            release_global(ctx, &e, End::Consumed);
-            forget(&mut e);
-            e.update(ctx);
-        }
+    if let Some(unit) = crate::pass::unit(ctx, guid).filter(|unit| unit.next_swing_spell != 0) {
+        let mut unit = std::rc::Rc::unwrap_or_clone(unit);
+        release_global(ctx, &unit, End::Consumed);
+        forget(&mut unit);
+        unit.update(ctx);
     }
 }
 

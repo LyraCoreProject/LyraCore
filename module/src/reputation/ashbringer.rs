@@ -1,7 +1,5 @@
 //! AshbringerAuraScript adds a reaction independent of effect zero's Argent Dawn modifier.
-use crate::{
-    game_faction_template, game_melee_attack, game_threat, game_world_entity, WorldEntity,
-};
+use crate::{game_melee_attack, game_threat, game_world_entity, WorldEntity};
 use spacetimedb::ReducerContext;
 
 const SCARLET_CRUSADE: u32 = 56;
@@ -33,11 +31,7 @@ pub(crate) fn forced_rank(ctx: &ReducerContext, guid: u64, faction: u32) -> Opti
 }
 
 fn faction_of(ctx: &ReducerContext, template: u32) -> Option<u32> {
-    ctx.db
-        .game_faction_template()
-        .id()
-        .find(template)
-        .map(|t| t.faction)
+    crate::combat::reads::faction_template(ctx, template).map(|t| t.faction)
 }
 
 pub(crate) fn reaction(

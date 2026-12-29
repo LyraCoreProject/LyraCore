@@ -7,7 +7,7 @@ use spacetimedb::{
 use super::{game_native_player, Rollback};
 use crate::game_aura;
 use crate::game_hunter_pet_protocol;
-use crate::{aoi::game_aoi_grant, game_creature_template, game_world_entity};
+use crate::{game_creature_template, game_world_entity};
 
 #[derive(SpacetimeType, Clone)]
 pub struct MemberAura {
@@ -158,21 +158,26 @@ crate::character_owned!(delete, fn sweep_delete_game_native_member_stats(ctx, ch
 // Member snapshots describe packets sent on one native connection.
 crate::character_owned!(not_transported, fn sweep_transfer_game_native_member_stats());
 
-fn next_heartbeat(ctx: &ReducerContext, guid: u64) -> ScheduleAt {
+fn next_heartbeat(ctx: &ReducerContext, entered: Option<i64>) -> ScheduleAt {
     use crate::spell::delayed_script::{next_unit_update, HEARTBEAT_MICROS};
     let now = crate::time::now(ctx);
     let micros = now.to_micros_since_unix_epoch();
-    let entered = crate::pass::unit(ctx, guid).map_or(micros, |unit| unit.world_entry_micros);
+    let entered = entered.unwrap_or(micros);
     let delay = next_unit_update(entered, micros, HEARTBEAT_MICROS);
     crate::time::schedule_time(ctx, now + TimeDuration::from_micros(delay))
 }
 
-pub(super) fn start(ctx: &ReducerContext, connection_id: ConnectionId, owner_guid: u64) {
+pub(super) fn start(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    owner_guid: u64,
+    entered: impl FnOnce() -> Option<i64>,
+) {
     let records = ctx.db.game_native_member_stats();
     if records.connection_id().find(connection_id).is_none() {
         records.insert(NativeMemberStats {
             id: 0,
-            scheduled_at: next_heartbeat(ctx, owner_guid),
+            scheduled_at: next_heartbeat(ctx, entered()),
             connection_id,
             owner_guid,
             snapshots: Vec::new(),
@@ -213,18 +218,15 @@ enum Presence {
 }
 
 fn presence(ctx: &ReducerContext, guid: u64) -> Presence {
-    if let Some(owner) = super::world_session(ctx, guid) {
-        if owner.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
-            return Presence::Loading;
-        }
+    if super::is_world_porting(ctx, guid) {
+        return Presence::Loading;
     }
-    match ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .map(|entity| (crate::world::position(ctx, &entity), entity))
-    {
+    let unit = ctx.db.game_world_entity().guid().find(guid);
+    presence_of(ctx, guid, unit.as_ref())
+}
+
+fn presence_of(ctx: &ReducerContext, guid: u64, unit: Option<&crate::WorldEntity>) -> Presence {
+    match unit.map(|entity| (crate::world::position(ctx, entity), entity)) {
         Some((at, entity)) => Presence::Live(MemberEntity {
             health: entity.health,
             max_health: entity.max_health,
@@ -236,29 +238,23 @@ fn presence(ctx: &ReducerContext, guid: u64) -> Presence {
             x: at.x,
             y: at.y,
             dead: entity.dead,
-            player_flags: snapshot_flags(entity.player_flags, crate::pvp::is_flagged(&entity)),
+            player_flags: snapshot_flags(entity.player_flags, crate::pvp::is_flagged(entity)),
             auras: auras(ctx, guid),
             pet: pet(ctx, guid),
         }),
-        None => {
-            if super::realm_party::online(ctx, guid) {
-                use super::realm_party::game_party_character;
-                ctx.db
-                    .game_party_character()
-                    .guid()
-                    .find(guid)
-                    .and_then(|character| character.stats)
-                    .map_or(Presence::Loading, Presence::Live)
-            } else {
-                Presence::Offline
-            }
-        }
+        None => match super::realm_party::online_character(ctx, guid) {
+            Some(character) => character.stats.map_or(Presence::Loading, Presence::Live),
+            None => Presence::Offline,
+        },
     }
 }
 
 pub(super) fn snapshot(ctx: &ReducerContext, guid: u64) -> Option<MemberEntity> {
-    ctx.db.game_world_entity().guid().find(guid)?;
-    match presence(ctx, guid) {
+    let unit = ctx.db.game_world_entity().guid().find(guid)?;
+    if super::is_world_porting(ctx, guid) {
+        return None;
+    }
+    match presence_of(ctx, guid, Some(&unit)) {
         Presence::Live(mut entity) => {
             entity.player_flags = with_tree(
                 entity.player_flags,
@@ -427,37 +423,27 @@ pub fn tick_native_member_stats(ctx: &ReducerContext, record: NativeMemberStats)
     };
     let records = ctx.db.game_native_member_stats();
     records.id().delete(record.id);
-    if owner.teleport.is_none()
-        && ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(owner.character_guid)
-            .is_some()
-    {
+    let unit = ctx.db.game_world_entity().guid().find(owner.character_guid);
+    if let Some(unit) = unit.as_ref().filter(|_| owner.teleport.is_none()) {
         match mates(ctx, owner.character_guid) {
             Ok(group) if group.is_empty() => return,
-            Ok(group) => heartbeat(ctx, &mut record, &group),
+            Ok(group) => heartbeat(ctx, &mut record, &group, unit),
             Err(cause) => log::error!("{cause}"),
         }
     }
     record.id = 0;
-    record.scheduled_at = next_heartbeat(ctx, record.owner_guid);
+    record.scheduled_at = next_heartbeat(ctx, unit.map(|unit| unit.world_entry_micros));
     records.insert(record);
-}
-
-fn visible(ctx: &ReducerContext, viewer: u64, subject: u64) -> bool {
-    ctx.db
-        .game_aoi_grant()
-        .by_viewer()
-        .filter((viewer, crate::aoi::WORLD_ENTITY, subject))
-        .next()
-        .is_some()
 }
 
 // Group::UpdatePlayerOutOfRange builds one delta on the subject's heartbeat.
 // Remote characters and offline members have no local heartbeat to send it.
-fn heartbeat(ctx: &ReducerContext, record: &mut NativeMemberStats, mates: &[u64]) {
+fn heartbeat(
+    ctx: &ReducerContext,
+    record: &mut NativeMemberStats,
+    mates: &[u64],
+    unit: &crate::WorldEntity,
+) {
     let owner = record.owner_guid;
     super::realm_party::presence(ctx, owner, true);
     let mut viewers = Vec::new();
@@ -467,19 +453,55 @@ fn heartbeat(ctx: &ReducerContext, record: &mut NativeMemberStats, mates: &[u64]
             if viewer.teleport.is_none() {
                 viewers.push((mate, viewer.connection_id));
             }
-        } else if !visible(ctx, owner, mate) {
+        } else if !crate::aoi::sees_unit(ctx, owner, mate) {
             sources.push(mate);
         }
     }
-    record
-        .snapshots
-        .retain(|snapshot| sources.contains(&snapshot.guid));
+    update_snapshots(
+        &mut record.snapshots,
+        sources,
+        |guid| {
+            // The owner is settled and the other sources have no local World Session.
+            if guid == owner {
+                presence_of(ctx, owner, Some(unit))
+            } else {
+                let remote = ctx.db.game_world_entity().guid().find(guid);
+                presence_of(ctx, guid, remote.as_ref())
+            }
+        },
+        |guid, (opcode, body)| {
+            if guid == owner {
+                for &(mate, connection) in &viewers {
+                    if !crate::aoi::sees_unit(ctx, mate, owner)
+                        && crate::group::same_group(ctx, owner, mate)
+                    {
+                        super::send_raw(ctx, connection, opcode, body.clone(), false);
+                    }
+                }
+            } else {
+                super::send_raw(ctx, record.connection_id, opcode, body, false);
+            }
+        },
+    );
+}
+
+fn update_snapshots(
+    snapshots: &mut Vec<MemberSnapshot>,
+    mut sources: Vec<u64>,
+    mut presence: impl FnMut(u64) -> Presence,
+    mut send: impl FnMut(u64, (u16, Vec<u8>)),
+) {
+    // Keep unchanged snapshots in place and append deltas in source order.
+    let mut unchanged = std::collections::HashSet::new();
+    sources.retain(|&guid| unchanged.insert(guid));
+    let previous: std::collections::HashMap<_, _> = snapshots
+        .iter()
+        .map(|snapshot| (snapshot.guid, snapshot))
+        .collect();
+    let mut changed = Vec::new();
     for guid in sources {
-        let previous = record
-            .snapshots
-            .iter()
-            .find(|snapshot| snapshot.guid == guid);
-        let (entity, packet) = match presence(ctx, guid) {
+        let previous = previous.get(&guid);
+        let (entity, packet) = match presence(guid) {
             Presence::Loading => continue,
             Presence::Offline => {
                 if previous.is_some_and(|previous| previous.entity.is_none()) {
@@ -512,26 +534,47 @@ fn heartbeat(ctx: &ReducerContext, record: &mut NativeMemberStats, mates: &[u64]
                 (Some(entity), packet)
             }
         };
-        if let Some((opcode, body)) = packet {
-            if guid == owner {
-                for &(mate, connection) in &viewers {
-                    if !visible(ctx, mate, owner) && crate::group::same_group(ctx, owner, mate) {
-                        super::send_raw(ctx, connection, opcode, body.clone(), false);
-                    }
-                }
-            } else {
-                super::send_raw(ctx, record.connection_id, opcode, body, false);
-            }
-            record.snapshots.retain(|snapshot| snapshot.guid != guid);
-            record.snapshots.push(MemberSnapshot { guid, entity });
+        if let Some(packet) = packet {
+            send(guid, packet);
+            unchanged.remove(&guid);
+            changed.push(MemberSnapshot { guid, entity });
         }
     }
+    snapshots.retain(|snapshot| unchanged.contains(&snapshot.guid));
+    snapshots.extend(changed);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use lyracore_shared::constants::player_flags;
+
+    #[test]
+    fn repeated_remote_slots_send_one_offline_delta_and_keep_one_snapshot() {
+        let mut snapshots = Vec::new();
+        let mut packets = Vec::new();
+        for _ in 0..2 {
+            update_snapshots(
+                &mut snapshots,
+                vec![9, 2, 9],
+                |_| Presence::Offline,
+                |guid, packet| packets.push((guid, packet)),
+            );
+            assert_eq!(snapshots.iter().map(|s| s.guid).collect::<Vec<_>>(), [9, 2]);
+            assert!(snapshots.iter().all(|s| s.entity.is_none()));
+            assert_eq!(
+                packets,
+                [9, 2].map(|guid| (
+                    guid,
+                    codec::build_member_status(
+                        MemberStatsPacket::Changed,
+                        guid,
+                        member_status::OFFLINE,
+                    )
+                ))
+            );
+        }
+    }
 
     #[test]
     fn premade_member_reports_keep_all_three_trees_and_legacy_class_matching() {

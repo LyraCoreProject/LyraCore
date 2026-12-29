@@ -23,6 +23,7 @@ mod ctx;
 mod harness;
 mod pet_autocast;
 pub(crate) mod profile;
+pub(super) mod sparse;
 pub(crate) mod spell_list;
 pub(in crate::creatures) use spell_list::named::{angerforge, aq_trash, gargoyle, lorik};
 
@@ -464,12 +465,20 @@ impl Formation {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IdlePass {
+    Patrol,
+    Movement,
+}
+
 pub(crate) trait IdleSink {
-    fn formation(&self, guid: u64) -> Option<Formation>;
+    type Spawn;
+    fn idle_spawn(&self, guid: u64) -> Self::Spawn;
+    fn formation(&self, spawn: &Self::Spawn) -> Option<Formation>;
     fn ground_slot(&self, _leader: &LegInFlight, slot: Point) -> Point {
         slot
     }
-    fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature>;
+    fn idle_creatures(&self, active: &HashSet<u64>, pass: IdlePass) -> Vec<IdleCreature>;
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64>;
     fn route_of(&self, guid: u64) -> Vec<Waypoint>;
     fn script_repeat(&self, guid: u64) -> Option<bool>;
@@ -508,12 +517,10 @@ pub(crate) trait IdleSink {
     fn idle_gait(&self, _guid: u64, default: Gait) -> Gait {
         default
     }
-    fn home_of(&self, guid: u64) -> Option<Home>;
+    fn home_of(&self, spawn: Self::Spawn) -> Option<Home>;
     fn home_facing(&self, guid: u64) -> Option<f32>;
     fn respawn_point(&self, guid: u64) -> Option<Point>;
-    fn return_home_of(&self, guid: u64) -> Option<Home> {
-        self.home_of(guid)
-    }
+    fn return_home_of(&self, guid: u64) -> Option<Home>;
     fn engaged(&self, guid: u64) -> bool;
     fn speed_of(&self, guid: u64, gait: Gait) -> f32;
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32);
@@ -1260,13 +1267,18 @@ fn idle_order(
     active: &HashSet<u64>,
     returns: Option<&TickScope>,
 ) -> Vec<IdleCreature> {
-    let mut candidates = w.idle_creatures(active);
+    let pass = if returns.is_some() {
+        IdlePass::Movement
+    } else {
+        IdlePass::Patrol
+    };
+    let mut candidates = w.idle_creatures(active, pass);
     // Losing the last nearby player can itself trigger an evade. Finish those trips without
     // waking the rest of the cell or admitting the returners to other passes.
     if let Some(scope) = returns {
         let returning = w.sleeping_returns(active, scope);
         if !returning.is_empty() {
-            candidates.extend(w.idle_creatures(&returning));
+            candidates.extend(w.idle_creatures(&returning, pass));
         }
     }
     candidates.sort_unstable_by_key(|c| c.guid);
@@ -1280,9 +1292,6 @@ fn moves_itself<W: IdleSink + MotionSink>(w: &W, guid: u64) -> bool {
 fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &HashSet<u64>) -> usize {
     let mut visited = 0usize;
     for c in idle_order(w, active, None) {
-        if !c.patrols {
-            continue;
-        }
         visited += 1;
         // A leg and a stay at a waypoint both end at `leg_ends_ms`, which costs no read.
         if leg_in_flight(tick.now_ms, c.leg_ends_ms)
@@ -1291,7 +1300,7 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
             || w.returning_home(c.guid)
             || w.pending_facing(c.guid).is_some()
             || w.follow_target_at(c.guid).is_some()
-            || w.formation(c.guid).is_some()
+            || w.formation(&w.idle_spawn(c.guid)).is_some()
         {
             continue;
         }
@@ -2881,7 +2890,9 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
         }
         profile::end(eligibility);
         let formation = profile::span("idle.formation");
-        if let Some(slot) = w.formation(c.guid) {
+        // No callback runs between looking up a formation and choosing the spawn's home.
+        let spawn = w.idle_spawn(c.guid);
+        if let Some(slot) = w.formation(&spawn) {
             if !held && !w.patrol_paused(c.guid) {
                 follow_formation(w, tick, &c, slot);
             }
@@ -2892,7 +2903,7 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
         if c.patrols || w.idle_stationary(c.guid) {
             continue;
         }
-        let Some(home) = w.home_of(c.guid) else {
+        let Some(home) = w.home_of(spawn) else {
             continue;
         };
         let (hdx, hdy) = (home.at.x - c.at.x, home.at.y - c.at.y);

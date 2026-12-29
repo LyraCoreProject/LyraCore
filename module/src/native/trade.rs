@@ -43,17 +43,13 @@ pub(super) fn receive(
 }
 
 pub(crate) fn event(ctx: &ReducerContext, event: &TradeEvent) {
-    if !super::has_world_session(ctx, event.recipient_guid) {
+    let Some(player) = super::world_session(ctx, event.recipient_guid) else {
         return;
-    }
+    };
     match codec::build_trade_event(event.kind, event.other_guid, &event.payload) {
         Some(packet) => {
-            super::send_to_character(
-                ctx,
-                event.recipient_guid,
-                packet,
-                super::EncodeFailure::Panic,
-            );
+            let packet = super::bounded(packet);
+            super::send_raw(ctx, player.connection_id, packet.opcode, packet.body, false);
         }
         None => spacetimedb::log::warn!(
             "trade event {} has an unknown kind or malformed offer: {}",

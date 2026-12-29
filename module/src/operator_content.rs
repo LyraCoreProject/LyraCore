@@ -454,6 +454,7 @@ fn set_waypoints(
     old.sort_by_key(|waypoint| waypoint.id);
     retire_live_creature(ctx, guid);
     crate::instance::remove_spawn_waypoints(ctx, guid);
+    crate::creatures::patrol::forget_imported(ctx.timestamp);
     let mut written = Vec::with_capacity(points.len());
     for point in points {
         written.push(waypoints.insert(point.row(ids.next_waypoint_id(ctx)?, guid)));

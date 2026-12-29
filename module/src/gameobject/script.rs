@@ -36,10 +36,37 @@ fn shares_world(viewer: u32, object: u32) -> bool {
     viewer & object != 0
 }
 
+pub(crate) struct ViewerWorld {
+    viewer: u64,
+    mask: std::cell::OnceCell<Option<u32>>,
+}
+
+impl ViewerWorld {
+    pub(crate) fn new(viewer: u64) -> Self {
+        Self {
+            viewer,
+            mask: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn shares_mask(&self, ctx: &ReducerContext, object: u64) -> bool {
+        let load =
+            || (ctx.db.game_world_object_mask().count() != 0).then(|| world_mask(ctx, self.viewer));
+        let mask = *self.mask.get_or_init(load);
+        crate::pass::audit("viewer world mask", || mask, load);
+        mask.is_none_or(|mask| shares_world(mask, world_mask(ctx, object)))
+            || crate::auth::is_game_master(ctx, self.viewer)
+    }
+
+    pub(crate) fn sees(&self, ctx: &ReducerContext, object: &GameObject) -> bool {
+        !object.despawned
+            && self.shares_mask(ctx, object.guid)
+            && crate::hunter_trap::shows_to(ctx, object, self.viewer)
+    }
+}
+
 pub(crate) fn visible_in_world(ctx: &ReducerContext, viewer: u64, object: u64) -> bool {
-    ctx.db.game_world_object_mask().count() == 0
-        || shares_world(world_mask(ctx, viewer), world_mask(ctx, object))
-        || crate::auth::is_game_master(ctx, viewer)
+    ViewerWorld::new(viewer).shares_mask(ctx, object)
 }
 
 #[table(accessor = game_script_object, index(accessor = by_owner, btree(columns = [owner_guid])))]

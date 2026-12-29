@@ -9,9 +9,7 @@ use super::proc::{DAMAGE_CLASS_MAGIC, DAMAGE_CLASS_MELEE, DAMAGE_CLASS_RANGED};
 use super::tables::SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS;
 use super::{apply_signed_spell_mod, auras_on, can_crit, shed_auras};
 use crate::modifiers::AuraAmount;
-use crate::{
-    game_class_level_stats, game_skill_ability, game_spell, Aura, Spell, SpellEffect, WorldEntity,
-};
+use crate::{game_class_level_stats, game_skill_ability, Aura, Spell, SpellEffect, WorldEntity};
 use lyracore_protocol::codec::PowerCostValues;
 
 // vmangos Player::ApplySpellMod leaves an instant cast-time modifier off a cast this long or longer.
@@ -29,7 +27,6 @@ fn affecting(ctx: &ReducerContext, caster_guid: u64, hdr: &Spell) -> Vec<Aura> {
     {
         return Vec::new();
     }
-    let spells = ctx.db.game_spell();
     auras_on(ctx, caster_guid)
         .filter(|row| {
             is_spell_modifier(row)
@@ -41,9 +38,7 @@ fn affecting(ctx: &ReducerContext, caster_guid: u64, hdr: &Spell) -> Vec<Aura> {
                         row.applied_at,
                         row.proc_charges,
                     ))
-                && spells
-                    .spell_id()
-                    .find(row.spell_id)
+                && crate::combat::reads::spell(ctx, row.spell_id)
                     .is_some_and(|source| source.family_name == hdr.family_name)
         })
         .collect()
@@ -190,11 +185,10 @@ fn scale_effect(value: f32, level: u32, spell_level: u8) -> f32 {
 }
 
 fn owner_for_modifiers(ctx: &ReducerContext, caster: u64, hdr: &Spell) -> Option<u64> {
-    use crate::game_world_entity;
     if hdr.family_name == 0 || hdr.family_flags == 0 {
         return None;
     }
-    modifier_owner(ctx, &ctx.db.game_world_entity().guid().find(caster)?)
+    modifier_owner(ctx, crate::pass::unit(ctx, caster).as_deref()?)
 }
 
 // SpellCaster::SpellCriticalDamageBonus modifies only the extra damage.
@@ -593,14 +587,11 @@ impl ModifierCharges {
         cast: impl FnOnce() -> ModifiedCast,
     ) -> Self {
         let caster_guid = caster.guid;
-        let spells = ctx.db.game_spell();
         // vmangos Aura::HandleAddModifier gives a stacking spell's modifier no charges.
         let chargeable: Vec<Aura> = affecting(ctx, caster_guid, hdr)
             .into_iter()
             .filter(|row| {
-                spells
-                    .spell_id()
-                    .find(row.spell_id)
+                crate::combat::reads::spell(ctx, row.spell_id)
                     .is_some_and(|source| source.max_stacks <= 1)
             })
             .collect();

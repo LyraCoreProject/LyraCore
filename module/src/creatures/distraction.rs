@@ -1,3 +1,4 @@
+use crate::creatures::cycle::sparse;
 use lyracore_shared::constants::unit_flags;
 use spacetimedb::{table, ReducerContext, Table};
 
@@ -123,7 +124,7 @@ pub(crate) fn distract(
     if table.creature_guid().find(creature_guid).is_some() {
         table.creature_guid().update(row);
     } else {
-        table.insert(row);
+        sparse::insert!(table, row);
     }
     true
 }
@@ -159,20 +160,16 @@ pub(super) fn finish_assistance(ctx: &ReducerContext, scope: &super::TickScope) 
     }
 }
 
+fn wait(ctx: &ReducerContext, guid: u64) -> Option<CreatureDistraction> {
+    sparse::find!(ctx.db.game_creature_distraction(), guid)
+}
+
 pub(crate) fn active(ctx: &ReducerContext, guid: u64) -> bool {
-    ctx.db
-        .game_creature_distraction()
-        .creature_guid()
-        .find(guid)
-        .is_some_and(|row| row.assistance || crate::time::now_ms(ctx) < row.ends_ms)
+    wait(ctx, guid).is_some_and(|row| row.assistance || crate::time::now_ms(ctx) < row.ends_ms)
 }
 
 fn expired(ctx: &ReducerContext, guid: u64) -> bool {
-    ctx.db
-        .game_creature_distraction()
-        .creature_guid()
-        .find(guid)
-        .is_some_and(|row| !row.assistance && crate::time::now_ms(ctx) >= row.ends_ms)
+    wait(ctx, guid).is_some_and(|row| !row.assistance && crate::time::now_ms(ctx) >= row.ends_ms)
 }
 
 pub(crate) fn expired_facing(ctx: &ReducerContext, guid: u64) -> Option<f32> {

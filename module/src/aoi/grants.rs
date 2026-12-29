@@ -86,6 +86,14 @@ impl<'a, K: Copy + Ord + Hash> Seen<'a, K> {
     }
 }
 
+impl Seen<'_, SubjectKey> {
+    pub(super) fn keep_elevators(&mut self) {
+        for grant in self.began.rows.iter().filter(|grant| grant.elevator) {
+            self.add((GAME_OBJECT, grant.entity_guid));
+        }
+    }
+}
+
 fn of_viewer(rows: impl Iterator<Item = AoiGrant>) -> List<SubjectKey> {
     let key = |grant: &AoiGrant| (grant.layer, grant.entity_guid);
     let mut rows: Vec<_> = rows.collect();
@@ -171,6 +179,9 @@ struct Grants {
     by_viewer: Index<u64, List<SubjectKey>>,
     by_subject: Index<SubjectKey, List<u64>>,
     columns: Index<ColumnKey, Vec<AoiViewer>>,
+    cameras: Index<u64, Option<AoiViewer>>,
+    self_grants: Index<u64, bool>,
+    unwatched: Option<(u32, u64)>,
 }
 
 thread_local! {
@@ -183,15 +194,70 @@ pub(super) fn start_over() {
 
 pub(super) fn forget(now: Timestamp) {
     GRANTS.with_borrow_mut(|rows| {
+        rows.unwatched = None;
         rows.by_viewer.clear(now);
         rows.by_subject.clear(now);
         rows.columns.clear(now);
+        rows.cameras.clear(now);
+        rows.self_grants.clear(now);
     });
+}
+
+/// A spawn hook can bring a viewer into the Instance. Its write ends the shortcut.
+pub(crate) fn populating(ctx: &ReducerContext, map: u32, instance: u64) -> impl Drop {
+    struct Population;
+    impl Drop for Population {
+        fn drop(&mut self) {
+            GRANTS.with_borrow_mut(|rows| rows.unwatched = None);
+        }
+    }
+    let partition = (map, instance);
+    let empty = ctx
+        .db
+        .game_aoi_viewer()
+        .by_cell()
+        .filter(partition)
+        .next()
+        .is_none();
+    GRANTS.with_borrow_mut(|rows| rows.unwatched = empty.then_some(partition));
+    Population
+}
+
+fn can_skip_subject(partition: (u32, u64), has_grant: impl FnOnce() -> bool) -> bool {
+    GRANTS.with_borrow(|rows| rows.unwatched == Some(partition)) && !has_grant()
+}
+
+pub(super) fn unwatched(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    subject: SubjectKey,
+) -> bool {
+    // An outside write can leave a Grant for the next copy's GUID. Its viewer still needs DESTROY.
+    let empty = can_skip_subject((map, instance), || {
+        ctx.db
+            .game_aoi_grant()
+            .by_subject()
+            .filter(subject)
+            .next()
+            .is_some()
+    });
+    if empty {
+        crate::pass::audit(
+            "empty Instance",
+            || true,
+            || map_viewers(ctx, map, instance).next().is_none(),
+        );
+    }
+    empty
 }
 
 impl AoiGrant {
     fn changed(&self, now: Timestamp) {
         GRANTS.with_borrow_mut(|rows| {
+            if self.layer == WORLD_ENTITY && self.viewer_guid == self.entity_guid {
+                rows.self_grants.changed(now, self.viewer_guid);
+            }
             rows.by_viewer.changed(now, self.viewer_guid);
             rows.by_subject.changed(now, (self.layer, self.entity_guid));
         });
@@ -224,6 +290,10 @@ impl AoiViewer {
 
     fn changed(&self, now: Timestamp, previous: Option<&Self>) {
         GRANTS.with_borrow_mut(|rows| {
+            rows.cameras.changed(now, self.guid);
+            if rows.unwatched == Some((self.map_id, self.instance_id)) {
+                rows.unwatched = None;
+            }
             for viewer in previous.into_iter().chain([self]) {
                 rows.columns.changed(now, viewer.column());
             }
@@ -248,6 +318,32 @@ impl AoiViewer {
             old.changed(ctx.timestamp, None);
         }
     }
+}
+
+// A stationary Character can still have a remote camera or lose its own Grant.
+pub(super) fn camera_of(ctx: &ReducerContext, unit: &WorldEntity) -> Option<AoiViewer> {
+    let load = || ctx.db.game_aoi_viewer().guid().find(unit.guid);
+    if !unit.is_player() {
+        return load();
+    }
+    GRANTS.with_borrow_mut(|rows| {
+        rows.cameras
+            .read(ctx.timestamp, unit.guid, load, |v| usize::from(v.is_some()))
+            .as_ref()
+            .clone()
+    })
+}
+
+pub(crate) fn sees_unit(ctx: &ReducerContext, viewer: u64, subject: u64) -> bool {
+    let load = || player_grant(ctx, viewer, subject).is_some();
+    if viewer != subject {
+        return load();
+    }
+    GRANTS.with_borrow_mut(|rows| {
+        *rows
+            .self_grants
+            .read(ctx.timestamp, viewer, load, |v| usize::from(*v))
+    })
 }
 
 pub(super) fn by_viewer(ctx: &ReducerContext, guid: u64) -> Rc<List<SubjectKey>> {
