@@ -2,6 +2,7 @@ use anyhow::{ensure, Context, Result};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::tcp::OwnedWriteHalf;
 use wow_srp::vanilla_header::{DecrypterHalf, EncrypterHalf};
 
 use super::feed::{Delivery, Packet};
@@ -107,25 +108,48 @@ pub(super) async fn write_plain(
     write_packets(writer, None, delivery.packets).await
 }
 
-pub(super) async fn write_encrypted(
-    writer: &mut (impl AsyncWrite + Unpin),
-    cipher: &mut EncrypterHalf,
-    packets: Vec<Arc<Packet>>,
-) -> Result<()> {
-    write_packets(writer, Some(cipher), packets).await
+/// One player's world socket and the cipher of its packet headers.
+pub(super) struct Line {
+    pub socket: OwnedWriteHalf,
+    pub cipher: EncrypterHalf,
 }
 
-async fn write_packets(
+impl Line {
+    /// Sends what the socket takes at once and returns the rest.
+    pub(super) fn try_send(&mut self, packets: Vec<Arc<Packet>>) -> Result<Vec<u8>> {
+        let (mut bytes, close) = frame_packets(Some(&mut self.cipher), packets)?;
+        ensure!(!close, "Module closed the native connection");
+        if !bytes.is_empty() {
+            // The connection's own task meets the same error and ends the connection.
+            let sent = self.socket.try_write(&bytes).unwrap_or(0);
+            bytes.drain(..sent);
+        }
+        Ok(bytes)
+    }
+
+    /// Sends the rest of an earlier [`Line::try_send`], then the packets.
+    pub(super) async fn send(&mut self, unsent: &[u8], packets: Vec<Arc<Packet>>) -> Result<()> {
+        write_bytes(&mut self.socket, unsent).await?;
+        write_packets(&mut self.socket, Some(&mut self.cipher), packets).await
+    }
+}
+
+pub(super) async fn write_packets(
     writer: &mut (impl AsyncWrite + Unpin),
     cipher: Option<&mut EncrypterHalf>,
     packets: Vec<Arc<Packet>>,
 ) -> Result<()> {
     let (bytes, close) = frame_packets(cipher, packets)?;
+    write_bytes(writer, &bytes).await?;
+    ensure!(!close, "Module closed the native connection");
+    Ok(())
+}
+
+async fn write_bytes(writer: &mut (impl AsyncWrite + Unpin), bytes: &[u8]) -> Result<()> {
     // The deadline bounds each chunk's progress, so a joined Delivery gets no shorter allowance.
     for chunk in bytes.chunks(64 * 1024) {
         tokio::time::timeout(Duration::from_secs(2), writer.write_all(chunk)).await??;
     }
-    ensure!(!close, "Module closed the native connection");
     Ok(())
 }
 

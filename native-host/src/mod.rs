@@ -79,7 +79,7 @@ impl Silence {
         };
     }
 
-    /// Returns whether the packet changed the limit.
+    /// Returns whether the packet changed the limit. `changes_silence` names the opcodes.
     fn sent(&mut self, opcode: Option<u16>, body: &[u8], now: tokio::time::Instant) -> bool {
         *self = match (opcode, body) {
             (Some(SMSG_AUTH_RESPONSE), [AUTH_WAIT_QUEUE, ..]) => Self::Queued,
@@ -89,6 +89,10 @@ impl Silence {
         };
         true
     }
+}
+
+fn changes_silence(opcode: Option<u16>) -> bool {
+    matches!(opcode, Some(SMSG_AUTH_RESPONSE | SMSG_NEW_WORLD))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -527,14 +531,20 @@ async fn serve(
     let handshake = async {
         request(client, "native_world_open", &(seed.seed(),)).await?;
         request(client, "native_world_peer", &(peer.as_str(),)).await?;
-        let challenge = deliveries.recv().await.context("native feed closed")?;
+        let challenge = deliveries
+            .recv(&mut None)
+            .await
+            .context("native feed closed")?;
         wire::write_plain(&mut socket, challenge).await?;
         let proof = wire::read_client(&mut socket, None);
         let (opcode, body) = stop::unless_begun(&mut stopping, proof).await?;
         // The client can take its time, and a Shard may have closed since it connected.
         admit(ctx).await?;
         request(client, "native_world_receive", &(opcode, body)).await?;
-        let reply = deliveries.recv().await.context("native feed closed")?;
+        let reply = deliveries
+            .recv(&mut None)
+            .await
+            .context("native feed closed")?;
         let Some(cipher) = reply.cipher else {
             wire::write_plain(&mut socket, reply).await?;
             bail!("Module did not authorize world encryption");
@@ -559,14 +569,18 @@ async fn serve(
         for packet in &reply.packets {
             silence.sent(packet.opcode, &packet.body, now);
         }
-        wire::write_encrypted(&mut socket, &mut encrypt, reply.packets).await?;
+        wire::write_packets(&mut socket, Some(&mut encrypt), reply.packets).await?;
         Ok::<_, anyhow::Error>((encrypt, decrypt, cipher, silence))
     };
-    let (mut encrypt, mut decrypt, established, silence) = tokio::select! {
+    let (encrypt, mut decrypt, established, silence) = tokio::select! {
         result = tokio::time::timeout(Duration::from_secs(10), handshake) => result??,
         _ = closed => return Ok(()),
     };
-    let (mut reader, mut writer) = socket.into_split();
+    let (mut reader, writer) = socket.into_split();
+    let mut line = Some(wire::Line {
+        socket: writer,
+        cipher: encrypt,
+    });
     let (silence, mut silence_rx) = watch::channel(silence);
     let output_silence = silence.clone();
     // A request that was in flight to the Shard before a Handoff may fail once that Shard lets go.
@@ -633,7 +647,7 @@ async fn serve(
         let mut adopting = false;
         loop {
             let delivery = tokio::select! {
-                delivery = shard.deliveries.recv() => delivery,
+                delivery = shard.deliveries.recv(&mut line) => delivery,
                 _ = &mut shard.closed => None,
             };
             let Some(delivery) = delivery else {
@@ -658,7 +672,8 @@ async fn serve(
                     silence.sent(packet.opcode, &packet.body, now) || changed
                 })
             });
-            wire::write_encrypted(&mut writer, &mut encrypt, packets).await?;
+            let line = line.as_mut().context("the Feed kept the socket")?;
+            line.send(&delivery.unsent, packets).await?;
             if let Some(database) = target {
                 let next = attach(ctx, database, connection_id).await?;
                 {
@@ -727,7 +742,10 @@ async fn serve_logon(
                 admit(ctx).await?;
             }
             request(&client, "native_logon_receive", &(frame, entropy::<32>())).await?;
-            let delivery = deliveries.recv().await.context("native feed closed")?;
+            let delivery = deliveries
+                .recv(&mut None)
+                .await
+                .context("native feed closed")?;
             wire::write_logon(&mut socket, delivery).await
         };
         authenticated |= tokio::select! {

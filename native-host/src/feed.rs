@@ -9,6 +9,7 @@ use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
 use spacetimedb_lib::{bsatn, ConnectionId, Identity, SpacetimeType};
 use tokio::sync::{mpsc::Receiver, watch};
 
+use super::wire::Line;
 use crate::StandaloneEnv;
 
 const WORLD_ENTITY: u8 = 0;
@@ -126,6 +127,11 @@ impl Packet {
             _ => None,
         }
     }
+
+    /// Whether more than the write follows from this packet.
+    fn needs_task(&self) -> bool {
+        self.close_after || self.handoff().is_some() || super::changes_silence(self.opcode)
+    }
 }
 
 const OUTPUT_BYTES: usize = 2 * 1024 * 1024;
@@ -134,6 +140,8 @@ const SLOT_BYTES: usize = std::mem::size_of::<Option<Arc<Packet>>>();
 
 #[derive(Default)]
 pub(super) struct Delivery {
+    /// The end of an earlier write, which the socket did not take yet.
+    pub unsent: Vec<u8>,
     pub cipher: Option<Cipher>,
     pub packets: Vec<Arc<Packet>>,
 }
@@ -141,6 +149,10 @@ pub(super) struct Delivery {
 /// Output one connection has not taken yet; superseded Coalescible Motion leaves an empty slot.
 #[derive(Default)]
 struct Queue {
+    /// Lent by the connection's task while it waits.
+    line: Option<Line>,
+    needs_task: bool,
+    unsent: Vec<u8>,
     cipher: Option<Cipher>,
     slots: VecDeque<Option<Arc<Packet>>>,
     motion: HashMap<u64, usize>,
@@ -158,6 +170,7 @@ impl Queue {
             }
             self.bytes += cipher.size();
             self.cipher = Some(cipher);
+            self.needs_task = true;
         }
         for packet in packets {
             if let Some(mover) = packet.motion_mover() {
@@ -167,6 +180,7 @@ impl Queue {
                     }
                 }
             }
+            self.needs_task |= packet.needs_task();
             self.bytes += SLOT_BYTES + packet.size();
             self.slots.push_back(Some(packet));
         }
@@ -174,12 +188,14 @@ impl Queue {
     }
 
     fn take(&mut self) -> Option<Delivery> {
-        if self.cipher.is_none() && self.slots.is_empty() {
+        if self.cipher.is_none() && self.slots.is_empty() && self.unsent.is_empty() {
             return None;
         }
         self.motion.clear();
         self.bytes = 0;
+        self.needs_task = false;
         Some(Delivery {
+            unsent: std::mem::take(&mut self.unsent),
             cipher: self.cipher.take(),
             packets: self.slots.drain(..).flatten().collect(),
         })
@@ -203,23 +219,47 @@ impl Outbox {
         self.lock().closed = true;
         self.ready.notify_one();
     }
+
+    /// Writes the queued packets, or wakes the connection's task if only that can.
+    fn flush(&self) {
+        let mut queue = self.lock();
+        if queue.line.is_some() && queue.unsent.is_empty() && !queue.needs_task {
+            let packets = queue.take().map_or_else(Vec::new, |queued| queued.packets);
+            let line = queue.line.as_mut().expect("nobody else takes the line");
+            match line.try_send(packets) {
+                Ok(unsent) if unsent.is_empty() => return,
+                Ok(unsent) => queue.unsent = unsent,
+                Err(error) => {
+                    log::debug!("native world output: {error:#}");
+                    queue.closed = true;
+                }
+            }
+        }
+        drop(queue);
+        self.ready.notify_one();
+    }
 }
 
 /// One connection's output; queued transactions arrive together as one Delivery.
 pub(super) struct Deliveries(Arc<Outbox>);
 
 impl Deliveries {
-    /// The next Delivery, or None once the connection's output has closed and drained.
-    pub(super) async fn recv(&mut self) -> Option<Delivery> {
+    /// The next Delivery, or None once the connection's output has closed and drained. While it waits,
+    /// the `Feed` has the line and sends what needs no task.
+    pub(super) async fn recv(&mut self, line: &mut Option<Line>) -> Option<Delivery> {
         loop {
             {
                 let mut queue = self.0.lock();
+                if queue.line.is_some() {
+                    *line = queue.line.take();
+                }
                 if let Some(delivery) = queue.take() {
                     return Some(delivery);
                 }
                 if queue.closed {
                     return None;
                 }
+                queue.line = line.take();
             }
             self.0.ready.notified().await;
         }
@@ -256,7 +296,7 @@ impl State {
         self.router.clear(connection);
     }
 
-    fn flush_relays(&mut self) {
+    fn queue_relays(&mut self) -> Vec<Arc<Outbox>> {
         self.last_relay.clear();
         let mut deliveries = HashMap::<ConnectionId, Delivery>::new();
         for relay in std::mem::take(&mut self.relays) {
@@ -280,21 +320,27 @@ impl State {
                     .push(relay.packet.clone());
             }
         }
-        self.deliver(deliveries);
+        self.queue(deliveries)
     }
 
-    fn deliver(&mut self, deliveries: impl IntoIterator<Item = (ConnectionId, Delivery)>) {
+    /// Returns the outboxes to flush once the state is unlocked.
+    fn queue(
+        &mut self,
+        deliveries: impl IntoIterator<Item = (ConnectionId, Delivery)>,
+    ) -> Vec<Arc<Outbox>> {
+        let mut queued = Vec::new();
         for (connection, delivery) in deliveries {
             let Some(Client(outbox)) = self.clients.get(&connection) else {
                 continue;
             };
             if outbox.lock().push(delivery.cipher, delivery.packets) {
-                outbox.ready.notify_one();
+                queued.push(outbox.clone());
             } else {
                 self.remove(connection);
                 log::warn!("native output byte limit reached for connection {connection}");
             }
         }
+        queued
     }
 }
 
@@ -523,10 +569,12 @@ async fn send_relays(feed: Arc<Feed>) {
 
 impl Feed {
     fn flush_relays(&self) {
-        self.0
+        let queued = self
+            .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .flush_relays();
+            .queue_relays();
+        queued.iter().for_each(|outbox| outbox.flush());
     }
 
     fn closed(&self) -> bool {
@@ -594,10 +642,10 @@ impl Feed {
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let state = &mut *state;
         // Relays the Host queued before a permit change precede that transaction's packets.
+        let mut queued = Vec::new();
         if !permits.is_empty() {
-            state.flush_relays();
+            queued = state.queue_relays();
         }
         for (permit, insert) in permits {
             if insert {
@@ -608,13 +656,16 @@ impl Feed {
                 state.permits.remove(&permit.connection_id);
             }
         }
-        let routed = state
-            .router
-            .route(packets, |connection| state.clients.contains_key(connection));
+        let State {
+            clients, router, ..
+        } = &mut *state;
+        let routed = router.route(packets, |connection| clients.contains_key(connection));
         for (connection, packets) in routed {
             deliveries.entry(connection).or_default().packets = packets;
         }
-        state.deliver(deliveries);
+        queued.extend(state.queue(deliveries));
+        drop(state);
+        queued.iter().for_each(|outbox| outbox.flush());
         Ok(())
     }
 }
@@ -1075,6 +1126,86 @@ mod tests {
             assert_eq!(bodies, sent);
             assert!(take(&deliveries).is_none());
         }
+    }
+
+    /// A world socket after its handshake: the Host's half and the client's.
+    async fn line() -> (
+        Line,
+        tokio::net::TcpStream,
+        wow_srp::vanilla_header::HeaderCrypto,
+    ) {
+        use wow_srp::vanilla_header::ProofSeed;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let client = tokio::net::TcpStream::connect(address).await.unwrap();
+        let (_, socket) = listener.accept().await.unwrap().0.into_split();
+        socket.writable().await.unwrap();
+        let name = wow_srp::normalized_string::NormalizedString::new("A").unwrap();
+        let (client_seed, server_seed) = (ProofSeed::new(), ProofSeed::new());
+        let (seed, server) = (client_seed.seed(), server_seed.seed());
+        let (proof, decrypt) = client_seed.into_client_header_crypto(&name, [7; 40], server);
+        let crypto = server_seed.into_server_header_crypto(&name, [7; 40], proof, seed);
+        let (cipher, _) = crypto.unwrap().split();
+        (Line { socket, cipher }, client, decrypt)
+    }
+
+    async fn read(
+        socket: &mut tokio::net::TcpStream,
+        crypto: &mut wow_srp::vanilla_header::HeaderCrypto,
+    ) -> (u16, Vec<u8>) {
+        use tokio::io::AsyncReadExt;
+        let mut header = [0; 4];
+        socket.read_exact(&mut header).await.unwrap();
+        let header = crypto.decrypt_server_header(header);
+        let mut body = vec![0; usize::from(header.size) - 2];
+        socket.read_exact(&mut body).await.unwrap();
+        (header.opcode, body)
+    }
+
+    #[tokio::test]
+    async fn a_commit_writes_to_a_waiting_connection_and_its_task_sends_what_the_socket_refused() {
+        const LARGE: usize = 50_000;
+        let feed = Arc::new(Feed::default());
+        let (_registration, mut deliveries) = feed.register(VIEWER).unwrap();
+        let (line, mut client, mut crypto) = line().await;
+        let mut line = Some(line);
+        let send = |id: u64, size: usize| {
+            let body = [&id.to_le_bytes()[..], &vec![1; size]].concat();
+            let to = Audience::Connection(VIEWER);
+            feed.apply(transaction(row(id, to, Some(0x1dd), body)))
+                .unwrap();
+        };
+        let mut sent = 0;
+        let delivery = {
+            let mut waiting = std::pin::pin!(deliveries.recv(&mut line));
+            tokio::select! {
+                biased;
+                _ = &mut waiting => panic!("nothing was sent"),
+                _ = std::future::ready(()) => {}
+            }
+            send(0, 0);
+            assert_eq!(read(&mut client, &mut crypto).await, (0x1dd, vec![0; 8]));
+            let accepted = || {
+                let state = feed.0.lock().unwrap();
+                let queue = state.clients[&VIEWER].0.lock();
+                queue.unsent.is_empty()
+            };
+            while accepted() {
+                sent += 1;
+                send(sent, LARGE);
+            }
+            send(sent + 1, 0);
+            waiting.await.unwrap()
+        };
+        let task = tokio::spawn(async move {
+            let mut line = line.unwrap();
+            line.send(&delivery.unsent, delivery.packets).await.unwrap();
+        });
+        for id in 1..=sent + 1 {
+            let (_, body) = read(&mut client, &mut crypto).await;
+            assert_eq!(body[..8], id.to_le_bytes());
+        }
+        task.await.unwrap();
     }
 
     #[test]
