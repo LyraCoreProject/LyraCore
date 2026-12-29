@@ -1,5 +1,5 @@
 from collections import namedtuple
-from sql_defaults import in_table_order, published_columns, section
+from sql_defaults import in_table_order, published_columns
 
 import json
 import os
@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parent.parent
 MODULE = ROOT / 'target/wasm32-unknown-unknown/release/lyracore_module.wasm'
 
 Account = namedtuple('Account', 'id username identity')
-Schema = namedtuple('Schema', 'tables forgets_sight')
 SETTLE_SECONDS = 30
 PUBLISH_SECONDS = 600
 # A Host that has the Module only as a development reload, or has lost its cache, compiles it at its start.
@@ -253,23 +252,18 @@ class Host:
     def sql(self, query, database=None):
         database = database or self.database
         query = in_table_order(query, lambda table: self.columns(table, database))
-        answer = json.loads(self.request(f'/v1/database/{database}/sql', query.encode(), 'POST', 'text/plain'))
-        if not query.lstrip().upper().startswith('SELECT') and self.schema(database).forgets_sight:
-            # The Module does not see an edit by SQL, so it drops what it holds of the units.
-            self.call('debug_forget_sight', database=database)
-        return answer
+        return json.loads(self.request(f'/v1/database/{database}/sql', query.encode(), 'POST', 'text/plain'))
 
-    def schema(self, database):
-        """What the published Module declares, read once per database and publish."""
+    def tables(self, database):
+        """The tables of the published Module, read once per database and publish."""
         if database not in self.schemas:
             definition = json.loads(self.request(f'/v1/database/{database}/schema?version=10'))
-            reducers = {reducer['source_name'] for reducer in section(definition, 'Reducers')}
-            self.schemas[database] = Schema(published_columns(definition), 'debug_forget_sight' in reducers)
+            self.schemas[database] = published_columns(definition)
         return self.schemas[database]
 
     def columns(self, table, database):
         """The published (name, default) columns of `table`."""
-        tables = self.schema(database).tables
+        tables = self.tables(database)
         if table not in tables:
             raise ValueError(f'the published Module has no table `{table}`')
         return tables[table]
