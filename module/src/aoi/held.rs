@@ -77,7 +77,7 @@ impl Footprint {
             x: unit.x,
             y: unit.y,
             radius: bounding_radius(ctx, unit),
-            leg: crate::creatures::tick::CreatureSpline::find(ctx, unit.guid)
+            leg: CreatureSpline::find(ctx, unit.guid)
                 .filter(|leg| leg.dur_ms > 0)
                 .map(|leg| circle(&leg)),
             open: !may_hide(unit)
@@ -294,7 +294,7 @@ impl Held {
 pub(crate) fn active_object(ctx: &ReducerContext, guid: u64) -> Option<Rc<ActiveObject>> {
     let load = || {
         let unit = ctx.db.game_world_entity().guid().find(guid)?;
-        let leg = ctx.db.game_creature_spline().guid().find(guid);
+        let leg = CreatureSpline::find(ctx, guid);
         Some((unit, leg))
     };
     let held = HELD.with_borrow_mut(|rows| rows.active_object(ctx.timestamp, guid, load));
