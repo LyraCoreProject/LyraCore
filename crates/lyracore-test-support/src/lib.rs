@@ -340,6 +340,10 @@ impl Standalone {
         serde_json::from_str(&body).map_err(|error| error.to_string())
     }
 
+    pub fn uses_native_rules(&self) -> bool {
+        module_artifact::native_fixture().is_some()
+    }
+
     pub fn publish_module(&mut self) {
         self.publish_module_bytes(module_bytes());
     }
@@ -349,7 +353,7 @@ impl Standalone {
         self.publish(&database, module);
     }
 
-    /// `Err` holds the node's refusal; under `BreakClients` a node that plans no migration panics.
+    /// Reports a refusal at either the planning or the installation step.
     pub fn try_publish_module_bytes(
         &mut self,
         module: &[u8],
@@ -648,7 +652,7 @@ impl Standalone {
             )
         };
         let digest;
-        let (kind, body) = if module_artifact::native_fixture().is_some() {
+        let (kind, body) = if self.uses_native_rules() {
             digest = module_artifact::install(&self.data_dir, module);
             ("Native", digest.as_bytes())
         } else {
@@ -664,6 +668,12 @@ impl Standalone {
                 &format!("/v1/database/{database}/pre_publish?host_type={kind}"),
                 body,
             );
+            if plan.status != 200 {
+                return Err(format!(
+                    "planning a migration of {database} failed ({}): {}",
+                    plan.status, plan.body
+                ));
+            }
             let approval = serde_json::from_str::<serde_json::Value>(&plan.body)
                 .ok()
                 .and_then(|plan| plan["AutoMigrate"]["token"].as_str().map(str::to_owned));
