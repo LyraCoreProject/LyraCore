@@ -381,7 +381,7 @@ pub(super) fn apply(ctx: &ReducerContext, mut report: RealmReport) -> Result<(),
     {
         let guids = report.profiles.iter().map(|profile| profile.guid);
         if peer_call::fixture::poisoned(ctx, guids.chain(report.group.recipients())) {
-            panic!("a debug poison subject is in this Peer Report");
+            spacetimedb::trap("a debug poison subject is in this Peer Report");
         }
         peer_call::fixture::report_received(ctx, report.profiles.len(), &report.group);
     }
