@@ -90,6 +90,7 @@ pub(crate) fn with_shared_creates<T>(
         }
     }
     let _restore = Restore(SHOWN.with(|shown| shown.replace(Some(HashMap::new()))));
+    let _reads = crate::pass::hold_reads();
     with_rosters(ctx, many, fan_out)
 }
 
@@ -133,6 +134,8 @@ struct Unit {
     passenger_movement: Option<super::transport::PassengerMovement>,
     health: super::health::VisibleHealth,
     flags: super::view::VisiblePlayerFlags,
+    party_log: Option<super::quest::PartyLog>,
+    check_duel: bool,
     pet: Option<super::pet::PetReplay>,
     attack: Option<super::combat::AttackReplay>,
     summoner: Option<u64>,
@@ -155,7 +158,7 @@ impl Unit {
             npc_flags: visible_services(ctx, &self.entity, viewer),
             health: self.health.to(viewer),
             player_flags: self.flags.to(viewer),
-            duel: if self.entity.is_player() && !EMPTY.get().duels {
+            duel: if self.check_duel {
                 super::duel::player_fields(ctx, viewer, self.entity.guid)
             } else {
                 None
@@ -263,6 +266,14 @@ impl Shown {
                     items,
                     passenger_movement: super::transport::create_movement(ctx, &entity),
                     health: super::health::VisibleHealth::of(ctx, &entity),
+                    party_log: if rosters_empty() {
+                        None
+                    } else {
+                        super::quest::PartyLog::of(ctx, &entity)
+                    },
+                    check_duel: entity.is_player()
+                        && !EMPTY.get().duels
+                        && crate::duel::has_duels(ctx),
                     flags,
                     pet: super::pet::replay_of(ctx, &entity),
                     attack: super::combat::replay_of(ctx, guid),
@@ -432,8 +443,8 @@ impl Shown {
                 for packet in &unit.auras {
                     super::send_raw(ctx, connection, packet.opcode, packet.body.clone(), false);
                 }
-                if unit.entity.is_player() && !rosters_empty() {
-                    super::quest::show_party_log(ctx, unit.entity.guid, viewer);
+                if let Some(log) = &unit.party_log {
+                    log.show(ctx, viewer);
                 }
             }
             Subject::Object { .. } => {}
