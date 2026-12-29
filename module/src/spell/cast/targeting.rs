@@ -87,32 +87,27 @@ pub(crate) fn spell_misses(
     if spell.cast_flags & CAST_FLAG_IGNORE_RESISTANCES != 0 {
         return false;
     }
-    let target = ctx.db.game_world_entity().guid().find(target_guid);
+    let target = crate::pass::unit(ctx, target_guid);
     // SpellCaster::MagicSpellHitResult skips the miss roll. Partial
     // resistance during damage resolution is a separate calculation.
-    use crate::creatures::catalogue::game_creature_defense;
-    if target.as_ref().is_some_and(|unit| {
+    if target.as_deref().is_some_and(|unit| {
         !unit.is_player()
-            && ctx
-                .db
-                .game_creature_defense()
-                .entry()
-                .find(unit.entry)
+            && crate::combat::reads::defense(ctx, unit.entry)
                 .is_some_and(|row| row.no_spell_defense)
     }) {
         return false;
     }
     let level = u32::from(caster_level);
-    let caster = ctx.db.game_world_entity().guid().find(caster_guid);
+    let caster = crate::pass::unit(ctx, caster_guid);
     let (caster_level, target_level) =
-        crate::spell::resist::opponent_levels(ctx, caster.as_ref(), level, target.as_ref());
-    let target_is_character = target.as_ref().is_some_and(|target| target.is_player());
+        crate::spell::resist::opponent_levels(ctx, caster.as_deref(), level, target.as_deref());
+    let target_is_character = target.as_deref().is_some_and(|target| target.is_player());
     let binary_resistance = if spell.cast_flags & CAST_FLAG_BINARY != 0 {
         crate::spell::rolls::resistance_chance(
             crate::spell::resist::resistance_against(
                 ctx,
                 caster_guid,
-                target.as_ref(),
+                target.as_deref(),
                 spell.school_mask,
             ),
             level,
@@ -129,7 +124,7 @@ pub(crate) fn spell_misses(
     } else if let Some((unit, caster)) = target
         .as_ref()
         .filter(|unit| !unit.is_player())
-        .zip(caster.as_ref())
+        .zip(caster.as_deref())
     {
         crate::spell::resist::creature_magic_miss(
             ctx,
@@ -852,7 +847,7 @@ pub(crate) fn select_targets(
             selected_unit(ctx, caster_guid, one).into_iter().collect()
         }
         T_PARTY_AREA | T_RAID_AREA => {
-            let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
+            let Some(caster) = crate::pass::unit(ctx, caster_guid) else {
                 return Vec::new();
             };
             let raid = e.target == T_RAID_AREA;
@@ -871,8 +866,7 @@ pub(crate) fn select_targets(
             enemies_around_caster(ctx, caster_guid, e, hdr, mode)
         }
         T_AREA_ENEMY | T_AREA_ALLY | T_AREA_NOT_HOSTILE | T_CHAIN_ENEMY => {
-            let entities = ctx.db.game_world_entity();
-            let Some(caster) = entities.guid().find(caster_guid) else {
+            let Some(caster) = crate::pass::unit(ctx, caster_guid) else {
                 return vec![one];
             };
             // Each step in Onyxia's directional breath has its own TARGET_LOCATION_DATABASE.
@@ -899,7 +893,7 @@ pub(crate) fn select_targets(
                     } else {
                         explicit
                     };
-                let Some(anchor) = entities.guid().find(anchor_guid) else {
+                let Some(anchor) = crate::pass::unit(ctx, anchor_guid) else {
                     return vec![one];
                 };
                 let at = crate::world::position(ctx, &anchor);
@@ -985,7 +979,7 @@ pub(crate) fn select_targets(
             if e.target == T_CHAIN_ENEMY {
                 let Some(first) = selected_unit(ctx, caster_guid, explicit)
                     .filter(|&first| first != caster_guid)
-                    .and_then(|first| entities.guid().find(first))
+                    .and_then(|first| crate::pass::unit(ctx, first))
                 else {
                     return Vec::new();
                 };
@@ -1017,7 +1011,7 @@ fn enemies_around_caster(
     hdr: &Spell,
     mode: u8,
 ) -> Vec<u64> {
-    let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
+    let Some(caster) = crate::pass::unit(ctx, caster_guid) else {
         return Vec::new();
     };
     let from = crate::world::Position::for_cast(ctx, &caster);
@@ -1132,12 +1126,7 @@ fn caster_pet_guid(ctx: &ReducerContext, caster_guid: u64) -> Option<u64> {
 /// The cast's selected unit, unless it rides a taxi.
 fn selected_unit(ctx: &ReducerContext, caster_guid: u64, selected: u64) -> Option<u64> {
     let flying = selected != caster_guid
-        && ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(selected)
-            .is_some_and(|target| target.is_flying());
+        && crate::pass::unit(ctx, selected).is_some_and(|target| target.is_flying());
     (!flying).then_some(selected)
 }
 
@@ -3266,10 +3255,9 @@ fn direct_spell_crit_chance(
 ) -> f32 {
     match hdr.damage_class {
         2 | 3 => {
-            let entities = ctx.db.game_world_entity();
             let (Some(caster), Some(target)) = (
-                entities.guid().find(caster_guid),
-                entities.guid().find(target_guid),
+                crate::pass::unit(ctx, caster_guid),
+                crate::pass::unit(ctx, target_guid),
             ) else {
                 return 0.0;
             };
@@ -3389,7 +3377,7 @@ pub(in crate::spell) fn roll_spell_damage(
         points,
         |id| crate::spell::has_aura(ctx, target_guid, id),
         || {
-            let unit = ctx.db.game_world_entity().guid().find(target_guid)?;
+            let unit = crate::pass::unit(ctx, target_guid)?;
             Some((unit.health, unit.max_health))
         },
     ) {
@@ -3527,10 +3515,9 @@ fn apply_damage_effect(
             }
         }
         E_WEAPON_STRIKE => {
-            let entities = ctx.db.game_world_entity();
             let (Some(caster), Some(target)) = (
-                entities.guid().find(caster_guid),
-                entities.guid().find(target_guid),
+                crate::pass::unit(ctx, caster_guid),
+                crate::pass::unit(ctx, target_guid),
             ) else {
                 return EffectHit::none();
             };

@@ -2,7 +2,7 @@ use lyracore_shared::spell::taxonomy::SPELLMOD_OP_CRITICAL_CHANCE;
 use spacetimedb::ReducerContext;
 
 use crate::conformance_rolls::{draw, RollStream};
-use crate::{game_spell, game_spell_effect, Spell, SpellEffect, WorldEntity};
+use crate::{game_spell_effect, Spell, SpellEffect, WorldEntity};
 
 use super::folds::{
     effective_crit_percent, effective_ranged_crit_percent, equipped_shield_block,
@@ -464,8 +464,6 @@ pub(crate) fn attack_table_for(
     spell: Option<DeliveredSpell>,
     target_faces_attacker: bool,
 ) -> AttackTable {
-    use crate::creatures::catalogue::game_creature_defense;
-
     let target_is_character = target.is_player();
     let spell = spell.map(|spell| spell.cast_by(attacker));
     let maximum = crate::skill::skill_cap_for_level(crate::skill::level_for_opponent(
@@ -519,7 +517,7 @@ pub(crate) fn attack_table_for(
         (None, AttackType::Melee | AttackType::OffHand) => 0,
     };
     let flags = (!target_is_character)
-        .then(|| ctx.db.game_creature_defense().entry().find(target.entry))
+        .then(|| crate::combat::reads::defense(ctx, target.entry))
         .flatten();
     let (dodge, parry, block) = defense_chances(ctx, target);
     let has_offhand = if attacker.is_player() {
@@ -544,7 +542,7 @@ pub(crate) fn attack_table_for(
     } else {
         defense_maximum
     };
-    let header = spell.and_then(|spell| ctx.db.game_spell().spell_id().find(spell.spell_id));
+    let header = spell.and_then(|spell| crate::combat::reads::spell(ctx, spell.spell_id));
     attack_table(&AttackFacts {
         skills: Skills {
             weapon: weapon as i32,

@@ -6,7 +6,7 @@ use super::control::{
     SPELL_ATTR_NO_IMMUNITIES,
 };
 use super::immunity_purge::SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT;
-use crate::{game_creature_template, game_spell, Aura, Spell, WorldEntity};
+use crate::{Aura, Spell, WorldEntity};
 
 pub(crate) const SCHOOL_MASK_PHYSICAL: u8 = 1;
 
@@ -21,13 +21,9 @@ pub(crate) fn damage_school_mask(school_mask: u8) -> u8 {
 
 /// The damage school mask of a Spell, physical for a weapon hit (spell id 0) or an unknown Spell.
 pub(crate) fn spell_school_mask(ctx: &ReducerContext, spell_id: u32) -> u8 {
-    ctx.db
-        .game_spell()
-        .spell_id()
-        .find(spell_id)
-        .map_or(SCHOOL_MASK_PHYSICAL, |spell| {
-            damage_school_mask(spell.school_mask)
-        })
+    crate::combat::reads::spell(ctx, spell_id).map_or(SCHOOL_MASK_PHYSICAL, |spell| {
+        damage_school_mask(spell.school_mask)
+    })
 }
 
 // Source aura ids in the low byte of an immunity Aura's p1: docs/schema.md#damage-shields.
@@ -64,11 +60,7 @@ pub(crate) fn isolated(ctx: &ReducerContext, unit_guid: u64) -> bool {
         aura.eff_kind == A_IMMUNITY
             && aura.eff_p0_kind == P_SCHOOL_MASK
             && aura.eff_p1 & SOURCE_AURA_MASK == SOURCE_SCHOOL_IMMUNITY
-            && ctx
-                .db
-                .game_spell()
-                .spell_id()
-                .find(aura.spell_id)
+            && crate::combat::reads::spell(ctx, aura.spell_id)
                 .is_some_and(|spell| spell.mechanic == MECHANIC_BANISH)
     })
 }
@@ -114,11 +106,7 @@ pub(crate) fn template_immune_to_school(
 ) -> bool {
     crate::encounter::dungeons::scholomance::illusion_immunity(unit, school_mask)
         || !unit.is_player()
-            && ctx
-                .db
-                .game_creature_template()
-                .entry()
-                .find(unit.entry)
+            && crate::combat::reads::creature(ctx, unit.entry)
                 .is_some_and(|template| template.school_immune_mask & u32::from(school_mask) != 0)
 }
 
@@ -155,11 +143,7 @@ fn immunity_aura(ctx: &ReducerContext, aura: &Aura, school_mask: u8) -> Option<I
     .then(|| ImmunityAura {
         source_aura: aura.eff_p1 & SOURCE_AURA_MASK,
         both_polarities: aura.eff_p1 & IMMUNE_TO_HOSTILE_AND_FRIENDLY != 0,
-        source_negative: ctx
-            .db
-            .game_spell()
-            .spell_id()
-            .find(aura.spell_id)
+        source_negative: crate::combat::reads::spell(ctx, aura.spell_id)
             .map(|spell| spell.negative()),
     })
 }

@@ -141,7 +141,6 @@ fn no_owner_threat_suppresses_player_combat_and_creature_retaliation() {
 /// Unit::SetInCombatWithVictim, SetInCombatWithAggressor and AttackedBy.
 /// HostileReference::addThreat independently lists the source's owner at zero threat.
 pub(super) fn enter_hit_combat(ctx: &ReducerContext, attacker: u64, victim: u64) {
-    use crate::game_creature_template;
     enter_combat_with(ctx, attacker, victim);
     enter_combat_with(ctx, victim, attacker);
     for (guid, enemy, attacking) in [(attacker, victim, true), (victim, attacker, false)] {
@@ -162,12 +161,8 @@ pub(super) fn enter_hit_combat(ctx: &ReducerContext, attacker: u64, victim: u64)
         {
             continue;
         }
-        let suppressed = ctx
-            .db
-            .game_creature_template()
-            .entry()
-            .find(unit.entry)
-            .is_some_and(|t| t.no_owner_threat);
+        let suppressed =
+            crate::combat::reads::creature(ctx, unit.entry).is_some_and(|t| t.no_owner_threat);
         let targetable = if owner.is_player() {
             !owner.godmode
                 && flags_allow_harm(ctx, &other, &owner)
@@ -220,8 +215,7 @@ pub(crate) fn launch_hostile_missile(
 }
 
 fn enter_for(ctx: &ReducerContext, guid: u64, opponent: u64, duration_ms: u64) {
-    let entities = ctx.db.game_world_entity();
-    let Some(mut e) = entities.guid().find(guid) else {
+    let Some(e) = crate::pass::unit(ctx, guid) else {
         return;
     };
     if e.dead || e.is_flying() || returning_home(ctx, guid) {
@@ -235,6 +229,7 @@ fn enter_for(ctx: &ReducerContext, guid: u64, opponent: u64, duration_ms: u64) {
     {
         return;
     }
+    let mut e = std::rc::Rc::unwrap_or_clone(e);
     e.combat_until_ms = now_ms + duration_ms;
     e.unit_flags |= lyracore_shared::constants::unit_flags::IN_COMBAT;
     let is_player = e.is_player();

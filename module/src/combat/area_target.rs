@@ -7,7 +7,7 @@ use lyracore_shared::spell::taxonomy::TOTEM_TYPE;
 use spacetimedb::ReducerContext;
 
 use crate::pvp::Combatant;
-use crate::{game_creature_template, game_faction_template, WorldEntity};
+use crate::WorldEntity;
 
 // vmangos ReputationRank.
 const REP_HOSTILE: u8 = 1;
@@ -229,13 +229,8 @@ pub(crate) fn immune_to_area(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
 }
 
 fn creature_template_blocks_area(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
-    use crate::creatures::catalogue::game_creature_defense;
     !unit.is_player()
-        && ctx
-            .db
-            .game_creature_defense()
-            .entry()
-            .find(unit.entry)
+        && crate::combat::reads::defense(ctx, unit.entry)
             .is_some_and(|defense| defense.immune_to_area)
 }
 
@@ -244,11 +239,7 @@ pub(crate) fn is_totem(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
     !unit.is_player()
         && ((unit.owner_guid != 0
             && crate::creatures::eventai::mobility::totem_slot(ctx, unit.guid).is_some())
-            || ctx
-                .db
-                .game_creature_template()
-                .entry()
-                .find(unit.entry)
+            || crate::combat::reads::creature(ctx, unit.entry)
                 .is_some_and(|template| template.creature_type == TOTEM_TYPE))
 }
 
@@ -297,7 +288,7 @@ pub(crate) fn faction_reaction(
             }
         }
         (None, Some(character)) => {
-            if let Some(template) = ctx.db.game_faction_template().id().find(from) {
+            if let Some(template) = crate::combat::reads::faction_template(ctx, from) {
                 if contested(ctx, character.guid, template.flags) {
                     return REP_HOSTILE;
                 }
@@ -330,7 +321,7 @@ pub(super) fn character_reaction(
     character: u64,
     other_template: u32,
 ) -> Option<u8> {
-    let template = ctx.db.game_faction_template().id().find(other_template)?;
+    let template = crate::combat::reads::faction_template(ctx, other_template)?;
     if let Some(rank) = crate::reputation::ashbringer::forced_rank(ctx, character, template.faction)
     {
         return Some(rank);

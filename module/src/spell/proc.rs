@@ -2420,7 +2420,7 @@ fn triggering_spell(ctx: &ReducerContext, spell_id: u32) -> Option<Spell> {
     if spell_id == 0 {
         return None;
     }
-    ctx.db.game_spell().spell_id().find(spell_id)
+    crate::combat::reads::spell(ctx, spell_id).map(std::rc::Rc::unwrap_or_clone)
 }
 
 impl TriggeringSpell {

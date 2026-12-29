@@ -15,8 +15,8 @@ use crate::spell::{
     E_JUDGEMENT, E_POWER_BURN, E_WEAPON_STRIKE, KIND_AURA_BIT,
 };
 use crate::{
-    game_pending_spell_impact, game_world_entity, PendingSpellImpact, Spell, SpellEffect,
-    SpellImpactEvent, WorldEntity,
+    game_pending_spell_impact, PendingSpellImpact, Spell, SpellEffect, SpellImpactEvent,
+    WorldEntity,
 };
 
 // `PendingSpellImpact` holds the points of effects 0 to 2, as many as vmangos `MAX_EFFECT_INDEX`.
@@ -253,9 +253,8 @@ impl<'a> SpellFlights<'a> {
         if !projectile && !self.batching {
             return None;
         }
-        let entities = ctx.db.game_world_entity();
-        let caster = entities.guid().find(request.caster_guid)?;
-        let target = entities.guid().find(selected)?;
+        let caster = crate::pass::unit(ctx, request.caster_guid)?;
+        let target = crate::pass::unit(ctx, selected)?;
         if !crate::helpers::in_same_partition(&target, caster.map_id, caster.instance_id) {
             return None;
         }
@@ -475,17 +474,13 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
         .suppress_follow_up
         .then(|| FollowUpInProgress::enter(ctx.timestamp));
     crate::spell::control::generic_impact_landed(ctx, impact.caster_guid, impact.scheduled_id);
-    let entities = ctx.db.game_world_entity();
-    let caster = entities.guid().find(impact.caster_guid);
+    let caster = crate::pass::unit(ctx, impact.caster_guid);
     let same_partition = |unit: &WorldEntity| {
         caster.as_ref().is_none_or(|caster| {
             crate::helpers::in_same_partition(unit, caster.map_id, caster.instance_id)
         })
     };
-    let target = entities
-        .guid()
-        .find(impact.target_guid)
-        .filter(same_partition);
+    let target = crate::pass::unit(ctx, impact.target_guid).filter(|unit| same_partition(unit));
     if target.is_none() && impact.threat_targets.is_none() {
         return;
     }
@@ -500,17 +495,15 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, mut impact: PendingSpellIm
             crate::combat::relation(ctx, caster, unit) == crate::combat::Relation::Friendly
         })
     };
-    let friendly = target.as_ref().is_some_and(is_friendly);
+    let friendly = target.as_deref().is_some_and(is_friendly);
     if let Some(targets) = impact.threat_targets.take() {
         let landed = impact_threat_targets(targets, |guid| {
             if guid == impact.target_guid {
                 return target.is_some() && (!harmful || !friendly);
             }
             // Flights saved before per-target threat can still carry several recipients.
-            entities
-                .guid()
-                .find(guid)
-                .filter(same_partition)
+            crate::pass::unit(ctx, guid)
+                .filter(|unit| same_partition(unit))
                 .is_some_and(|unit| !harmful || !is_friendly(&unit))
         });
         if !landed.is_empty() {

@@ -548,15 +548,14 @@ fn resolve_attack(
     ctx: &ReducerContext,
     mut atk: MeleeAttack,
     realm_ms: u64,
-) -> Option<WorldEntity> {
+) -> Option<std::rc::Rc<WorldEntity>> {
     let now_ms = realm_ms as u32;
     let melee = ctx.db.game_melee_attack();
-    let entities = ctx.db.game_world_entity();
-    let Some(mut attacker) = entities.guid().find(atk.attacker_guid) else {
+    let Some(mut attacker) = crate::pass::unit(ctx, atk.attacker_guid) else {
         crate::MeleeAttack::delete(ctx, atk.attacker_guid);
         return None;
     };
-    let Some(mut target) = entities.guid().find(atk.target_guid) else {
+    let Some(mut target) = crate::pass::unit(ctx, atk.target_guid) else {
         crate::MeleeAttack::delete(ctx, atk.attacker_guid);
         crate::creatures::cycle::pet_lost_victim(ctx, atk.attacker_guid, atk.target_guid);
         return None;
@@ -777,7 +776,7 @@ fn resolve_attack(
         atk = melee.attacker_guid().find(attacker.guid)?;
         // Extra-hit callbacks can interrupt or replace the creature's queued strike.
         if !attacker.is_player() {
-            attacker = entities.guid().find(attacker.guid)?;
+            attacker = crate::pass::unit(ctx, attacker.guid)?;
             if attacker.dead {
                 return None;
             }
@@ -786,7 +785,7 @@ fn resolve_attack(
                 return Some(attacker);
             }
         }
-        target = entities.guid().find(target.guid)?;
+        target = crate::pass::unit(ctx, target.guid)?;
         if target.dead
             || atk.target_guid != target.guid
             || atk.ranged_spell_id != 0
@@ -1246,7 +1245,6 @@ fn roll_daze(
     target_faces_attacker: bool,
 ) {
     use crate::conformance_rolls::{draw, RollStream};
-    use crate::creatures::catalogue::game_creature_defense;
 
     if !can_daze(attacker, damage, target_faces_attacker, || {
         crate::spell::charm::held(ctx, attacker.guid).is_some()
@@ -1254,12 +1252,7 @@ fn roll_daze(
         return;
     }
     let defense = if !target.is_player()
-        && ctx
-            .db
-            .game_creature_defense()
-            .entry()
-            .find(target.entry)
-            .is_some_and(|flags| flags.no_defense)
+        && crate::combat::reads::defense(ctx, target.entry).is_some_and(|flags| flags.no_defense)
     {
         0
     } else {
@@ -1344,9 +1337,13 @@ fn fire_melee_swing(
             }
         }
     }
-    let queued_header = ctx.db.game_spell().spell_id().find(queued_spell);
+    let queued_header = (queued_spell != 0)
+        .then(|| crate::combat::reads::spell(ctx, queued_spell))
+        .flatten();
     let paid_cost = (queued_spell != 0)
-        .then(|| super::queued_strike::charge(ctx, attacker, queued_spell, queued_header.as_ref()))
+        .then(|| {
+            super::queued_strike::charge(ctx, attacker, queued_spell, queued_header.as_deref())
+        })
         .flatten();
     let swing_is_spell = paid_cost.is_some();
     let strike = swing_is_spell.then(|| super::queued_strike::QueuedStrike {
@@ -1355,7 +1352,7 @@ fn fire_melee_swing(
             .map_or_else(Default::default, |strike| {
                 super::queued_strike::damage(ctx, attacker, strike)
             }),
-        spell: DeliveredSpell::queued_strike(queued_header.as_ref()),
+        spell: DeliveredSpell::queued_strike(queued_header.as_deref()),
     });
 
     let roll = roll_swing(ctx, attacker, target, strike, target_faces_attacker);
@@ -1369,15 +1366,15 @@ fn fire_melee_swing(
     } = roll;
     let fired = swing_is_spell.then_some(FiredStrike {
         spell_id: queued_spell,
-        header: queued_header.as_ref(),
+        header: queued_header.as_deref(),
         paid_cost: paid_cost.unwrap_or(0),
     });
     let chained = strike.map_or_else(Vec::new, |strike| {
-        roll_chained_strikes(ctx, attacker, target_guid, queued_header.as_ref(), strike)
+        roll_chained_strikes(ctx, attacker, target_guid, queued_header.as_deref(), strike)
     });
 
     // A queued spell needs its charged modifiers through every roll, including Cleave's chain.
-    if let (Some(strike), Some(header)) = (strike, queued_header.as_ref()) {
+    if let (Some(strike), Some(header)) = (strike, queued_header.as_deref()) {
         crate::spell::ModifierCharges::used_by(ctx, attacker, header, || {
             let reads_crit = |unit: &WorldEntity, outcome| {
                 crate::spell::weapon_reads_crit(outcome, unit.is_player() && !unit.is_standing_up())
@@ -1436,7 +1433,7 @@ fn fire_melee_swing(
 
     // vmangos reports a queued strike before the damage lands, so a killing blow follows it.
     if swing_is_spell {
-        let cooldown_ms = queued_header.as_ref().map_or(0, |header| {
+        let cooldown_ms = queued_header.as_deref().map_or(0, |header| {
             crate::spell::cast::cooldown::start_strike_recovery(ctx, attacker, header)
         });
         send_strike_go(
@@ -1450,7 +1447,7 @@ fn fire_melee_swing(
                 swing_hit_info: hit_info.wire(),
                 cooldown_ms,
                 blocked_amount: blocked,
-                strike_swing_report: super::queued_strike::swing_report(queued_header.as_ref())
+                strike_swing_report: super::queued_strike::swing_report(queued_header.as_deref())
                     as u8,
                 ..SpellCastEvent::signal_at(ctx, attacker, queued_spell, SpellCastEventKind::Go)
             },
@@ -1458,7 +1455,7 @@ fn fire_melee_swing(
             context,
             &chained,
         );
-        if let Some(header) = queued_header.as_ref() {
+        if let Some(header) = queued_header.as_deref() {
             let hits = std::iter::once((target, hit_info))
                 .chain(chained.iter().map(|hit| (&hit.target, hit.hit_info)));
             super::queued_strike::knock_back(ctx, attacker, target_guid, header, hits);

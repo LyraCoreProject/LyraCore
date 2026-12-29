@@ -1,8 +1,8 @@
 use spacetimedb::ReducerContext;
 
 use crate::{
-    game_creature_template, game_item_template, game_spell, game_spell_effect, game_world_entity,
-    ItemInstance, ItemTemplate, WorldEntity,
+    game_item_template, game_spell, game_spell_effect, game_world_entity, ItemInstance,
+    ItemTemplate, WorldEntity,
 };
 
 use super::queued_strike::{QueuedStrike, QueuedStrikeDamage};
@@ -549,7 +549,7 @@ fn creature_range(ctx: &ReducerContext, attacker: &WorldEntity, ranged: bool) ->
     if let Some((min, max)) = crate::creatures::pet_swing_range(ctx, attacker) {
         return [min as f32 * retained, max as f32 * retained];
     }
-    let tmpl = ctx.db.game_creature_template().entry().find(attacker.entry);
+    let tmpl = crate::combat::reads::creature(ctx, attacker.entry);
     let (base_min, base_max) = match &tmpl {
         Some(t) if t.damage_max > 0 => (t.damage_min, t.damage_max),
         _ => (CREATURE_MELEE_MIN, CREATURE_MELEE_MAX),

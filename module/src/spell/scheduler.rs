@@ -465,14 +465,9 @@ fn broken_earlier_in_pass(
     let by_absorb = absorbed.hit_by_other_than(aura.target_guid, aura.spell_id);
     (by_damage || by_absorb)
         && aura.applied_at != crate::time::now(ctx)
-        && ctx
-            .db
-            .game_spell()
-            .spell_id()
-            .find(aura.spell_id)
-            .is_some_and(|spell| {
-                breaks_on_damage(spell.aura_interrupt) && (by_damage || spell.proc_flags == 0)
-            })
+        && crate::combat::reads::spell(ctx, aura.spell_id).is_some_and(|spell| {
+            breaks_on_damage(spell.aura_interrupt) && (by_damage || spell.proc_flags == 0)
+        })
 }
 
 // Aura::PeriodicTick uses four ticks per phase for Curse of Agony and two for Starshards.
@@ -576,7 +571,7 @@ fn tick_happiness(ctx: &ReducerContext, aura: &Aura, target: &WorldEntity) -> bo
         .find(aura.caster_guid)
         .is_some()
     {
-        let spell = ctx.db.game_spell().spell_id().find(aura.spell_id);
+        let spell = crate::combat::reads::spell(ctx, aura.spell_id);
         if spell
             .is_some_and(|spell| school_refuses_spell(ctx, aura.caster_guid, target, &spell, false))
         {
@@ -652,6 +647,7 @@ pub fn tick_auras(ctx: &ReducerContext, _schedule: AuraSchedule) {
 }
 
 pub(crate) fn aura_pass(ctx: &ReducerContext) {
+    let _reads = crate::pass::hold_reads();
     crate::native::aura::relay_scope(ctx, || tick_auras_in_scope(ctx));
 }
 
@@ -753,7 +749,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             a.caster_guid,
             a.spell_id,
         );
-        let Some(target) = entities.guid().find(a.target_guid) else {
+        let Some(target) = crate::pass::unit(ctx, a.target_guid) else {
             continue;
         };
         if (target.dead && !scripted_aura::animal_link(a))
@@ -761,8 +757,8 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         {
             continue;
         }
-        let spell = ctx.db.game_spell().spell_id().find(a.spell_id);
-        if !super::source_behavior::channel_target_in_range(ctx, a, spell.as_ref()) {
+        let spell = crate::combat::reads::spell(ctx, a.spell_id);
+        if !super::source_behavior::channel_target_in_range(ctx, a, spell.as_deref()) {
             // vmangos finishes a channel at its end, so a pass after it deals no tick out of range
             // and breaks nothing: the caster may be casting its next spell.
             if a.expires_at < now {
@@ -790,7 +786,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             {
                 continue;
             }
-            let Some(caster) = entities.guid().find(a.caster_guid).filter(|c| !c.dead) else {
+            let Some(caster) = crate::pass::unit(ctx, a.caster_guid).filter(|c| !c.dead) else {
                 continue;
             };
             let drained = super::leech::drain_power(
@@ -812,7 +808,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             improved = damage;
             (
                 &improved,
-                ctx.db.game_spell().spell_id().find(improved.spell_id),
+                crate::combat::reads::spell(ctx, improved.spell_id),
             )
         } else {
             (a, spell)
@@ -823,7 +819,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 if burning || a.eff_kind == A_PERIODIC_DAMAGE =>
             {
                 // vmangos Aura::PeriodicTick: a gone caster ends the tick; a dead one ticks unless it leeches.
-                let Some(caster) = entities.guid().find(a.caster_guid) else {
+                let Some(caster) = crate::pass::unit(ctx, a.caster_guid) else {
                     continue;
                 };
                 let draining = !burning && super::leech::is_leech(a);
@@ -975,7 +971,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     &mut pending_power,
                     &mut pending_reserve_power,
                 );
-                let target = entities.guid().find(a.target_guid).unwrap_or(target);
+                let target = crate::pass::unit(ctx, a.target_guid).unwrap_or(target);
                 let left = crate::spell::absorb_incoming(
                     ctx,
                     caster.guid,
@@ -1170,7 +1166,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             A_PERIODIC_HEAL => {
                 if dying.contains_key(&a.target_guid)
                     || duel_losers.contains(&a.target_guid)
-                    || entities.guid().find(a.caster_guid).is_none()
+                    || crate::pass::unit(ctx, a.caster_guid).is_none()
                 {
                     continue;
                 }
@@ -1228,7 +1224,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 }
                 let was_full = cur == target.max_health;
                 if a.spell_id == 20578 {
-                    super::cannibalize::tick(ctx, target, a.eff_p0);
+                    super::cannibalize::tick(ctx, std::rc::Rc::unwrap_or_clone(target), a.eff_p0);
                 }
                 let effective = new_health.saturating_sub(cur);
                 let mut hit = tick_hit(a.spell_id);
@@ -1320,9 +1316,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 self_triggers.push(a.id);
             }
             A_PERIODIC_TRIGGER => {
-                let target_alive = entities
-                    .guid()
-                    .find(a.channel_target)
+                let target_alive = crate::pass::unit(ctx, a.channel_target)
                     .map(|t| !t.dead)
                     .unwrap_or(false);
                 if !target_alive {
@@ -1367,7 +1361,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     }
     // After the pooled writes, since a charmed Character's action moves and writes its body.
     for aura in charm_ticks.into_iter().filter_map(|id| auras.id().find(id)) {
-        let target = entities.guid().find(aura.target_guid).filter(|t| !t.dead);
+        let target = crate::pass::unit(ctx, aura.target_guid).filter(|t| !t.dead);
         if target.is_some_and(|target| super::charm::tick(ctx, &aura, &target)) {
             channel_end.push(aura.id);
         }
@@ -1404,7 +1398,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     }
     // The marked unit casts the blast on itself. Its damage must see the committed pools.
     for (id, victim, level) in mark_explosions {
-        if entities.guid().find(victim).is_some_and(|unit| !unit.dead) {
+        if crate::pass::unit(ctx, victim).is_some_and(|unit| !unit.dead) {
             if let Err(err) = cast_triggered(ctx, victim, 21058, level, victim) {
                 log::info!("Mark of Kazzak explosion failed for {victim}: {err}");
             }
@@ -1433,7 +1427,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             aura.level,
             aura.channel_target,
         );
-        if trigger_spell == 0 || !entities.guid().find(caster_guid).is_some_and(|c| !c.dead) {
+        if trigger_spell == 0 || !crate::pass::unit(ctx, caster_guid).is_some_and(|c| !c.dead) {
             continue;
         }
         let _holder = super::cast::depth::ActiveHolder::enter(

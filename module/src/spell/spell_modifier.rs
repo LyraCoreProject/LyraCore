@@ -190,11 +190,10 @@ fn scale_effect(value: f32, level: u32, spell_level: u8) -> f32 {
 }
 
 fn owner_for_modifiers(ctx: &ReducerContext, caster: u64, hdr: &Spell) -> Option<u64> {
-    use crate::game_world_entity;
     if hdr.family_name == 0 || hdr.family_flags == 0 {
         return None;
     }
-    modifier_owner(ctx, &ctx.db.game_world_entity().guid().find(caster)?)
+    modifier_owner(ctx, crate::pass::unit(ctx, caster).as_deref()?)
 }
 
 // SpellCaster::SpellCriticalDamageBonus modifies only the extra damage.
