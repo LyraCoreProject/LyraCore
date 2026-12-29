@@ -3,7 +3,7 @@ import unittest
 
 from unit_bench import (
     OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, READ_LIMITS, comparison, delta, missing_metrics, outfit,
-    over_limit, parse_metrics, reads, stopped_early, window_costs,
+    lookup_failures, over_limit, parse_metrics, reads, stopped_early, window_costs,
 )
 
 SHARD = 'c200aa'
@@ -66,6 +66,20 @@ class ParseMetricsTest(unittest.TestCase):
 
 
 class ReadLimitTest(unittest.TestCase):
+    def test_one_needless_lookup_names_the_table_that_grew(self):
+        before = {'move native_world_motion': {'game_world_entity': [20, 4, 16], 'game_aura': [1, 1, 0]}}
+        after = {'move native_world_motion': {'game_world_entity': [20, 4, 16], 'game_aura': [2, 2, 0]}}
+        self.assertEqual(lookup_failures(before, before), [])
+        self.assertIn('move native_world_motion empty or repeated 5 -> 6 (limit 5), game_aura 1 -> 2',
+                      lookup_failures(after, before))
+
+    def test_raid_growth_can_fail_inside_both_per_call_limits(self):
+        small, large = 'raid-5 gw_group_loot_method', 'raid-40 gw_group_loot_method'
+        before = {small: {'game_group': [100, 0, 100]}, large: {'game_group': [135, 0, 135]}}
+        after = {**before, large: {'game_group': [136, 0, 135]}}
+        self.assertEqual(lookup_failures(after, before),
+                         [f'{large} growth from raid-5 lookups 35 -> 36 (limit 35), game_group 35 -> 36'])
+
     @staticmethod
     def phases(move_seeks=30, moves=50):
         def window(seeks, rows, **firings):
@@ -92,7 +106,7 @@ class ReadLimitTest(unittest.TestCase):
             over_limit(reads(self.phases()), {'index_seeks per move': 30})
 
     def test_the_committed_limits_name_every_count(self):
-        self.assertEqual(json.loads(READ_LIMITS.read_text()).keys(), reads(self.phases()).keys())
+        self.assertEqual(json.loads(READ_LIMITS.read_text())['crowd'].keys(), reads(self.phases()).keys())
 
 
 class WindowCostsTest(unittest.TestCase):
