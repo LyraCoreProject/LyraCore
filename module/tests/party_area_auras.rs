@@ -168,6 +168,33 @@ fn a_party_member_holds_the_aura_in_range_and_loses_it_out_of_range() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_duel_between_subgroup_members_ends_a_copy_they_already_share() {
+    const ACTIVE: u8 = 2;
+    let shard = stage("party-aura-duel");
+    let member = character(&shard, "Member", 5.0);
+    group(&shard, &[CHARACTER, member]);
+    cast(&shard, CHARACTER, PARTY_AURA);
+    pass(&shard);
+    assert_eq!(auras(&shard, member).len(), 1);
+
+    shard.insert_row(
+        "game_duel",
+        &[
+            ("id", &1),
+            ("initiator_guid", &CHARACTER),
+            ("challenged_guid", &member),
+            ("state", &ACTIVE),
+        ],
+    );
+    pass(&shard);
+    assert!(auras(&shard, member).is_empty());
+    shard.assert_sql("DELETE FROM game_duel WHERE id = 1");
+    pass(&shard);
+    assert_eq!(auras(&shard, member).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_copy_goes_when_its_holder_dies_and_returns_with_life() {
     let shard = stage("party-aura-death");
     let member = character(&shard, "Member", 5.0);

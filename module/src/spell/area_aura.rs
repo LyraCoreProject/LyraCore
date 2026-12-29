@@ -378,7 +378,15 @@ fn keep_in_step(
                 rank_for(ctx, &spell, reach, unit).is_none_or(|rank| rank.spell_id == held)
             })
     };
-    let gaining = gains(ctx, &area, settled, parties);
+    let blocked = |unit: &WorldEntity| {
+        rank_for(ctx, &spell, reach, unit).is_none_or(|rank| {
+            crate::spell::auras_on(ctx, unit.guid).any(|aura| {
+                aura.spell_id == rank.spell_id
+                    && effect_index(aura.effect_id) == effect_index(source.effect_id)
+            })
+        })
+    };
+    let gaining = gains(ctx, &area, settled, blocked, parties);
     #[cfg(feature = "conformance_test_fixture")]
     audit_gains(ctx, source, &spell, &area, &gaining);
     for unit in gaining {
@@ -401,7 +409,7 @@ fn audit_gains(
             |unit: &&WorldEntity| rank_to_give(ctx, source, spell, area.reach, unit).is_some();
         units.iter().filter(takes).map(|unit| unit.guid).collect()
     };
-    let every = gains(ctx, area, |_| false, &mut Parties::default());
+    let every = gains(ctx, area, |_| false, |_| false, &mut Parties::default());
     assert_eq!(takers(gaining), takers(&every), "area Aura {}", source.id);
 }
 
@@ -442,26 +450,77 @@ fn character_of(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
     crate::pvp::affecting_character(ctx, unit).map(|character| character.guid)
 }
 
-/// The Group and Subgroup a Character is in.
-fn subgroup_of(ctx: &ReducerContext, character_guid: u64) -> Option<(u64, u8)> {
-    crate::group::active_group_of(ctx, character_guid).map(|member| {
-        (
-            member.group_id,
-            crate::group::raid_slot_of(&member).subgroup(),
-        )
-    })
-}
+type Subgroup = (u64, u8);
+type MemberAndPet = (WorldEntity, Option<WorldEntity>);
 
+/// Reuse membership until an Aura change can run scripts or change a member.
 #[derive(Default)]
 struct Parties {
     leaders: BTreeMap<u64, Option<u64>>,
+    active: BTreeMap<u64, Option<Subgroup>>,
+    rosters: BTreeMap<u64, Vec<crate::group::GroupMember>>,
+    present: BTreeMap<Subgroup, Vec<MemberAndPet>>,
+    no_duels_or_charms: Option<bool>,
 }
+
 impl Parties {
     fn leader(&mut self, ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
         *self
             .leaders
             .entry(unit.guid)
             .or_insert_with(|| crate::creatures::patrol::group_leader_of(ctx, unit))
+    }
+
+    fn subgroup_of(&mut self, ctx: &ReducerContext, guid: u64) -> Option<Subgroup> {
+        *self.active.entry(guid).or_insert_with(|| {
+            crate::group::active_group_of(ctx, guid).map(|member| {
+                (
+                    member.group_id,
+                    crate::group::raid_slot_of(&member).subgroup(),
+                )
+            })
+        })
+    }
+
+    fn same_subgroup(&mut self, ctx: &ReducerContext, a: u64, b: u64) -> bool {
+        self.subgroup_of(ctx, a)
+            .is_some_and(|group| self.subgroup_of(ctx, b) == Some(group))
+    }
+
+    // Group membership already makes two Characters friendly, even in a free-for-all area.
+    fn friendly_members(&mut self, ctx: &ReducerContext, a: &WorldEntity, b: &WorldEntity) -> bool {
+        use super::charm::game_charm;
+        a.is_player()
+            && b.is_player()
+            && a.player_flags & lyracore_shared::constants::player_flags::GM == 0
+            && *self.no_duels_or_charms.get_or_insert_with(|| {
+                !crate::duel::has_duels(ctx) && ctx.db.game_charm().count() == 0
+            })
+            && self.same_subgroup(ctx, a.guid, b.guid)
+    }
+
+    fn members(&mut self, ctx: &ReducerContext, guid: u64) -> Option<&[MemberAndPet]> {
+        let (group, subgroup) = self.subgroup_of(ctx, guid)?;
+        let roster = self
+            .rosters
+            .entry(group)
+            .or_insert_with(|| crate::group::members_of(ctx, group));
+        Some(self.present.entry((group, subgroup)).or_insert_with(|| {
+            roster
+                .iter()
+                .filter(|member| crate::group::raid_slot_of(member).subgroup() == subgroup)
+                .filter_map(|member| {
+                    ctx.db
+                        .game_world_entity()
+                        .guid()
+                        .find(member.character_guid)
+                })
+                .map(|member| {
+                    let pet = crate::creatures::pet_of(ctx, member.guid);
+                    (member, pet)
+                })
+                .collect()
+        }))
     }
 }
 
@@ -470,6 +529,7 @@ fn gains(
     ctx: &ReducerContext,
     area: &Area,
     settled: impl Fn(&WorldEntity) -> bool,
+    blocked: impl Fn(&WorldEntity) -> bool,
     parties: &mut Parties,
 ) -> Vec<WorldEntity> {
     let caster = &area.caster;
@@ -494,19 +554,24 @@ fn gains(
             units.extend(extra);
             units
         }
-        Reach::Party => match owner_is_player
-            .then(|| party_members(ctx, owner_guid))
-            .flatten()
-        {
+        Reach::Party => match parties.members(ctx, owner_guid) {
+            // Only skip the whole Subgroup. Giving one copy can remove a blocker on another unit.
+            Some(members)
+                if members
+                    .iter()
+                    .flat_map(|(member, pet)| std::iter::once(member).chain(pet))
+                    .all(|unit| settled(unit) || blocked(unit)) =>
+            {
+                return Vec::new()
+            }
             Some(members) => members
-                .into_iter()
-                .filter_map(|member| {
-                    let pet = crate::creatures::pet_of(ctx, member.guid);
-                    let wanted = !settled(&member) || pet.as_ref().is_some_and(|pet| !settled(pet));
-                    (wanted && member_gains(ctx, area, owner_guid, &member))
-                        .then(|| std::iter::once(member).chain(pet))
+                .iter()
+                .filter(|(member, pet)| {
+                    let wanted = !settled(member) || pet.as_ref().is_some_and(|pet| !settled(pet));
+                    wanted && member_gains(ctx, area, owner_guid, member)
                 })
-                .flatten()
+                .flat_map(|(member, pet)| std::iter::once(member).chain(pet))
+                .cloned()
                 .collect(),
             None => owner
                 .into_iter()
@@ -640,19 +705,6 @@ pub(super) fn no_character_owns(ctx: &ReducerContext, unit: &WorldEntity) -> boo
         .map_or(!unit.is_player(), |owner| !owner.is_player())
 }
 
-/// The grouped Character's Subgroup on this Shard.
-fn party_members(ctx: &ReducerContext, character_guid: u64) -> Option<Vec<WorldEntity>> {
-    let (group_id, subgroup) = subgroup_of(ctx, character_guid)?;
-    let entities = ctx.db.game_world_entity();
-    Some(
-        crate::group::members_of(ctx, group_id)
-            .into_iter()
-            .filter(|member| crate::group::raid_slot_of(member).subgroup() == subgroup)
-            .filter_map(|member| entities.guid().find(member.character_guid))
-            .collect(),
-    )
-}
-
 /// vmangos skips a dead, duelling or unfriendly member, and a flagged one under an unflagged caster.
 fn member_gains(ctx: &ReducerContext, area: &Area, owner_guid: u64, member: &WorldEntity) -> bool {
     let caster_flagged =
@@ -678,6 +730,11 @@ fn keeps_copy(ctx: &ReducerContext, area: &Area, target_guid: u64, parties: &mut
             || target.owner_guid == caster.guid
             || belongs_to_group(ctx, parties.leader(ctx, caster), caster, &target, parties);
     }
+    if area.reach == Reach::Party && parties.friendly_members(ctx, caster, &target) {
+        #[cfg(feature = "conformance_test_fixture")]
+        assert!(area.friendly_to(ctx, &target));
+        return true;
+    }
     if !area.friendly_to(ctx, &target) {
         return false;
     }
@@ -686,12 +743,9 @@ fn keeps_copy(ctx: &ReducerContext, area: &Area, target_guid: u64, parties: &mut
     match area.reach {
         Reach::Pet => caster.owner_guid != 0 && target.guid == caster.owner_guid,
         Reach::Party if owner_or_pet => true,
-        Reach::Party => {
-            let caster_subgroup = character_of(ctx, caster).and_then(|guid| subgroup_of(ctx, guid));
-            caster_subgroup.is_some()
-                && character_of(ctx, &target).and_then(|guid| subgroup_of(ctx, guid))
-                    == caster_subgroup
-        }
+        Reach::Party => character_of(ctx, caster)
+            .zip(character_of(ctx, &target))
+            .is_some_and(|(a, b)| parties.same_subgroup(ctx, a, b)),
     }
 }
 
@@ -708,20 +762,10 @@ fn rank_to_give(
         return None;
     }
     let index = effect_index(source.effect_id);
-    let held = family_on(ctx, unit.guid, &rank, index);
-    let incoming = strength(ctx, &rank);
-    // vmangos `RemoveNoStackAurasDueToAuraHolder` keeps a rank at least as high, the unit's own
-    // included, and removes a lower one, the unit's own too.
-    if held.iter().any(|(_, strength)| *strength >= incoming) {
-        return None;
-    }
+    let weaker = weaker_auras(ctx, unit.guid, &rank, index)?;
     let id = lyracore_package_delta::packed_spell_effect_id(rank.spell_id, index);
     let effect = ctx.db.game_spell_effect().id().find(id)?;
-    Some((
-        rank,
-        effect,
-        held.into_iter().map(|(aura, _)| aura).collect(),
-    ))
+    Some((rank, effect, weaker))
 }
 
 fn give_copy(
@@ -794,35 +838,43 @@ fn give_copy(
     }
 }
 
-/// The unit's Auras of the rank's family (docs/schema.md#area-auras) at one effect index.
-fn family_on(
+/// A rank at least as strong blocks the copy, including the unit's own Aura.
+fn weaker_auras(
     ctx: &ReducerContext,
     unit_guid: u64,
     rank: &Spell,
     index: u8,
-) -> Vec<(Aura, (u8, u8))> {
-    let chain = crate::spell::first_rank(ctx, rank.spell_id);
-    let spells = ctx.db.game_spell();
-    ctx.db
-        .game_aura()
-        .by_target()
-        .filter(unit_guid)
-        .filter(|aura| effect_index(aura.effect_id) == index)
-        .filter_map(|aura| {
-            let spell = spells.spell_id().find(aura.spell_id)?;
-            let related = crate::spell::first_rank(ctx, aura.spell_id) == chain
-                || (!rank.name.is_empty() && spell.name == rank.name && reach_of(&spell).is_some());
-            related.then(|| (aura, strength(ctx, &spell)))
-        })
-        .collect()
-}
-
-/// Orders a family: chain rank, then spell level.
-fn strength(ctx: &ReducerContext, spell: &Spell) -> (u8, u8) {
-    (
-        crate::spell::stacking::rank_of(ctx, spell.spell_id),
-        spell.spell_level,
-    )
+) -> Option<Vec<Aura>> {
+    let chains = ctx.db.game_spell_chain();
+    let family = |spell: &Spell| {
+        let (first, rank) = chains
+            .spell_id()
+            .find(spell.spell_id)
+            .map_or((spell.spell_id, 0), |row| (row.first_spell, row.rank));
+        (first, (rank, spell.spell_level))
+    };
+    let incoming = std::cell::LazyCell::new(|| family(rank));
+    let mut weaker = Vec::new();
+    for aura in
+        crate::spell::auras_on(ctx, unit_guid).filter(|a| effect_index(a.effect_id) == index)
+    {
+        if aura.spell_id == rank.spell_id {
+            return None;
+        }
+        let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+            continue;
+        };
+        let (first, strength) = family(&spell);
+        if first == incoming.0
+            || (!rank.name.is_empty() && spell.name == rank.name && reach_of(&spell).is_some())
+        {
+            if strength >= incoming.1 {
+                return None;
+            }
+            weaker.push(aura);
+        }
+    }
+    Some(weaker)
 }
 
 // SpellMgr::SelectAuraRankForLevel considers friendly targeted Auras and party Auras.
