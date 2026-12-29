@@ -1677,7 +1677,7 @@ fn flush_pool(
     let mut changes: Vec<_> = pool.iter().collect();
     changes.sort_unstable_by_key(|&(&guid, _)| guid);
     for (&guid, &value) in changes {
-        if let Some(mut target) = crate::pass::owned_unit(ctx, guid) {
+        if let Some(mut target) = ctx.db.game_world_entity().guid().find(guid) {
             set(&mut target, value);
             target.update(ctx);
         }

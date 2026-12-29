@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use lyracore_shared::spatial;
 use spacetimedb::{log, reducer, table, ReducerContext, ScheduleAt, Table};
 
@@ -15,7 +17,6 @@ use crate::world::game_creature_tick_cell;
 pub(crate) mod cadence;
 pub(crate) mod critter;
 mod lifecycle;
-pub(super) mod splines;
 
 pub(crate) use lifecycle::{
     cancel_corpse, game_creature_corpse_timer, load_creature, pass_decay, pass_respawn,
@@ -92,6 +93,15 @@ pub struct CreatureSpline {
 }
 
 impl CreatureSpline {
+    pub(crate) fn find(ctx: &ReducerContext, guid: u64) -> Option<Rc<Self>> {
+        ctx.db.game_creature_spline().guid().find_shared(guid)
+    }
+
+    pub(crate) fn remove(ctx: &ReducerContext, guid: u64) {
+        ctx.db.game_creature_spline().guid().delete(guid);
+        crate::aoi::held::touched(ctx, guid, None);
+    }
+
     /// Transform the entire path before sampling it or packing its intermediate points.
     pub(crate) fn relative_to(&mut self, deck: crate::transport::timetable::Pose) {
         self.transform(|point| deck.relative(point));
@@ -128,7 +138,6 @@ impl CreatureSpline {
         self.stamp_cell();
         // Repairing an index must not restart the client's current spline.
         let leg = ctx.db.game_creature_spline().guid().update(self);
-        leg.remember();
         crate::aoi::held::touched(ctx, leg.guid, None);
     }
 
@@ -149,11 +158,8 @@ impl CreatureSpline {
         let row = if replacing {
             table.guid().update(self)
         } else {
-            let row = table.insert(self);
-            crate::pass::leg_started(row.guid);
-            row
+            table.insert(self)
         };
-        row.remember();
         crate::aoi::held::touched(ctx, row.guid, None);
         // The server retains the destination, inform and clock of the whole route.
         // Only the live movement packet stops at the wire boundary.
@@ -544,11 +550,12 @@ pub(super) type WakeCenter = (u32, u64, f32, f32, f32);
 /// Map, Instance, and the first and last cell of a run.
 type CellRange = (u32, u64, i64, i64);
 
-fn characters(ctx: &ReducerContext) -> impl Iterator<Item = WorldEntity> {
+fn characters(ctx: &ReducerContext) -> impl Iterator<Item = Rc<WorldEntity>> {
     ctx.db
         .game_world_entity()
         .by_entry()
         .filter(&0u32)
+        .shared()
         .filter(|e| e.is_player())
 }
 
@@ -556,7 +563,7 @@ fn character_centers<'a>(
     ctx: &'a ReducerContext,
     scope: &'a TickScope,
     radius: f32,
-    characters: impl IntoIterator<Item = WorldEntity> + 'a,
+    characters: impl IntoIterator<Item = Rc<WorldEntity>> + 'a,
 ) -> impl Iterator<Item = WakeCenter> + 'a {
     let consents = ctx.db.game_sessionless_action_consent();
     let package_controlled = move |guid: u64| consents.character_guid().find(guid).is_some();
@@ -607,7 +614,7 @@ impl AwakeCells {
         };
         let entities = ctx.db.game_world_entity();
         let radius = active_cell_radius(ctx);
-        let characters: Vec<WorldEntity> = characters(ctx).collect();
+        let characters: Vec<_> = characters(ctx).collect();
         let viewers = ctx.db.game_aoi_viewer();
         let mut others = Vec::new();
         for owner in &characters {
@@ -616,7 +623,7 @@ impl AwakeCells {
                 let (x, y) = spatial::cell_center(camera.cell);
                 others.push((camera.map_id, camera.instance_id, x, y, radius));
             }
-            for unit in entities.by_owner_guid().filter(owner.guid) {
+            for unit in entities.by_owner_guid().filter(owner.guid).shared() {
                 if is_proximity_companion(&unit) && companion_enabled(&unit, owner) {
                     let at = crate::world::position(ctx, &unit);
                     others.push((unit.map_id, unit.instance_id, at.x, at.y, radius));
@@ -629,20 +636,9 @@ impl AwakeCells {
                 .by_active_object()
                 .filter(&true)
                 .filter(|state| state.wakes_cells)
-                .filter_map(|state| crate::aoi::held::active_object(ctx, state.creature_guid))
-                .filter_map(|rows| {
-                    let (unit, leg) = &*rows;
-                    active_object_center(&scope, unit, || {
-                        if unit.sleeps() {
-                            crate::world::position(ctx, unit)
-                        } else {
-                            crate::world::position_on_leg(
-                                unit,
-                                leg.as_ref(),
-                                crate::time::now_micros(ctx),
-                            )
-                        }
-                    })
+                .filter_map(|state| crate::pass::unit(ctx, state.creature_guid))
+                .filter_map(|unit| {
+                    active_object_center(&scope, &unit, || crate::world::position(ctx, &unit))
                 }),
         );
         others.extend(character_centers(ctx, &scope, radius, characters));
@@ -697,7 +693,7 @@ pub(crate) fn active_cell_creatures(
     let mut companions = Vec::new();
     let mut lost = Vec::new();
     let mut following = Vec::new();
-    for unit in entities.by_owner_guid().filter(1u64..) {
+    for unit in entities.by_owner_guid().filter(1u64..).shared() {
         if unit.target_guid != 0
             && scope.covers(unit.instance_id)
             && super::pet::lost_target(ctx, &unit)
@@ -769,7 +765,7 @@ pub(crate) fn active_cell_creatures(
         let guid = state.creature_guid;
         if state.wakes_cells {
             objects.extend(
-                entities.guid().find(guid).and_then(|e| {
+                crate::pass::unit(ctx, guid).and_then(|e| {
                     active_object_center(scope, &e, || crate::world::position(ctx, &e))
                 }),
             );
@@ -789,6 +785,7 @@ pub(crate) fn active_cell_creatures(
             for row in cells
                 .by_slice_cell()
                 .filter((map, slice.index, first..=last))
+                .shared()
             {
                 if crate::pass::unit(ctx, row.creature_guid).is_some() {
                     awake.insert(row.creature_guid);
@@ -796,7 +793,8 @@ pub(crate) fn active_cell_creatures(
             }
             continue;
         }
-        for creature in entities.by_cell().filter((map, instance, first..=last)) {
+        let cells = entities.by_cell().filter((map, instance, first..=last));
+        for creature in cells.shared() {
             if !creature.is_player() && slice.owns(creature.guid) && awake.insert(creature.guid) {
                 if sense
                     && blackrock_spire::needs_immolate(&creature, |id| {
@@ -805,7 +803,6 @@ pub(crate) fn active_cell_creatures(
                 {
                     beasts.push((creature.guid, creature.level as u8));
                 }
-                crate::pass::hold_unit(creature);
             }
         }
     }

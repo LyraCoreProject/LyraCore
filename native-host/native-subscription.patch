@@ -611,17 +611,7 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 -        let delta_tx = DeltaTx::from(&*tx);
          let (database_update, metrics, query_metrics) = match sender.config.protocol {
              Protocol::Binary => execute_plans(&queries, &delta_tx, TableUpdateType::Subscribe, &self.bsatn_rlb_pool)
-@@ -2055,4 +2081,9 @@
-         mut writer: Option<&mut crate::host::native::Instance>,
-     ) -> Result<CommitAndBroadcastEventResult, DBError> {
-+        if let Some(instance) = writer.as_deref_mut()
-+            && event.function_call.reducer.is_none()
-+        {
-+            instance.last_writer = Default::default();
-+        }
-         let mut prepared = None;
-         if matches!(event.status, EventStatus::Committed(_))
-@@ -2083,7 +2114,11 @@
+@@ -2083,7 +2109,11 @@
          let (read_tx, tx_data, tx_metrics_mut) = match &mut event.status {
              EventStatus::Committed(db_update) => {
 -                let (tx_data, tx_metrics, read_tx) = stdb.commit_tx_downgrade(tx, Workload::Update);
@@ -636,13 +626,13 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +                    }
                      None => tx_data,
                  };
-@@ -2099,4 +2134,5 @@
+@@ -2099,4 +2129,5 @@
                  if let Some(instance) = writer {
                      instance.undo();
 +                    instance.last_writer = Default::default();
                  }
                  if let Some(client) = caller {
-@@ -2142,5 +2178,6 @@
+@@ -2142,5 +2173,6 @@
          );
          // Create the delta transaction we'll use to eval updates against.
 -        let delta_read_tx = DeltaTx::new(&read_tx, tx_data.as_ref(), subscriptions.index_ids_for_subscriptions());
@@ -650,21 +640,21 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +        delta_read_tx.live = Live::read(writer.as_deref());
          let (update_metrics, failed_v2_subscriptions) = subscriptions.eval_updates_sequential(
              (&delta_read_tx, tx_offset),
-@@ -2632,5 +2669,5 @@
+@@ -2632,5 +2664,5 @@
          query_id: u32,
      ) -> anyhow::Result<()> {
 -        subs.remove_single_subscription(sender, auth, single_unsubscribe(query_id), Instant::now())?;
 +        subs.remove_single_subscription(sender, auth, single_unsubscribe(query_id), Instant::now(), None)?;
          Ok(())
      }
-@@ -3054,5 +3091,5 @@
+@@ -3054,5 +3086,5 @@
          query_id: u32,
      ) -> anyhow::Result<()> {
 -        subs.remove_multi_subscription(sender, auth, multi_unsubscribe(query_id), Instant::now())?;
 +        subs.remove_multi_subscription(sender, auth, multi_unsubscribe(query_id), Instant::now(), None)?;
          Ok(())
      }
-@@ -3234,5 +3271,6 @@
+@@ -3234,5 +3266,6 @@
          let plan = Arc::new(plan);
 
 -        let (_, metrics) = subs.evaluate_queries(sender, &[plan], &tx, TableUpdateType::Subscribe)?;

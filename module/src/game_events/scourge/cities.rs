@@ -271,7 +271,7 @@ fn spawn_target(ctx: &ReducerContext, leader: &WorldEntity) -> Option<WorldEntit
             && crate::combat::valid_attack_target(ctx, leader, &unit)
             && eventai::scourge::nearby(ctx, &unit, 16383, 25).is_empty()
         {
-            targets.push(unit);
+            targets.push(std::rc::Rc::unwrap_or_clone(unit));
         }
     }
     (!targets.is_empty()).then(|| targets.swap_remove(ctx.rng().gen_range(0..targets.len())))

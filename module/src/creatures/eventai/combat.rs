@@ -3,10 +3,11 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use spacetimedb::ReducerContext;
+use spacetimedb::{ReducerContext, Table};
 
 use super::engine::EventAiWorld;
 use super::model::{ThreatOrder, ThreatSelection};
+use super::stored::game_creature_ai_script_policy;
 use super::{
     ActionResult, CastInstruction, CreatureInstruction, CycleActor, DefinitionRevision,
     EventAiDefinition, EventAiRule, EventAiSubject, EventAiUnit, EventCondition, EventContext,
@@ -15,6 +16,7 @@ use super::{
 };
 use crate::creatures::ai::{rout_close_ms, rout_window_open, SCRIPT_FLEE_MS};
 use crate::creatures::TickScope;
+use crate::outside_writes::Derived;
 use crate::{game_creature_ai_definition, game_creature_ai_state, game_creature_spawn};
 
 #[derive(Clone, Copy)]
@@ -345,7 +347,6 @@ fn sight_context<W: EventAiWorld>(
         || candidate.map_id != creature.map_id
         || candidate.instance_id != creature.instance_id
         || distance_sq(creature, &candidate) >= reach * reach
-        || !world.eventai_line_of_sight(creature, &candidate)
     {
         return None;
     }
@@ -362,6 +363,10 @@ fn sight_context<W: EventAiWorld>(
         {
             return None;
         }
+    }
+    // The ray costs far more than the checks before it.
+    if !world.eventai_line_of_sight(creature, &candidate) {
+        return None;
     }
     if let super::ExecutionPolicy::ScriptEvent(policy) = rule.execution {
         if !super::engine::script_predicate_holds(
@@ -868,32 +873,16 @@ impl ComposedDefinition {
 }
 
 #[derive(Default)]
-struct DefinitionCache {
-    entries: HashMap<u32, Option<EventAiDefinition>>,
-    has_individual_rules: Option<bool>,
-    // For a creature without rules of its own: the subject alone tells two of an entry apart, and
-    // nothing reads it after the composition.
-    shared: HashMap<u32, ComposedDefinition>,
-    // A creature's spawn source guid, the other input to its definition, is fixed for its life.
-    creatures: HashMap<(u64, u32), ComposedDefinition>,
+struct Definitions {
+    /// The guids that have a definition of their own.
+    individual: Option<HashSet<u64>>,
+    /// By entry and by the guid of the individual definition, or 0. The subject alone tells two
+    /// creatures of one key apart, and nothing reads it after the composition.
+    composed: HashMap<(u32, u64), ComposedDefinition>,
 }
 
 thread_local! {
-    static DEFINITION_CACHE: RefCell<Option<DefinitionCache>> = const { RefCell::new(None) };
-}
-
-/// Decodes each definition at most once while `body` runs; `body` must not write a definition.
-pub(crate) fn with_definition_cache<T>(body: impl FnOnce() -> T) -> T {
-    struct RestoreCache(Option<DefinitionCache>);
-    impl Drop for RestoreCache {
-        fn drop(&mut self) {
-            DEFINITION_CACHE.with(|cache| *cache.borrow_mut() = self.0.take());
-        }
-    }
-    let _restore = RestoreCache(
-        DEFINITION_CACHE.with(|cache| cache.replace(Some(DefinitionCache::default()))),
-    );
-    body()
+    static DEFINITIONS: RefCell<Derived<Definitions>> = RefCell::default();
 }
 
 fn composed_definition(
@@ -933,68 +922,45 @@ fn composed_definition(
             original
         }
     };
-    DEFINITION_CACHE.with(|cache| match cache.borrow_mut().as_mut() {
-        Some(cache) => {
-            let key = (creature.guid, creature.entry);
-            if let Some(composed) = cache.creatures.get(&key) {
-                return composed.clone();
-            }
-            let ai_entry = entry();
-            let of_entry = cache
-                .entries
-                .entry(ai_entry)
-                .or_insert_with(|| entry_definition(ctx, ai_entry));
-            let compose = |own| {
-                let rows = of_entry.iter().cloned().chain(own).collect();
-                ComposedDefinition::of(EventAiDefinition::compose(creature_guid, rows))
-            };
-            // Entry definitions have guid zero. Only an individual definition needs the spawn source.
-            let individual = *cache.has_individual_rules.get_or_insert_with(|| {
-                ctx.db
-                    .game_creature_ai_definition()
-                    .by_guid()
-                    .filter(1u64..)
-                    .next()
-                    .is_some()
-            });
-            let own = if individual || creature_guid == 0 {
-                own_definition(ctx, creature_guid)
-            } else {
-                crate::pass::audit(
-                    "individual AI definition",
-                    || false,
-                    || own_definition(ctx, creature_guid).is_some(),
-                );
-                None
-            };
-            let composed = match own {
-                None => cache
-                    .shared
-                    .entry(ai_entry)
-                    .or_insert_with(|| compose(None))
-                    .clone(),
-                own => compose(own),
-            };
-            cache.creatures.insert(key, composed.clone());
-            composed
-        }
-        None => {
-            let rows = entry_definition(ctx, entry())
-                .into_iter()
-                .chain(own_definition(ctx, creature_guid))
-                .collect();
-            ComposedDefinition::of(EventAiDefinition::compose(creature_guid, rows))
-        }
+    let ai_entry = entry();
+    let definitions = ctx.db.game_creature_ai_definition().revision();
+    let policies = ctx.db.game_creature_ai_script_policy().revision();
+    let revision = definitions.zip(policies).map(|(a, b)| a + b);
+    DEFINITIONS.with_borrow_mut(|held| {
+        let held = held.at(revision);
+        let load = || individual_definitions(ctx);
+        let individual = held.individual.get_or_insert_with(load);
+        let own = own_definition_guid(ctx, individual, creature_guid);
+        let compose = || compose_definition(ctx, ai_entry, own);
+        let composed = held.composed.entry((ai_entry, own));
+        let composed = composed.or_insert_with(compose).clone();
+        crate::pass::audit(
+            "AI definition",
+            || composed.definition.clone(),
+            || compose().definition,
+        );
+        composed
     })
 }
 
-fn entry_definition(ctx: &ReducerContext, entry: u32) -> Option<EventAiDefinition> {
-    ctx.db
-        .game_creature_ai_definition()
+fn compose_definition(ctx: &ReducerContext, entry: u32, own: u64) -> ComposedDefinition {
+    let definitions = ctx.db.game_creature_ai_definition();
+    let of_entry = definitions
         .by_entry()
         .filter(&entry)
         .min_by_key(|row| row.id)
-        .map(|row| restore_definition(ctx, EventAiSubject::Entry(row.creature_entry), row))
+        .map(|row| restore_definition(ctx, EventAiSubject::Entry(row.creature_entry), row));
+    let individual = (own != 0)
+        .then(|| {
+            definitions
+                .by_guid()
+                .filter(&own)
+                .min_by_key(|row| row.id)
+                .map(|row| restore_definition(ctx, EventAiSubject::Guid(row.creature_guid), row))
+        })
+        .flatten();
+    let rows = of_entry.into_iter().chain(individual).collect();
+    ComposedDefinition::of(EventAiDefinition::compose(own, rows))
 }
 
 fn restore_definition(
@@ -1024,30 +990,30 @@ fn restore_definition(
     }
 }
 
-/// The definition of this one creature, or of the spawn that it stands for.
-fn own_definition(ctx: &ReducerContext, creature_guid: u64) -> Option<EventAiDefinition> {
-    let definitions = ctx.db.game_creature_ai_definition();
-    let source_guid = ctx
-        .db
+fn individual_definitions(ctx: &ReducerContext) -> HashSet<u64> {
+    ctx.db
+        .game_creature_ai_definition()
+        .by_guid()
+        .filter(1u64..)
+        .map(|row| row.creature_guid)
+        .collect()
+}
+
+/// The guid of this one creature's definition, or of the spawn that it stands for. 0 without one.
+fn own_definition_guid(ctx: &ReducerContext, individual: &HashSet<u64>, creature_guid: u64) -> u64 {
+    if individual.is_empty() {
+        return 0;
+    }
+    if individual.contains(&creature_guid) {
+        return creature_guid;
+    }
+    ctx.db
         .game_creature_spawn()
         .guid()
         .find(creature_guid)
-        .map_or(0, |spawn| spawn.source_guid);
-    definitions
-        .by_guid()
-        .filter(&creature_guid)
-        .min_by_key(|row| row.id)
-        .or_else(|| {
-            (source_guid != 0)
-                .then(|| {
-                    definitions
-                        .by_guid()
-                        .filter(&source_guid)
-                        .min_by_key(|row| row.id)
-                })
-                .flatten()
-        })
-        .map(|row| restore_definition(ctx, EventAiSubject::Guid(row.creature_guid), row))
+        .map(|spawn| spawn.source_guid)
+        .filter(|source| individual.contains(source))
+        .unwrap_or_default()
 }
 
 fn in_inclusive_pct(value: u32, max: u32, min_pct: u32, max_pct: u32) -> bool {

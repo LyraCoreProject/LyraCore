@@ -363,8 +363,8 @@ pub(crate) fn formation(
     ctx: &ReducerContext,
     member: &crate::WorldEntity,
 ) -> Option<(CreatureFormation, Option<u64>)> {
-    let spawn = ctx.db.game_creature_spawn().guid().find(member.guid);
-    formation_at(ctx, member, spawn.as_ref())
+    let spawn = ctx.db.game_creature_spawn().guid().find_shared(member.guid);
+    formation_at(ctx, member, spawn.as_deref())
 }
 
 pub(super) fn formation_at(
@@ -418,6 +418,7 @@ pub(crate) fn living_peer(
         .game_creature_spawn()
         .by_source_guid()
         .filter(source)
+        .shared()
         .filter(|spawn| spawn.instance_id == member.instance_id && spawn.map_id == member.map_id)
         .map(|spawn| spawn.guid);
     std::iter::once(source)
@@ -647,19 +648,23 @@ pub(crate) fn base_home(
     creature_guid: u64,
     intent: Option<&super::eventai::movement::CreatureAiMovementIntent>,
 ) -> Option<Home> {
-    let spawn = ctx.db.game_creature_spawn().guid().find(creature_guid);
-    spawn_home(spawn, intent)
+    let spawn = ctx
+        .db
+        .game_creature_spawn()
+        .guid()
+        .find_shared(creature_guid);
+    spawn_home(spawn.as_deref(), intent)
 }
 
 pub(super) fn spawn_home(
-    spawn: Option<crate::CreatureSpawn>,
+    spawn: Option<&crate::CreatureSpawn>,
     intent: Option<&super::eventai::movement::CreatureAiMovementIntent>,
 ) -> Option<Home> {
     let at = intent
         .and_then(|i| i.home)
         .map(|home| home.point())
         .or_else(|| {
-            let spawn = spawn.as_ref()?;
+            let spawn = spawn?;
             Some(Point {
                 x: spawn.x,
                 y: spawn.y,
@@ -670,11 +675,7 @@ pub(super) fn spawn_home(
     Some(Home {
         at,
         wanders: intent.and_then(|i| i.default_idle).map_or_else(
-            || {
-                spawn
-                    .as_ref()
-                    .is_some_and(|s| s.movement_type == super::MOVEMENT_RANDOM)
-            },
+            || spawn.is_some_and(|s| s.movement_type == super::MOVEMENT_RANDOM),
             |idle| {
                 matches!(
                     idle,

@@ -624,13 +624,11 @@ pub(crate) fn place_all(ctx: &ReducerContext) -> usize {
     places.sort_unstable();
     crate::vmap::with_query_cache(|| {
         crate::nav::with_cell_cache(|| {
-            crate::creatures::eventai::with_definition_cache(|| {
-                places
-                    .into_iter()
-                    // The readers of the new unit share one read of its row, as in a tick.
-                    .filter(|&(_, _, guid)| crate::pass::run(ctx, || place(ctx, guid)))
-                    .count()
-            })
+            places
+                .into_iter()
+                // The readers of the new unit share one read of its row, as in a tick.
+                .filter(|&(_, _, guid)| crate::pass::run(ctx, || place(ctx, guid)))
+                .count()
         })
     })
 }

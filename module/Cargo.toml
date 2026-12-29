@@ -30,6 +30,7 @@ lyracore-package-delta.workspace = true
 piccolo = "=0.3.3"
 getrandom = "0.3"
 regex = "1"
+rustc-hash = "2"
 
 [build-dependencies]
 lyracore-package-delta.workspace = true

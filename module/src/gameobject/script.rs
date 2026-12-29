@@ -58,7 +58,7 @@ impl ViewerWorld {
             || crate::auth::is_game_master(ctx, self.viewer)
     }
 
-    pub(crate) fn sees(&self, ctx: &ReducerContext, object: &GameObject) -> bool {
+    pub(crate) fn sees(&self, ctx: &ReducerContext, object: &crate::aoi::objects::Spot) -> bool {
         !object.despawned
             && self.shares_mask(ctx, object.guid)
             && crate::hunter_trap::shows_to(ctx, object, self.viewer)

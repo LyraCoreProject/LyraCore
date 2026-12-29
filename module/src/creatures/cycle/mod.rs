@@ -23,7 +23,6 @@ mod ctx;
 mod harness;
 mod pet_autocast;
 pub(crate) mod profile;
-pub(super) mod sparse;
 pub(crate) mod spell_list;
 pub(in crate::creatures) use spell_list::named::{angerforge, aq_trash, gargoyle, lorik};
 
@@ -479,6 +478,10 @@ pub(crate) trait IdleSink {
         slot
     }
     fn idle_creatures(&self, active: &HashSet<u64>, pass: IdlePass) -> Vec<IdleCreature>;
+    /// `idle_movement` would do nothing for this creature now. Most creatures of a round stand at home.
+    fn rests(&self, _c: &IdleCreature, _under_way: bool) -> bool {
+        false
+    }
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64>;
     fn route_of(&self, guid: u64) -> Vec<Waypoint>;
     fn script_repeat(&self, guid: u64) -> Option<bool>;
@@ -672,13 +675,6 @@ fn notices_additional(dungeon: bool, guard: bool, no_leash: bool) -> bool {
 
 pub(crate) trait EngageSink {
     fn npc_targets(&self, sensor: &Sensor) -> Vec<AggroTarget>;
-    fn npc_targets_in_cells(
-        &self,
-        sensor: &Sensor,
-        _cells: &mut ctx::SightCells,
-    ) -> Vec<AggroTarget> {
-        self.npc_targets(sensor)
-    }
     fn escort_assists(&self, _active: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
         Vec::new()
     }
@@ -1550,9 +1546,6 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
             }
         }
     }
-    // With no controlled targets there can be no player alerts or mound
-    // callbacks. All NPC pulls are committed after the last sensor reads.
-    let mut cells = targets.is_empty().then(ctx::SightCells::default);
     for s in &sensors {
         if assisting.contains(&s.guid) {
             continue;
@@ -1588,7 +1581,7 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
             continue;
         }
         let mut noticed = Vec::new();
-        match nearest_noticed(w, s, targets, &mut noticed, cells.as_mut()) {
+        match nearest_noticed(w, s, targets, &mut noticed) {
             Some(Notice::Attack(victim)) if s.victim.is_none() => {
                 pulls.push((s.guid, victim));
                 noticed.retain(|&guid| guid != victim);
@@ -1602,7 +1595,6 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
             additional.push((s.guid, noticed));
         }
     }
-    drop(cells);
     for (caller, enemy) in calls {
         w.sight_guard(caller, enemy);
     }
@@ -1711,7 +1703,6 @@ fn nearest_noticed<W: EngageSink>(
     s: &Sensor,
     targets: &[AggroTarget],
     noticed: &mut Vec<u64>,
-    cells: Option<&mut ctx::SightCells>,
 ) -> Option<Notice> {
     if s.map_id == 469 && s.entry == super::death_talon::CAPTAIN {
         return super::death_talon::notice(w, s, targets).map(Notice::Attack);
@@ -1722,10 +1713,7 @@ fn nearest_noticed<W: EngageSink>(
     // Creature::EnableMoveInLosEvent also lets BasicAI notice hostile NPCs
     // before they have a victim, including the waves approaching Aynasha.
     let npcs = if notices_npcs(s.guard, s.can_assist, s.aggro_range) {
-        cells.map_or_else(
-            || w.npc_targets(s),
-            |cells| w.npc_targets_in_cells(s, cells),
-        )
+        w.npc_targets(s)
     } else {
         Vec::new()
     };
@@ -2862,6 +2850,10 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
     };
     for c in candidates {
         visited += 1;
+        let held = leg_in_flight(tick.now_ms, c.leg_ends_ms);
+        if w.rests(&c, held) {
+            continue;
+        }
         let eligibility = profile::span("idle.eligibility");
         if w.returning_home(c.guid) {
             profile::end(eligibility);
@@ -2877,14 +2869,13 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
             w.clear_pending_facing(c.guid);
             continue;
         }
-        if leg_in_flight(tick.now_ms, c.leg_ends_ms) && w.script_leg_active(c.guid) {
+        if held && w.script_leg_active(c.guid) {
             continue;
         }
         if let Some(target) = w.follow_target_at(c.guid) {
             follow_authored(w, tick, &c, target);
             continue;
         }
-        let held = leg_in_flight(tick.now_ms, c.leg_ends_ms);
         if c.patrols && held {
             continue;
         }

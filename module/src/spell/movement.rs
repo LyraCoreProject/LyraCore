@@ -1,6 +1,6 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
 
+use rustc_hash::FxHashMap;
 use spacetimedb::ReducerContext;
 
 use super::tables::SPELL_ATTR_ONLY_OUTDOORS;
@@ -31,7 +31,7 @@ impl MovementSpell {
     pub(crate) fn get(ctx: &ReducerContext, id: u32) -> Self {
         let read = || ctx.db.game_spell().spell_id().find(id);
         let flags = HELD.with_borrow_mut(|held| {
-            let spells = held.read(ctx.timestamp, HashMap::new);
+            let spells = held.read(ctx.timestamp, FxHashMap::default);
             if let Some(&flags) = spells.get(&id) {
                 return flags;
             }
@@ -48,7 +48,7 @@ impl MovementSpell {
 }
 
 thread_local! {
-    static HELD: RefCell<Remembered<HashMap<u32, MovementSpell>>> = RefCell::default();
+    static HELD: RefCell<Remembered<FxHashMap<u32, MovementSpell>>> = RefCell::default();
 }
 
 /// Every update or delete of a `game_spell` row in the Module calls this.

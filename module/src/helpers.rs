@@ -1,5 +1,6 @@
 use crate::{game_character, game_operator, game_world_entity, Character, WorldEntity};
 use spacetimedb::{ReducerContext, Table};
+use std::rc::Rc;
 
 pub(crate) fn require_operator(ctx: &ReducerContext) -> Result<(), String> {
     match ctx.db.game_operator().id().find(0) {
@@ -132,14 +133,19 @@ pub(crate) fn entities_near(
     x: f32,
     y: f32,
     radius: f32,
-) -> Vec<WorldEntity> {
+) -> Vec<Rc<WorldEntity>> {
     let (gx0, gx1, gy0, gy1) = lyracore_shared::spatial::covering_cell_box(x, y, radius);
     let entities = ctx.db.game_world_entity();
     let mut out = Vec::new();
     for gx in gx0..=gx1 {
         for gy in gy0..=gy1 {
             let cell = lyracore_shared::spatial::grid_cell_id(gx, gy);
-            out.extend(entities.by_cell().filter((map_id, instance_id, cell)));
+            out.extend(
+                entities
+                    .by_cell()
+                    .filter((map_id, instance_id, cell))
+                    .shared(),
+            );
         }
     }
     out
@@ -162,7 +168,7 @@ pub(crate) fn area_candidates(
     x: f32,
     y: f32,
     radius: f32,
-) -> Vec<WorldEntity> {
+) -> Vec<Rc<WorldEntity>> {
     if within_area_cell_limit(x, y, radius) {
         return entities_near(ctx, map_id, instance_id, x, y, radius);
     }
@@ -170,6 +176,7 @@ pub(crate) fn area_candidates(
         .game_world_entity()
         .by_cell()
         .filter((map_id, instance_id))
+        .shared()
         .collect()
 }
 
@@ -199,7 +206,11 @@ pub(crate) fn nearest_entity(
 }
 
 pub(crate) fn live_entity(ctx: &ReducerContext, guid: u64) -> Result<WorldEntity, String> {
-    crate::pass::owned_unit(ctx, guid).ok_or_else(|| format!("no live entity for guid {guid}"))
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .ok_or_else(|| format!("no live entity for guid {guid}"))
 }
 
 #[cfg(feature = "debug_reducers")]

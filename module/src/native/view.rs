@@ -173,9 +173,10 @@ pub(super) fn next_level_xp(e: &WorldEntity) -> u32 {
 }
 
 pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView {
-    let character = crate::helpers::character_by_guid(ctx, e.guid);
+    let player = e.is_player().then_some(e.guid);
+    let character = player.and_then(|guid| crate::helpers::character_by_guid(ctx, guid));
     let (main_hand_swing_ms, off_hand_swing_ms) = crate::combat::visible_swing_times(ctx, e);
-    let guild = ctx.db.game_guild_member().character_guid().find(e.guid);
+    let guild = player.and_then(|guid| ctx.db.game_guild_member().character_guid().find(guid));
     use crate::game_creature_spline;
     let now = crate::time::now_micros(ctx);
     let leg = ctx.db.game_creature_spline().guid().find(e.guid);
