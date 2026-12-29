@@ -108,37 +108,12 @@ pub struct NavCellData {
 
 type CachedTile = ((u16, u16), Option<NavCellData>);
 
-/// Hashes the path search's grid coordinates. A search looks up every neighbour it reaches, and SipHash
-/// cost more than the lookups. Nothing iterates these maps, so the hash cannot change a route.
-#[derive(Default)]
-struct GridHasher(u64);
-
-impl std::hash::Hasher for GridHasher {
-    fn finish(&self) -> u64 {
-        // A multiplication mixes upwards only, and the map also reads the low bits.
-        self.0 ^ (self.0 >> 32)
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.write_u32(u32::from(byte));
-        }
-    }
-    fn write_u16(&mut self, value: u16) {
-        self.write_u32(u32::from(value));
-    }
-    fn write_u32(&mut self, value: u32) {
-        self.0 = (self.0.rotate_left(29) ^ u64::from(value)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    }
-}
-
-type GridMap<K, V> = std::collections::HashMap<K, V, std::hash::BuildHasherDefault<GridHasher>>;
-
 struct Cache<'a, F: FnMut(u16, u16) -> Option<NavCellData>> {
     fetch: &'a mut F,
     // Neighbouring nodes usually share a tile. Keep a slot for each tile
-    // touching a corner and fall back to the full map on longer routes.
+    // touching a corner and fall back to all of them on longer routes.
     nearby: [Option<CachedTile>; 4],
-    seen: GridMap<(u16, u16), Option<NavCellData>>,
+    seen: Vec<CachedTile>,
 }
 
 impl<'a, F: FnMut(u16, u16) -> Option<NavCellData>> Cache<'a, F> {
@@ -146,22 +121,67 @@ impl<'a, F: FnMut(u16, u16) -> Option<NavCellData>> Cache<'a, F> {
         Self {
             fetch,
             nearby: [const { None }; 4],
-            seen: GridMap::default(),
+            seen: Vec::new(),
         }
     }
     fn get(&mut self, cx: u16, cy: u16) -> Option<&NavCellData> {
         let slot = &mut self.nearby[usize::from((cx & 1) * 2 + (cy & 1))];
         let key = (cx, cy);
         if slot.as_ref().is_none_or(|(at, _)| *at != key) {
-            let cell = self
-                .seen
-                .remove(&key)
-                .unwrap_or_else(|| (self.fetch)(cx, cy));
-            if let Some((old, value)) = slot.replace((key, cell)) {
-                self.seen.insert(old, value);
-            }
+            let known = self.seen.iter().position(|(at, _)| *at == key);
+            let tile = known.map(|at| self.seen.swap_remove(at));
+            let tile = tile.unwrap_or_else(|| (key, (self.fetch)(cx, cy)));
+            self.seen.extend(slot.replace(tile));
         }
         slot.as_ref()?.1.as_ref()
+    }
+}
+
+/// The nodes that a path search reached: for each terrain tile one array with their cost and the
+/// direction that led to them.
+#[derive(Default)]
+struct Reached {
+    tiles: Vec<ReachedTile>,
+    last: usize,
+}
+
+struct ReachedTile {
+    at: (u32, u32),
+    // `None` where the map has no navigation data, which blocks nothing.
+    walk: Option<Vec<u8>>,
+    // Zero for a node that the search did not reach.
+    nodes: Box<[u32]>,
+}
+
+impl Reached {
+    /// The state of a node, or `None` where nothing can walk.
+    fn node(
+        &mut self,
+        cache: &mut Cache<impl FnMut(u16, u16) -> Option<NavCellData>>,
+        (x, y): (u32, u32),
+    ) -> Option<&mut u32> {
+        let side = WALK_DIM as u32;
+        let at = (x / side, y / side);
+        if self.tiles.get(self.last).is_none_or(|tile| tile.at != at) {
+            let known = self.tiles.iter().position(|tile| tile.at == at);
+            self.last = known.unwrap_or(self.tiles.len());
+        }
+        if self.last == self.tiles.len() {
+            if at.0.max(at.1) >= 1024 {
+                return None;
+            }
+            self.tiles.push(ReachedTile {
+                at,
+                walk: cache
+                    .get(at.0 as u16, at.1 as u16)
+                    .map(|cell| cell.walk.clone()),
+                nodes: vec![0; WALK_DIM * WALK_DIM].into(),
+            });
+        }
+        let tile = &mut self.tiles[self.last];
+        let (x, y) = ((x % side) as usize, (y % side) as usize);
+        let walkable = tile.walk.as_ref().is_none_or(|walk| walk_get(walk, x, y));
+        walkable.then(|| &mut tile.nodes[y * WALK_DIM + x])
     }
 }
 
@@ -591,6 +611,18 @@ fn visible_waypoint(
     visible
 }
 
+/// The four cardinal steps come first: they decide which diagonals can pass.
+const STEPS: [(i64, i64); 8] = [
+    (1, 0),
+    (-1, 0),
+    (0, 1),
+    (0, -1),
+    (1, 1),
+    (1, -1),
+    (-1, 1),
+    (-1, -1),
+];
+
 fn search_leg(
     fetch: &mut impl FnMut(u16, u16) -> Option<NavCellData>,
     from: (f32, f32),
@@ -661,16 +693,28 @@ fn search_leg(
     };
     let remaining = |x, y| h(x, y).saturating_sub((stop_dist / NAV_RES * 14.0).ceil() as u64);
     let priority = |cost, x, y| cost * 4 + remaining(x, y) * 5;
-    let mut open: BinaryHeap<Reverse<(u64, u64, u32, u32)>> = BinaryHeap::new();
-    // Record a node's cost and predecessor together on the same lookup.
-    let mut reached = GridMap::default();
-    reached.insert((sx, sy), (0u64, (sx, sy)));
-    open.push(Reverse((priority(0, sx, sy), h(sx, sy), sx, sy)));
+    // One number compares faster than its four parts. Nodes order by score, distance, x and y.
+    let entry = |score: u64, x: u32, y: u32| {
+        let distance = h(x, y);
+        debug_assert!(score.max(distance) >> 32 == 0);
+        Reverse(u128::from(score << 32 | distance) << 64 | u128::from(x) << 32 | u128::from(y))
+    };
+    let mut open = BinaryHeap::new();
+    // A state is the cost times eight plus the step that led to the node. The start has no step, and
+    // any one keeps it from being zero.
+    let mut reached = Reached::default();
+    if let Some(start) = reached.node(&mut cache, (sx, sy)) {
+        *start = 1;
+    }
+    open.push(entry(priority(0, sx, sy), sx, sy));
     let mut expanded = 0u32;
     let mut found = false;
     let mut best = ((sx, sy), h(sx, sy));
-    while let Some(Reverse((score, _, x, y))) = open.pop() {
-        let g0 = reached[&(x, y)].0;
+    while let Some(Reverse(next)) = open.pop() {
+        let (score, x, y) = ((next >> 96) as u64, (next >> 32) as u32, next as u32);
+        // Only the start can stand on blocked ground.
+        let state = reached.node(&mut cache, (x, y));
+        let g0 = state.map_or(0, |state| u64::from(*state >> 3));
         if score != priority(g0, x, y) {
             continue;
         }
@@ -693,27 +737,15 @@ fn search_leg(
         }
         // The four cardinal checks also decide which diagonals can pass.
         let mut clear = [false; 4];
-        for (direction, (dx, dy)) in [
-            (1i64, 0i64),
-            (-1, 0),
-            (0, 1),
-            (0, -1),
-            (1, 1),
-            (1, -1),
-            (-1, 1),
-            (-1, -1),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (direction, (dx, dy)) in STEPS.into_iter().enumerate() {
             let (nx, ny) = (x as i64 + dx, y as i64 + dy);
             if nx < 0 || ny < 0 {
                 continue;
             }
             let (nx, ny) = (nx as u32, ny as u32);
-            if !grid_walkable(&mut cache, nx, ny) {
+            let Some(state) = reached.node(&mut cache, (nx, ny)) else {
                 continue;
-            }
+            };
             let step = if direction < 4 {
                 clear[direction] = true;
                 10
@@ -723,10 +755,10 @@ fn search_leg(
                 continue;
             };
             let ng = g0 + step;
-            let node = reached.entry((nx, ny)).or_insert((u64::MAX, (x, y)));
-            if ng < node.0 {
-                *node = (ng, (x, y));
-                open.push(Reverse((priority(ng, nx, ny), h(nx, ny), nx, ny)));
+            if *state == 0 || ng < u64::from(*state >> 3) {
+                debug_assert!(ng >> 29 == 0);
+                *state = (ng as u32) << 3 | direction as u32;
+                open.push(entry(priority(ng, nx, ny), nx, ny));
             }
         }
     }
@@ -741,7 +773,9 @@ fn search_leg(
     let mut cells = vec![end];
     let mut at = end;
     while at != (sx, sy) {
-        at = reached[&at].1;
+        let state = reached.node(&mut cache, at).map_or(0, |state| *state);
+        let (dx, dy) = STEPS[(state & 7) as usize];
+        at = ((i64::from(at.0) - dx) as u32, (i64::from(at.1) - dy) as u32);
         cells.push(at);
     }
     cells.reverse();
@@ -786,32 +820,6 @@ fn search_leg(
 mod runtime_tests {
     use super::*;
     use crate::terrain::cell_index;
-
-    #[test]
-    fn neighbouring_grid_nodes_spread_over_the_hash_bits_a_map_reads() {
-        use std::hash::BuildHasher;
-        let hashes = std::hash::BuildHasherDefault::<GridHasher>::default();
-        let side = 64u32;
-        let (mut buckets, mut tags) = (vec![0u32; 1 << 13], [0u32; 128]);
-        for x in 0..side {
-            for y in 0..side {
-                // The Module is 32-bit: its maps pick a bucket by the low bits and tag it with bits 25 to 31.
-                let hash = hashes.hash_one((60_000 + x, 61_000 + y)) as u32;
-                buckets[hash as usize & 0x1FFF] += 1;
-                tags[(hash >> 25) as usize] += 1;
-            }
-        }
-        // 4,096 nodes over 8,192 buckets; a random hash fills one bucket with about six.
-        assert!(
-            buckets.iter().max().unwrap() <= &8,
-            "{:?}",
-            buckets.iter().max()
-        );
-        assert!(
-            tags.iter().all(|&count| count < 4 * side * side / 128),
-            "{tags:?}"
-        );
-    }
 
     #[test]
     fn rounded_prefix_retains_a_walkable_movement_step() {
