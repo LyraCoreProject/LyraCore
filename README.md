@@ -6,6 +6,9 @@ LyraCore is a World of Warcraft 1.12.1 server written in Rust on [SpacetimeDB](h
 All game state and rules live in the database. You add content with Packages, without editing core
 files, and players connect with an unmodified client.
 
+We want LyraCore to be the easiest 1.12.1 server to change and the fastest one to run. It is not the
+fastest yet: [#2247](https://github.com/LyraCoreProject/LyraCore/issues/2247) shows where it stands.
+
 [Website](https://lyracoreproject.github.io/) · [Docs](https://lyracoreproject.github.io/docs/) · [Discord](https://discord.gg/Gakp3XF3D4)
 
 > **An early release for people you trust.**
