@@ -468,7 +468,8 @@ pub(super) fn enter_character(
     teleport_counter: u32,
     previous_zone: Option<u32>,
 ) -> Result<(), String> {
-    let _auras = crate::pass::hold_reads();
+    let _reads = crate::pass::hold_reads();
+    let _recipients = crate::native::hold_recipients();
     let _ranks = crate::spell::spellbook::hold_ranks();
     let Some(account) = entry_account(ctx, &connection, account_id, guid, entry)? else {
         return Ok(());
@@ -897,7 +898,8 @@ pub(super) fn leave(
     let Some(player) = players.connection_id().find(connection_id) else {
         return;
     };
-    let _auras = crate::pass::hold_reads();
+    let _reads = crate::pass::hold_reads();
+    let _recipients = crate::native::hold_recipients();
     detach(ctx, &player, departure);
     remove_body(ctx, player.character_guid, player.zone_id, departure);
 }

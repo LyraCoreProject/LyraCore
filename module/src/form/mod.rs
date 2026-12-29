@@ -436,7 +436,6 @@ pub(crate) fn binds_to_forms(ctx: &ReducerContext, spell: &crate::Spell) -> bool
 fn reconcile_passives(ctx: &ReducerContext, unit: &WorldEntity, form: Option<&Form>) {
     crate::native::aura::relay_scope(ctx, || {
         let form_id = form.map(|form| form.form_id);
-        let spells = ctx.db.game_spell();
         let own = |aura: &Aura| aura.caster_guid == unit.guid && aura.item_guid(ctx) == 0;
         let known: BTreeSet<u32> = ctx
             .db
@@ -454,9 +453,7 @@ fn reconcile_passives(ctx: &ReducerContext, unit: &WorldEntity, form: Option<&Fo
             for &spell_id in &known {
                 let requirement = FormRequirement::of(ctx, spell_id, form_id);
                 if requirement.requires_this
-                    && spells
-                        .spell_id()
-                        .find(spell_id)
+                    && crate::combat::reads::spell(ctx, spell_id)
                         .is_some_and(|spell| spell.applies_on_form_entry(requirement))
                 {
                     desired.entry(spell_id).or_insert(None);
@@ -472,9 +469,7 @@ fn reconcile_passives(ctx: &ReducerContext, unit: &WorldEntity, form: Option<&Fo
                     .filter(spell_id)
                     .next()
                     .is_some())
-                || spells
-                    .spell_id()
-                    .find(spell_id)
+                || crate::combat::reads::spell(ctx, spell_id)
                     .is_some_and(|spell| binds_to_forms(ctx, &spell))
         };
         let outdated: BTreeSet<u32> = desired

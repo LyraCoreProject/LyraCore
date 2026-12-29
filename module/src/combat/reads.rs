@@ -19,6 +19,8 @@ pub(crate) struct Catalogue {
     pub(crate) settings: Option<crate::nav::Settings>,
     pub(crate) requirements: BTreeMap<u32, Requirements>,
     pub(crate) area_modes: BTreeMap<u64, u8>,
+    pub(crate) spell_forms: BTreeMap<(u32, Option<u32>), crate::spell::FormRequirement>,
+    pub(crate) skill_flags: BTreeMap<(u8, u8, u32), Option<i32>>,
     spells: Rows<Spell>,
     forms: Rows<Form>,
     threat: Rows<SpellThreat>,

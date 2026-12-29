@@ -96,7 +96,7 @@ pub(crate) fn apply_known_passives(ctx: &ReducerContext, guid: u64, level: u8) {
         if talent_ranks.contains(&spell_id) {
             continue;
         }
-        let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
+        let Some(spell) = crate::combat::reads::spell(ctx, spell_id) else {
             continue;
         };
         if spell.attributes & SPELL_ATTR_PASSIVE != 0

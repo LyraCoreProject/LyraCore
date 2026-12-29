@@ -554,6 +554,14 @@ const MONO_VALUE: i32 = 0x400;
 // Player::UpdateSpellTrainedSkills uses the first matching SkillRaceClassInfo row.
 // The exact flag pair denotes a class specialization with a level-based rank.
 fn skill_flags(ctx: &ReducerContext, owner: SkillOwner, line: u32) -> Option<i32> {
+    crate::combat::reads::value(
+        (owner.race, owner.class, line),
+        |c| &mut c.skill_flags,
+        || read_skill_flags(ctx, owner, line),
+    )
+}
+
+fn read_skill_flags(ctx: &ReducerContext, owner: SkillOwner, line: u32) -> Option<i32> {
     ctx.db
         .game_skill_availability()
         .by_skill_line()

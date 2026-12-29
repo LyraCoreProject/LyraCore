@@ -1671,7 +1671,8 @@ fn populate_instance(
     let _viewers = crate::aoi::populating(ctx, map_id, instance_id);
     let spawned = crate::vmap::with_query_cache(|| {
         let _colliders = crate::go_collider::placing();
-        let _auras = crate::pass::hold_reads();
+        let _reads = crate::pass::hold_reads();
+        let _recipients = crate::native::hold_recipients();
         let _ranks = crate::spell::spellbook::hold_ranks();
         crate::creatures::eventai::with_definition_cache(|| {
             populate_creatures(ctx, instance_id, map_id, deadlines)
