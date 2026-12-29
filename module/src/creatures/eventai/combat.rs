@@ -31,6 +31,10 @@ impl CycleContexts {
         self.actor.creature_guid
     }
 
+    pub(super) fn engaged(&self) -> bool {
+        self.actor.engaged
+    }
+
     pub(super) fn for_kind(&self, kind: EventKind) -> Option<EventContext> {
         kind.runs_in_cycle().then(|| EventContext {
             current_target_guid: self.actor.current_target_guid,

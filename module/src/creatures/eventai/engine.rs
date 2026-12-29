@@ -11,6 +11,7 @@ use super::{
     RecurrencePolicy, RuleState, SpeakInstruction, SpeechMode, SummonLocation,
 };
 use crate::chat::{is_supported_chat_type, CHAT_SAY, CHAT_TEXT_EMOTE, CHAT_YELL};
+use crate::creatures::quiet;
 use crate::creatures::TickScope;
 use crate::quest::{EventAiQuestCredit, EventAiQuestCreditContext, QuestCreditOutcome};
 use crate::{game_aura, game_spell};
@@ -22,6 +23,12 @@ use crate::{
 
 pub(crate) trait EventAiWorld {
     fn eventai_now_ms(&self) -> u64;
+    /// Whether an evaluation without a fight has nothing to do now.
+    fn eventai_quiet(&self, _creature_guid: u64) -> bool {
+        false
+    }
+    /// Takes the result of [`quiet_until`].
+    fn eventai_note_quiet(&mut self, _creature_guid: u64, _until_ms: u64) {}
     fn eventai_fights(&self, scope: &TickScope) -> Vec<EngagedFight>;
     fn eventai_cycle_actors(&self, scope: &TickScope, active: &HashSet<u64>) -> Vec<CycleActor>;
     fn eventai_definition(&self, creature_guid: u64) -> std::rc::Rc<EventAiDefinition>;
@@ -326,82 +333,148 @@ pub(crate) trait EventAiWorld {
 }
 
 pub(crate) fn evaluate<W: EventAiWorld>(world: &mut W, request: EventAiRequest<'_>) -> u64 {
-    let contexts_by_creature: BTreeMap<u64, RequestContexts> = match &request {
-        EventAiRequest::Edge(context) => {
-            BTreeMap::from([(context.creature_guid, RequestContexts::Edge(*context))])
-        }
+    // A cycle names each creature once, by GUID.
+    let requests: Vec<RequestContexts> = match &request {
+        EventAiRequest::Edge(context) => vec![RequestContexts::Edge(*context)],
         EventAiRequest::Cycle { scope, active } => {
             super::combat::cycle_contexts(world, scope, active)
                 .into_iter()
-                .map(|contexts| (contexts.creature_guid(), RequestContexts::Cycle(contexts)))
+                .map(RequestContexts::Cycle)
                 .collect()
         }
     };
     let mut visited = 0;
-    for (creature_guid, contexts) in contexts_by_creature {
-        let (definition, mut initial) = world.eventai_definition_and_state(creature_guid);
-        visited += definition
-            .rules
-            .iter()
-            .map(|rule| rule.instructions.len() as u64)
-            .sum::<u64>();
-        if initial.definition_revision != definition.revision {
-            initial = world.adopt_eventai_revision(creature_guid, definition.revision);
+    for contexts in requests {
+        let idle = match &contexts {
+            RequestContexts::Edge(_) => None,
+            RequestContexts::Cycle(contexts) => {
+                (!contexts.engaged()).then(|| contexts.creature_guid())
+            }
+        };
+        // An earlier creature of this cycle may have ended the quiet of this one.
+        if idle.is_some_and(|guid| world.eventai_quiet(guid)) {
+            quiet::check_skipped("EventAI", || evaluate_creature(world, contexts));
+            continue;
         }
-        world.reap_eventai_rule_state(creature_guid, &definition);
-        // MoveInLineOfSight presents one unit to every matching rule before
-        // continuing to the next visitor. Each invocation sees the last one's
-        // cooldowns, phase changes and once-only state.
-        let mut visited_sight = false;
-        let entering_combat = matches!(
-            contexts,
-            RequestContexts::Edge(EventContext {
-                kind: super::EventKind::OnAggro,
-                ..
-            })
-        );
-        for (index, rule) in definition.rules.iter().enumerate() {
-            if entering_combat
-                && matches!(rule.execution, ExecutionPolicy::ScriptEvent(_))
-                && world
-                    .eventai_rule_state(creature_guid, rule.source_rule_id)
-                    .is_some_and(|state| !state.executing)
-            {
-                world.delete_eventai_rule_state(creature_guid, rule.source_rule_id);
-            }
-            let Some(context) = contexts.for_kind(rule.event.kind()) else {
-                // UpdateEventsOn_UpdateAI also ticks cooldowns for callback-only events.
-                if matches!(contexts, RequestContexts::Cycle(_))
-                    && rule.allowed_phases.bits != u32::MAX
-                    && matches!(rule.recurrence, RecurrencePolicy::Repeat(_))
-                {
-                    if let Some(state) =
-                        world.eventai_rule_state(creature_guid, rule.source_rule_id)
-                    {
-                        let phase = world.eventai_creature_state(creature_guid).phase;
-                        update_phase_timer(world, creature_guid, rule, state, phase);
-                    }
-                }
-                continue;
-            };
-            if context.kind == super::EventKind::OutOfCombatSight && context.invoker_guid.is_none()
-            {
-                if !visited_sight && !context.engaged {
-                    visited_sight = true;
-                    visit_sight(world, context, &definition.rules);
-                }
-                continue;
-            }
-            // A preceding rule may have changed phase, engagement or even the creature's life.
-            let state = if index == 0 {
-                initial
-            } else {
-                world.eventai_creature_state(creature_guid)
-            };
-            evaluate_rule(world, &context, rule, state);
+        visited += evaluate_creature(world, contexts);
+        if let Some(guid) = idle {
+            // The rules may have given the creature another entry or phase.
+            let (definition, state) = world.eventai_definition_and_state(guid);
+            let until = quiet_until(world, guid, &definition, state);
+            world.eventai_note_quiet(guid, until);
         }
     }
     visited
+}
+
+/// Returns the number of instructions of the creature's rules.
+fn evaluate_creature<W: EventAiWorld>(world: &mut W, contexts: RequestContexts) -> u64 {
+    let creature_guid = match &contexts {
+        RequestContexts::Edge(context) => context.creature_guid,
+        RequestContexts::Cycle(contexts) => contexts.creature_guid(),
+    };
+    let (definition, mut initial) = world.eventai_definition_and_state(creature_guid);
+    let instructions = definition
+        .rules
+        .iter()
+        .map(|rule| rule.instructions.len() as u64)
+        .sum::<u64>();
+    if initial.definition_revision != definition.revision {
+        initial = world.adopt_eventai_revision(creature_guid, definition.revision);
+    }
+    world.reap_eventai_rule_state(creature_guid, &definition);
+    // MoveInLineOfSight presents one unit to every matching rule before
+    // continuing to the next visitor. Each invocation sees the last one's
+    // cooldowns, phase changes and once-only state.
+    let mut visited_sight = false;
+    let entering_combat = matches!(
+        contexts,
+        RequestContexts::Edge(EventContext {
+            kind: super::EventKind::OnAggro,
+            ..
+        })
+    );
+    for (index, rule) in definition.rules.iter().enumerate() {
+        if entering_combat
+            && matches!(rule.execution, ExecutionPolicy::ScriptEvent(_))
+            && world
+                .eventai_rule_state(creature_guid, rule.source_rule_id)
+                .is_some_and(|state| !state.executing)
+        {
+            world.delete_eventai_rule_state(creature_guid, rule.source_rule_id);
+        }
+        let Some(context) = contexts.for_kind(rule.event.kind()) else {
+            // UpdateEventsOn_UpdateAI also ticks cooldowns for callback-only events.
+            if matches!(contexts, RequestContexts::Cycle(_))
+                && rule.allowed_phases.bits != u32::MAX
+                && matches!(rule.recurrence, RecurrencePolicy::Repeat(_))
+            {
+                if let Some(state) = world.eventai_rule_state(creature_guid, rule.source_rule_id) {
+                    let phase = world.eventai_creature_state(creature_guid).phase;
+                    update_phase_timer(world, creature_guid, rule, state, phase);
+                }
+            }
+            continue;
+        };
+        if context.kind == super::EventKind::OutOfCombatSight && context.invoker_guid.is_none() {
+            if !visited_sight && !context.engaged {
+                visited_sight = true;
+                visit_sight(world, context, &definition.rules);
+            }
+            continue;
+        }
+        // A preceding rule may have changed phase, engagement or even the creature's life.
+        let state = if index == 0 {
+            initial
+        } else {
+            world.eventai_creature_state(creature_guid)
+        };
+        evaluate_rule(world, &context, rule, state);
+    }
+    instructions
+}
+
+/// Until when an evaluation without a fight does nothing, as long as no row of the creature changes.
+/// 0 when the next one can act, or when that depends on other units.
+pub(crate) fn quiet_until<W: EventAiWorld>(
+    world: &W,
+    guid: u64,
+    definition: &EventAiDefinition,
+    creature: CreatureState,
+) -> u64 {
+    let now = world.eventai_now_ms();
+    let mut until = quiet::UNTIL_CHANGED;
+    if creature.definition_revision != definition.revision {
+        return 0;
+    }
+    for rule in &definition.rules {
+        let state = world.eventai_rule_state(guid, rule.source_rule_id);
+        let waits = state.is_some_and(|state| now < state.next_eligible_ms);
+        let spent = state.is_some_and(|state| state.consumed || state.executing);
+        let in_cycle = rule.event.kind().runs_in_cycle();
+        // `update_phase_timer` writes on each visit.
+        if waits && !spent && rule.allowed_phases.bits != u32::MAX {
+            return 0;
+        }
+        if !in_cycle {
+            continue;
+        }
+        let stale = state.is_some_and(|state| {
+            state.lifecycle_id != creature.lifecycle_id
+                || state.engagement_id != creature.engagement_id
+        });
+        if stale || (state.is_none() && initial_window(rule, false).is_some()) {
+            return 0;
+        }
+        if spent || !phase_allowed(rule, creature.phase) || needs_combat(rule.event) {
+            continue;
+        }
+        match state {
+            Some(state) if waits => until = until.min(state.next_eligible_ms),
+            _ => return 0,
+        }
+    }
+    until
 }
 
 enum RequestContexts {
@@ -2019,6 +2092,19 @@ impl EventAiWorld for DatabaseWorld<'_> {
         crate::time::now_ms(self.ctx)
     }
 
+    fn eventai_quiet(&self, guid: u64) -> bool {
+        quiet::has_nothing_to_do(guid, quiet::Pass::EventAi, self.eventai_now_ms())
+    }
+
+    fn eventai_note_quiet(&mut self, guid: u64, until_ms: u64) {
+        let now = self.eventai_now_ms();
+        // Whether a unit with an owner runs EventAI depends on a row that ends no note.
+        let plain = |unit: std::rc::Rc<WorldEntity>| unit.owner_guid == 0 && !unit.dead;
+        if now < until_ms && crate::pass::unit(self.ctx, guid).is_some_and(plain) {
+            quiet::note(guid, quiet::Pass::EventAi, now..until_ms);
+        }
+    }
+
     fn eventai_fights(&self, scope: &TickScope) -> Vec<EngagedFight> {
         let fights = self
             .melee_rows
@@ -2059,6 +2145,17 @@ impl EventAiWorld for DatabaseWorld<'_> {
         };
         let mut actors = BTreeMap::new();
         for guid in active {
+            if self.eventai_quiet(*guid) {
+                actors.insert(
+                    *guid,
+                    CycleActor {
+                        creature_guid: *guid,
+                        current_target_guid: None,
+                        engaged: false,
+                    },
+                );
+                continue;
+            }
             let Some(creature) = crate::pass::unit(self.ctx, *guid) else {
                 continue;
             };

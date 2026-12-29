@@ -6,7 +6,7 @@ mod model;
 mod presentation;
 pub(crate) mod relay;
 mod relay_control;
-mod stored;
+pub(crate) mod stored;
 pub(crate) mod tables;
 
 mod combat;
@@ -52,7 +52,7 @@ pub(crate) use edges::{
     eventai_on_target_not_reachable,
 };
 #[cfg(test)]
-pub(crate) use engine::{evaluate, EventAiWorld};
+pub(crate) use engine::{evaluate, quiet_until, EventAiWorld};
 pub(crate) use fixtures::seed_on_aggro_fixtures;
 #[cfg(feature = "debug_reducers")]
 pub(crate) use loader::replace_definition_for_debug;

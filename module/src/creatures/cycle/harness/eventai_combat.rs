@@ -453,6 +453,56 @@ fn out_of_combat_health_rules_still_run() {
 }
 
 #[test]
+fn an_idle_creature_is_quiet_until_its_first_timer() {
+    let quiet_ms = |rules: Vec<EventAiRule>| {
+        let subject = EventAiSubject::Entry(ENTRY);
+        let revision = normalized_revision(subject, &rules);
+        let definition = EventAiDefinition {
+            subject,
+            revision,
+            rules,
+        };
+        let mut scenario = Scenario::new(0)
+            .creature(CREATURE, point(0.0))
+            .entry(CREATURE, ENTRY)
+            .eventai_native_definition(definition.clone());
+        let request = EventAiRequest::Cycle {
+            scope: &scope(),
+            active: &HashSet::from([CREATURE]),
+        };
+        evaluate(&mut scenario, request);
+        let state = scenario.eventai_creature_state(CREATURE);
+        let until = quiet_until(&scenario, CREATURE, &definition, state);
+        until.saturating_sub(scenario.eventai_now_ms())
+    };
+    let timer = |id, ms| {
+        let window = TimeWindow {
+            min_ms: ms,
+            max_ms: ms,
+        };
+        let mut rule = condition_rule(id, EventCondition::TimedOutOfCombat(window));
+        rule.recurrence = RecurrencePolicy::Repeat(window);
+        rule
+    };
+    let in_fights = condition_rule(3, EventCondition::TargetCasting);
+    let healthy = EventCondition::CreatureHealth(CreatureHealthCondition {
+        min_pct: 0,
+        max_pct: 100,
+        allow_out_of_combat: true,
+    });
+    let mut in_one_phase = timer(5, 9_000);
+    in_one_phase.allowed_phases.bits = 1;
+
+    let timers = vec![timer(1, 5_000), timer(2, 3_000), in_fights];
+    assert_eq!(quiet_ms(timers), 3_000);
+    let forever = quiet_ms(vec![condition_rule(4, healthy)]);
+    assert!(forever > u64::from(u32::MAX), "a rule that ran once waits");
+    assert_eq!(quiet_ms(vec![timer(1, 5_000), in_one_phase]), 0);
+    let sight = condition_rule(6, EventCondition::OutOfCombatSightAny(20));
+    assert_eq!(quiet_ms(vec![timer(1, 5_000), sight]), 0);
+}
+
+#[test]
 fn inclusive_hp_endpoints_rearm_a_continuously_true_rule_after_its_cooldown() {
     let mut scenario = world()
         .hurt(CREATURE, 50)
