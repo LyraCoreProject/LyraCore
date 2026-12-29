@@ -468,6 +468,7 @@ pub(super) fn enter_character(
     teleport_counter: u32,
     previous_zone: Option<u32>,
 ) -> Result<(), String> {
+    let _ranks = crate::spell::spellbook::hold_ranks();
     let Some(account) = entry_account(ctx, &connection, account_id, guid, entry)? else {
         return Ok(());
     };

@@ -1,4 +1,5 @@
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
@@ -55,10 +56,22 @@ pub(crate) fn grant_createinfo_spells(
     class: u8,
     start: SkillStart,
 ) {
-    for row in ctx.db.game_createinfo_spell().iter() {
-        if createinfo_row_matches(row.race, row.class, race, class) {
-            learn(ctx, guid, row.spell_id, start);
-        }
+    let known: BTreeSet<_> = ctx
+        .db
+        .game_player_spell()
+        .by_character()
+        .filter(guid)
+        .map(|row| row.spell_id)
+        .collect();
+    // A grant can teach other spells. From the first missing one, let learn check the live book.
+    for row in ctx
+        .db
+        .game_createinfo_spell()
+        .iter()
+        .filter(|row| createinfo_row_matches(row.race, row.class, race, class))
+        .skip_while(|row| known.contains(&row.spell_id))
+    {
+        learn(ctx, guid, row.spell_id, start);
     }
 }
 
@@ -271,13 +284,46 @@ pub(crate) enum BookChange {
     },
 }
 
+#[derive(Default)]
+struct Ranks {
+    successors: BTreeMap<u32, Option<u32>>,
+    first: BTreeMap<u32, u32>,
+}
+
+thread_local! {
+    static RANKS: RefCell<Option<Ranks>> = const { RefCell::new(None) };
+}
+
+/// Only imported links stay fixed while spells are granted or removed.
+pub(crate) fn hold_ranks() -> impl Drop {
+    struct Scope(bool);
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            if self.0 {
+                RANKS.take();
+            }
+        }
+    }
+    RANKS.with_borrow_mut(|held| {
+        let first = held.is_none();
+        held.get_or_insert_with(Ranks::default);
+        Scope(first)
+    })
+}
+
 /// vmangos `GetSpellBookSuccessorSpellId`: the spell that takes `spell_id`'s place in the book.
 fn book_successor(ctx: &ReducerContext, spell_id: u32) -> Option<u32> {
-    ctx.db
-        .game_spell_book_successor()
-        .spell_id()
-        .find(spell_id)
-        .map(|row| row.successor_spell_id)
+    let find = || {
+        ctx.db
+            .game_spell_book_successor()
+            .spell_id()
+            .find(spell_id)
+            .map(|row| row.successor_spell_id)
+    };
+    RANKS.with_borrow_mut(|held| match held {
+        Some(ranks) => *ranks.successors.entry(spell_id).or_insert_with(find),
+        None => find(),
+    })
 }
 
 const RANKS_FOLLOWED_AT_MOST: u8 = 32;
@@ -463,11 +509,17 @@ pub(crate) fn strip_spell_auras(ctx: &ReducerContext, guid: u64, spell_ids: &[u3
 
 /// The first rank of `spell_id`'s chain; an unranked spell is its own first rank.
 pub(crate) fn first_rank(ctx: &ReducerContext, spell_id: u32) -> u32 {
-    ctx.db
-        .game_spell_chain()
-        .spell_id()
-        .find(spell_id)
-        .map_or(spell_id, |chain| chain.first_spell)
+    let find = || {
+        ctx.db
+            .game_spell_chain()
+            .spell_id()
+            .find(spell_id)
+            .map_or(spell_id, |chain| chain.first_spell)
+    };
+    RANKS.with_borrow_mut(|held| match held {
+        Some(ranks) => *ranks.first.entry(spell_id).or_insert_with(find),
+        None => find(),
+    })
 }
 
 #[table(accessor = game_spell_chain, public, index(accessor = by_first, btree(columns = [first_spell])))]
@@ -521,6 +573,26 @@ fn dependent_spell_ids(rows: &[(u32, u32)], parent_spell: u32) -> Vec<u32> {
 mod tests {
     use super::{dependent_spell_ids, learn_order};
     use crate::seed::CREATEINFO_KIT;
+
+    #[test]
+    fn a_nested_instance_load_keeps_the_login_rank_links() {
+        use super::{hold_ranks, RANKS};
+        let login = hold_ranks();
+        RANKS.with_borrow_mut(|held| {
+            held.as_mut().unwrap().first.insert(2, 1);
+        });
+        {
+            let _load = hold_ranks();
+            RANKS.with_borrow_mut(|held| {
+                let ranks = held.as_mut().unwrap();
+                assert_eq!(ranks.first.get(&2), Some(&1));
+                ranks.successors.insert(1, Some(2));
+            });
+        }
+        RANKS.with_borrow(|held| assert_eq!(held.as_ref().unwrap().successors[&1], Some(2)));
+        drop(login);
+        RANKS.with_borrow(|held| assert!(held.is_none()));
+    }
 
     #[test]
     fn forgetting_pet_hardiness_restores_only_a_surviving_book_predecessor() {

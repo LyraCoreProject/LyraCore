@@ -452,9 +452,13 @@ fn reconcile_passives(ctx: &ReducerContext, unit: &WorldEntity, form: Option<&Fo
             .collect();
         if form_id.is_some() {
             for &spell_id in &known {
-                if spells.spell_id().find(spell_id).is_some_and(|spell| {
-                    spell.applies_on_form_entry(FormRequirement::of(ctx, spell_id, form_id))
-                }) {
+                let requirement = FormRequirement::of(ctx, spell_id, form_id);
+                if requirement.requires_this
+                    && spells
+                        .spell_id()
+                        .find(spell_id)
+                        .is_some_and(|spell| spell.applies_on_form_entry(requirement))
+                {
                     desired.entry(spell_id).or_insert(None);
                 }
             }
