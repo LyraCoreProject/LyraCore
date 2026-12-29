@@ -137,6 +137,9 @@ impl Packet {
 
 const OUTPUT_BYTES: usize = 2 * 1024 * 1024;
 const RELAY_FLUSH: Duration = Duration::from_millis(20);
+/// After relays went to `CROWD` connections. A crowd gives each write enough movers, and writes cost most.
+const CROWD_FLUSH: Duration = Duration::from_millis(28);
+const CROWD: usize = 150;
 const SLOT_BYTES: usize = std::mem::size_of::<Option<Arc<Packet>>>();
 
 #[derive(Default)]
@@ -573,23 +576,30 @@ impl Drop for FeedLifetime {
     }
 }
 
-/// Sends a relay at once, or `RELAY_FLUSH` after the last ones, so one write carries many movers.
+/// Sends a relay at once, or `RELAY_FLUSH` or `CROWD_FLUSH` after the last ones, so one write carries
+/// many movers.
 async fn send_relays(feed: Arc<Feed>) {
     while !feed.closed() {
         feed.2.notified().await;
-        feed.flush_relays();
-        tokio::time::sleep(RELAY_FLUSH).await;
+        let connections = feed.flush_relays();
+        tokio::time::sleep(match connections {
+            ..CROWD => RELAY_FLUSH,
+            CROWD.. => CROWD_FLUSH,
+        })
+        .await;
     }
 }
 
 impl Feed {
-    fn flush_relays(&self) {
+    /// Returns how many connections the relays went to.
+    fn flush_relays(&self) -> usize {
         let queued = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .queue_relays();
         queued.iter().for_each(|outbox| outbox.flush());
+        queued.len()
     }
 
     fn closed(&self) -> bool {
