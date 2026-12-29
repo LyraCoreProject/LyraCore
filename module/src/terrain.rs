@@ -397,9 +397,6 @@ pub(crate) fn area_at(
     x: f32,
     y: f32,
 ) -> Option<Rc<crate::GameArea>> {
-    if ctx.db.game_area().count() == 0 {
-        return None;
-    }
     use crate::game_map;
     if let Some(area_id) = area_id_at(ctx, map_id, x, y) {
         return ctx.db.game_area().id().find_shared(area_id);

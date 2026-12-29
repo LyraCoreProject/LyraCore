@@ -31,6 +31,7 @@ mod audit;
 mod grants;
 use grants::Seen;
 pub(crate) use grants::{populating, sees_unit};
+mod blocks;
 #[path = "aoi/held.rs"]
 pub(crate) mod held;
 pub(crate) mod objects;
@@ -1566,8 +1567,8 @@ fn refresh_from(
         local = map_sight(ctx, viewer.map_id);
         (local.as_slice(), None)
     };
-    for cells in cells(OBJECT_RADIUS) {
-        for object in objects::in_cells(ctx, cells.clone()) {
+    for (block, covered) in blocks::covering(cells(OBJECT_RADIUS)) {
+        for object in objects::in_block(ctx, block, covered) {
             let near = |held| view.in_object_range(object.x, object.y, 0., || held);
             if !near(true) {
                 continue;
@@ -1591,6 +1592,8 @@ fn refresh_from(
                 seen.add_at(key, at);
             }
         }
+    }
+    for cells in cells(OBJECT_RADIUS).filter(|_| have_corpses || have_dynamic) {
         if have_corpses {
             for corpse in corpses.by_cell().filter(cells.clone()) {
                 let key = (CORPSE, corpse.guid);

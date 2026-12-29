@@ -11,18 +11,17 @@
 //! scans.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 use rustc_hash::FxHashMap;
 use spacetimedb::Timestamp;
 
+use super::blocks::{block_of, columns_of, covering, BlockKey};
 use super::*;
 use crate::creatures::tick::CreatureSpline;
 
-type CellKey = (u32, u64, i64);
-
-/// A held cell is read again after this long, so that cells without players leave the memory.
-const HOLD_MICROS: u64 = 10_000_000;
+/// A held block is read again after this long, so that blocks without players leave the memory.
+const HOLD_MICROS: u64 = 60_000_000;
 const SWEEP_MICROS: u64 = 1_000_000;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -35,9 +34,12 @@ pub(super) struct Footprint {
     leg: Option<(f32, f32, f32)>,
     /// Range alone decides who sees the unit, apart from ghosts.
     open: bool,
+    /// The cell in its block, as [`block_of`] numbers it.
+    cell: u8,
 }
 
-struct HeldCell {
+/// The units of neighbouring cells lie next to each other, because every move scans them.
+struct Block {
     read_at: Timestamp,
     units: Vec<Footprint>,
 }
@@ -47,15 +49,15 @@ struct HeldCell {
 /// more: the units they wrote stay in `touched`, and what `forget` dropped stays dropped.
 #[derive(Default)]
 struct Held {
-    cells: FxHashMap<CellKey, HeldCell>,
-    /// The cell and slot of each held unit.
-    at: FxHashMap<u64, (CellKey, usize)>,
-    /// The last call that wrote, and every unit it wrote: whether a held cell had the unit before
+    blocks: FxHashMap<BlockKey, Block>,
+    /// The block and slot of each held unit.
+    at: FxHashMap<u64, (BlockKey, usize)>,
+    /// The last call that wrote, and every unit it wrote: whether a held block had the unit before
     /// the write, or can have it now.
     call: Option<Timestamp>,
     touched: FxHashMap<u64, bool>,
-    /// The units of held cells that earlier calls wrote since the last scan. At most one entry for
-    /// each unit, and none once the last held cell expires.
+    /// The units of held blocks that earlier calls wrote since the last scan. At most one entry for
+    /// each unit, and none once the last held block expires.
     /// Read in GUID order, so that a hash seed never picks the first one.
     unsettled: BTreeSet<u64>,
     forgotten: Option<Timestamp>,
@@ -80,6 +82,7 @@ impl Footprint {
                 .map(|leg| circle(&leg)),
             open: !may_hide(unit)
                 && !crate::spell::auras_on(ctx, unit.guid).any(|aura| aura.veils()),
+            cell: block_of(unit.map_id, unit.instance_id, unit.cell).1,
         }
     }
 }
@@ -116,8 +119,8 @@ fn circle(leg: &CreatureSpline) -> (f32, f32, f32) {
     (x, y, reach)
 }
 
-fn cell_of(unit: &WorldEntity) -> CellKey {
-    (unit.map_id, unit.instance_id, unit.cell)
+fn block_of_unit(unit: &WorldEntity) -> BlockKey {
+    block_of(unit.map_id, unit.instance_id, unit.cell).0
 }
 
 /// Without a direction, because a queued call or a clock step can put `now` before `then`.
@@ -127,7 +130,7 @@ fn within(now: Timestamp, then: Timestamp, micros: u64) -> bool {
 }
 
 impl Held {
-    fn touch(&mut self, call: Timestamp, guid: u64, cell: Option<CellKey>) {
+    fn touch(&mut self, call: Timestamp, guid: u64, block: Option<BlockKey>) {
         self.sweep(call);
         if self.call != Some(call) {
             // `drain` would keep the capacity of the largest call.
@@ -136,18 +139,18 @@ impl Held {
                 .extend(earlier.filter(|unit| unit.1).map(|unit| unit.0));
             self.call = Some(call);
         }
-        *self.touched.entry(guid).or_default() |=
-            self.at.contains_key(&guid) || cell.is_some_and(|cell| self.cells.contains_key(&cell));
+        *self.touched.entry(guid).or_default() |= self.at.contains_key(&guid)
+            || block.is_some_and(|block| self.blocks.contains_key(&block));
     }
 
     /// The units to read again before a scan. Those the running call wrote stay in the list.
     fn unsettled(&mut self, call: Timestamp) -> BTreeSet<u64> {
         if !self.host_reports {
-            self.drop_cells();
+            self.drop_blocks();
         }
         if let Some(forgetting) = self.forgotten {
             // The call that forgets can fail too, so nothing that it reads outlives one scan.
-            self.drop_cells();
+            self.drop_blocks();
             self.forgotten = Some(forgetting).filter(|&forgetting| forgetting == call);
         }
         let mut guids = std::mem::take(&mut self.unsettled);
@@ -163,31 +166,31 @@ impl Held {
         guids
     }
 
-    /// The units of a cell, unless it must be read.
-    fn cell(&self, now: Timestamp, key: &CellKey) -> Option<&[Footprint]> {
-        self.cells
+    /// The units of a block, unless it must be read.
+    fn block(&self, now: Timestamp, key: &BlockKey) -> Option<&[Footprint]> {
+        self.blocks
             .get(key)
-            .filter(|cell| within(now, cell.read_at, HOLD_MICROS))
-            .map(|cell| &cell.units[..])
+            .filter(|block| within(now, block.read_at, HOLD_MICROS))
+            .map(|block| &block.units[..])
     }
 
     fn forget(&mut self, call: Timestamp) {
-        self.drop_cells();
+        self.drop_blocks();
         self.forgotten = Some(call);
     }
 
-    fn drop_cells(&mut self) {
-        self.cells.clear();
+    fn drop_blocks(&mut self) {
+        self.blocks.clear();
         self.at.clear();
         self.unsettled.clear();
     }
 
-    fn drop_cell(&mut self, key: &CellKey) {
+    fn drop_block(&mut self, key: &BlockKey) {
         for unit in self
-            .cells
+            .blocks
             .remove(key)
             .into_iter()
-            .flat_map(|cell| cell.units)
+            .flat_map(|block| block.units)
         {
             self.at.remove(&unit.guid);
         }
@@ -202,45 +205,55 @@ impl Held {
         }
         self.swept = Some(now);
         let expired: Vec<_> = self
-            .cells
+            .blocks
             .iter()
-            .filter(|(_, cell)| !within(now, cell.read_at, HOLD_MICROS))
+            .filter(|(_, block)| !within(now, block.read_at, HOLD_MICROS))
             .map(|(&key, _)| key)
             .collect();
-        expired.iter().for_each(|key| self.drop_cell(key));
-        if self.cells.is_empty() {
+        expired.iter().for_each(|key| self.drop_block(key));
+        if self.blocks.is_empty() {
             self.unsettled.clear();
         }
     }
 
     fn remove(&mut self, guid: u64) {
         if let Some((key, slot)) = self.at.remove(&guid) {
-            let cell = self.cells.get_mut(&key).expect("a held unit has a cell");
-            cell.units.swap_remove(slot);
-            if let Some(moved) = cell.units.get(slot) {
+            let block = self.blocks.get_mut(&key).expect("a held unit has a block");
+            block.units.swap_remove(slot);
+            if let Some(moved) = block.units.get(slot) {
                 self.at.insert(moved.guid, (key, slot));
             }
         }
     }
 
-    fn settle(&mut self, guid: u64, now: Option<(CellKey, Footprint)>) {
+    fn settle(&mut self, guid: u64, now: Option<(BlockKey, Footprint)>) {
+        let at = self.at.get(&guid).copied();
+        if let (Some((held, slot)), Some((key, unit))) = (at, now) {
+            if held == key {
+                self.blocks
+                    .get_mut(&key)
+                    .expect("a held unit has a block")
+                    .units[slot] = unit;
+                return;
+            }
+        }
         self.remove(guid);
         if let Some((key, unit)) = now {
-            if let Some(cell) = self.cells.get_mut(&key) {
-                self.at.insert(guid, (key, cell.units.len()));
-                cell.units.push(unit);
+            if let Some(block) = self.blocks.get_mut(&key) {
+                self.at.insert(guid, (key, block.units.len()));
+                block.units.push(unit);
             }
         }
     }
 
-    fn load(&mut self, key: CellKey, read_at: Timestamp, units: Vec<Footprint>) {
-        self.drop_cell(&key);
+    fn load(&mut self, key: BlockKey, read_at: Timestamp, units: Vec<Footprint>) {
+        self.drop_block(&key);
         for (slot, unit) in units.iter().enumerate() {
-            // A unit is in one held cell only.
+            // A unit is in one held block only.
             self.remove(unit.guid);
             self.at.insert(unit.guid, (key, slot));
         }
-        self.cells.insert(key, HeldCell { read_at, units });
+        self.blocks.insert(key, Block { read_at, units });
         // These rows can be the writes of a call that fails.
         self.touched.values_mut().for_each(|near| *near = true);
     }
@@ -253,13 +266,17 @@ impl Held {
         {
             return None;
         }
-        let &(key, slot) = self.at.get(&viewer.guid)?;
-        if (key.0, key.1) != (viewer.map_id, viewer.instance_id) {
-            return None;
-        }
-        self.cell(now, &key)?
-            .get(slot)
-            .filter(|body| body.leg.is_none() && body.open)
+        // The camera is mostly at the body. A scan has read its block before, so a search there
+        // is cheaper than the way through `at`, except in a crowd.
+        let key = block_of(viewer.map_id, viewer.instance_id, viewer.cell).0;
+        let units = self.block(now, &key)?;
+        let body = if units.len() <= 32 {
+            units.iter().find(|body| body.guid == viewer.guid)
+        } else {
+            let at = self.at.get(&viewer.guid).filter(|at| at.0 == key);
+            at.map(|at| &units[at.1])
+        };
+        body.filter(|body| body.leg.is_none() && body.open)
     }
 }
 
@@ -277,7 +294,7 @@ pub(super) fn body_offset(
 
 /// Every write to the row, the leg or the Auras of a unit names it here.
 pub(crate) fn touched(ctx: &ReducerContext, guid: u64, unit: Option<&WorldEntity>) {
-    HELD.with_borrow_mut(|held| held.touch(ctx.timestamp, guid, unit.map(cell_of)));
+    HELD.with_borrow_mut(|held| held.touch(ctx.timestamp, guid, unit.map(block_of_unit)));
 }
 
 /// For a change that names no unit, such as an import.
@@ -289,7 +306,7 @@ pub(crate) fn forget(ctx: &ReducerContext) {
     HELD.with_borrow_mut(|held| held.forget(ctx.timestamp));
 }
 
-/// For [`crate::outside_writes::lyracore_forget`] only: a scan holds cells once this has run.
+/// For [`crate::outside_writes::lyracore_forget`] only: a scan holds blocks once this has run.
 pub(crate) fn start_over() {
     grants::start_over();
     objects::start_over();
@@ -304,12 +321,12 @@ pub(crate) fn host_reports() -> bool {
     HELD.with_borrow(|held| held.host_reports)
 }
 
-fn read(ctx: &ReducerContext, guid: u64) -> Option<(CellKey, Footprint)> {
+fn read(ctx: &ReducerContext, guid: u64) -> Option<(BlockKey, Footprint)> {
     let unit = crate::pass::unit(ctx, guid)?;
     // The scan reads the rows of the few units with a sight range of their own.
     (unit.visibility_milliyards == 0).then(|| {
         (
-            cell_of(&unit),
+            block_of_unit(&unit),
             Footprint::of(ctx, &unit, bounding_radius(ctx, &unit)),
         )
     })
@@ -326,46 +343,54 @@ pub(super) fn units_in(
         let unit = read(ctx, guid);
         HELD.with_borrow_mut(|held| held.settle(guid, unit));
     }
-    let mut radii = HashMap::new();
-    for (map, instance, cells) in ranges {
-        let mut missing: BTreeMap<i64, Vec<Footprint>> = BTreeMap::new();
-        HELD.with_borrow(|held| {
-            for cell in cells {
-                match held.cell(now, &(map, instance, cell)) {
-                    Some(units) => units.iter().for_each(&mut visit),
-                    None => {
-                        missing.insert(cell, Vec::new());
-                    }
-                }
-            }
-        });
-        let (Some(&first), Some(&last)) = (missing.keys().min(), missing.keys().max()) else {
-            continue;
-        };
-        for unit in ctx
-            .db
-            .game_world_entity()
-            .by_cell()
-            .filter((map, instance, first..=last))
-            .filter(|unit| unit.visibility_milliyards == 0)
-        {
-            if let Some(units) = missing.get_mut(&unit.cell) {
-                // model_extents uses separate display tables for Characters and creatures.
-                let model = (unit.is_player(), unit.display_id, unit.scale_x.to_bits());
-                let radius = radii
-                    .entry(model)
-                    .or_insert_with(|| bounding_radius(ctx, &unit));
-                units.push(Footprint::of(ctx, &unit, *radius));
+    let blocks = covering(ranges);
+    let mut unknown = Vec::new();
+    HELD.with_borrow(|held| {
+        // Every block first, so that the processor waits for all of them at the same time.
+        let known = blocks.iter().map(|(key, _)| held.block(now, key));
+        for (units, (key, covered)) in known.collect::<Vec<_>>().into_iter().zip(&blocks) {
+            match units {
+                Some(units) => units
+                    .iter()
+                    .filter(|unit| covered.hold(unit.cell))
+                    .for_each(&mut visit),
+                None => unknown.push((*key, covered)),
             }
         }
-        missing.values().flatten().for_each(&mut visit);
+    });
+    let mut radii = HashMap::new();
+    for (key, covered) in unknown {
+        let units = read_block(ctx, key, &mut radii);
+        units
+            .iter()
+            .filter(|unit| covered.hold(unit.cell))
+            .for_each(&mut visit);
         HELD.with_borrow_mut(|held| {
             held.sweep(now);
-            for (cell, units) in missing {
-                held.load((map, instance, cell), now, units);
-            }
+            held.load(key, now, units);
         });
     }
+}
+
+type Radii = HashMap<(bool, u32, u32), f32>;
+
+fn read_block(
+    ctx: &ReducerContext,
+    (map, instance, block): BlockKey,
+    radii: &mut Radii,
+) -> Vec<Footprint> {
+    let units = ctx.db.game_world_entity();
+    columns_of(block)
+        .flat_map(|cells| units.by_cell().filter((map, instance, cells)))
+        .filter(|unit| unit.visibility_milliyards == 0)
+        .map(|unit| {
+            // model_extents uses separate display tables for Characters and creatures.
+            let model = (unit.is_player(), unit.display_id, unit.scale_x.to_bits());
+            let radius = radii.entry(model);
+            let radius = radius.or_insert_with(|| bounding_radius(ctx, &unit));
+            Footprint::of(ctx, &unit, *radius)
+        })
+        .collect()
 }
 
 impl Sight {
@@ -485,8 +510,8 @@ pub fn debug_write_between_scans(
 mod tests {
     use super::*;
 
-    const HOME: CellKey = (0, 0, 1);
-    const AWAY: CellKey = (0, 0, 2);
+    const HOME: BlockKey = (0, 0, 1);
+    const AWAY: BlockKey = (0, 0, 2);
 
     fn at(x: f32) -> Footprint {
         Footprint {
@@ -496,6 +521,7 @@ mod tests {
             radius: 0.4,
             leg: None,
             open: true,
+            cell: 0,
         }
     }
 
@@ -518,7 +544,8 @@ mod tests {
             guid,
             map_id: 0,
             instance_id: 0,
-            cell: HOME.2,
+            // The first cell of `HOME`.
+            cell: grid_cell_id(0, 4),
             is_ghost: false,
             remote: false,
             focus: 0,
@@ -564,8 +591,8 @@ mod tests {
         held.settle(7, Some((AWAY, at(90.))));
         assert_eq!(held.unsettled(call(2)), [7].into());
         held.settle(7, Some((HOME, at(0.))));
-        assert_eq!(held.cell(call(2), &HOME), Some(&[at(0.)][..]));
-        assert_eq!(held.cell(call(2), &AWAY), Some(&[][..]));
+        assert_eq!(held.block(call(2), &HOME), Some(&[at(0.)][..]));
+        assert_eq!(held.block(call(2), &AWAY), Some(&[][..]));
         assert!(held.unsettled(call(3)).is_empty());
     }
 
@@ -579,7 +606,7 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_that_left_every_held_cell_can_come_back() {
+    fn a_unit_that_left_every_held_block_can_come_back() {
         let mut held = holding();
         held.touch(call(1), 7, Some((0, 0, 3)));
         assert_eq!(held.unsettled(call(1)), [7].into());
@@ -598,7 +625,7 @@ mod tests {
             }
             assert!(held.unsettled.len() <= 50 && held.touched.len() <= 50);
         }
-        assert!(held.cells.is_empty() && held.at.is_empty() && held.unsettled.is_empty());
+        assert!(held.blocks.is_empty() && held.at.is_empty() && held.unsettled.is_empty());
     }
 
     #[test]
@@ -614,14 +641,14 @@ mod tests {
         held.unsettled(call(2));
         held.load(HOME, call(2), vec![at(90.)]);
         held.unsettled(call(2));
-        assert_eq!(held.cell(call(2), &HOME), None);
+        assert_eq!(held.block(call(2), &HOME), None);
         held.load(HOME, call(2), vec![at(0.)]);
         // So can the second. The next call, with an older timestamp, still starts with nothing.
         held.unsettled(call(1));
-        assert_eq!(held.cell(call(1), &HOME), None);
+        assert_eq!(held.block(call(1), &HOME), None);
         held.load(HOME, call(1), vec![at(0.)]);
         held.unsettled(call(3));
-        assert!(held.cell(call(3), &HOME).is_some());
+        assert!(held.block(call(3), &HOME).is_some());
     }
 
     #[test]
@@ -629,7 +656,7 @@ mod tests {
         let held_after_a_scan = |scan: i64| {
             HELD.with_borrow_mut(|held| {
                 held.unsettled(call(scan));
-                let before = held.cell(call(scan), &HOME).is_some();
+                let before = held.block(call(scan), &HOME).is_some();
                 held.load(HOME, call(scan), vec![at(0.)]);
                 before
             })
@@ -647,12 +674,12 @@ mod tests {
     }
 
     #[test]
-    fn a_cell_expires_after_a_clock_step_in_either_direction() {
+    fn a_block_expires_after_a_clock_step_in_either_direction() {
         let held = holding();
         let hold = HOLD_MICROS as i64;
-        assert!(held.cell(call(hold - 1), &HOME).is_some());
-        assert!(held.cell(call(1 - hold), &HOME).is_some());
-        assert_eq!(held.cell(call(hold), &HOME), None);
-        assert_eq!(held.cell(call(-hold), &HOME), None);
+        assert!(held.block(call(hold - 1), &HOME).is_some());
+        assert!(held.block(call(1 - hold), &HOME).is_some());
+        assert_eq!(held.block(call(hold), &HOME), None);
+        assert_eq!(held.block(call(-hold), &HOME), None);
     }
 }
