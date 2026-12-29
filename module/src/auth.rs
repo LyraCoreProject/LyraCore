@@ -438,7 +438,7 @@ pub(crate) fn gm_level(ctx: &ReducerContext, account_id: u64) -> u8 {
     ctx.db
         .game_account()
         .id()
-        .find(account_id)
+        .find_shared(account_id)
         .map_or(0, |account| account.gm_level)
 }
 

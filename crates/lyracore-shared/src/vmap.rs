@@ -300,12 +300,10 @@ fn nearest_hit<T: AsRef<[VmapTri]>>(
         let Some(tris) = fetch(cx, cy) else {
             continue;
         };
-        for t in tris.as_ref() {
-            if !want(t) {
-                continue;
-            }
-            if let Some(hit_t) = segment_tri_hit(a, b, t.verts) {
-                if best.as_ref().is_none_or(|(cur, _)| hit_t < *cur) {
+        for tris in tris.as_ref().chunks(LANES) {
+            for (t, hit_t) in tris.iter().zip(segment_hits(a, b, tris)) {
+                let cur = best.as_ref().map_or(MISS, |(cur, _)| *cur);
+                if hit_t < cur && want(t) {
                     best = Some((hit_t, t.class));
                 }
             }
@@ -352,6 +350,71 @@ pub fn model_liquid(tris: &[VmapTri], x: f32, y: f32, z: f32) -> Option<(f32, f3
         let surface = height(t)?;
         (surface > floor).then_some((surface, floor, magma))
     })
+}
+
+/// One of the 8 by 8 squares of a cell, over the whole height of the map: a bit along x and one
+/// along y.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Column([u8; 2]);
+
+impl Column {
+    pub fn at((cell_x, cell_y): (u16, u16), x: f32, y: f32) -> Self {
+        let bit = |cell, at: f32| 1 << (step(cell, at.into()).clamp(0.0, 7.0) as u8);
+        Self([bit(cell_x, x), bit(cell_y, y)])
+    }
+
+    /// What a vertical ray in this column can hit, in the order of `tris`. `reach` holds the
+    /// [`vertical_reach`] of each.
+    pub fn triangles(self, tris: &[VmapTri], reach: &[[u8; 2]]) -> Vec<VmapTri> {
+        let within = |reach: &[u8; 2]| reach[0] & self.0[0] != 0 && reach[1] & self.0[1] != 0;
+        let both = tris.iter().zip(reach);
+        both.filter(|(_, reach)| within(reach))
+            .map(|(tri, _)| *tri)
+            .collect()
+    }
+}
+
+/// How many eighths of a cell lie between its corner and a coordinate.
+fn step(cell: u16, at: f64) -> f64 {
+    const EIGHTHS_PER_YARD: f64 = 1.0 / crate::terrain::QUAD as f64;
+    let corner = f64::from(crate::spatial::MAP_COORD_MAX) - at;
+    corner * EIGHTHS_PER_YARD - 8.0 * f64::from(cell)
+}
+
+/// The columns of a cell, along x and along y, where a vertical ray can hit the triangle. Bounds
+/// what `segment_tri_hit` computes, rounding included.
+pub fn vertical_reach(cell: (u16, u16), tri: &VmapTri) -> [u8; 2] {
+    // More than the rounding of a map coordinate, which can put a point in the next column.
+    const EDGE: f64 = 0.05;
+    let flat = |v: [f32; 3]| [f64::from(v[0]), f64::from(v[1])];
+    let corners = tri.verts.map(flat);
+    let e1 = flat(sub3(tri.verts[1], tri.verts[0]));
+    let e2 = flat(sub3(tri.verts[2], tri.verts[0]));
+    let (left, right) = (e1[1] * e2[0], e1[0] * e2[1]);
+    // The determinant of a wall along an axis is exactly zero.
+    if left == 0.0 && right == 0.0 {
+        return [0; 2];
+    }
+    let edge = e1.iter().chain(&e2).fold(0.0, |a: f64, b| a.max(b.abs()));
+    let quad = f64::from(crate::terrain::QUAD);
+    let away = |cell, at| (step(cell, at) - 4.0).abs() + 4.0;
+    let far = away(cell.0, corners[0][0]).max(away(cell.1, corners[0][1])) * quad;
+    // `u` and `v` are off by at most 4e-6 * edge * (far + edge) / area, the hit by 8 edges of that.
+    let error = 32e-6 * edge * edge * (far + edge) / (left - right).abs();
+    if error.is_nan() || error > 1.0 {
+        return [u8::MAX; 2];
+    }
+    let steps = |cell, axis: usize| {
+        let along = corners.map(|corner| step(cell, corner[axis]));
+        let pad = (EDGE + error) / quad;
+        let first = along.into_iter().fold(f64::MAX, f64::min) - pad;
+        let last = along.into_iter().fold(f64::MIN, f64::max) + pad;
+        if last < 0.0 || first >= 8.0 {
+            return 0;
+        }
+        (u8::MAX << first.max(0.0) as u8) & (u8::MAX >> (7 - last.min(7.0) as u8))
+    };
+    [steps(cell.0, 0), steps(cell.1, 1)]
 }
 
 fn point_at(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
@@ -522,30 +585,56 @@ fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 // Moller-Trumbore with both windings and segment-clamped t in 0..=1.
 pub fn segment_tri_hit(a: [f32; 3], b: [f32; 3], tri: [[f32; 3]; 3]) -> Option<f32> {
+    let t = segment_hit(a, sub3(b, a), tri);
+    (t != MISS).then_some(t)
+}
+
+const MISS: f32 = f32::INFINITY;
+const LANES: usize = 8;
+
+/// [`segment_tri_hit`] for up to [`LANES`] triangles.
+fn segment_hits(a: [f32; 3], b: [f32; 3], tris: &[VmapTri]) -> [f32; LANES] {
+    let mut corners = [[[0.0; LANES]; 3]; 3];
+    for (lane, tri) in tris.iter().take(LANES).enumerate() {
+        for (corner, at) in corners.iter_mut().zip(tri.verts) {
+            for (axis, at) in corner.iter_mut().zip(at) {
+                axis[lane] = at;
+            }
+        }
+    }
     let dir = sub3(b, a);
+    let mut hits = [MISS; LANES];
+    for (lane, hit) in hits.iter_mut().enumerate() {
+        let corner = |c: usize| {
+            [
+                corners[c][0][lane],
+                corners[c][1][lane],
+                corners[c][2][lane],
+            ]
+        };
+        *hit = segment_hit(a, dir, [corner(0), corner(1), corner(2)]);
+    }
+    hits
+}
+
+/// Without a branch, so that the compiler can test several triangles at once.
+#[inline(always)]
+fn segment_hit(a: [f32; 3], dir: [f32; 3], tri: [[f32; 3]; 3]) -> f32 {
     let e1 = sub3(tri[1], tri[0]);
     let e2 = sub3(tri[2], tri[0]);
     let pvec = cross3(dir, e2);
     let det = dot3(e1, pvec);
-    if det.abs() < RAY_EPS {
-        return None;
-    }
     let inv_det = 1.0 / det;
     let tvec = sub3(a, tri[0]);
     let u = dot3(tvec, pvec) * inv_det;
-    if !(0.0..=1.0).contains(&u) {
-        return None;
-    }
     let qvec = cross3(tvec, e1);
     let v = dot3(dir, qvec) * inv_det;
-    if v < 0.0 || u + v > 1.0 {
-        return None;
-    }
     let t = dot3(e2, qvec) * inv_det;
-    if (0.0..=1.0).contains(&t) {
-        Some(t)
+    let within = |x: f32| (x >= 0.0) & (x <= 1.0);
+    if (det.abs() < RAY_EPS) | !within(u) | (v < 0.0) | (u + v > 1.0) | !within(t) {
+        MISS
     } else {
-        None
+        t
     }
 }
 
@@ -966,6 +1055,95 @@ mod tests {
                 [[a, b, c], [a, c, d]].map(|verts| VmapTri { verts, class })
             })
             .collect()
+    }
+
+    #[test]
+    fn a_column_keeps_every_triangle_that_a_vertical_ray_can_hit() {
+        use crate::spatial::MAP_COORD_MAX;
+        use crate::terrain::{CELL_SIZE, QUAD};
+        let mut state = 7;
+        let mut left_out = 0;
+        for _ in 0..4_000 {
+            let mut near =
+                |spread: f32| (random(&mut state) as f32 / u64::MAX as f32 - 0.5) * spread;
+            let cell = [near(900.0), near(900.0)].map(|c| (c + 512.0) as u16);
+            let square = [near(8.0), near(8.0)].map(|c| (c + 4.0).min(7.0) as u16);
+            let high = [0, 1].map(|axis| {
+                let corner = MAP_COORD_MAX - f32::from(cell[axis]) * CELL_SIZE;
+                corner - f32::from(square[axis]) * QUAD
+            });
+            let low = high.map(|c| c - QUAD);
+            let mut tris = Vec::new();
+            for shape in 0..24 {
+                let corner = [low[0] + near(60.0), low[1] + near(60.0), near(40.0)];
+                let mut verts = [corner; 3];
+                for v in &mut verts[1..] {
+                    let along = near(50.0);
+                    *v = match shape % 4 {
+                        // Walls, also at an angle, where only rounding keeps the area from zero.
+                        0 => [corner[0] + along, corner[1] + along * 0.3, near(40.0)],
+                        1 => [corner[0], corner[1] + along, near(40.0)],
+                        2 => [corner[0] + near(1.0), corner[1] + near(1.0), near(40.0)],
+                        _ => [corner[0] + near(90.0), corner[1] + near(90.0), near(40.0)],
+                    };
+                }
+                tris.push(VmapTri {
+                    verts,
+                    class: TriClass::M2,
+                });
+            }
+            let cell = (cell[0], cell[1]);
+            let column = Column::at(cell, low[0] + QUAD / 2.0, low[1] + QUAD / 2.0);
+            let reach: Vec<_> = tris.iter().map(|tri| vertical_reach(cell, tri)).collect();
+            let inside = column.triangles(&tris, &reach);
+            let mut kept = inside.iter().peekable();
+            for tri in &tris {
+                if kept.next_if_eq(&tri).is_some() {
+                    continue;
+                }
+                left_out += 1;
+                for step in 0..30 {
+                    let mut x = low[0] + step as f32 / 29.0 * QUAD;
+                    let mut y = low[1] + near(QUAD) + QUAD / 2.0;
+                    // Points on the line through a wall are where rounding decides.
+                    if step % 2 == 0 {
+                        let [a, b, _] = tri.verts;
+                        y = a[1] + (x - a[0]) * ((b[1] - a[1]) / (b[0] - a[0]));
+                    }
+                    (x, y) = (x.clamp(low[0], high[0]), y.max(low[1]).min(high[1]));
+                    for (top, bottom) in [(50.0, -50.0), (2.0, -10_000.0), (-1.0, 11.0)] {
+                        assert_eq!(
+                            segment_tri_hit([x, y, top], [x, y, bottom], tri.verts),
+                            None
+                        );
+                    }
+                }
+            }
+            assert!(kept.next().is_none(), "the order changed");
+        }
+        assert!(left_out > 40_000, "{left_out}");
+    }
+
+    #[test]
+    fn the_nearest_of_many_triangles_stops_the_ray_and_the_first_of_equals_wins() {
+        let floor = |z: f32, group_id| VmapTri {
+            verts: [[0.0, 0.0, z], [9.0, 0.0, z], [0.0, 9.0, z]],
+            class: TriClass::Wmo {
+                group_id,
+                mogp_flags: 0,
+            },
+        };
+        let (top, bottom) = ([1.0, 1.0, 10.0], [1.0, 1.0, 0.0]);
+        for count in 1..2 * LANES + 2 {
+            for nearest in 0..count {
+                let height = |at| if at == nearest { 8.0 } else { at as f32 * 0.25 };
+                let mut tris: Vec<_> = (0..count).map(|at| floor(height(at), at as u32)).collect();
+                tris.push(floor(8.0, 99));
+                let hit = nearest_hit(&mut |_, _| Some(&tris[..]), top, bottom, |_| true);
+                let alone = segment_tri_hit(top, bottom, tris[nearest].verts);
+                assert_eq!(hit, alone.map(|t| (t, tris[nearest].class)));
+            }
+        }
     }
 
     #[test]

@@ -78,7 +78,7 @@ impl CellCrossing {
         ctx: &ReducerContext,
         entity: &mut WorldEntity,
         relocated: bool,
-    ) -> Option<crate::GameArea> {
+    ) -> Option<std::rc::Rc<crate::GameArea>> {
         // Player::SetPosition checks discovery on a position change even if
         // the first move after login stays inside the same terrain cell.
         if !(relocated || self.changed()) || !entity.is_player() || entity.is_flying() {

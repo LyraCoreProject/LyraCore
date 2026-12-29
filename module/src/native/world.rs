@@ -130,7 +130,7 @@ fn entry_account(
     account_id: u64,
     guid: u64,
     entry: crate::character::WorldEntry,
-) -> Result<Option<crate::Account>, String> {
+) -> Result<Option<std::rc::Rc<crate::Account>>, String> {
     let account = super::current_account(ctx, connection, account_id)?;
     account
         .identity

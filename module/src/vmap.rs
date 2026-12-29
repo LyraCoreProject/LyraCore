@@ -1,7 +1,15 @@
 use lyracore_shared::terrain::cell_key;
-use lyracore_shared::vmap::{decode, triangle_count, RayFlavor, VmapTri};
+use lyracore_shared::vmap::{
+    cast_ray, decode, triangle_count, vertical_reach, Column, RayFlavor, VmapTri,
+};
 use spacetimedb::{reducer, table, ReducerContext, Table};
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    rc::Rc,
+};
+
+mod held;
 
 const STAGING: u8 = 0;
 const VERIFIED: u8 = 1;
@@ -10,61 +18,27 @@ const DISCARDED: u8 = 3;
 const MANIFEST_DOMAIN: &[u8] = b"lyracore-vmap-manifest-v1";
 const COVERAGE_MANIFEST_DOMAIN: &[u8] = b"lyracore-vmap-nav-coverage-manifest-v1";
 
-const QUERY_CACHE_BYTES: usize = 4 * 1024 * 1024;
-const QUERY_CACHE_CELLS: usize = 128;
-
-#[derive(Default)]
-struct QueryCache {
-    generations: BTreeMap<u32, Option<u64>>,
-    area: Option<(u32, [f32; 3], Option<lyracore_shared::vmap::AreaInfo>)>,
-    cells: BTreeMap<(u64, u64), Option<Rc<[VmapTri]>>>,
-    bytes: usize,
-}
-
-impl QueryCache {
-    fn cell(
-        &mut self,
-        generation_id: u64,
-        key: u64,
-        load: impl FnOnce() -> Option<Vec<VmapTri>>,
-    ) -> Option<CellTriangles> {
-        if let Some(cached) = self.cells.get(&(generation_id, key)) {
-            return cached.clone().map(CellTriangles::Shared);
-        }
-        let triangles = load();
-        let bytes = triangles
-            .as_ref()
-            .map_or(0, |rows| std::mem::size_of_val(rows.as_slice()));
-        if bytes > QUERY_CACHE_BYTES {
-            return triangles.map(CellTriangles::Owned);
-        }
-        if self.cells.len() == QUERY_CACHE_CELLS || self.bytes + bytes > QUERY_CACHE_BYTES {
-            self.cells.clear();
-            self.bytes = 0;
-        }
-        let triangles = triangles.map(Rc::<[VmapTri]>::from);
-        self.bytes += bytes;
-        self.cells.insert((generation_id, key), triangles.clone());
-        triangles.map(CellTriangles::Shared)
-    }
-}
+/// The last model area of one query: the map, the point and its answer.
+type LastArea = (u32, [f32; 3], Option<lyracore_shared::vmap::AreaInfo>);
 
 thread_local! {
-    static QUERY_CACHE: RefCell<Option<QueryCache>> = const { RefCell::new(None) };
+    static LAST_AREA: RefCell<Option<Option<LastArea>>> = const { RefCell::new(None) };
+    /// The number of the last query that began.
+    static QUERIES: Cell<u64> = const { Cell::new(0) };
 }
 
-// Static cells are immutable after generation verification; dynamic colliders bypass this cache.
 pub(crate) fn with_query_cache<T>(query: impl FnOnce() -> T) -> T {
-    if QUERY_CACHE.with_borrow(Option::is_some) {
+    if LAST_AREA.with_borrow(Option::is_some) {
         return query();
     }
     struct ClearCache;
     impl Drop for ClearCache {
         fn drop(&mut self) {
-            QUERY_CACHE.take();
+            LAST_AREA.take();
         }
     }
-    QUERY_CACHE.set(Some(QueryCache::default()));
+    LAST_AREA.set(Some(None));
+    QUERIES.set(QUERIES.get() + 1);
     let _clear = ClearCache;
     query()
 }
@@ -1046,21 +1020,7 @@ fn whole_instance_ready(
 }
 
 pub(crate) fn active_generation_id(ctx: &ReducerContext, map_id: u32) -> Option<u64> {
-    let load = || {
-        ctx.db
-            .game_vmap_generation()
-            .by_map_state()
-            .filter((map_id, ACTIVE))
-            .next()
-            .map(|generation| generation.id)
-    };
-    QUERY_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        match cache.as_mut() {
-            Some(cache) => *cache.generations.entry(map_id).or_insert_with(load),
-            None => load(),
-        }
-    })
+    held::active_generation(ctx, map_id)
 }
 
 pub(crate) fn vmap_enabled(ctx: &ReducerContext, map_id: u32) -> bool {
@@ -1090,52 +1050,25 @@ pub(crate) fn rays_enabled(ctx: &ReducerContext) -> bool {
     crate::nav::settings(ctx).vmap_enabled
 }
 
-enum CellTriangles {
-    Owned(Vec<VmapTri>),
-    Shared(Rc<[VmapTri]>),
+type Triangles = Rc<[VmapTri]>;
+
+fn cell(ctx: &ReducerContext, map_id: u32, cx: u16, cy: u16) -> Option<Rc<held::Cell>> {
+    let generation_id = active_generation_id(ctx, map_id)?;
+    Some(held::cell(ctx, generation_id, cell_key(map_id, cx, cy)))
 }
 
-impl AsRef<[VmapTri]> for CellTriangles {
-    fn as_ref(&self) -> &[VmapTri] {
-        match self {
-            Self::Owned(triangles) => triangles,
-            Self::Shared(triangles) => triangles,
-        }
-    }
+fn fetcher(ctx: &ReducerContext, map_id: u32) -> impl FnMut(u16, u16) -> Option<Triangles> + '_ {
+    move |cx, cy| cell(ctx, map_id, cx, cy)?.triangles(ctx)
 }
 
-fn fetcher(
+/// For rays straight up or down at one point.
+fn vertical_fetcher(
     ctx: &ReducerContext,
     map_id: u32,
-) -> impl FnMut(u16, u16) -> Option<CellTriangles> + '_ {
-    let generation_id = active_generation_id(ctx, map_id);
-    move |cx, cy| {
-        let generation_id = generation_id?;
-        let key = cell_key(map_id, cx, cy);
-        let load = || {
-            let mut tris = Vec::new();
-            let mut any = false;
-            for row in ctx
-                .db
-                .game_vmap_generation_chunk()
-                .by_generation_cell()
-                .filter((generation_id, key))
-            {
-                any = true;
-                match decode(&row.blob) {
-                    Ok(mut t) => tris.append(&mut t),
-                    Err(err) => spacetimedb::log::error!(
-                        "vmap generation {generation_id} chunk {key} does not decode: {err:?}"
-                    ),
-                }
-            }
-            any.then_some(tris)
-        };
-        QUERY_CACHE.with(|cache| match cache.borrow_mut().as_mut() {
-            Some(cache) => cache.cell(generation_id, key, load),
-            None => load().map(CellTriangles::Owned),
-        })
-    }
+    x: f32,
+    y: f32,
+) -> impl FnMut(u16, u16) -> Option<Triangles> + '_ {
+    move |cx, cy| cell(ctx, map_id, cx, cy)?.column(ctx, x, y)
 }
 
 // GameObject levers use checkDynLos=false so their own collider cannot block use.
@@ -1145,9 +1078,7 @@ pub(crate) fn static_los_clear(
     a: [f32; 3],
     b: [f32; 3],
 ) -> bool {
-    !rays_enabled(ctx)
-        || lyracore_shared::vmap::cast_ray(&mut fetcher(ctx, map_id), a, b, RayFlavor::Los)
-            .is_none()
+    !rays_enabled(ctx) || cast_ray(&mut fetcher(ctx, map_id), a, b, RayFlavor::Los).is_none()
 }
 
 pub(crate) fn los_ray(
@@ -1194,7 +1125,11 @@ fn ray(
     b: [f32; 3],
     flavor: RayFlavor,
 ) -> Option<[f32; 3]> {
-    let static_hit = lyracore_shared::vmap::cast_ray(&mut fetcher(ctx, map_id), a, b, flavor);
+    let static_hit = if a[..2] == b[..2] {
+        cast_ray(&mut vertical_fetcher(ctx, map_id, a[0], a[1]), a, b, flavor)
+    } else {
+        cast_ray(&mut fetcher(ctx, map_id), a, b, flavor)
+    };
     nearest_hit(
         a,
         static_hit,
@@ -1232,10 +1167,9 @@ pub(crate) fn underground_height(
     if !vmap_enabled(ctx, map_id) {
         return None;
     }
-    let mut fetch = fetcher(ctx, map_id);
+    let mut fetch = vertical_fetcher(ctx, map_id, x, y);
     let mut probe = |from, to| {
-        lyracore_shared::vmap::cast_ray(&mut fetch, [x, y, from], [x, y, to], RayFlavor::Collision)
-            .map(|hit| hit[2])
+        cast_ray(&mut fetch, [x, y, from], [x, y, to], RayFlavor::Collision).map(|hit| hit[2])
     };
     let start = z + FLOOR_PROBE_UP_YD;
     let outside = surface + FLOOR_PROBE_UP_YD;
@@ -1293,10 +1227,9 @@ pub(crate) fn snap_floor_z(
     if !rays_enabled(ctx) {
         return None;
     }
-    let mut fetch = fetcher(ctx, map_id);
+    let mut fetch = vertical_fetcher(ctx, map_id, x, y);
     let model = snap_probes(z, ground, |from, to| {
-        lyracore_shared::vmap::cast_ray(&mut fetch, [x, y, from], [x, y, to], RayFlavor::Collision)
-            .map(|p| p[2])
+        cast_ray(&mut fetch, [x, y, from], [x, y, to], RayFlavor::Collision).map(|p| p[2])
     });
     let top = [x, y, z + FLOOR_PROBE_UP_YD];
     let dynamic = crate::go_collider::ray(
@@ -1338,7 +1271,7 @@ pub(crate) fn walking_floor_z(
     let bottom = [x, y, probe_z - FLOOR_PROBE_DOWN_YD];
     nearest_hit(
         top,
-        lyracore_shared::vmap::cast_floor(&mut fetcher(ctx, map_id), top, bottom),
+        lyracore_shared::vmap::cast_floor(&mut vertical_fetcher(ctx, map_id, x, y), top, bottom),
         crate::go_collider::floor_ray(ctx, map_id, instance_id, top, bottom),
     )
     .map(|point| point[2])
@@ -1367,15 +1300,12 @@ pub(crate) fn model_liquid(
 ) -> Option<(f32, f32, bool)> {
     use lyracore_shared::terrain::cell_index;
     let (cx, cy) = (cell_index(x)?, cell_index(y)?);
-    let generation_id = active_generation_id(ctx, map_id)?;
+    let cell = cell(ctx, map_id, cx, cy)?;
     // Most movement samples land in a dry cell. Avoid decoding its full collision mesh.
-    ctx.db
-        .game_vmap_liquid_cell()
-        .by_generation_cell()
-        .filter((generation_id, cell_key(map_id, cx, cy)))
-        .next()?;
-    let triangles = fetcher(ctx, map_id)(cx, cy)?;
-    lyracore_shared::vmap::model_liquid(triangles.as_ref(), x, y, z)
+    if !cell.has_liquid(ctx) {
+        return None;
+    }
+    lyracore_shared::vmap::model_liquid(&cell.column(ctx, x, y)?, x, y, z)
 }
 
 pub(crate) fn area_info(
@@ -1390,7 +1320,7 @@ pub(crate) fn area_info(
     }
     let top = [x, y, z + FLOOR_PROBE_UP_YD];
     let bottom = [x, y, z - lyracore_shared::vmap::AREA_PROBE_DOWN_YD];
-    lyracore_shared::vmap::cast_ray_area(&mut fetcher(ctx, map_id), top, bottom)
+    lyracore_shared::vmap::cast_ray_area(&mut vertical_fetcher(ctx, map_id, x, y), top, bottom)
 }
 
 #[table(
@@ -1446,21 +1376,9 @@ fn record_indoor_cells(
 }
 
 fn cell_may_be_indoor(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> bool {
-    let Some(generation_id) = active_generation_id(ctx, map_id) else {
-        return false;
-    };
-    let (Some(cell_x), Some(cell_y)) = (
-        lyracore_shared::terrain::cell_index(x),
-        lyracore_shared::terrain::cell_index(y),
-    ) else {
-        return false;
-    };
-    ctx.db
-        .game_vmap_indoor_cell()
-        .by_generation_cell()
-        .filter((generation_id, cell_key(map_id, cell_x, cell_y)))
-        .next()
-        .is_some()
+    use lyracore_shared::terrain::cell_index;
+    let cell = || cell(ctx, map_id, cell_index(x)?, cell_index(y)?);
+    cell().is_some_and(|cell| cell.has_indoor(ctx))
 }
 
 fn model_area(
@@ -1483,15 +1401,15 @@ fn last_area(
     at: [f32; 3],
     read: impl FnOnce() -> Option<lyracore_shared::vmap::AreaInfo>,
 ) -> Option<lyracore_shared::vmap::AreaInfo> {
-    if let Some((map, point, info)) = QUERY_CACHE.with_borrow(|cache| cache.as_ref()?.area) {
+    if let Some((map, point, info)) = LAST_AREA.with_borrow(|last| (*last)?) {
         if (map, point) == (map_id, at) {
             return info;
         }
     }
     let info = read();
-    QUERY_CACHE.with_borrow_mut(|cache| {
-        if let Some(cache) = cache {
-            cache.area = Some((map_id, at, info));
+    LAST_AREA.with_borrow_mut(|last| {
+        if let Some(last) = last {
+            *last = Some((map_id, at, info));
         }
     });
     info
@@ -1577,118 +1495,6 @@ mod tests {
         for state in [STAGING, VERIFIED] {
             assert!(check_approval([(2, ACTIVE), (3, state)].into_iter(), vec![2]).is_err());
         }
-    }
-
-    #[test]
-    fn repeated_rays_decode_each_static_cell_once_and_generation_changes_reload_it() {
-        use lyracore_shared::vmap::{cast_ray, encode, TriClass};
-        let wall = |x| {
-            vec![VmapTri {
-                verts: [[x, 1199.0, 49.0], [x, 1202.0, 49.0], [x, 1200.0, 52.0]],
-                class: TriClass::Wmo {
-                    group_id: 1,
-                    mogp_flags: 0,
-                },
-            }]
-        };
-        let mut cache = QueryCache::default();
-        let mut decodes = 0;
-        let from = [1200.0, 1200.0, 50.0];
-        let to = [1201.0, 1200.0, 50.0];
-        let first_blob = encode(&wall(1200.25));
-        let mut first_count = 0;
-        for query in 0..32 {
-            let hit = cast_ray(
-                &mut |cx, cy| {
-                    cache.cell(7, cell_key(0, cx, cy), || {
-                        decodes += 1;
-                        Some(decode(&first_blob).unwrap())
-                    })
-                },
-                from,
-                to,
-                RayFlavor::Los,
-            );
-            assert_eq!(hit, Some([1200.25, 1200.0, 50.0]));
-            if query == 0 {
-                first_count = decodes;
-            }
-            assert_eq!(decodes, first_count);
-        }
-        let next_blob = encode(&wall(1200.75));
-        let next_hit = cast_ray(
-            &mut |cx, cy| {
-                cache.cell(8, cell_key(0, cx, cy), || {
-                    decodes += 1;
-                    Some(decode(&next_blob).unwrap())
-                })
-            },
-            from,
-            to,
-            RayFlavor::Collision,
-        );
-        assert_eq!(next_hit, Some([1200.75, 1200.0, 50.0]));
-        assert_eq!(decodes, first_count * 2);
-    }
-
-    #[test]
-    fn nested_casts_share_the_generation_and_cells() {
-        with_query_cache(|| {
-            QUERY_CACHE.with_borrow_mut(|cache| {
-                let cache = cache.as_mut().unwrap();
-                cache.generations.insert(0, Some(7));
-                cache.cell(7, 2, || Some(Vec::new()));
-            });
-            for _ in 0..10 {
-                with_query_cache(|| {
-                    QUERY_CACHE.with_borrow_mut(|cache| {
-                        let cache = cache.as_mut().unwrap();
-                        assert_eq!(cache.generations[&0], Some(7));
-                        assert!(cache.cell(7, 2, || panic!("reloaded cell")).is_some());
-                    });
-                });
-            }
-        });
-        with_query_cache(|| {
-            QUERY_CACHE.with_borrow(|cache| {
-                let cache = cache.as_ref().unwrap();
-                assert!(cache.generations.is_empty() && cache.cells.is_empty());
-            });
-        });
-        QUERY_CACHE.with_borrow(|cache| assert!(cache.is_none()));
-    }
-
-    #[test]
-    fn cached_missing_cells_have_a_fixed_memory_bound() {
-        let mut cache = QueryCache::default();
-        for key in 0..QUERY_CACHE_CELLS as u64 + 1 {
-            assert!(cache.cell(7, key, || None).is_none());
-            assert!(cache.cells.len() <= QUERY_CACHE_CELLS);
-        }
-        assert_eq!(cache.cells.len(), 1);
-        assert_eq!(cache.bytes, 0);
-    }
-
-    #[test]
-    fn oversized_cells_keep_the_decoded_allocation_and_leave_the_cache_unchanged() {
-        let mut cache = QueryCache::default();
-        let triangle = VmapTri {
-            verts: [[0.0; 3]; 3],
-            class: lyracore_shared::vmap::TriClass::M2,
-        };
-        let cached = cache.cell(7, 1, || Some(vec![triangle])).unwrap();
-        let cached_pointer = cached.as_ref().as_ptr();
-        let triangles = vec![triangle; QUERY_CACHE_BYTES / std::mem::size_of::<VmapTri>() + 1];
-        let decoded_pointer = triangles.as_ptr();
-
-        let oversized = cache.cell(7, 2, || Some(triangles)).unwrap();
-        assert_eq!(oversized.as_ref().as_ptr(), decoded_pointer);
-        assert_eq!(cache.cells.len(), 1);
-        assert_eq!(cache.bytes, std::mem::size_of::<VmapTri>());
-        let retained = cache
-            .cell(7, 1, || panic!("the cached cell must not be loaded again"))
-            .unwrap();
-        assert_eq!(retained.as_ref().as_ptr(), cached_pointer);
     }
 
     #[test]

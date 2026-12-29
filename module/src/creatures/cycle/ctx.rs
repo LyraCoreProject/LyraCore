@@ -1288,9 +1288,7 @@ impl MotionSink for CtxWorld<'_> {
             if let Some(row) = CreatureSpline::find(self.ctx, leg.guid)
                 .filter(|row| row.start_micros == leg.started_micros)
             {
-                (*row)
-                    .clone()
-                    .continue_path(self.ctx, (at.x, at.y, at.z), sample.next);
+                Rc::unwrap_or_clone(row).continue_path(self.ctx, (at.x, at.y, at.z), sample.next);
             }
         }
         true

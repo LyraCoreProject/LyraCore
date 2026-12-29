@@ -1341,7 +1341,7 @@ fn finish_flight(ctx: &ReducerContext, mut player: WorldEntity, plan: FlightEndP
         if plan.landing.is_some() && plan.zone_id.is_some() {
             let area =
                 crate::terrain::area_at_height(ctx, player.map_id, player.x, player.y, player.z);
-            crate::rest::check_rest_state(ctx, &mut player, area.as_ref());
+            crate::rest::check_rest_state(ctx, &mut player, area.as_deref());
         }
         let player = player.update(ctx);
         crate::character::checkpoint_entity(ctx, &player);

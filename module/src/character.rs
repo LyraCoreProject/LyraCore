@@ -1138,13 +1138,13 @@ pub(crate) fn apply_player_login(
         crate::rest::set_rest_state_byte(&mut entity, rest_state);
         let at = crate::world::position(ctx, &entity);
         let resolved_area = crate::terrain::area_at_height(ctx, entity.map_id, at.x, at.y, at.z);
-        let resolved_zone = resolved_area.as_ref().map(crate::terrain::zone_of);
+        let resolved_zone = resolved_area.as_deref().map(crate::terrain::zone_of);
         let previous_zone = entity.zone_id;
         let was_resting = entity.resting;
         let previous_flags = (entity.unit_flags, entity.player_flags);
         if let Some(zone) = resolved_zone {
             entity.zone_id = zone;
-            crate::rest::check_rest_state(ctx, &mut entity, resolved_area.as_ref());
+            crate::rest::check_rest_state(ctx, &mut entity, resolved_area.as_deref());
         } else {
             crate::pvp::update_area(ctx, &mut entity, None);
         }

@@ -1336,9 +1336,9 @@ fn apply_movement(
             crate::terrain::area_at_height(ctx, mover.map_id, mover.x, mover.y, mover.z)
         });
         if mover.dead {
-            crate::pvp::update_area(ctx, &mut mover, area.as_ref());
+            crate::pvp::update_area(ctx, &mut mover, area.as_deref());
         } else {
-            crate::rest::check_rest_state(ctx, &mut mover, area.as_ref());
+            crate::rest::check_rest_state(ctx, &mut mover, area.as_deref());
         }
     }
     let check_environment = relocated

@@ -13,6 +13,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use rustc_hash::FxHashMap;
 use spacetimedb::Timestamp;
 
 use super::*;
@@ -46,13 +47,13 @@ struct HeldCell {
 /// more: the units they wrote stay in `touched`, and what `forget` dropped stays dropped.
 #[derive(Default)]
 struct Held {
-    cells: HashMap<CellKey, HeldCell>,
+    cells: FxHashMap<CellKey, HeldCell>,
     /// The cell and slot of each held unit.
-    at: HashMap<u64, (CellKey, usize)>,
+    at: FxHashMap<u64, (CellKey, usize)>,
     /// The last call that wrote, and every unit it wrote: whether a held cell had the unit before
     /// the write, or can have it now.
     call: Option<Timestamp>,
-    touched: HashMap<u64, bool>,
+    touched: FxHashMap<u64, bool>,
     /// The units of held cells that earlier calls wrote since the last scan. At most one entry for
     /// each unit, and none once the last held cell expires.
     /// Read in GUID order, so that a hash seed never picks the first one.
@@ -262,12 +263,15 @@ impl Held {
     }
 }
 
-/// The shortest sight radius applies even to a flyer with no Grant.
-pub(super) fn body_in_range(now: Timestamp, viewer: &AoiViewer, at: Position) -> bool {
+/// The way from a point to the body of a viewer, and the radius of the body, if they are known here.
+pub(super) fn body_offset(
+    now: Timestamp,
+    viewer: &AoiViewer,
+    at: Position,
+) -> Option<(f32, f32, f32)> {
     HELD.with_borrow(|held| {
-        held.body(now, viewer).is_some_and(|body| {
-            within_range(body.x - at.x, body.y - at.y, DEFAULT_VISIBILITY_RADIUS)
-        })
+        let body = held.body(now, viewer)?;
+        Some((body.x - at.x, body.y - at.y, body.radius))
     })
 }
 
@@ -279,6 +283,7 @@ pub(crate) fn touched(ctx: &ReducerContext, guid: u64, unit: Option<&WorldEntity
 /// For a change that names no unit, such as an import.
 pub(crate) fn forget(ctx: &ReducerContext) {
     grants::forget(ctx.timestamp);
+    objects::forget(ctx.timestamp);
     crate::combat::reach::forget_displays(ctx.timestamp);
     crate::hunter_trap::forget_visibility(ctx.timestamp);
     HELD.with_borrow_mut(|held| held.forget(ctx.timestamp));
@@ -287,6 +292,7 @@ pub(crate) fn forget(ctx: &ReducerContext) {
 /// For [`crate::outside_writes::lyracore_forget`] only: a scan holds cells once this has run.
 pub(crate) fn start_over() {
     grants::start_over();
+    objects::start_over();
     HELD.set(Held {
         host_reports: true,
         ..Held::default()
@@ -299,7 +305,7 @@ pub(crate) fn host_reports() -> bool {
 }
 
 fn read(ctx: &ReducerContext, guid: u64) -> Option<(CellKey, Footprint)> {
-    let unit = ctx.db.game_world_entity().guid().find(guid)?;
+    let unit = crate::pass::unit(ctx, guid)?;
     // The scan reads the rows of the few units with a sight range of their own.
     (unit.visibility_milliyards == 0).then(|| {
         (
@@ -309,24 +315,24 @@ fn read(ctx: &ReducerContext, guid: u64) -> Option<(CellKey, Footprint)> {
     })
 }
 
-/// Every unit in the cells, without those that have a sight range of their own.
+/// Visits every unit in the cells, without those that have a sight range of their own.
 pub(super) fn units_in(
     ctx: &ReducerContext,
     ranges: impl Iterator<Item = (u32, u64, RangeInclusive<i64>)>,
-) -> Vec<Footprint> {
+    mut visit: impl FnMut(&Footprint),
+) {
     let now = ctx.timestamp;
     for guid in HELD.with_borrow_mut(|held| held.unsettled(now)) {
         let unit = read(ctx, guid);
         HELD.with_borrow_mut(|held| held.settle(guid, unit));
     }
-    let mut found = Vec::new();
     let mut radii = HashMap::new();
     for (map, instance, cells) in ranges {
         let mut missing: BTreeMap<i64, Vec<Footprint>> = BTreeMap::new();
         HELD.with_borrow(|held| {
             for cell in cells {
                 match held.cell(now, &(map, instance, cell)) {
-                    Some(units) => found.extend_from_slice(units),
+                    Some(units) => units.iter().for_each(&mut visit),
                     None => {
                         missing.insert(cell, Vec::new());
                     }
@@ -352,15 +358,14 @@ pub(super) fn units_in(
                 units.push(Footprint::of(ctx, &unit, *radius));
             }
         }
+        missing.values().flatten().for_each(&mut visit);
         HELD.with_borrow_mut(|held| {
             held.sweep(now);
             for (cell, units) in missing {
-                found.extend_from_slice(&units);
                 held.load((map, instance, cell), now, units);
             }
         });
     }
-    found
 }
 
 impl Sight {
@@ -521,26 +526,20 @@ mod tests {
     }
 
     #[test]
-    fn a_viewers_body_proves_sight_only_inside_the_circle_and_until_it_moves() {
+    fn the_way_to_a_viewers_body_is_known_until_it_moves() {
         let viewer = camera(7);
-        let sees = |x, y| {
-            body_in_range(
-                call(1),
-                &viewer,
-                Position {
-                    x,
-                    y,
-                    z: 0.,
-                    orientation: 0.,
-                },
-            )
+        let point = Position {
+            x: 60.,
+            y: 80.,
+            z: 0.,
+            orientation: 0.,
         };
         let previous = HELD.replace(holding());
-        assert!(sees(99.99, 0.));
-        assert!(!sees(60., 80.));
-        assert!(!sees(80., 80.));
+        let radius = at(0.).radius;
+        let offset = body_offset(call(1), &viewer, point);
+        assert_eq!(offset, Some((-60., -80., radius)));
         HELD.with_borrow_mut(|held| held.touch(call(1), 7, Some(AWAY)));
-        assert!(!sees(0., 0.));
+        assert_eq!(body_offset(call(1), &viewer, point), None);
         HELD.set(previous);
     }
 
