@@ -1595,7 +1595,7 @@ fn populate_creatures(
         .iter()
         .map(|t| t.guid)
         .collect();
-    let spawns: Vec<crate::CreatureSpawn> = ctx
+    let mut spawns: Vec<crate::CreatureSpawn> = ctx
         .db
         .game_creature_spawn()
         .by_map_instance()
@@ -1603,6 +1603,7 @@ fn populate_creatures(
         .filter(|s| !tracked_wave_guids.contains(&s.guid))
         .collect();
     let templates = ctx.db.game_creature_template();
+    spawns.sort_unstable_by_key(|s| s.guid);
     let mut spawned = 0u32;
     for mut copy in spawns {
         let source = copy.guid;
@@ -1681,7 +1682,7 @@ fn populate_instance(
     let templates = ctx.db.game_gameobject_template();
     let mut first_go_seq = 1;
     let mut sources = Vec::new();
-    // Copy IDs span all maps and follow table order. Equal keys in by_map can arrive in any order.
+    // Copy IDs span all maps and follow the GUIDs of their sources.
     for object in ctx.db.game_gameobject().iter() {
         if object.guid & crate::gameobject::POOL_TAG != 0 {
             continue;
@@ -1698,6 +1699,7 @@ fn populate_instance(
             sources.push(object);
         }
     }
+    sources.sort_unstable_by_key(|object| object.guid);
     let mut copied = 0u32;
     for (next_go_seq, src) in (first_go_seq..).zip(&sources) {
         let depleted = !depleted_chests.is_empty()

@@ -105,7 +105,7 @@ pub(crate) fn cast(
     let (bite, expires) = deadlines(
         now_micros(ctx),
         spell.duration_ms,
-        ctx.random::<usize>() % 4,
+        (ctx.random::<u32>() as usize) % 4,
     );
     let mut bobber = script::ObjectSummon {
         entry: BOBBER,

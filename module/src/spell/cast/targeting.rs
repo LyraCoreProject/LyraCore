@@ -999,6 +999,7 @@ pub(crate) fn select_targets(
             {
                 hits.push(caster_guid);
             }
+            hits.sort_unstable();
             // Falling back to the explicit target on an empty enemy AoE would damage the caster.
             hits
         }
@@ -1032,7 +1033,7 @@ fn enemies_around_caster(
             })
     });
     let attack = crate::combat::AreaAttack::new(ctx, &caster);
-    crate::helpers::area_candidates(
+    let mut hits: Vec<_> = crate::helpers::area_candidates(
         ctx,
         caster.map_id,
         caster.instance_id,
@@ -1053,7 +1054,9 @@ fn enemies_around_caster(
             && caster_sees(ctx, &caster, from.point(), unit, at, hdr)
     })
     .map(|unit| unit.guid)
-    .collect()
+    .collect();
+    hits.sort_unstable();
+    hits
 }
 
 /// vmangos `PUSH_IN_CONE`: a positive width is centred ahead of the caster, a negative one behind.
