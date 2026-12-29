@@ -26,7 +26,7 @@ impl Session {
         let program = old.module_hash.to_string();
         let patch = if request.kind == "replace" {
             ensure!(
-                self.patches < 256,
+                self.patches < 4096,
                 "restart the development Host to release old patches"
             );
             let digest = request.artifact.clone();

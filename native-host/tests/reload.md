@@ -68,7 +68,7 @@ unwind at the existing ABI boundary. The Host checks the marker after each call,
 live and saved writes and keeps the patch installed. A Host panic still fences the Shard.
 An ordinary refusal also rolls back the call. Neither failure changes the revision.
 
-No patch enters the stored program. The Host retains up to 256 patch images per session
+No patch enters the stored program. The Host retains up to 4096 patch images per session
 because a Rust TLS destructor can outlive a call. Restart the development Host to release
 the mappings. Reattach the watcher to install the sources on disk.
 

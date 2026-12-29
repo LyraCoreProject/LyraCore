@@ -16,11 +16,12 @@ use spacetimedb_schema::{
     schema::{Schema, TableSchema},
 };
 use std::{
+    collections::BTreeSet,
     env, fs,
     io::{Read, Write},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    sync::atomic::Ordering::Relaxed,
+    sync::{Mutex, atomic::Ordering::Relaxed},
 };
 
 #[derive(serde::Serialize, serde::Deserialize, Eq, PartialEq)]
@@ -72,6 +73,10 @@ pub(super) fn patch(hash: &str) -> Result<libloading::Library> {
     .map(|(_, library)| library)
 }
 
+/// The libraries this process opened. The loader takes a file it knows for the library it already
+/// has, with the statics of that generation.
+static OPENED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
 fn verified<T>(
     hash: &str,
     expected: Option<&Receipt>,
@@ -110,13 +115,16 @@ fn verified<T>(
     let path = dir.join("rules").with_extension(env::consts::DLL_EXTENSION);
     installed(&path, false)?;
     let mut file = fs::File::open(&path)?;
-    let mut pinned = if reload {
+    if reload {
         for path in [&root, &dir] {
             ensure!(
                 path.metadata()?.mode() & 0o077 == 0,
                 "private rules directory required"
             );
         }
+    }
+    let known = !OPENED.lock().unwrap().insert(hash.to_owned());
+    let mut pinned = if reload && known {
         Some(tempfile::NamedTempFile::new_in(&root)?)
     } else {
         None
@@ -135,11 +143,13 @@ fn verified<T>(
     }
     let actual: String = sha.finish().iter().map(|b| format!("{b:02x}")).collect();
     ensure!(actual == hash, "native library digest mismatch");
-    if let Some(copy) = pinned {
+    if reload {
         file.sync_all()?;
         receipt_file.sync_all()?;
         fs::File::open(&dir)?.sync_all()?;
         fs::File::open(&root)?.sync_all()?;
+    }
+    if let Some(copy) = pinned {
         // A unique inode keeps this generation's statics separate, even on a revert.
         return Ok((receipt, open(copy.path())?));
     }
