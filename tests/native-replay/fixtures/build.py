@@ -29,6 +29,8 @@ def instrument(bindings):
             'rng.try_fill_bytes(dest)?; crate::trace::record("draw", "try_bytes", &&*dest); Ok(())\n')
     replace(bindings / 'rt.rs', '    reducer.invoke(ctx, args)\n',
             '    crate::trace::end(reducer.invoke(ctx, args))\n')
+    replace(bindings / 'rt/registry.rs', 'reducer.invoke(ctx, args).map_err',
+            'crate::trace::end(reducer.invoke(ctx, args)).map_err')
     lib = bindings / 'lib.rs'
     replace(lib, 'mod rng;', 'mod rng;\npub mod trace;')
 
