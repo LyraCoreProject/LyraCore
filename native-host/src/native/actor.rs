@@ -69,6 +69,9 @@ impl Actor {
             fenced: image.is_none(),
             image,
             world: None,
+            query_panic: Default::default(),
+            live_sizes: Default::default(),
+            last_writer: Default::default(),
         };
         let writer = Writer::new_native(instance, &module);
         let executor = core.spawn_executor(writer, format!("rules-{}", info.database_identity));
@@ -156,10 +159,13 @@ pub struct Instance {
     pub(super) image: Option<Image>,
     pub(super) world: Option<World>,
     pub(in crate::host) fenced: bool,
+    pub(in crate::host) query_panic: std::cell::Cell<bool>,
+    pub(super) live_sizes: super::subscription::LiveSizes,
+    pub(crate) last_writer: spacetimedb_engine::writers::LastWriter,
 }
 
 impl Instance {
-    fn invoke(&mut self, op: ReducerOp<'_>) -> Result<Result<Option<Bytes>, ExecutionError>> {
+    pub(super) fn open(&mut self) -> Result<()> {
         ensure!(!self.fenced, "native writer fenced");
         if self.world.is_none() {
             self.fenced = true;
@@ -171,6 +177,17 @@ impl Instance {
                 &self.def,
             )?);
             self.fenced = false;
+        }
+        Ok(())
+    }
+
+    fn invoke(&mut self, op: ReducerOp<'_>) -> Result<Result<Option<Bytes>, ExecutionError>> {
+        self.open()?;
+        let writer = self.env.relational_db().writers.count();
+        if self.last_writer.missed_one_before(writer)
+            && let Some(forget) = self.image.as_ref().and_then(|image| image.forget)
+        {
+            unsafe { forget() }
         }
         let world = self.world.as_mut().unwrap();
         let claims = if *op.caller_connection_id == spacetimedb_lib::ConnectionId::ZERO {

@@ -2,6 +2,8 @@ mod actor;
 mod callbacks;
 mod loader;
 pub mod publish;
+pub(crate) mod query;
+mod subscription;
 mod timers;
 mod tx;
 pub mod watchdog;

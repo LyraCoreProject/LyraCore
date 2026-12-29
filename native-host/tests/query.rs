@@ -1,0 +1,135 @@
+use super::*;
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::ops::Bound;
+
+thread_local! { static FORGOT: Cell<bool> = const { Cell::new(false) }; }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lyracore_forget() {
+    FORGOT.set(true);
+}
+
+pub fn forgot() -> bool {
+    FORGOT.replace(false)
+}
+
+pub fn tables(def: &mut RawModuleDefV10Builder) {
+    def.build_table_with_new_type("ordinary", [("id", Ty::U64), ("value", Ty::U32)], false)
+        .with_access(spacetimedb_lib::db::raw_def::v9::TableAccess::Public)
+        .with_auto_inc_primary_key(0u16)
+        .with_index(btree(0u16), "ordinary_key", "id")
+        .finish();
+    def.build_table_with_new_type(
+        "outgoing",
+        [("id", Ty::U64), ("target", Ty::identity()), ("value", Ty::U32)],
+        true,
+    )
+    .with_auto_inc_primary_key(0u16)
+    .with_index(btree(0u16), "outgoing_key", "id")
+    .finish();
+    def.add_outbox(
+        "outgoing",
+        "put",
+        1u16,
+        [2u16.into()],
+        None::<&str>,
+        spacetimedb_lib::hash_bytes(b"fixture"),
+    );
+}
+
+#[derive(Default)]
+pub struct Values {
+    rows: BTreeMap<u64, u32>,
+    before: BTreeMap<u64, Option<u32>>,
+}
+
+impl Values {
+    pub fn value(&self) -> Option<u32> {
+        self.rows.get(&KEY).copied()
+    }
+
+    pub fn len(&self) -> u64 {
+        self.rows.len() as u64
+    }
+
+    pub fn set(&mut self, key: u64, value: Option<u32>) {
+        let previous = match value {
+            Some(v) => self.rows.insert(key, v),
+            None => self.rows.remove(&key),
+        };
+        self.before.entry(key).or_insert(previous);
+    }
+
+    pub fn scan(
+        &self,
+        scan: &abi::Scan,
+        visit: &mut dyn FnMut(&[u8]) -> Result<(), abi::Status>,
+    ) -> Result<(), abi::Status> {
+        let bounds = match scan.kind {
+            abi::ALL => (Bound::Unbounded, Bound::Unbounded),
+            abi::POINT => {
+                let key = bsatn::from_slice::<u64>(unsafe { scan.key.get() }).unwrap();
+                (Bound::Included(key), Bound::Included(key))
+            }
+            abi::RANGE => (
+                bsatn::from_slice(unsafe { scan.lower.get() }).unwrap(),
+                bsatn::from_slice(unsafe { scan.upper.get() }).unwrap(),
+            ),
+            _ => return Err(abi::FAILURE),
+        };
+        for (id, value) in self.rows.range(bounds) {
+            let mut row = [0; 12];
+            row[..8].copy_from_slice(&id.to_le_bytes());
+            row[8..].copy_from_slice(&value.to_le_bytes());
+            visit(&row)?;
+        }
+        Ok(())
+    }
+
+    pub fn edit(&mut self, kind: u32, bytes: &[u8]) -> Result<(u64, Vec<u8>), abi::Status> {
+        let (key, value) = bsatn::from_slice::<(u64, u32)>(bytes).map_err(|_| abi::FAILURE)?;
+        let old = self.rows.get(&key);
+        match kind {
+            abi::INSERT if old.is_some_and(|v| *v != value) => Err(abi::UNIQUE),
+            abi::INSERT => {
+                self.set(key, Some(value));
+                Ok((0, vec![]))
+            }
+            abi::DELETE if old == Some(&value) => {
+                self.set(key, None);
+                Ok((1, vec![]))
+            }
+            abi::DELETE => Ok((0, vec![])),
+            _ => Err(abi::FAILURE),
+        }
+    }
+
+    pub fn prepare(&self, mut emit: impl FnMut(u32, &[u8]) -> Result<(), abi::Status>) -> Result<(), abi::Status> {
+        for (key, old) in &self.before {
+            let new = self.rows.get(key);
+            if new != old.as_ref() {
+                if let Some(v) = old {
+                    emit(abi::REMOVED, &bsatn::to_vec(&(key, v)).unwrap())?;
+                }
+                if let Some(v) = new {
+                    emit(abi::ADDED, &bsatn::to_vec(&(key, v)).unwrap())?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn finish(&mut self) {
+        self.before.clear();
+    }
+
+    pub fn undo(&mut self) {
+        for (id, old) in std::mem::take(&mut self.before) {
+            match old {
+                Some(v) => self.rows.insert(id, v),
+                None => self.rows.remove(&id),
+            };
+        }
+    }
+}

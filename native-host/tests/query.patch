@@ -1,0 +1,181 @@
+diff --git src/lib.rs src/lib.rs
+index 8651e8c..1b8adc1 100644
+--- src/lib.rs
++++ src/lib.rs
+@@ -1,3 +1,5 @@
++mod query;
++
+ use spacetimedb::native::{abi, rules, Context, Module, Row, Scan, Table};
+ use spacetimedb_lib::db::raw_def::{v10::RawModuleDefV10Builder, v9::btree};
+ use spacetimedb_lib::{bsatn, AlgebraicType as Ty, ProductType, RawModuleDef, ScheduleAt, Timestamp};
+@@ -17,7 +19,10 @@ const REDUCERS: &[&str] = &[
+     "exercise",
+     "fail",
+     "fire",
++    "forgot",
++    "many",
+     "notice",
++    "notices",
+     "panic",
+     "put",
+     "verify",
+@@ -28,12 +33,13 @@ fn schema() -> RawModuleDef {
+     let mut def = RawModuleDefV10Builder::new();
+     let row = [("id", Ty::U64), ("value", Ty::U32)];
+     def.build_table_with_new_type("saved", row.clone(), false)
++        .with_access(spacetimedb_lib::db::raw_def::v9::TableAccess::Private)
+         .with_auto_inc_primary_key(0u16)
+         .with_index(btree(0u16), "saved_key", "id")
+         .finish();
+     def.build_table_with_new_type("volatile_live", row, false)
+-        .with_primary_key(0u16)
+-        .with_unique_constraint(0u16)
++        .with_access(spacetimedb_lib::db::raw_def::v9::TableAccess::Public)
++        .with_auto_inc_primary_key(0u16)
+         .with_index(btree(0u16), "live_key", "id")
+         .finish();
+     let timer = def
+@@ -48,6 +54,7 @@ fn schema() -> RawModuleDef {
+     def.build_table_with_new_type("volatile_notice", [("value", Ty::U32)], false)
+         .with_event(true)
+         .finish();
++    query::tables(&mut def);
+     def.add_schedule("volatile_alarm", 1u16, "fire");
+     for &name in REDUCERS {
+         let params = match name {
+@@ -62,7 +69,6 @@ fn schema() -> RawModuleDef {
+
+ #[derive(Clone, Copy, Default)]
+ struct Live {
+-    value: Option<u32>,
+     alarm: Option<(u64, ScheduleAt)>,
+ }
+
+@@ -73,6 +79,7 @@ struct Sample {
+     alarm: Table,
+     event: Table,
+     rows: Live,
++    values: query::Values,
+     before: Option<Live>,
+     events: Vec<u32>,
+     bad_delta: bool,
+@@ -111,7 +118,7 @@ impl Sample {
+
+     fn put(&mut self, ctx: &mut Context<'_>, value: u32) {
+         self.begin();
+-        self.rows.value = Some(value);
++        self.values.set(KEY, Some(value));
+         self.events.push(value);
+         let op = if self.read(ctx).is_some() {
+             abi::UPDATE
+@@ -177,6 +184,7 @@ impl Module for Sample {
+             alarm: Table(id(tables, "volatile_alarm")?),
+             event: Table(id(tables, "volatile_notice")?),
+             rows: Live::default(),
++            values: Default::default(),
+             before: None,
+             events: Vec::new(),
+             bad_delta: false,
+@@ -186,16 +194,24 @@ impl Module for Sample {
+
+     fn call(&mut self, ctx: &mut Context<'_>, id: u32, args: &[u8]) -> Result<Option<Vec<u8>>, String> {
+         self.begin();
++        let forgot = query::forgot();
+         match REDUCERS[id as usize] {
++            "forgot" => assert!(forgot),
++            "many" => {
++                for id in 1..=50_000 {
++                    self.values.set(id, Some(id as u32));
++                }
++            }
++            "notices" => self.events.extend([41, 7, 41, 12]),
+             "put" => self.put(ctx, bsatn::from_slice(args).unwrap()),
+             "verify" => {
+                 let value = bsatn::from_slice(args).unwrap();
+-                assert_eq!(self.rows.value, Some(value));
++                assert_eq!(self.values.value(), Some(value));
+                 assert_eq!(self.read(ctx), Some(value));
+             }
+             "exercise" => self.exercise(ctx),
+             "empty" => {
+-                assert!(self.rows.value.is_none() && self.rows.alarm.is_none());
++                assert!(self.values.value().is_none() && self.rows.alarm.is_none());
+             }
+             "arm" => self.arm(ctx),
+             "notice" => self.events.push(63),
+@@ -206,7 +222,7 @@ impl Module for Sample {
+             "fire" => {
+                 assert_eq!(ctx.sender().unwrap(), [0; 32]);
+                 assert_eq!(Some(bsatn::from_slice(args).unwrap()), self.rows.alarm);
+-                self.put(ctx, self.rows.value.unwrap_or_default() + 1);
++                self.put(ctx, self.values.value().unwrap_or_default() + 1);
+             }
+             failure => {
+                 self.put(ctx, 77);
+@@ -235,14 +251,7 @@ impl Module for Sample {
+         emit: &mut dyn FnMut(Table, u32, &[u8]) -> Result<(), abi::Status>,
+     ) -> Result<(), abi::Status> {
+         let old = self.before.unwrap_or(self.rows);
+-        if self.rows.value != old.value {
+-            if let Some(value) = old.value {
+-                emit(self.live, abi::REMOVED, &bsatn::to_vec(&(KEY, value)).unwrap())?;
+-            }
+-            if let Some(value) = self.rows.value {
+-                emit(self.live, abi::ADDED, &bsatn::to_vec(&(KEY, value)).unwrap())?;
+-            }
+-        }
++        self.values.prepare(|kind, row| emit(self.live, kind, row))?;
+         if self.rows.alarm != old.alarm {
+             if let Some(row) = old.alarm {
+                 emit(self.alarm, abi::REMOVED, &bsatn::to_vec(&row).unwrap())?;
+@@ -262,12 +271,14 @@ impl Module for Sample {
+
+     fn finish(&mut self) {
+         assert!(!self.bad_finish, "finish panic");
++        self.values.finish();
+         self.before = None;
+         self.events.clear();
+         self.bad_delta = false;
+     }
+
+     fn undo(&mut self) {
++        self.values.undo();
+         if let Some(old) = self.before.take() {
+             self.rows = old;
+         }
+@@ -284,11 +295,7 @@ impl Module for Sample {
+             scan.kind == abi::ALL || (scan.kind == abi::POINT && unsafe { scan.key.get() } == id.to_le_bytes())
+         };
+         match Table(scan.table) {
+-            table if table == self.live => {
+-                if let Some(value) = self.rows.value.filter(|_| matches(KEY)) {
+-                    visit(&bsatn::to_vec(&(KEY, value)).unwrap())?;
+-                }
+-            }
++            table if table == self.live => return self.values.scan(scan, visit),
+             table if table == self.alarm => {
+                 if let Some(row) = self.rows.alarm.filter(|row| matches(row.0)) {
+                     visit(&bsatn::to_vec(&row).unwrap())?;
+@@ -301,6 +308,13 @@ impl Module for Sample {
+     }
+
+     fn edit(&mut self, kind: u32, scan: &abi::Scan, row: &[u8]) -> Result<(u64, Vec<u8>), abi::Status> {
++        if Table(scan.table) == self.live {
++            return self.values.edit(kind, row);
++        }
++        if Table(scan.table) == self.event && kind == abi::INSERT {
++            self.events.push(bsatn::from_slice(row).map_err(|_| abi::FAILURE)?);
++            return Ok((0, vec![]));
++        }
+         if Table(scan.table) != self.alarm || kind != abi::DELETE {
+             return Err(abi::FAILURE);
+         }
+@@ -316,7 +330,7 @@ impl Module for Sample {
+         if table == self.event {
+             Ok(0)
+         } else if table == self.live {
+-            Ok(self.rows.value.is_some().into())
++            Ok(self.values.len())
+         } else if table == self.alarm {
+             Ok(self.rows.alarm.is_some().into())
+         } else {

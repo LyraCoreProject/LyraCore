@@ -62,7 +62,7 @@ impl Shard {
         let host = ModuleHost::new(module, || panic!("writer failed"), Identity::ZERO);
         if fresh {
             let def = &host.info().module_def;
-            assert_eq!(def.tables().count(), 4);
+            assert_eq!(def.tables().count(), 6);
             with_auto_commit(&db, |tx| -> Result<()> {
                 for table in def.tables() {
                     crate::db::update::create_table_from_def(&db, tx, def, table)?;
@@ -325,3 +325,6 @@ fn rejects_wrong_version_before_reading_the_table() {
         "{err}"
     );
 }
+
+mod query;
+mod subscription;
