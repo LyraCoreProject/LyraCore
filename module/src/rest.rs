@@ -113,8 +113,13 @@ pub(crate) fn check_rest_state(
     mover: &mut WorldEntity,
     area: Option<&GameArea>,
 ) {
-    let zone = area.and_then(|area| ctx.db.game_area().id().find(crate::terrain::zone_of(area)));
-    let pvp_enforced = crate::pvp::update_zone(ctx, mover, zone.as_ref());
+    let zone = area.and_then(|area| {
+        ctx.db
+            .game_area()
+            .id()
+            .find_shared(crate::terrain::zone_of(area))
+    });
+    let pvp_enforced = crate::pvp::update_zone(ctx, mover, zone.as_deref());
     let resting =
         zone.is_some_and(|zone| is_rest_city(&zone, pvp_enforced)) || in_tavern(ctx, mover);
     set_resting(ctx, mover, resting);
