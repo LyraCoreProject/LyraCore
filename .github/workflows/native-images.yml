@@ -193,6 +193,19 @@ jobs:
           from pathlib import Path
           spec = importlib.util.spec_from_file_location('step', 'scripts/build-release-rules.py')
           step = importlib.util.module_from_spec(spec); spec.loader.exec_module(step)
+          import unit_bench
+          def wounds(host, paired):
+              rows = {r[0] for r in host.rows('SELECT guid FROM game_world_entity')}
+              gone = [g for g in paired if g not in rows]
+              print('gone', gone, 'of', paired)
+              for g in gone[:4] + paired[-3:]:
+                  print(host.sql(f'SELECT * FROM game_character WHERE guid = {g}')[0]['rows'])
+              print(host.rows('SELECT guid, entry, map_id, x, y, z, health, max_health, dead FROM game_world_entity WHERE entry = 0')[-6:])
+              print(host.request(f'/v1/database/{host.database}/logs?num_lines=300').decode()[-9000:])
+              lines = [l[:260] for l in host.log_text().splitlines() if 'shard_start' not in l]
+              print(len(lines), *lines[-40:], sep='\n')
+              return len(paired), 0
+          unit_bench.wounds = wounds
           step.record(Path('images/host-faf9c954f/spacetimedb-standalone').resolve(),
                       Path('images/rules-faf9c954f-pgo-record/liblyracore_module.so').resolve(), Path('counts').resolve())
           PY
