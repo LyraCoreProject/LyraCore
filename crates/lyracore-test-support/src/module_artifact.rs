@@ -1,18 +1,66 @@
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
-/// The fixture Module. `LYRACORE_TEST_FIXTURE_MODULE` names one that is already built, as in CI, where one
-/// job builds it for every shard.
+/// A directory selects the native fixture. A file selects a prebuilt Wasm Module.
+pub(super) fn native_fixture() -> Option<&'static Path> {
+    static DIRECTORY: OnceLock<Option<PathBuf>> = OnceLock::new();
+    DIRECTORY
+        .get_or_init(|| {
+            std::env::var_os("LYRACORE_TEST_FIXTURE_MODULE")
+                .map(PathBuf::from)
+                .filter(|path| path.is_dir())
+        })
+        .as_deref()
+}
+
+pub(super) fn test_host() -> Option<PathBuf> {
+    native_fixture().map(|dir| dir.join("lyracore-durable-host"))
+}
+
+pub(super) fn install(root: &Path, module: &[u8]) -> String {
+    static FIXTURE_DIGEST: OnceLock<String> = OnceLock::new();
+    let shared = std::ptr::eq(module, module_bytes());
+    let hash = || format!("{:x}", Sha256::digest(module));
+    let digest = if shared {
+        FIXTURE_DIGEST.get_or_init(hash).clone()
+    } else {
+        hash()
+    };
+    let dir = root.join(&digest);
+    if !dir.exists() {
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir
+            .join("rules")
+            .with_extension(std::env::consts::DLL_EXTENSION);
+        let fixture = native_fixture()
+            .unwrap()
+            .join("fixture")
+            .with_extension(std::env::consts::DLL_EXTENSION);
+        if !shared || std::fs::hard_link(fixture, &file).is_err() {
+            std::fs::write(file, module).unwrap();
+        }
+        let target = if cfg!(target_os = "macos") {
+            "apple-darwin"
+        } else {
+            "unknown-linux-gnu"
+        };
+        let receipt = serde_json::json!({
+            "sha256": digest,
+            "abi": 1,
+            "version": env!("CARGO_PKG_VERSION"),
+            "platform": format!("{}-{target}", std::env::consts::ARCH),
+        });
+        std::fs::write(dir.join("receipt.json"), receipt.to_string()).unwrap();
+    }
+    digest
+}
+
+const FIXTURE: &str = "debug_reducers,package_test_fixture,conformance_test_fixture";
 pub fn module_bytes() -> &'static [u8] {
-    static FIXTURE: OnceLock<&'static [u8]> = OnceLock::new();
-    FIXTURE.get_or_init(|| match std::env::var_os("LYRACORE_TEST_FIXTURE_MODULE") {
-        Some(path) => read_module(Path::new(&path)).leak(),
-        None => module_bytes_with_features(
-            "debug_reducers,package_test_fixture,conformance_test_fixture",
-        ),
-    })
+    module_bytes_with_features(FIXTURE)
 }
 
 /// Every feature set shares one Cargo output, so a build replaces the one before it. Holding the bytes
@@ -32,6 +80,23 @@ pub fn module_bytes_with_features(features: &str) -> &'static [u8] {
 }
 
 fn build_module(features: &str) -> Vec<u8> {
+    if let Some(dir) = native_fixture() {
+        let name = match features {
+            FIXTURE => "fixture",
+            "" => "default",
+            other => other,
+        };
+        let path = dir
+            .join(name)
+            .with_extension(std::env::consts::DLL_EXTENSION);
+        return std::fs::read(&path)
+            .unwrap_or_else(|error| panic!("missing native Module {}: {error}", path.display()));
+    }
+    if features == FIXTURE {
+        if let Some(path) = std::env::var_os("LYRACORE_TEST_FIXTURE_MODULE") {
+            return read_module(Path::new(&path));
+        }
+    }
     let wasm = build_artifact(
         "lyracore-module",
         "lyracore_module",

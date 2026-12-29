@@ -209,7 +209,7 @@ pub(super) fn apply(ctx: &ReducerContext, report: FactReport) -> Result<(), Stri
     {
         let guids = (report.presence.iter().chain(&report.guild)).map(|facts| facts.character.guid);
         if super::peer_call::fixture::poisoned(ctx, guids) {
-            panic!("a debug poison Character is in this Peer Report");
+            spacetimedb::trap("a debug poison Character is in this Peer Report");
         }
         super::peer_call::fixture::facts_received(ctx, report.presence.len() + report.guild.len());
     }
@@ -221,7 +221,7 @@ pub(super) fn apply(ctx: &ReducerContext, report: FactReport) -> Result<(), Stri
     for facts in report.guild {
         #[cfg(feature = "package_test_fixture")]
         if super::peer_call::fixture::guild_facts_poisoned(ctx, facts.character.guid) {
-            panic!("debug poison guild facts are in this Peer Report");
+            spacetimedb::trap("debug poison guild facts are in this Peer Report");
         }
         if admitted(ctx, &facts) {
             record_guild(ctx, facts)?;

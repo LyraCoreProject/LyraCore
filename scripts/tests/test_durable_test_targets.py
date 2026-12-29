@@ -69,6 +69,26 @@ class DurableTargetTests(unittest.TestCase):
         self.assertIn("    needs: module\n", workflow)
         self.assertIn("LYRACORE_TEST_FIXTURE_MODULE:", workflow)
 
+    def test_pr_from_native_rules_shares_the_test_host_and_every_native_feature_set(self):
+        workflow = WORKFLOW.read_text()
+        self.assertIn("github.head_ref == 'native-rules'", workflow)
+        self.assertIn("LYRACORE_TEST_FIXTURE_MODULE=$GITHUB_WORKSPACE/fixture-module", workflow)
+        self.assertIn("chmod +x fixture-module/lyracore-durable-host", workflow)
+        builder = load("build_durable_native", ROOT / "scripts/build-durable-native.py")
+        features = set()
+        for path in (ROOT / "module/tests").rglob("*.rs"):
+            features.update(re.findall(r'module_bytes_with_features\("([^"]*)"\)', path.read_text()))
+        self.assertEqual(set(builder.FEATURES.values()), features | {builder.FEATURES["fixture"]})
+        self.assertEqual(len(builder.FEATURES), len(features) + 1)
+
+    def test_ci_branch_runs_native_and_keeps_each_groups_log_even_on_failure(self):
+        workflow = WORKFLOW.read_text()
+        self.assertIn('branches: [main, ci/native-durable]', workflow)
+        self.assertIn("github.ref == 'refs/heads/ci/native-durable'", workflow)
+        self.assertIn("set -o pipefail", workflow)
+        self.assertIn("2>&1 | tee durable.log", workflow)
+        self.assertIn("name: durable-log-${{ matrix.shard }}", workflow)
+
     def test_new_targets_are_included_and_deleted_targets_are_not(self):
         jobs, _ = selector.partition(
             ["new", "existing"], {"existing": 30, "deleted": 600}, (0, 0)

@@ -154,3 +154,80 @@ fn assert_lifetime(row: &BTreeMap<String, String>) {
         "a logon starts one fresh hour"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sigkill_during_play_restores_saves_timers_and_login() {
+    let mut shard = Standalone::start_persistent("kill-during-play");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    let account = support::provision_conformance_account(&shard, shard.shard_name());
+    let guid = support::create_warrior(&shard, &account, "Survivor", "1");
+    let login = |shard: &Standalone| {
+        let mut wire = support::authenticate_conformance_account(shard, &account);
+        // CMSG_PLAYER_LOGIN must produce SMSG_LOGIN_VERIFY_WORLD.
+        let response = wire
+            .call(
+                "native_world_receive",
+                serde_json::json!([0x3du32, guid.to_le_bytes()]),
+            )
+            .unwrap();
+        assert!(response.packets().iter().any(|p| p.opcode == Some(0x236)));
+        wire
+    };
+    let wire = login(&shard);
+    let offline = provision(&shard, "REAPAFTERKILL");
+    establish(&shard, &offline, 7);
+    shard.assert_call("debug_accelerate_session_reaper", &[]);
+    shard.assert_call("debug_rearm_creature_tick", &["600000"]);
+    let schedules = "SELECT * FROM game_session_reaper_schedule";
+    let before = shard.query_rows(schedules);
+    assert_eq!(before.len(), 1);
+    let rows = |shard: &Standalone, query: &str| {
+        let mut rows = shard.query_rows(query);
+        rows.sort();
+        rows
+    };
+    let items = format!("SELECT * FROM game_item_instance WHERE owner_guid = {guid}");
+    let inventory = rows(&shard, &items);
+    assert!(!inventory.is_empty());
+    let accounts = rows(&shard, "SELECT * FROM game_account");
+    let saved_session = session(&shard, &account);
+    let ticks = "SELECT tick FROM game_creature_tick_cursor";
+    shard.assert_call(
+        "debug_set_money_and_creature_tick",
+        &[&guid.to_string(), "3842", "927"],
+    );
+    assert_eq!(shard.query_rows(ticks)[0]["tick"], "927");
+
+    shard.restart_persistent();
+    drop(wire);
+    if !shard.uses_native_rules() {
+        // Upstream standalone does not run Shard Start on recovery.
+        shard.start_shard_again();
+    }
+
+    assert_eq!(rows(&shard, "SELECT * FROM game_account"), accounts);
+    assert_eq!(rows(&shard, &items), inventory);
+    assert_eq!(session(&shard, &account), saved_session);
+    assert_eq!(shard.query_rows(schedules), before);
+    assert_eq!(shard.query_rows(ticks)[0]["tick"], "0");
+    assert!(shard
+        .query_rows("SELECT * FROM game_native_player")
+        .is_empty());
+    let saved = shard.query_rows(&format!(
+        "SELECT money, online FROM game_character WHERE guid = {guid}"
+    ));
+    assert_eq!(saved[0]["online"], "false");
+    assert_eq!(saved[0]["money"], "3842");
+    shard.assert_call("debug_expire_session", &[&offline]);
+    assert_reaped(&shard, &offline);
+    assert_eq!(shard.query_rows(schedules), before);
+    let _wire = login(&shard);
+    let live = shard.query_rows(&format!(
+        "SELECT money FROM game_world_entity WHERE guid = {guid}"
+    ));
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0]["money"], "3842");
+}
