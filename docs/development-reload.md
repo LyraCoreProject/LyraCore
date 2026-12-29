@@ -50,7 +50,8 @@ another publish changes the rules, restart `lyracore dev watch` to attach to the
 
 ### Changed function bodies
 
-The watcher can replace reducer bodies, methods and ordinary functions under `module/src`.
+The watcher can replace reducer bodies, methods and ordinary functions of the Module and of
+Packages.
 They can use `ReducerContext`, tables, private helpers and other Module code. You can add a
 helper in the same file as its callers. Each save includes every changed body since the last
 whole build. Reverting all of them clears the patch immediately.
@@ -59,7 +60,7 @@ If a replacement panics or returns an error from the reducer, the call rolls bac
 patch stays installed. Fix the source and save again. A Host restart restores the last whole
 Module. Starting watch again installs the current sources.
 
-Edits to signatures, types, constants, generic functions or Packages build the whole Module.
+Edits to signatures, types, constants or generic functions build the whole Module.
 The watcher prints the reason for each whole build. Use `lyracore dev watch --whole` to build
 the original files on every change. The faster mode opens private items in the development
 copy so a patch can name them. Regular builds still check privacy.
