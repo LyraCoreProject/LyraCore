@@ -365,7 +365,12 @@ impl Sight {
         let distance = if viewer.is_flying() {
             flight_range(true, held, 0.).max(entity.visibility_milliyards as f32 / 1000.)
         } else {
-            creature_range(entity.map_id, entity.visibility_milliyards, held)
+            unit_range(
+                entity.map_id,
+                entity.visibility_milliyards,
+                entity.is_player(),
+                held,
+            )
         };
         let (dx, dy) = (self.eye.x - at.x, self.eye.y - at.y);
         let near = distance + self.radius;
@@ -1241,8 +1246,24 @@ fn other_eyes(ctx: &ReducerContext, grants: usize) -> Option<BTreeSet<u64>> {
 // WorldObject::IsVisibleForInState uses the larger of the modifier and
 // the map range. Only the latter gets the held unit's one-yard margin.
 pub(crate) fn creature_range(map: u32, milliyards: u32, held: bool) -> f32 {
-    let base = map_visibility(map);
-    (milliyards as f32 / 1000.).max(base + if held { 1. } else { 0. })
+    unit_range(map, milliyards, false, held)
+}
+
+/// Throwaway for one measurement: LYRACORE_SAMPLE_TRIAL=margin or =sample keeps a held creature for
+/// 10 yards past its range. A player keeps 1 yard.
+static CREATURE_MARGIN: std::sync::LazyLock<f32> =
+    std::sync::LazyLock::new(|| match std::env::var("LYRACORE_SAMPLE_TRIAL").as_deref() {
+        Ok("margin" | "sample") => 10.,
+        _ => 1.,
+    });
+
+fn unit_range(map: u32, milliyards: u32, player: bool, held: bool) -> f32 {
+    let margin = match (held, player) {
+        (false, _) => 0.,
+        (true, true) => 1.,
+        (true, false) => *CREATURE_MARGIN,
+    };
+    (milliyards as f32 / 1000.).max(map_visibility(map) + margin)
 }
 
 fn map_visibility(map: u32) -> f32 {

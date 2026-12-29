@@ -28,7 +28,12 @@ fn full_sight(ctx: &ReducerContext, sight: &Sight, entity: &WorldEntity, held: b
     let distance = if viewer.is_flying() {
         flight_range(true, held, 0.).max(entity.visibility_milliyards as f32 / 1000.)
     } else {
-        creature_range(entity.map_id, entity.visibility_milliyards, held)
+        unit_range(
+            entity.map_id,
+            entity.visibility_milliyards,
+            entity.is_player(),
+            held,
+        )
     };
     let limit = distance + sight.radius + bounding_radius(ctx, entity);
     if !within_range(sight.eye.x - at.x, sight.eye.y - at.y, limit)

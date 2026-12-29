@@ -1,3 +1,4 @@
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 include!("native_motion_opcodes.rs");
@@ -5,16 +6,54 @@ include!("native_motion_opcodes.rs");
 #[path = "native_movement_flags.rs"]
 mod flags;
 pub(super) use flags::correct_body;
-use flags::{FALLING_FAR, JUMPING, ON_TRANSPORT, SPLINE_ELEVATION, SWIMMING};
+use flags::{FALLING_FAR, JUMPING, MOVING, ON_TRANSPORT, SPLINE_ELEVATION, SWIMMING};
 // MovementInfo: flags u32, time u32, x, y, z and orientation f32, then fall time u32.
 const MOVEMENT_INFO_BYTES: usize = 28;
 // Optional MovementInfo tails: swim pitch, jump velocity and spline elevation, in bytes.
 const MOVEMENT_TAILS: [(u32, usize); 3] = [(SWIMMING, 4), (JUMPING, 16), (SPLINE_ELEVATION, 4)];
 pub(super) const TIME_SKIPPED: u32 = 0x02ce;
+const SET_FACING: u16 = 0x00da;
 const HEARTBEAT: u16 = 0x00ee;
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 // The Module's persist drift; the melee leeway assumes its position trails by no more.
 const SAMPLE_DRIFT_YD: f32 = 4.0;
+
+/// Throwaway for one measurement: LYRACORE_SAMPLE_TRIAL=sample samples after 10 yards or 2 seconds
+/// and lets a packet that only turns the player wait for the next sample.
+struct Sampling {
+    interval: Duration,
+    drift_yd: f32,
+    turns_wait: bool,
+}
+
+/// A turn of more than this does not wait.
+const LARGE_TURN: f32 = 0.8;
+/// A turn on the spot waits no longer than this, because no heartbeat follows it.
+const STANDING_WAIT: Duration = Duration::from_millis(500);
+
+static SAMPLING: LazyLock<Sampling> = LazyLock::new(|| {
+    let trial = std::env::var("LYRACORE_SAMPLE_TRIAL").unwrap_or_default();
+    match trial.as_str() {
+        "" | "today" | "margin" | "sample" => log::info!("LYRACORE_SAMPLE_TRIAL is {trial:?}"),
+        _ => log::error!("LYRACORE_SAMPLE_TRIAL {trial:?} is unknown, so nothing changes"),
+    }
+    Sampling::of(trial == "sample")
+});
+
+impl Sampling {
+    fn of(trial: bool) -> Self {
+        Self {
+            interval: if trial { SAMPLE_INTERVAL * 2 } else { SAMPLE_INTERVAL },
+            drift_yd: if trial { 10.0 } else { SAMPLE_DRIFT_YD },
+            turns_wait: trial,
+        }
+    }
+}
+
+/// Reads the switch, so that the log names it when the Host starts.
+pub(super) fn log_trial() {
+    LazyLock::force(&SAMPLING);
+}
 
 pub(super) fn coalescible(opcode: u16) -> bool {
     COALESCIBLE_MOTION_OPCODES.contains(&opcode)
@@ -31,6 +70,8 @@ pub(super) struct Pose {
     time_ms: u32,
     x: f32,
     y: f32,
+    facing: f32,
+    moving: bool,
 }
 
 /// A movement message the Host may relay: on foot, in bounds and as long as its flags require.
@@ -61,6 +102,8 @@ pub(super) fn pose(opcode: u32, body: &[u8]) -> Option<Pose> {
         time_ms: word(4),
         x: float(8),
         y: float(12),
+        facing: float(20),
+        moving: flags & MOVING != 0,
     })
 }
 
@@ -74,7 +117,17 @@ impl Pose {
 #[derive(Default)]
 pub(super) struct Mover {
     time_ms: Option<u32>,
-    sampled: Option<(Instant, f32, f32)>,
+    sampled: Option<(Instant, Pose)>,
+    /// The newest pose that the Module did not get, and when it must get it at the latest.
+    held: Option<Held>,
+}
+
+struct Held {
+    packet: (u32, Vec<u8>),
+    pose: Pose,
+    generation: u64,
+    mover: Option<u64>,
+    due: Option<Instant>,
 }
 
 impl Mover {
@@ -103,25 +156,108 @@ impl Mover {
 
     /// Records a pose; returns whether the Module should receive it as a sample.
     pub(super) fn accept(&mut self, pose: Pose, now: Instant) -> bool {
+        self.accept_with(&SAMPLING, pose, now)
+    }
+
+    /// Keeps an accepted pose that was no sample. Only a turn needs a deadline: a player who moves
+    /// sends heartbeats, and a stop is a sample.
+    pub(super) fn hold(&mut self, pose: Pose, packet: (u32, Vec<u8>), generation: u64, mover: Option<u64>) {
+        if !SAMPLING.turns_wait {
+            return;
+        }
+        let turned = pose.opcode == SET_FACING || self.deadline().is_some();
+        let due = self.sampled.filter(|_| turned).map(|(at, _)| {
+            at + if pose.moving {
+                SAMPLING.interval
+            } else {
+                STANDING_WAIT
+            }
+        });
+        self.held = Some(Held { packet, pose, generation, mover, due });
+    }
+
+    pub(super) fn holds(&self) -> bool {
+        self.held.is_some()
+    }
+
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        self.held.as_ref()?.due
+    }
+
+    /// The held pose, which becomes the sample. It stays behind when the player went to another
+    /// Shard or now moves another unit. Without a Motion Permit it counts as a packet on its way.
+    pub(super) fn take_held(
+        &mut self,
+        generation: u64,
+        permitted: Option<u64>,
+        now: Instant,
+    ) -> Option<(u32, Vec<u8>)> {
+        let held = self.held.take()?;
+        if held.generation != generation || permitted.is_some_and(|mover| held.mover != Some(mover)) {
+            return None;
+        }
+        self.sampled = Some((now, held.pose));
+        Some(held.packet)
+    }
+
+    pub(super) fn drop_held(&mut self) {
+        self.held = None;
+    }
+
+    fn accept_with(&mut self, sampling: &Sampling, pose: Pose, now: Instant) -> bool {
         // As in apply_movement, a zero timestamp leaves the previous clock intact.
         if pose.time_ms != 0 {
             self.time_ms = Some(pose.time_ms);
         }
-        let due = pose.opcode != HEARTBEAT
-            || self.sampled.is_none_or(|(at, x, y)| {
-                now.duration_since(at) >= SAMPLE_INTERVAL
-                    || (pose.x - x).powi(2) + (pose.y - y).powi(2) >= SAMPLE_DRIFT_YD.powi(2)
+        let waits = pose.opcode == HEARTBEAT || sampling.turns_wait && pose.opcode == SET_FACING;
+        let due = !waits
+            || self.sampled.is_none_or(|(at, last)| {
+                now.duration_since(at) >= sampling.interval
+                    || (pose.x - last.x).powi(2) + (pose.y - last.y).powi(2)
+                        >= sampling.drift_yd.powi(2)
+                    || sampling.turns_wait && turn(pose.facing, last.facing) >= LARGE_TURN
             });
         if due {
-            self.sampled = Some((now, pose.x, pose.y));
+            self.sampled = Some((now, pose));
+            self.held = None;
         }
         due
     }
 }
 
+/// The angle between two facings, at most half a turn.
+fn turn(a: f32, b: f32) -> f32 {
+    let turn = (a - b).rem_euclid(std::f32::consts::TAU);
+    turn.min(std::f32::consts::TAU - turn)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_trial_samples_after_ten_yards_two_seconds_or_a_large_turn() {
+        let trial = Sampling::of(true);
+        let start = Instant::now();
+        let pose = |opcode, x, facing| Pose {
+            opcode,
+            time_ms: 0,
+            x,
+            y: 0.0,
+            facing,
+            moving: true,
+        };
+        let mut mover = Mover::default();
+        let mut at = |ms, pose| mover.accept_with(&trial, pose, start + Duration::from_millis(ms));
+        assert!(at(0, pose(HEARTBEAT, 0.0, 6.2)));
+        assert!(!at(500, pose(HEARTBEAT, 9.9, 6.2)));
+        assert!(!at(501, pose(SET_FACING, 9.9, 0.5)));
+        assert!(at(502, pose(SET_FACING, 9.9, 0.8)));
+        assert!(!at(2_501, pose(HEARTBEAT, 9.9, 0.8)));
+        assert!(at(2_502, pose(HEARTBEAT, 9.9, 0.8)));
+        assert!(at(2_600, pose(HEARTBEAT, 19.9, 0.8)));
+        assert!(at(2_601, pose(0x00b7, 19.9, 0.8)));
+    }
 
     fn movement(opcode: u32, flags: u32, time_ms: u32, x: f32) -> (u32, Vec<u8>) {
         let mut body = Vec::new();

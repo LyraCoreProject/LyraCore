@@ -30,6 +30,7 @@ pub(super) struct Footprint {
     pub(super) x: f32,
     pub(super) y: f32,
     radius: f32,
+    player: bool,
     /// A circle around the whole leg.
     leg: Option<(f32, f32, f32)>,
     /// Range alone decides who sees the unit, apart from ghosts.
@@ -77,6 +78,7 @@ impl Footprint {
             x: unit.x,
             y: unit.y,
             radius,
+            player: unit.is_player(),
             leg: CreatureSpline::find(ctx, unit.guid)
                 .filter(|leg| leg.dur_ms > 0)
                 .map(|leg| circle(&leg)),
@@ -402,7 +404,7 @@ impl Sight {
         let distance = if self.viewer.is_flying() {
             flight_range(true, held, 0.)
         } else {
-            creature_range(self.viewer.map_id, 0, held)
+            unit_range(self.viewer.map_id, 0, unit.player, held)
         };
         let near = distance + self.radius;
         let (dx, dy) = (self.eye.x - unit.x, self.eye.y - unit.y);

@@ -129,6 +129,7 @@ fn listen(address: SocketAddr) -> std::io::Result<TcpListener> {
 }
 
 pub async fn start(ctx: Arc<StandaloneEnv>) -> Result<GamePorts> {
+    motion::log_trial();
     let stopping = stop::on_signal(ctx).await?;
     let mut ports = Vec::new();
     for (kind, variable) in [
@@ -466,6 +467,25 @@ async fn request(
     metered_request(client, reducer, arguments, &mut used).await
 }
 
+/// Sends the pose that waits for the next sample, if it still belongs to this Shard and mover.
+async fn send_held(
+    mover: &mut motion::Mover,
+    (generation, client, feed): &(u64, ClientConnection, Arc<feed::Registration>),
+    allowance: &limits::SharedAllowance,
+) -> Result<()> {
+    if !mover.holds() {
+        return Ok(());
+    }
+    let permitted = feed.permitted_mover();
+    let Some(packet) = mover.take_held(*generation, permitted, Instant::now()) else {
+        return Ok(());
+    };
+    let mut used = Duration::ZERO;
+    let sent = metered_request(client, "native_world_motion", &packet, &mut used).await;
+    allowance.lock().used_module(used, Instant::now());
+    sent
+}
+
 /// Adds the time that the Module worked on the request to `used`, also when the request fails.
 async fn metered_request(
     client: &ClientConnection,
@@ -595,8 +615,27 @@ async fn serve(
         let mut mover = motion::Mover::default();
         loop {
             // During a stop the connection stays, because losing it would log the Character out.
-            let packet = wire::read_client(&mut reader, Some(&mut decrypt));
-            let (opcode, body) = stop::unless_begun(&mut stopping, packet).await?;
+            let mut packet = std::pin::pin!(wire::read_client(&mut reader, Some(&mut decrypt)));
+            let (opcode, body) = loop {
+                let deadline = mover.deadline();
+                let overdue = async {
+                    match deadline {
+                        Some(due) => tokio::time::sleep_until(due.into()).await,
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    biased;
+                    packet = stop::unless_begun(&mut stopping, &mut packet) => break packet?,
+                    _ = overdue => {}
+                }
+                let shard = current_rx.borrow().clone();
+                send_held(&mut mover, &shard, &allowance).await.or_else(|error| {
+                    // As below, a Handoff excuses a request to the Shard that lets go.
+                    let excused = current_rx.borrow().0 != shard.0;
+                    if excused { Ok(()) } else { Err(error) }
+                })?;
+            };
             let now = std::time::Instant::now();
             // `idle` finds a later deadline itself.
             silence.send_if_modified(|silence| {
@@ -615,7 +654,9 @@ async fn serve(
             if opcode == CMSG_PLAYER_LOGIN {
                 admit(ctx).await?;
             }
-            let (generation, client, feed) = current_rx.borrow().clone();
+            let shard = current_rx.borrow().clone();
+            let (generation, client, feed) = &shard;
+            let generation = *generation;
             let _turn = match opcode {
                 CMSG_PLAYER_LOGIN => feed.entry_turn(ENTRY_TURN_LIMIT).await,
                 _ => None,
@@ -624,13 +665,21 @@ async fn serve(
                 mover.skip_time(feed.permitted_mover(), &body);
             }
             let pose = motion::pose(opcode, &body).filter(|pose| mover.follows(pose));
+            // A request must find the player where the client had them. A newer pose replaces it.
+            if !motion::is_movement(opcode) {
+                let sent = send_held(&mut mover, &shard, &allowance).await;
+                if sent.is_err() && current_rx.borrow().0 == generation {
+                    return sent;
+                }
+            }
             let mut used = Duration::ZERO;
             let result = match pose {
                 Some(pose) if feed.relay(pose.opcode(), &body) => {
                     if mover.accept(pose, now) {
-                        metered_request(&client, "native_world_motion", &(opcode, body), &mut used)
+                        metered_request(client, "native_world_motion", &(opcode, body), &mut used)
                             .await
                     } else {
+                        mover.hold(pose, (opcode, body), generation, feed.permitted_mover());
                         Ok(())
                     }
                 }
@@ -638,7 +687,8 @@ async fn serve(
                     if let Some(pose) = pose {
                         mover.accept(pose, now);
                     }
-                    metered_request(&client, "native_world_receive", &(opcode, body), &mut used)
+                    mover.drop_held();
+                    metered_request(client, "native_world_receive", &(opcode, body), &mut used)
                         .await
                 }
             };
