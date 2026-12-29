@@ -17,8 +17,6 @@ const CHARACTER_FACTION: u32 = 13_741;
 const RADIUS_YD: f32 = 30.0;
 // Devotion Aura 465 shape: effect 35 on the caster and permanent; two ranks form a chain.
 const PARTY_AURA: u32 = 5_137_401;
-/// A SQL time that no test reaches.
-const NEVER: &str = "'2100-01-01T00:00:00Z'";
 const PARTY_AURA_POINTS: i32 = 25;
 const LOW_RANK: u32 = 5_137_402;
 const LOW_RANK_POINTS: i32 = 10;
@@ -720,15 +718,11 @@ fn a_formation_aura_follows_a_spawn_copy_and_its_summon_until_a_scripted_leave()
             ("leader_guid", &PACK_LEADER),
         ],
     );
-    shard.insert_row(
-        "game_creature_spawn",
-        &[
-            ("guid", &PACKMATE),
-            ("source_guid", &source),
-            ("respawn_at", &NEVER),
-            ("despawn_at", &NEVER),
-        ],
-    );
+    // SQL cannot insert a time, so the seeded wolf gives its spawn.
+    let wolf = &shard.query_rows("SELECT guid FROM game_creature_spawn")[0]["guid"];
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_spawn SET guid = {PACKMATE}, source_guid = {source} WHERE guid = {wolf}"
+    ));
     shard.insert_row(
         "game_creature_formation",
         &[("source_guid", &source), ("leader_guid", &PACK_LEADER)],
