@@ -2,7 +2,7 @@
 
 Run [the replay command](../../docs/testing.md#native-rules-replay) on Linux. The command
 builds the same Module and bindings from this checkout for WASM and the Native Host.
-Only scratch copies of the bindings and Module have tracing and the two waypoint reducers.
+Only scratch copies of the bindings and Module have tracing and the three waypoint reducers.
 Each case runs the WASM exports through Wasmtime and loads the native rules in a fresh Shard.
 Both databases are in memory. The command never opens a listening port.
 

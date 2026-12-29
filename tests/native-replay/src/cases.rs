@@ -159,7 +159,7 @@ fn group(def: &ModuleDef, name: &str) -> &'static str {
     "operator"
 }
 
-const CUSTOM: &[&str] = &["replay_waypoints", "replay_delete"];
+const CUSTOM: &[&str] = &["replay_waypoints", "replay_held", "replay_delete"];
 
 pub fn suite(def: &ModuleDef) -> Result<Vec<String>> {
     let mut names = std::fs::read_dir("cases")?
