@@ -1671,9 +1671,9 @@ pub(super) fn apply_group(
             }
             _ => health(guid),
         }
-        if let Some((_, state)) = current {
+        if let Some((group, state)) = current {
             if !refreshed.contains(&guid) {
-                state.refresh(ctx, guid, false);
+                state.refresh(ctx, group, guid, false);
             }
         } else {
             super::party::group_event(ctx, guid, event_kind::DESTROYED, 0, "");

@@ -460,6 +460,10 @@ fn primary_member(rows: impl Iterator<Item = GroupMember>) -> Option<GroupMember
         .min_by_key(|row| row.id)
 }
 
+pub(crate) fn primary_roster(group_id: u64, slots: impl Iterator<Item = GroupMember>) -> bool {
+    primary_member(slots).is_some_and(|member| member.group_id == group_id)
+}
+
 pub(crate) fn memberships(ctx: &ReducerContext, guid: u64) -> impl Iterator<Item = GroupMember> {
     ctx.db.game_group_member().by_character().filter(guid)
 }
@@ -1095,7 +1099,7 @@ pub(crate) fn push_list_to_all(ctx: &ReducerContext, group_id: u64) {
     let mut deliver = crate::native::party::roster_delivery(ctx, &payload);
     for member in members {
         let guid = member.character_guid;
-        if only_group || group_of(ctx, guid).is_some_and(|row| row.group_id == group_id) {
+        if only_group || primary_roster(group_id, memberships(ctx, guid)) {
             deliver(guid);
             record_event(ctx, guid, group_event_kind::LIST, 0, payload.clone());
         }
@@ -1809,23 +1813,27 @@ fn disband(ctx: &ReducerContext, group_id: u64, remaining: &[GroupMember], leave
     for r in remaining {
         if leaver.is_none() {
             crate::loot::tag::revoke_group_member(ctx, group_id, r.character_guid);
-            // ObjectMgr::LoadGroups uses Disband(), while RemoveMember
-            // calls Disband(true, guid) to clear both rosters silently.
+        }
+        if primary_roster(group_id, memberships(ctx, r.character_guid)) {
+            if leaver.is_none() {
+                // ObjectMgr::LoadGroups uses Disband(), while RemoveMember
+                // calls Disband(true, guid) to clear both rosters silently.
+                push_event(
+                    ctx,
+                    r.character_guid,
+                    group_event_kind::DISBANDED,
+                    0,
+                    String::new(),
+                );
+            }
             push_event(
                 ctx,
                 r.character_guid,
-                group_event_kind::DISBANDED,
+                group_event_kind::DESTROYED,
                 0,
                 String::new(),
             );
         }
-        push_event(
-            ctx,
-            r.character_guid,
-            group_event_kind::DESTROYED,
-            0,
-            String::new(),
-        );
         crate::quest::share::forget_quest_shares(ctx, r.character_guid);
         ctx.db.game_group_member().id().delete(r.id);
         crate::hunter_trap::reaction_changed(ctx, r.character_guid);
@@ -1854,27 +1862,30 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
 fn remove_slot(ctx: &ReducerContext, m: GroupMember, departure: Departure) {
     let character_guid = m.character_guid;
     let group_id = m.group_id;
+    let primary = primary_roster(group_id, memberships(ctx, character_guid));
     crate::loot::tag::revoke_group_member(ctx, group_id, character_guid);
     crate::quest::share::forget_quest_shares(ctx, character_guid);
     ctx.db.game_group_member().id().delete(m.id);
     crate::hunter_trap::reaction_changed(ctx, character_guid);
     let remaining = members_of(ctx, group_id);
-    if departure == Departure::Kicked && remaining.len() >= 2 {
+    if primary {
+        if departure == Departure::Kicked && remaining.len() >= 2 {
+            push_event(
+                ctx,
+                character_guid,
+                group_event_kind::UNINVITED,
+                0,
+                String::new(),
+            );
+        }
         push_event(
             ctx,
             character_guid,
-            group_event_kind::UNINVITED,
+            group_event_kind::DESTROYED,
             0,
             String::new(),
         );
     }
-    push_event(
-        ctx,
-        character_guid,
-        group_event_kind::DESTROYED,
-        0,
-        String::new(),
-    );
 
     let group = ctx.db.game_group().group_id().find(group_id);
     match leader_after_removal_with_presence(
@@ -2794,6 +2805,27 @@ mod tests {
                 .id,
             6
         );
+    }
+
+    #[test]
+    fn only_the_manual_party_can_refresh_or_end_its_members_roster() {
+        let matched = |projected| {
+            let mut slot = GroupMember {
+                group_id: 10,
+                ..member_row(if projected { 1 } else { 9 }, 7, false)
+            };
+            if projected {
+                slot.raid_slot |= SECONDARY_SLOT;
+            }
+            slot
+        };
+        for projected in [false, true] {
+            let slots = || [matched(projected), member_row(4, 7, false)].into_iter();
+            assert!(primary_roster(7, slots()));
+            assert!(!primary_roster(10, slots()));
+        }
+        assert!(!primary_roster(10, [matched(true)].into_iter()));
+        assert!(primary_roster(10, [matched(false)].into_iter()));
     }
 
     fn member_row(id: u64, character_guid: u64, assistant: bool) -> GroupMember {

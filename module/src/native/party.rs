@@ -508,8 +508,20 @@ impl RosterState {
         }
     }
 
-    pub(super) fn refresh(&self, ctx: &ReducerContext, guid: u64, all_members: bool) {
+    pub(super) fn refresh(
+        &self,
+        ctx: &ReducerContext,
+        group_id: u64,
+        guid: u64,
+        all_members: bool,
+    ) {
+        // roster_states already selected this Character's primary Group.
         for member in self.members().filter(|&m| all_members || m == guid) {
+            if member != guid
+                && !crate::group::primary_roster(group_id, crate::group::memberships(ctx, member))
+            {
+                continue;
+            }
             if let Some(owner) =
                 super::recipient(ctx, member).filter(|_| shows_own_group(ctx, member))
             {
@@ -667,8 +679,8 @@ pub(super) fn enter(ctx: &ReducerContext, guid: u64, entry: crate::character::Wo
 }
 
 pub(crate) fn roster(ctx: &ReducerContext, guid: u64, all_members: bool) {
-    if let Some((_, state)) = roster_states(ctx)(guid) {
-        state.refresh(ctx, guid, all_members);
+    if let Some((group, state)) = roster_states(ctx)(guid) {
+        state.refresh(ctx, group, guid, all_members);
     }
 }
 
