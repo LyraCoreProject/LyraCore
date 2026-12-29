@@ -283,7 +283,6 @@ impl Instance {
     }
 
     pub(crate) fn undo(&mut self) {
-        self.last_writer = Default::default();
         if let Some(world) = &self.world {
             self.fenced |= unsafe { (world.rules.undo)(world.handle) } != abi::OK;
         }

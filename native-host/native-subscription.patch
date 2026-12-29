@@ -1,7 +1,7 @@
 diff --git a/crates/core/src/client.rs b/crates/core/src/client.rs
 --- a/crates/core/src/client.rs
 +++ b/crates/core/src/client.rs
-@@ -3,4 +3,6 @@
+@@ -3,4 +3,6 @@ use std::fmt;
 
  mod client_connection;
 +#[cfg(test)]
@@ -11,7 +11,7 @@ diff --git a/crates/core/src/client.rs b/crates/core/src/client.rs
 diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
 --- a/crates/core/src/host/module_host.rs
 +++ b/crates/core/src/host/module_host.rs
-@@ -7,9 +7,9 @@
+@@ -7,9 +7,9 @@ use crate::client::{ClientActorId, ClientConnectionSender, WsVersion};
  use crate::database_logger::{DatabaseLogger, LogLevel, Record};
  use crate::db::relational_db::{RelationalDB, Tx};
 -use crate::db::sql::ast::SchemaViewer;
@@ -22,13 +22,13 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +use crate::host::native::query::one_off::{OneOff, Plan};
  use crate::host::scheduler::{CallScheduledFunctionError, CallScheduledFunctionResult, ScheduledFunctionParams};
  use crate::host::v8::{JsFatalHook, JsMainInstance, JsProcedureCallCompletion, JsProcedureInstance};
-@@ -65,5 +65,4 @@
+@@ -65,5 +65,4 @@ use spacetimedb_lib::metrics::ExecutionMetrics;
  use spacetimedb_lib::{bsatn, ConnectionId, TimeDuration, Timestamp};
  use spacetimedb_primitives::{HttpHandlerId, ProcedureId, TableId, ViewFnPtr, ViewId};
 -use spacetimedb_query::compile_subscription;
  use spacetimedb_sats::raw_identifier::RawIdentifier;
  use spacetimedb_sats::{AlgebraicType, AlgebraicTypeRef, ProductValue, Typespace};
-@@ -1186,8 +1185,30 @@
+@@ -1186,8 +1185,30 @@ impl OneOffQueryRequest {
 
      pub(in crate::host) fn run(self) -> OneOffQueryResult {
 +        let read = self.prepare(None);
@@ -62,7 +62,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +            Self::V2(params) => ModuleHost::one_off_query_v2_inner(read, params),
          }
      }
-@@ -4028,4 +4049,27 @@
+@@ -4019,4 +4040,27 @@ impl ModuleHost {
 
      async fn one_off_query_with_params(&self, request: OneOffQueryRequest) -> Result<(), anyhow::Error> {
 +        let request = if let Some(actor) = self.native_actor() {
@@ -90,7 +90,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +        };
          let label = request.label();
          self.enqueue_main_operation(
-@@ -4033,10 +4077,7 @@
+@@ -4024,10 +4068,7 @@ impl ModuleHost {
              label,
              request,
 -            |request, _, info| {
@@ -104,7 +104,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +                request.send(read, &info);
              },
              |request, inst, on_panic| async move { inst.enqueue_one_off_query(request, on_panic).await },
-@@ -4066,10 +4107,13 @@
+@@ -4057,10 +4098,13 @@ impl ModuleHost {
      }
 
 -    pub(in crate::host) fn one_off_query_json_inner(params: OneOffQueryJsonParams) -> OneOffQueryResult {
@@ -120,7 +120,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +            query: _,
              client,
              message_id,
-@@ -4077,8 +4121,8 @@
+@@ -4068,8 +4112,8 @@ impl ModuleHost {
          } = params;
          Self::one_off_query_v1_inner(
 +            read,
@@ -130,7 +130,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 -            query,
              client,
              message_id,
-@@ -4089,10 +4133,13 @@
+@@ -4080,10 +4124,13 @@ impl ModuleHost {
      }
 
 -    pub(in crate::host) fn one_off_query_bsatn_inner(params: OneOffQueryBsatnParams) -> OneOffQueryResult {
@@ -146,7 +146,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +            query: _,
              client,
              message_id,
-@@ -4101,8 +4148,8 @@
+@@ -4092,8 +4139,8 @@ impl ModuleHost {
          } = params;
          Self::one_off_query_v1_inner(
 +            read,
@@ -156,7 +156,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 -            query,
              client,
              message_id,
-@@ -4114,22 +4161,13 @@
+@@ -4105,22 +4152,13 @@ impl ModuleHost {
 
      fn execute_one_off_query<F: BuildableWebsocketFormat, R>(
 +        writer: Option<&super::native::Instance>,
@@ -182,7 +182,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +        let (plans, table_name) = plan?;
 
          // Optimize each fragment.
-@@ -4139,8 +4177,9 @@
+@@ -4130,8 +4168,9 @@ impl ModuleHost {
              .collect::<Result<Vec<_>, _>>()?;
 
 +        let delta_tx = DeltaTx::query(tx, super::native::query::Live::read(writer));
@@ -193,13 +193,13 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +            &delta_tx,
              // Estimate the number of rows this query will scan.
              |plan, tx| estimate_rows_scanned(tx, plan),
-@@ -4166,5 +4205,4 @@
+@@ -4157,5 +4196,4 @@ impl ModuleHost {
          // string, so narrow here rather than changing those message types.
          let table_name = RawIdentifier::new(&*table_name);
 -        let delta_tx = DeltaTx::from(tx);
          let params = ExecutionParams::from_auth(auth);
          let plan_fragments = optimized.iter();
-@@ -4180,8 +4218,8 @@
+@@ -4171,8 +4209,8 @@ impl ModuleHost {
 
      fn one_off_query_v1_inner<F: BuildableWebsocketFormat>(
 +        read: OneOff<'_>,
@@ -209,7 +209,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 -        query: String,
          client: Arc<ClientConnectionSender>,
          message_id: Vec<u8>,
-@@ -4191,12 +4229,12 @@
+@@ -4182,12 +4220,12 @@ impl ModuleHost {
          into_message: impl FnOnce(OneOffQueryResponseMessage<F>) -> SerializableMessage,
      ) -> OneOffQueryResult {
 -        let (tx_offset_sender, tx_offset_receiver) = oneshot::channel();
@@ -230,14 +230,14 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +        let result = Self::execute_one_off_query(writer, &db, &tx, &auth, plan, &rlb_pool, |table_name, rows| {
              ws_v1::OneOffTable { table_name, rows }
          });
-@@ -4227,5 +4265,5 @@
+@@ -4218,5 +4256,5 @@ impl ModuleHost {
          };
 
 -        subscriptions.send_client_message(client, message, (&*tx, tx_offset_receiver))?;
 +        subscriptions.send_client_message(client, message, (&*tx, offset))?;
          Ok(metrics)
      }
-@@ -4259,10 +4297,10 @@
+@@ -4250,10 +4288,10 @@ impl ModuleHost {
      }
 
 -    pub(in crate::host) fn one_off_query_v2_inner(params: OneOffQueryV2Params) -> OneOffQueryResult {
@@ -250,7 +250,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +            query: _,
              client,
              request_id,
-@@ -4270,15 +4308,20 @@
+@@ -4261,15 +4299,20 @@ impl ModuleHost {
              rlb_pool,
          } = params;
 -        let (tx_offset_sender, tx_offset_receiver) = oneshot::channel();
@@ -282,21 +282,21 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +        );
 
          let (message, metrics) = match result {
-@@ -4304,5 +4347,5 @@
+@@ -4295,5 +4338,5 @@ impl ModuleHost {
          };
 
 -        subscriptions.send_one_off_query_message_v2(client, message, tx_offset_receiver)?;
 +        subscriptions.send_one_off_query_message_v2(client, message, offset)?;
          Ok(metrics)
      }
-@@ -4663,5 +4706,5 @@
+@@ -4654,5 +4697,5 @@ mod tests {
          let (sender, mut receiver) = setup_client(&db);
          let auth = AuthCtx::new(db.owner_identity(), sender.id.identity);
 -        ModuleHost::one_off_query_v2_inner(super::OneOffQueryV2Params {
 +        super::OneOffQueryRequest::V2(super::OneOffQueryV2Params {
              db: db.clone(),
              subscriptions: subs.clone(),
-@@ -4672,5 +4715,6 @@
+@@ -4663,5 +4706,6 @@ mod tests {
              timer: std::time::Instant::now(),
              rlb_pool: subs.bsatn_rlb_pool.clone(),
 -        })?;
@@ -304,14 +304,14 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +        .run()?;
 
          runtime.block_on(async {
-@@ -4699,5 +4743,5 @@
+@@ -4690,5 +4734,5 @@ mod tests {
          let (sender, mut receiver) = setup_client(&db);
          let auth = AuthCtx::new(db.owner_identity(), sender.id.identity);
 -        ModuleHost::one_off_query_v2_inner(super::OneOffQueryV2Params {
 +        super::OneOffQueryRequest::V2(super::OneOffQueryV2Params {
              db: db.clone(),
              subscriptions: subs.clone(),
-@@ -4708,5 +4752,6 @@
+@@ -4699,5 +4743,6 @@ mod tests {
              timer: std::time::Instant::now(),
              rlb_pool: subs.bsatn_rlb_pool.clone(),
 -        })?;
@@ -322,7 +322,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
 --- a/crates/core/src/host/wasm_common/module_host_actor.rs
 +++ b/crates/core/src/host/wasm_common/module_host_actor.rs
-@@ -1488,6 +1487,11 @@
+@@ -1487,6 +1487,11 @@ impl InstanceCommon {
                  timer,
              } => (
 -                info.subscriptions
@@ -336,7 +336,7 @@ diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core
 +                ),
                  false,
              ),
-@@ -1510,6 +1514,11 @@
+@@ -1509,6 +1514,11 @@ impl InstanceCommon {
                  timer,
              } => (
 -                info.subscriptions
@@ -353,54 +353,54 @@ diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core
 diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/core/src/subscription/module_subscription_actor.rs
 --- a/crates/core/src/subscription/module_subscription_actor.rs
 +++ b/crates/core/src/subscription/module_subscription_actor.rs
-@@ -17,4 +17,5 @@
+@@ -17,4 +17,5 @@ use crate::error::DBError;
  use crate::estimation::{check_row_limit, estimate_rows_scanned};
  use crate::host::module_host::{DatabaseUpdate, EventStatus, ModuleEvent, RefInstance, WasmInstance};
 +use crate::host::native::query::Live;
  use crate::host::{self, ModuleHost};
  use crate::subscription::query::is_subscribe_to_all_tables;
-@@ -518,5 +519,5 @@
+@@ -518,5 +519,5 @@ impl ModuleSubscriptions {
          sender: Arc<ClientConnectionSender>,
          query: Arc<Plan>,
 -        tx: &TxId,
 +        tx: &DeltaTx,
          update_type: TableUpdateType,
      ) -> Result<(SubscriptionUpdate, ExecutionMetrics), DBError> {
-@@ -531,5 +532,4 @@
+@@ -531,5 +532,4 @@ impl ModuleSubscriptions {
              .unwrap_or_default();
 
 -        let tx = DeltaTx::from(tx);
          let params = ExecutionParams::from_sender(sender.id.identity);
 
-@@ -544,5 +544,5 @@
+@@ -544,5 +544,5 @@ impl ModuleSubscriptions {
                  table_id,
                  table_name.clone(),
 -                &tx,
 +                tx,
                  &params,
                  update_type,
-@@ -554,5 +554,5 @@
+@@ -554,5 +554,5 @@ impl ModuleSubscriptions {
                  table_id,
                  table_name.clone(),
 -                &tx,
 +                tx,
                  &params,
                  update_type,
-@@ -566,5 +566,5 @@
+@@ -566,5 +566,5 @@ impl ModuleSubscriptions {
                  table_id,
                  table_name,
 -                &tx,
 +                tx,
                  &params,
                  update_type,
-@@ -576,5 +576,5 @@
+@@ -576,5 +576,5 @@ impl ModuleSubscriptions {
                  table_id,
                  table_name,
 -                &tx,
 +                tx,
                  &params,
                  update_type,
-@@ -589,17 +589,16 @@
+@@ -589,17 +589,16 @@ impl ModuleSubscriptions {
          sender: Arc<ClientConnectionSender>,
          queries: &[Arc<Plan>],
 -        tx: &TxId,
@@ -421,28 +421,28 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +                    execute_plans(queries, tx, update_type, &JsonRowListBuilderFakePool)?;
                  (ws_v1::FormatSwitch::Json(update), metrics, query_metrics)
              }
-@@ -615,5 +614,5 @@
+@@ -615,5 +614,5 @@ impl ModuleSubscriptions {
          queries: &[Arc<Plan>],
          physical_plans: &HashMap<QueryHash, Vec<ProjectPlan>>,
 -        tx: &TxId,
 +        tx: &DeltaTx,
          auth: &AuthCtx,
      ) -> Result<(), DBError> {
-@@ -637,5 +636,5 @@
+@@ -637,5 +636,5 @@ impl ModuleSubscriptions {
              &physical_plans,
              &self.relational_db,
 -            &DeltaTx::from(tx),
 +            tx,
              |plans, tx| {
                  plans
-@@ -721,5 +720,5 @@
+@@ -721,5 +720,5 @@ impl ModuleSubscriptions {
      fn add_single_subscription_inner<I: WasmInstance>(
          &self,
 -        instance: Option<&mut RefInstance<I>>,
 +        mut instance: Option<&mut RefInstance<I>>,
          sender: Arc<ClientConnectionSender>,
          auth: AuthCtx,
-@@ -784,8 +783,9 @@
+@@ -784,8 +783,9 @@ impl ModuleSubscriptions {
 
          let (mut tx, tx_offset, trapped) =
 -            self.materialize_views_and_downgrade_tx(mut_tx, instance, &query, auth.caller())?;
@@ -454,20 +454,20 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +            self.check_new_query_row_limit(std::slice::from_ref(&query), &physical_plans, &delta_tx, &auth),
              query.sql(),
              send_err_msg
-@@ -793,5 +793,5 @@
+@@ -793,5 +793,5 @@ impl ModuleSubscriptions {
 
          let (table_rows, metrics) = return_on_err_with_sql_bool!(
 -            self.evaluate_initial_subscription(sender.clone(), query.clone(), &tx, TableUpdateType::Subscribe),
 +            self.evaluate_initial_subscription(sender.clone(), query.clone(), &delta_tx, TableUpdateType::Subscribe),
              query.sql(),
              send_err_msg
-@@ -841,4 +841,5 @@
+@@ -841,4 +841,5 @@ impl ModuleSubscriptions {
          request: ws_v1::Unsubscribe,
          timer: Instant,
 +        writer: Option<&crate::host::native::Instance>,
      ) -> Result<Option<ExecutionMetrics>, DBError> {
          // Send an error message to the client
-@@ -880,5 +881,10 @@
+@@ -880,5 +881,10 @@ impl ModuleSubscriptions {
 
          let (table_rows, metrics) = return_on_err_with_sql!(
 -            self.evaluate_initial_subscription(sender.clone(), query.clone(), &tx, TableUpdateType::Unsubscribe),
@@ -479,13 +479,13 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +            ),
              query.sql(),
              send_err_msg
-@@ -918,4 +924,5 @@
+@@ -918,4 +924,5 @@ impl ModuleSubscriptions {
          request: ws_v1::UnsubscribeMulti,
          timer: Instant,
 +        writer: Option<&crate::host::native::Instance>,
      ) -> Result<Option<ExecutionMetrics>, DBError> {
          // Send an error message to the client
-@@ -960,5 +967,10 @@
+@@ -960,5 +967,10 @@ impl ModuleSubscriptions {
          let (mut tx, tx_offset) = self.unsubscribe_views_and_downgrade_tx(mut_tx, &removed_queries, auth.caller())?;
 
 -        let eval_result = self.evaluate_queries(sender.clone(), &removed_queries, &tx, TableUpdateType::Unsubscribe);
@@ -497,7 +497,7 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +        );
          let eval_result = match removed_queries.as_slice() {
              [query] => eval_result.map_err(|error| DBError::WithSql {
-@@ -1075,7 +1087,13 @@
+@@ -1075,7 +1087,13 @@ impl ModuleSubscriptions {
          let (mut tx, tx_offset) = self.unsubscribe_views_and_downgrade_tx(mut_tx, &removed_queries, auth.caller())?;
 
 +        let writer = _instance.and_then(|i| i.instance.native()).map(|w| &*w);
@@ -512,14 +512,14 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +                ),
                  send_err_msg,
                  (None, false)
-@@ -1587,5 +1605,5 @@
+@@ -1587,5 +1605,5 @@ impl ModuleSubscriptions {
      fn subscribe_query_sets<I: WasmInstance>(
          &self,
 -        instance: Option<&mut RefInstance<'_, I>>,
 +        mut instance: Option<&mut RefInstance<'_, I>>,
          sender: &Arc<ClientConnectionSender>,
          auth: AuthCtx,
-@@ -1681,6 +1699,11 @@
+@@ -1681,6 +1699,11 @@ impl ModuleSubscriptions {
 
          let mut_tx = ScopeGuard::<MutTxId, _>::into_inner(mut_tx);
 -        let (mut tx, tx_offset, trapped) =
@@ -533,14 +533,14 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +        let delta_tx = DeltaTx::query(&*tx, Live::from_instance(instance));
 
          // Evaluate every registered set at the single transaction offset above.
-@@ -1692,5 +1715,5 @@
+@@ -1692,5 +1715,5 @@ impl ModuleSubscriptions {
              let failed_subscription = FailedSubscription::V2(sets[index].query_set_id);
 
 -            if let Err(err) = self.check_new_query_row_limit(queries, &physical_plans, &tx, &auth) {
 +            if let Err(err) = self.check_new_query_row_limit(queries, &physical_plans, &delta_tx, &auth) {
                  self.remove_failed_subscription(subscription_metrics, sender.id, failed_subscription)?;
                  outcomes[index] = ws_v2::SubscribeSetOutcome::Error(err.to_string().into());
-@@ -1698,5 +1721,6 @@
+@@ -1698,5 +1721,6 @@ impl ModuleSubscriptions {
              }
 
 -            let Ok((update, metrics)) = self.evaluate_queries(sender.clone(), queries, &tx, TableUpdateType::Subscribe)
@@ -548,38 +548,37 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +                self.evaluate_queries(sender.clone(), queries, &delta_tx, TableUpdateType::Subscribe)
              else {
                  self.remove_failed_subscription(subscription_metrics, sender.id, failed_subscription)?;
-@@ -1704,5 +1728,4 @@
+@@ -1704,5 +1728,4 @@ impl ModuleSubscriptions {
                  continue;
              };
 -            tx.metrics.merge(metrics);
              total_metrics.merge(metrics);
 
-@@ -1720,4 +1743,5 @@
+@@ -1720,4 +1743,5 @@ impl ModuleSubscriptions {
          }
 
 +        tx.metrics.merge(total_metrics);
          Ok(SubscribedQuerySets {
              outcomes,
-@@ -1731,5 +1755,5 @@
+@@ -1731,5 +1755,5 @@ impl ModuleSubscriptions {
      fn add_multi_subscription_inner<I: WasmInstance>(
          &self,
 -        instance: Option<&mut RefInstance<I>>,
 +        mut instance: Option<&mut RefInstance<I>>,
          sender: Arc<ClientConnectionSender>,
          auth: AuthCtx,
-@@ -1812,7 +1836,8 @@
+@@ -1812,7 +1836,8 @@ impl ModuleSubscriptions {
 
          let (mut tx, tx_offset, trapped) =
 -            self.materialize_views_and_downgrade_tx(mut_tx, instance, &queries, auth.caller())?;
--
--        if let Err(err) = self.check_new_query_row_limit(&queries, &physical_plans, &tx, &auth) {
 +            self.materialize_views_and_downgrade_tx(mut_tx, instance.as_deref_mut(), &queries, auth.caller())?;
 +        let delta_tx = DeltaTx::query(&*tx, Live::from_instance(instance));
-+
+
+-        if let Err(err) = self.check_new_query_row_limit(&queries, &physical_plans, &tx, &auth) {
 +        if let Err(err) = self.check_new_query_row_limit(&queries, &physical_plans, &delta_tx, &auth) {
              self.remove_failed_subscription(
                  subscription_metrics,
-@@ -1824,5 +1849,6 @@
+@@ -1824,5 +1849,6 @@ impl ModuleSubscriptions {
          }
 
 -        let Ok((update, metrics)) = self.evaluate_queries(sender.clone(), &queries, &tx, TableUpdateType::Subscribe)
@@ -587,22 +586,21 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +            self.evaluate_queries(sender.clone(), &queries, &delta_tx, TableUpdateType::Subscribe)
          else {
              // If we fail the query, we need to remove the subscription.
-@@ -1912,5 +1938,5 @@
+@@ -1912,5 +1938,5 @@ impl ModuleSubscriptions {
      fn add_legacy_subscriber_inner<I: WasmInstance>(
          &self,
 -        instance: Option<&mut RefInstance<I>>,
 +        mut instance: Option<&mut RefInstance<I>>,
          sender: Arc<ClientConnectionSender>,
          auth: AuthCtx,
-@@ -1939,12 +1965,12 @@
+@@ -1939,12 +1965,12 @@ impl ModuleSubscriptions {
 
          let (mut tx, tx_offset, trapped) =
 -            self.materialize_views_and_downgrade_tx(mut_tx, instance, &queries, auth.caller())?;
--
--        self.check_new_query_row_limit(&queries, &physical_plans, &tx, &auth)?;
 +            self.materialize_views_and_downgrade_tx(mut_tx, instance.as_deref_mut(), &queries, auth.caller())?;
 +        let delta_tx = DeltaTx::query(&*tx, Live::from_instance(instance));
-+
+
+-        self.check_new_query_row_limit(&queries, &physical_plans, &tx, &auth)?;
 +        self.check_new_query_row_limit(&queries, &physical_plans, &delta_tx, &auth)?;
 
          // Record how long it took to compile the subscription
@@ -611,7 +609,7 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 -        let delta_tx = DeltaTx::from(&*tx);
          let (database_update, metrics, query_metrics) = match sender.config.protocol {
              Protocol::Binary => execute_plans(&queries, &delta_tx, TableUpdateType::Subscribe, &self.bsatn_rlb_pool)
-@@ -2083,7 +2109,11 @@
+@@ -2083,7 +2109,11 @@ impl ModuleSubscriptions {
          let (read_tx, tx_data, tx_metrics_mut) = match &mut event.status {
              EventStatus::Committed(db_update) => {
 -                let (tx_data, tx_metrics, read_tx) = stdb.commit_tx_downgrade(tx, Workload::Update);
@@ -626,13 +624,16 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +                    }
                      None => tx_data,
                  };
-@@ -2099,4 +2129,5 @@
+@@ -2099,4 +2129,8 @@ impl ModuleSubscriptions {
                  if let Some(instance) = writer {
                      instance.undo();
-+                    instance.last_writer = Default::default();
++                    // What the rules hold follows the undo. A call that broke off can leave it half done.
++                    if !matches!(event.status, EventStatus::FailedUser(_)) {
++                        instance.last_writer = Default::default();
++                    }
                  }
                  if let Some(client) = caller {
-@@ -2142,5 +2173,6 @@
+@@ -2142,5 +2176,6 @@ impl ModuleSubscriptions {
          );
          // Create the delta transaction we'll use to eval updates against.
 -        let delta_read_tx = DeltaTx::new(&read_tx, tx_data.as_ref(), subscriptions.index_ids_for_subscriptions());
@@ -640,21 +641,21 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +        delta_read_tx.live = Live::read(writer.as_deref());
          let (update_metrics, failed_v2_subscriptions) = subscriptions.eval_updates_sequential(
              (&delta_read_tx, tx_offset),
-@@ -2632,5 +2664,5 @@
+@@ -2632,5 +2667,5 @@ mod tests {
          query_id: u32,
      ) -> anyhow::Result<()> {
 -        subs.remove_single_subscription(sender, auth, single_unsubscribe(query_id), Instant::now())?;
 +        subs.remove_single_subscription(sender, auth, single_unsubscribe(query_id), Instant::now(), None)?;
          Ok(())
      }
-@@ -3054,5 +3086,5 @@
+@@ -3054,5 +3089,5 @@ mod tests {
          query_id: u32,
      ) -> anyhow::Result<()> {
 -        subs.remove_multi_subscription(sender, auth, multi_unsubscribe(query_id), Instant::now())?;
 +        subs.remove_multi_subscription(sender, auth, multi_unsubscribe(query_id), Instant::now(), None)?;
          Ok(())
      }
-@@ -3234,5 +3266,6 @@
+@@ -3234,5 +3269,6 @@ mod tests {
          let plan = Arc::new(plan);
 
 -        let (_, metrics) = subs.evaluate_queries(sender, &[plan], &tx, TableUpdateType::Subscribe)?;
@@ -665,7 +666,7 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 diff --git a/crates/datastore/src/locking_tx_datastore/datastore.rs b/crates/datastore/src/locking_tx_datastore/datastore.rs
 --- a/crates/datastore/src/locking_tx_datastore/datastore.rs
 +++ b/crates/datastore/src/locking_tx_datastore/datastore.rs
-@@ -851,4 +851,28 @@
+@@ -851,4 +851,28 @@ pub trait MetricsRecorder {
 
  impl TxMetrics {
 +    pub fn add_live_table(
@@ -697,7 +698,7 @@ diff --git a/crates/datastore/src/locking_tx_datastore/datastore.rs b/crates/dat
 diff --git a/crates/subscription/src/lib.rs b/crates/subscription/src/lib.rs
 --- a/crates/subscription/src/lib.rs
 +++ b/crates/subscription/src/lib.rs
-@@ -573,5 +573,7 @@
+@@ -573,5 +573,7 @@ impl SubscriptionPlan {
                  match &*join.lhs {
                      PhysicalPlan::IxScan(scan, _)
 -                        if scan.schema.table_id != return_id && scan.schema.is_unique(&ColList::new(rhs_join_col)) =>
