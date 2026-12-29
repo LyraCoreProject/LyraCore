@@ -3,6 +3,7 @@ mod compare;
 mod database;
 mod faults;
 mod native;
+pub(crate) use native::capture;
 mod recovery;
 mod wasm;
 
@@ -18,7 +19,7 @@ use std::time::Instant;
 type Rows = Vec<Vec<u8>>;
 type Tables = BTreeMap<String, Rows>;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Call {
     reducer: String,
@@ -29,7 +30,7 @@ struct Call {
     args: Vec<u8>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Input {
     Call(Call),
@@ -115,7 +116,7 @@ struct Pair {
 impl Pair {
     fn open(module: &wasmtime::Module, host: &native::Host) -> Result<Self> {
         let (wasm, def) = wasm::Wasm::open(module)?;
-        let native = native::Native::open(host, &def)?;
+        let native = native::Native::open(host, &wasm.schema)?;
         Ok(Self {
             def,
             wasm,
@@ -187,7 +188,9 @@ impl Pair {
     }
 }
 
-fn main() -> Result<()> {
+#[test]
+#[ignore = "requires both replay images"]
+fn compare_rules() -> Result<()> {
     let start = Instant::now();
     let mut config = wasmtime::Config::new();
     config.cranelift_opt_level(wasmtime::OptLevel::None);
@@ -198,7 +201,7 @@ fn main() -> Result<()> {
         "target/wasm32-unknown-unknown/debug/lyracore_module.wasm",
     )?;
     let host = native::Host::load()?;
-    let mut args = std::env::args().skip(1).collect::<Vec<_>>();
+    let mut args: Vec<String> = serde_json::from_str(&std::env::var("LYRACORE_REPLAY_CASES")?)?;
     let full = args.is_empty();
     if full {
         let (_, def) = wasm::Wasm::open(&module)?;

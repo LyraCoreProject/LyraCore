@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
-"""Build both sets of rules and compare a synthetic case or an existing recording."""
+"""Run release WASM and the Native Host against synthetic cases or an existing recording."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST = ROOT / 'tests/native-replay'
-WORK = Path.home() / '.cache/lyracore-scratch/native-build/replay'
+WORK = Path(os.environ.get('LYRACORE_REPLAY_DIR',
+                            Path.home() / '.cache/lyracore-scratch/native-build/replay')).resolve()
+# Freeze the release/0.1.2 rules even when the checked-out rules change.
+REFERENCE = '547fb11d322c94c5e24d02c3685e67abcd9c45bc'
+JOBS = os.environ.get('CARGO_BUILD_JOBS', '4')
 
 
 def write(path, data):
@@ -18,43 +25,81 @@ def write(path, data):
 
 
 def driver():
-    # Use the Host's actual packet types and recipient selection, without opening a Feed.
+    # Compile inside spacetimedb-core so the test uses the Host's own writer.
+    host = WORK / 'engine/crates/core/src/host/native'
+    replay = host / 'replay'
+    replay.mkdir(exist_ok=True)
     feed = (ROOT / 'native-host/src/feed.rs').read_text()
     types = feed[feed.index('#[derive(SpacetimeType, Clone, Copy)]'):feed.index('impl Cipher {')]
     router = feed[feed.index('#[derive(Default)]\nstruct Router {'):
                   feed.index('#[derive(Default)]\npub(super) struct Feed(')]
-    (WORK / 'src').mkdir(exist_ok=True)
-    (WORK / 'prototype').mkdir(exist_ok=True)
-    write(WORK / 'src/route.rs', (types.replace('struct MotionPermit {',
+    write(replay / 'route.rs', (types.replace('struct MotionPermit {',
           '#[allow(dead_code)]\nstruct MotionPermit {') + router).encode())
-    for source in [*TEST.glob('src/*.rs'), TEST / 'Cargo.lock', TEST / 'Cargo.toml',
-                   TEST / 'prototype/abi.rs']:
-        write(WORK / source.relative_to(TEST), source.read_bytes())
-    write(WORK / 'rust-toolchain.toml', (ROOT / 'rust-toolchain.toml').read_bytes())
-    subprocess.run(['cargo', 'build', '--locked'], cwd=WORK, check=True)
+    for source in TEST.glob('src/*.rs'):
+        write(replay / source.name, source.read_bytes())
+    mod = (ROOT / 'native-host/src/native/mod.rs').read_text()
+    write(host / 'mod.rs', (mod + '\n#[cfg(test)]\nmod replay;\n').encode())
+
+    # Observe the combined, committed TxData on the writer thread, before it is routed.
+    tx = (ROOT / 'native-host/src/native/tx.rs').read_text()
+    signature = 'pub(crate) fn finish(&mut self, mut prepared: Prepared, saved: Arc<TxData>)'
+    if tx.count(signature) != 1:
+        sys.exit('check the Host replay observation point')
+    tx = tx.replace(signature, '''pub(crate) fn finish(&mut self, prepared: Prepared, saved: Arc<TxData>) -> Arc<TxData> {
+        let delta = self.finish_and_observe(prepared, saved);
+        #[cfg(test)]
+        super::replay::capture(delta.clone());
+        delta
+    }
+
+    fn finish_and_observe(&mut self, mut prepared: Prepared, saved: Arc<TxData>)''')
+    write(host / 'tx.rs', tx.encode())
+    output = subprocess.check_output(
+        ['cargo', 'test', '--locked', '-j', JOBS, '-p', 'spacetimedb-core', '--lib',
+         # The portable datastore seeds its sequence gap simulation identically on both sides.
+         '--features', 'spacetimedb-datastore/portable',
+         '--no-run', '--message-format=json-render-diagnostics'], cwd=WORK / 'engine')
+    artifacts = map(json.loads, output.splitlines())
+    return next(a['executable'] for a in artifacts
+                if a.get('executable') and a['target']['name'] == 'spacetimedb')
 
 
-def rules():
-    # Copying unchanged inputs would force Cargo to rebuild both Modules.
-    stamp = WORK / 'inputs'
-    sources = [ROOT / 'Cargo.toml', ROOT / 'Cargo.lock', ROOT / 'rust-toolchain.toml',
-               *TEST.glob('prototype/*'), *(ROOT / 'module').rglob('*')]
-    digest = hashlib.sha256(str(ROOT).encode())
+def reference():
+    checkout = WORK / 'release'
+    if checkout.exists():
+        shutil.rmtree(checkout)
+    checkout.mkdir()
+    with subprocess.Popen(['git', 'archive', REFERENCE], cwd=ROOT, stdout=subprocess.PIPE) as git:
+        with tarfile.open(fileobj=git.stdout, mode='r|') as archive:
+            archive.extractall(checkout, filter='data')
+        if git.wait():
+            sys.exit(f'fetch release/0.1.2 commit {REFERENCE} before running replay')
+    return checkout
+
+
+def build(target):
+    work = WORK / target
+    stamp = WORK / (target + '-inputs')
+    sources = [Path(__file__), *TEST.glob('fixtures/*')]
+    if target == 'native':
+        sources += [ROOT / 'Cargo.toml', ROOT / 'Cargo.lock', ROOT / 'rust-toolchain.toml',
+                    *(ROOT / 'module').rglob('*')]
+    digest = hashlib.sha256((str(ROOT) + REFERENCE).encode())
     for source in sorted(sources):
         if source.is_file():
             digest.update(str(source.relative_to(ROOT)).encode())
             digest.update(hashlib.sha256(source.read_bytes()).digest())
     if not stamp.exists() or stamp.read_bytes() != digest.digest():
         stamp.unlink(missing_ok=True)
-        subprocess.run([sys.executable, TEST / 'prototype/build.py', WORK / 'rules'], check=True)
+        root = ROOT if target == 'native' else reference()
+        subprocess.run([sys.executable, TEST / 'fixtures/build.py', root, work, target], check=True)
         stamp.write_bytes(digest.digest())
-    # The Module build watches this directory. Keep local Packages out of synthetic cases.
-    (WORK / 'rules/packages').mkdir(exist_ok=True)
-    command = ['cargo', 'build', '--lib', '-p', 'lyracore-module',
+    command = ['cargo', 'build', '-j', JOBS, '--lib', '-p', 'lyracore-module',
                '--features', 'conformance_test_fixture,package_test_fixture']
-    env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_DEV_DEBUG_ASSERTIONS='false')
-    for target in [['--target', 'wasm32-unknown-unknown'], []]:
-        subprocess.run(command + target, cwd=WORK / 'rules', env=env, check=True)
+    if target == 'wasm':
+        command += ['--target', 'wasm32-unknown-unknown']
+    env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG_ASSERTIONS='false')
+    subprocess.run(command, cwd=work, env=env, check=True)
 
 
 def main():
@@ -64,22 +109,28 @@ def main():
         print('Without arguments, compare all cases and run every planted fault.')
         return
     if sys.platform != 'linux':
-        sys.exit('The temporary native library needs Linux ELF sections.')
+        sys.exit('The replay runner loads a Linux shared library.')
     WORK.mkdir(parents=True, exist_ok=True)
-    os.environ['CARGO_TARGET_DIR'] = str(WORK / 'target')
-    os.environ.setdefault('CARGO_BUILD_JOBS', '4')
+    os.environ.update(CARGO_TARGET_DIR=str(WORK / 'target'), CARGO_BUILD_JOBS=JOBS,
+                      CARGO_PROFILE_TEST_DEBUG='0', CARGO_PROFILE_DEV_DEBUG='0')
     subprocess.run([sys.executable, ROOT / 'native-host/prepare-host.py', '--checkout',
                     WORK / 'engine'], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
-    driver()
-    rules()
+    runner = driver()
+    build('wasm')
+    build('native')
     cases = WORK / 'cases'
     if cases.is_symlink():
         cases.unlink()
     cases.symlink_to(TEST / 'cases')
     args = [str(Path(arg).resolve()) if arg.endswith('.jsonl') else arg for arg in sys.argv[1:]]
+    os.environ.update(LYRACORE_REPLAY_CASES=json.dumps(args), RUST_MIN_STACK=str(32 << 20))
     print(f'Recordings and coverage under {WORK}', flush=True)
     os.chdir(WORK)
-    os.execv('target/debug/native-replay', ['native-replay', *args])
+    test = 'host::native::replay::compare_rules'
+    args = [runner, '--ignored', '--exact', test]
+    if f'{test}: test' not in subprocess.check_output(args + ['--list'], text=True).splitlines():
+        sys.exit('missing Host replay test')
+    os.execv(runner, [*args, '--nocapture', '--test-threads=1'])
 
 
 if __name__ == '__main__':

@@ -175,7 +175,8 @@ What a fixture does not tell you when you write a durable test:
 
 ## Native rules replay
 
-On Linux, run `scripts/native-replay` to compare the same synthetic calls on WASM and native rules.
+On Linux, run `scripts/native-replay` to compare release WASM with this checkout's Native Host.
+The clone needs the history of `release/0.1.2` through `547fb11d3` for the fixed WASM reference.
 Use `scripts/native-replay gameplay` for one case. The command prints the directory containing
 `coverage.tsv` and `recordings/`. Pass a recording's JSONL path to the command to replay it on two
 fresh stores and check both against the saved outcome. No Realm or client is needed.

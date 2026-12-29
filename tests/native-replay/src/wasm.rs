@@ -402,6 +402,7 @@ fn imports(l: &mut Linker<State>) -> anyhow::Result<()> {
 type Invoke = wasmtime::TypedFunc<(u32, u64, u64, u64, u64, u64, u64, u64, u32, u32), i32>;
 
 pub struct Wasm {
+    pub schema: Vec<u8>,
     store: Store<State>,
     invoke: Invoke,
     trace: wasmtime::TypedFunc<(), ()>,
@@ -452,7 +453,7 @@ impl Wasm {
             .get_typed_func::<u32, ()>(&mut store, "__describe_module__")?
             .call(&mut store, 1)?;
         let def = ModuleDef::try_from(bsatn::from_slice::<RawModuleDef>(&store.data().output)?)?;
-        store.data_mut().output.clear();
+        let schema = std::mem::take(&mut store.data_mut().output);
         store.data_mut().database.install(&def)?;
         let ids = def
             .reducer_ids_and_defs()
@@ -466,6 +467,7 @@ impl Wasm {
         Ok((
             Self {
                 store,
+                schema,
                 invoke,
                 trace,
                 forget,

@@ -1,261 +1,302 @@
 use super::*;
-use database::Database;
-use spacetimedb_datastore::{
-    error::{DatastoreError, IndexError},
-    locking_tx_datastore::{IndexScanPointOrRange, state_view::StateView},
-    traits::MutTxDatastore,
+use crate::db::relational_db::tests_utils::{TestDB, with_auto_commit};
+use crate::energy::NullEnergyMonitor;
+use crate::host::{
+    FunctionArgs, ModuleHost, Scheduler,
+    instance_env::test::instance_env,
+    module_host::{CallReducerParams, ModuleWithInstance},
+    native::{Actor, Image, Instance, callbacks, tx},
+    scheduler::SchedulerStarter,
 };
+use crate::module_host_context::ModuleCreationContext;
+use lyracore_rules_abi as abi;
+use spacetimedb_datastore::{
+    execution_context::Workload,
+    locking_tx_datastore::state_view::StateView,
+    traits::{IsolationLevel, TxData},
+};
+use spacetimedb_lib::{ConnectionId, Hash, Identity, Timestamp};
+use spacetimedb_primitives::TableId;
 use spacetimedb_sats::bsatn::ToBsatn;
+use std::{cell::RefCell, sync::Arc};
+use tokio::runtime::Runtime;
 
-mod abi {
-    include!("../prototype/abi.rs");
+type Trace = unsafe extern "C" fn(abi::Sink) -> abi::Status;
+
+thread_local! {
+    static COMMITTED: RefCell<Option<Arc<TxData>>> = const { RefCell::new(None) };
 }
-use abi::*;
 
-use std::sync::Arc;
+pub fn capture(changes: Arc<TxData>) {
+    COMMITTED.with_borrow_mut(|slot| assert!(slot.replace(changes).is_none()));
+}
 
-pub struct Host(Arc<libloading::Library>);
+pub struct Host {
+    image: Image,
+    trace: Trace,
+}
 
 impl Host {
     pub fn load() -> Result<Self> {
-        // Only load the image built from the current checkout by scripts/native-replay.
-        Ok(Self(Arc::new(unsafe {
-            libloading::Library::new("target/debug/liblyracore_module.so")?
-        })))
+        let path = Path::new("target/debug/liblyracore_module.so").canonicalize()?;
+        // The script built this fixture. The loader keeps the image mapped through writer exit.
+        unsafe {
+            let image = Image::load(&path)?;
+            let library = libloading::Library::new(&path)?;
+            let trace = *library.get::<Trace>(b"replay_trace")?;
+            Ok(Self { image, trace })
+        }
     }
+}
+
+#[derive(Clone)]
+struct Table {
+    id: TableId,
+    live: bool,
 }
 
 pub struct Native {
-    _library: Arc<libloading::Library>,
-    dispatch: Dispatch,
-    forget: unsafe extern "C" fn(),
-    database: Database,
-    reducers: BTreeSet<String>,
-    tables: BTreeSet<String>,
-    result: Observed,
-    buffer: Vec<u8>,
-    failure: Option<anyhow::Error>,
+    host: ModuleHost,
+    actor: Box<Actor>,
+    trace: Trace,
+    tables: Arc<BTreeMap<String, Table>>,
+    // The recording supplies timer calls. Do not race them with wall-clock delivery.
+    _timers: SchedulerStarter,
+    runtime: Runtime,
+}
+
+fn observe(tables: &BTreeMap<String, Table>, delta: &TxData, result: &mut Observed) -> Result<()> {
+    database::observe(
+        tables.iter().map(|(name, table)| (name, table.id)),
+        delta,
+        result,
+    )
 }
 
 impl Native {
-    pub fn open(host: &Host, def: &ModuleDef) -> Result<Self> {
-        // The locally built prototype exports both functions and lives for the entire run.
-        let (dispatch, forget) = unsafe {
-            (
-                *host.0.get::<Dispatch>(b"lyracore_live_v1")?,
-                *host.0.get::<unsafe extern "C" fn()>(b"lyracore_forget")?,
-            )
-        };
-        let mut database = Database::new()?;
-        database.install(def)?;
-        let mut native = Self {
-            _library: host.0.clone(),
-            dispatch,
-            forget,
-            database,
-            reducers: BTreeSet::new(),
-            tables: BTreeSet::new(),
-            result: Observed::default(),
-            buffer: vec![],
-            failure: None,
-        };
-        native.request(OPEN, &[])?;
-        // Reset the Module's caches before the first call on a new writer.
-        unsafe { (native.forget)() };
-        let expected = def
-            .reducers()
-            .map(|r| r.name.to_string())
-            .collect::<BTreeSet<_>>();
+    pub fn open(source: &Host, schema: &[u8]) -> Result<Self> {
         ensure!(
-            native.reducers == expected,
-            "different reducers {:?}",
-            native.reducers.symmetric_difference(&expected)
+            bsatn::to_vec(&source.image.describe()?)? == schema,
+            "different V10 schemas"
         );
-        ensure!(
-            native.tables.iter().eq(native.database.names.keys()),
-            "different table registry"
-        );
-        Ok(native)
-    }
-
-    fn receive(&mut self, op: u32, data: &[u8]) -> Result<Vec<u8>> {
-        match op {
-            REDUCER => ensure!(self.reducers.insert(bsatn::from_slice(data)?)),
-            TABLE => ensure!(self.tables.insert(bsatn::from_slice(data)?)),
-            TRACE => self.result.effects = bsatn::from_slice(&bsatn::from_slice::<Vec<u8>>(data)?)?,
-            ERROR => self.result.error = Some(bsatn::from_slice(data)?),
-            _ => return self.access(op, data),
-        }
-        Ok(vec![])
-    }
-
-    fn access(&mut self, op: u32, data: &[u8]) -> Result<Vec<u8>> {
-        let s = &mut self.database;
-        let tx = s.tx.as_mut().context("operation outside a transaction")?;
-        match op {
-            COUNT | CLEAR | ALL => {
-                let name: String = bsatn::from_slice(data)?;
-                let table = s
-                    .names
-                    .get(&name)
-                    .with_context(|| format!("unknown table {name}"))?;
-                match op {
-                    COUNT => Ok(bsatn::to_vec(
-                        &tx.table_row_count(*table).context("missing table")?,
-                    )?),
-                    CLEAR => Ok(bsatn::to_vec(&tx.clear_table(*table)?)?),
-                    _ => Ok(bsatn::to_vec(&s.rows(*table)?)?),
-                }
-            }
-            PUT => {
-                let (name, index, bytes): (String, Option<String>, Vec<u8>) =
-                    bsatn::from_slice(data)?;
-                let table = s.names[&name];
-                let (cols, row) = if let Some(index) = index {
-                    let id = tx
-                        .index_id_from_name_or_alias(&index)?
-                        .context("missing index")?;
-                    let (cols, row, _) = s.db.update_mut_tx(tx, table, id, &bytes)?;
-                    (cols, row)
-                } else {
-                    match s.db.insert_mut_tx(tx, table, &bytes) {
-                        Ok((cols, row, _)) => (cols, row),
-                        Err(DatastoreError::Index(IndexError::UniqueConstraintViolation(_))) => {
-                            return Ok(bsatn::to_vec(&None::<Vec<u8>>)?);
-                        }
-                        Err(e) => return Err(e.into()),
-                    }
-                };
-                let values = row.project_product(&cols)?.to_bsatn_vec()?;
-                if !values.is_empty() {
-                    ensure!(
-                        cols.len() == 1 && values.len() <= 8,
-                        "unexpected generated columns"
-                    );
-                    let mut bytes = [0; 8];
-                    bytes[..values.len()].copy_from_slice(&values);
-                    self.result.ids.push((name, u64::from_le_bytes(bytes)));
-                }
-                Ok(bsatn::to_vec(&Some(row.to_bsatn_vec()?))?)
-            }
-            DELETE => {
-                let (name, row): (String, Vec<u8>) = bsatn::from_slice(data)?;
-                let table = s.names[&name];
-                let ids =
-                    s.db.iter_mut_tx(tx, table)?
-                        .filter(|r| r.to_bsatn_vec().unwrap() == row)
-                        .map(|r| r.pointer())
-                        .collect::<Vec<_>>();
-                Ok(bsatn::to_vec(&(s.db.delete_mut_tx(tx, table, ids) != 0))?)
-            }
-            SCAN | REMOVE => {
-                type Query = (String, Vec<u8>, Option<(u16, Vec<u8>, Vec<u8>)>);
-                let (index, key, bounds): Query = bsatn::from_slice(data)?;
-                let id = tx
-                    .index_id_from_name_or_alias(&index)?
-                    .context("missing index")?;
-                let (table, scan) = match &bounds {
-                    Some((n, lo, hi)) => tx.index_scan_range(id, &key, (*n).into(), lo, hi)?,
-                    None => {
-                        let (table, unique, rows) = tx.index_scan_point(id, &key)?;
-                        (table, IndexScanPointOrRange::Point(unique, rows))
-                    }
-                };
-                let mut ids = vec![];
-                let mut rows = vec![];
-                let mut visit = |row: spacetimedb_table::table::RowRef<'_>| {
-                    if op == REMOVE {
-                        ids.push(row.pointer());
-                    } else {
-                        rows.push(row.to_bsatn_vec().unwrap());
-                    }
-                };
-                match scan {
-                    IndexScanPointOrRange::Point(_, r) => r.for_each(&mut visit),
-                    IndexScanPointOrRange::Range(r) => r.for_each(&mut visit),
-                }
-                if op == REMOVE {
-                    Ok(bsatn::to_vec(&u64::from(
-                        s.db.delete_mut_tx(tx, table, ids),
-                    ))?)
-                } else {
-                    Ok(bsatn::to_vec(&rows)?)
-                }
-            }
-            _ => bail!("unknown native operation {op}"),
-        }
-    }
-
-    fn request(&mut self, op: u32, data: &[u8]) -> Result<()> {
-        extern "C" fn receive(context: *mut (), op: u32, input: Bytes, output: *mut Bytes) -> bool {
-            // Dispatch lends the driver and the two buffers exclusively during this call.
-            let (driver, bytes) = unsafe {
-                (
-                    &mut *context.cast::<Native>(),
-                    std::slice::from_raw_parts(input.ptr, input.len),
-                )
-            };
-            match driver.receive(op, bytes) {
-                Ok(buffer) => {
-                    driver.buffer = buffer;
-                    // The library decodes this before it makes another request.
-                    unsafe {
-                        *output = Bytes {
-                            ptr: driver.buffer.as_ptr(),
-                            len: driver.buffer.len(),
-                        };
-                    }
-                    true
-                }
-                Err(e) => {
-                    driver.failure = Some(e);
-                    false
-                }
-            }
-        }
-        let input = Bytes {
-            ptr: data.as_ptr(),
-            len: data.len(),
+        let db = TestDB::in_memory()?.db;
+        let (env, runtime) = instance_env(db.clone())?;
+        let _entered = runtime.enter();
+        let (scheduler, timers) = Scheduler::open(db.clone());
+        let context = ModuleCreationContext {
+            replica_ctx: env.replica_ctx,
+            scheduler,
+            idc_sender: env.idc_sender,
+            program_hash: Hash::ZERO,
+            energy_monitor: Arc::new(NullEnergyMonitor),
         };
-        // Both buffers remain valid for the entire synchronous call.
-        let status =
-            unsafe { (self.dispatch)(op, input, receive, std::ptr::from_mut(self).cast()) };
-        if let Some(e) = self.failure.take() {
-            return Err(e);
-        }
-        ensure!(status == 0, "prototype panicked");
-        Ok(())
+        let module = source
+            .image
+            .clone()
+            .make_actor(context, Default::default())?;
+        let ModuleWithInstance::Native(actor) = &module else {
+            unreachable!()
+        };
+        let actor = actor.clone();
+        let host = ModuleHost::new(module, || panic!("writer failed"), Identity::ZERO);
+        let def = &host.info().module_def;
+        let mut tables = BTreeMap::new();
+        with_auto_commit(&db, |tx| -> Result<()> {
+            let mut definitions = def.tables().collect::<Vec<_>>();
+            definitions.sort_by_key(|t| &t.accessor_name);
+            for t in definitions {
+                crate::db::update::create_table_from_def(&db, tx, def, t)?;
+                let id = tx.table_id_from_name(&t.name)?.context("missing table")?;
+                let live = t.is_event || t.name.starts_with("volatile_");
+                tables.insert(t.accessor_name.to_string(), Table { id, live });
+            }
+            Ok(())
+        })?;
+        drop(_entered);
+        Ok(Self {
+            host,
+            actor,
+            trace: source.trace,
+            tables: Arc::new(tables),
+            _timers: timers,
+            runtime,
+        })
     }
 
     pub fn step(&mut self, input: &Input) -> Result<Observed> {
-        self.database.start();
-        match input {
-            Input::Call(call) => {
-                let [a, b, c, d] = call.sender;
-                let args = bsatn::to_vec(&(
-                    a,
-                    b,
-                    c,
-                    d,
-                    call.connection,
-                    call.clock_micros,
-                    &call.reducer,
-                    &call.args,
-                ))?;
-                self.request(CALL, &args)?;
+        let tables = self.tables.clone();
+        let Input::Call(call) = input else {
+            let input = input.clone();
+            return self.runtime.block_on(
+                self.actor
+                    .inspect(move |instance| fixture(instance, &tables, &input)),
+            );
+        };
+        let def = &self.host.info().module_def;
+        let (id, reducer) = def
+            .reducer_by_name(&call.reducer)
+            .context("unknown reducer")?;
+        let args =
+            FunctionArgs::Bsatn(call.args.clone().into()).into_tuple_for_def(def, reducer)?;
+        let mut sender = [0; 32];
+        for (word, bytes) in call.sender.iter().zip(sender.chunks_exact_mut(8)) {
+            bytes.copy_from_slice(&word.to_le_bytes());
+        }
+        let sender = Identity::from_byte_array(sender);
+        let mut params = CallReducerParams::from_system(
+            Timestamp::from_micros_since_unix_epoch(call.clock_micros.try_into()?),
+            sender,
+            id,
+            args,
+        );
+        params.caller_connection_id =
+            ConnectionId::from_le_byte_array(call.connection.to_le_bytes());
+        let trace = self.trace;
+        self.runtime.block_on(self.actor.run(move |writer| {
+            let mut result = Observed::default();
+            let outcome = writer.call_reducer(params).outcome.into_result();
+            let committed = COMMITTED.take();
+            ensure!(
+                outcome.is_ok() == committed.is_some(),
+                "inconsistent commit status"
+            );
+            if let Err(err) = outcome {
+                result.error = Some(err.to_string());
             }
-            _ => self.database.fixture(input)?,
-        }
-        let mut result = std::mem::take(&mut self.result);
-        self.database.complete(&mut result)?;
-        if result.error.is_some() || !matches!(input, Input::Call(_)) {
-            // The loaded Module and writer outlive this reset.
-            unsafe { (self.forget)() };
-        }
-        Ok(result)
+            if let Some(delta) = committed {
+                observe(&tables, &delta, &mut result)?;
+            }
+            let mut bytes = None;
+            ensure!(
+                unsafe { trace(callbacks::output(&mut bytes)) } == abi::OK,
+                "trace failed"
+            );
+            for (op, name, value) in bsatn::from_slice::<Vec<(String, String, Vec<u8>)>>(
+                &bytes.context("missing trace")?,
+            )? {
+                if op == "id" {
+                    result.ids.push((name, bsatn::from_slice(&value)?));
+                } else {
+                    result.effects.push((op, name, value));
+                }
+            }
+            Ok(result)
+        }))?
     }
 
     pub fn snapshot(&mut self) -> Result<Tables> {
-        self.database.snapshot()
+        let tables = self.tables.clone();
+        self.runtime.block_on(
+            self.actor
+                .inspect(move |instance| snapshot(instance, &tables)),
+        )
     }
+}
+
+fn fixture(
+    instance: &mut Instance,
+    tables: &BTreeMap<String, Table>,
+    input: &Input,
+) -> Result<Observed> {
+    let db = instance.env.replica_ctx.relational_db().clone();
+    let mut tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
+    db.writers.count();
+    let world = instance.world.as_ref().context("missing world")?;
+    let edit = |table: &Table, kind, row: &[u8]| -> Result<()> {
+        let mut count = 0;
+        let edit = abi::Edit {
+            kind,
+            scan: tx::all(table.id),
+            row: row.into(),
+        };
+        let status = unsafe {
+            (world.rules.edit)(world.handle, edit, callbacks::output(&mut None), &mut count)
+        };
+        ensure!(status == abi::OK, "live fixture edit failed ({status})");
+        Ok(())
+    };
+    match input {
+        Input::Insert { table, row } => {
+            let table = &tables[table];
+            if table.live {
+                edit(table, abi::INSERT, row)?;
+            } else {
+                let (generated, _, _) = db.insert(&mut tx, table.id, row)?;
+                ensure!(generated.is_empty(), "fixture needs explicit ids");
+            }
+        }
+        Input::Restart { tables: names } => {
+            for name in names {
+                let table = &tables[name];
+                ensure!(table.live, "attempt to clear saved rows on restart");
+                edit(table, abi::CLEAR, &[])?;
+            }
+        }
+        Input::Call(_) => unreachable!(),
+    }
+    let prepared = instance.prepare()?;
+    let (saved, _, read) = db.commit_tx_downgrade(tx, Workload::Update);
+    let delta = instance.finish(prepared, saved);
+    COMMITTED.take();
+    let _ = db.release_tx(read);
+    ensure!(!instance.fenced, "fixture commit failed");
+    let mut result = Observed::default();
+    observe(tables, &delta, &mut result)?;
+    Ok(result)
+}
+
+fn live_rows(world: &tx::World, table: TableId) -> Result<Rows> {
+    unsafe extern "C" fn take(
+        ctx: abi::Handle,
+        row: abi::Bytes,
+        _: abi::Slice<u16>,
+    ) -> abi::Status {
+        callbacks::catch(|| {
+            unsafe { (&mut *ctx.cast::<Rows>()).push(row.get().to_vec()) };
+            abi::OK
+        })
+    }
+    let mut rows = Rows::new();
+    let mut count = 0;
+    ensure!(unsafe { (world.rules.count)(world.handle, table.0, &mut count) } == abi::OK);
+    if count > 0 {
+        let sink = abi::Rows {
+            ctx: std::ptr::from_mut(&mut rows).cast(),
+            row: take,
+        };
+        ensure!(unsafe { (world.rules.scan)(world.handle, tx::all(table), sink) } == abi::OK);
+        ensure!(rows.len() as u64 == count, "live row count mismatch");
+    }
+    Ok(rows)
+}
+
+fn snapshot(instance: &Instance, names: &BTreeMap<String, Table>) -> Result<Tables> {
+    let db = instance.env.replica_ctx.relational_db();
+    let world = instance.world.as_ref().context("missing world")?;
+    let tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
+    let mut tables = Tables::new();
+    let read = |id| {
+        tx.iter(id)?
+            .map(|row| Ok(row.to_bsatn_vec()?))
+            .collect::<Result<Rows>>()
+    };
+    for (name, table) in names {
+        let count = tx
+            .table_row_count(table.id)
+            .context("missing engine table")?;
+        let rows = if table.live {
+            ensure!(count == 0, "engine retained live rows of {name}");
+            live_rows(world, table.id)?
+        } else if count > 0 {
+            read(table.id)?
+        } else {
+            continue;
+        };
+        if !rows.is_empty() {
+            tables.insert(name.clone(), rows);
+        }
+    }
+    database::check_indexes(&tx, &mut tables)?;
+    let _ = db.rollback_mut_tx(tx);
+    Ok(tables)
 }

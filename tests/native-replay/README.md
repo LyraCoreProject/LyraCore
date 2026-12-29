@@ -1,9 +1,10 @@
 # Native rules replay
 
-Run [the replay command](../../docs/testing.md#native-rules-replay) on Linux. It builds the fixture
-Module twice from the checkout. The driver invokes the real WASM exports through Wasmtime and calls
-the prototype library on a fresh thread for each case. Each build has a separate SpacetimeDB store.
-Only the scratch copies of the bindings and Module have tracing and the two waypoint reducers.
+Run [the replay command](../../docs/testing.md#native-rules-replay) on Linux. The command
+builds WASM from the pinned `release/0.1.2` commit and the native library from this checkout.
+Only scratch copies of the bindings and Module have tracing and the two waypoint reducers.
+Each case runs the WASM exports through Wasmtime and loads the native rules in a fresh Shard.
+Both databases are in memory. The command never opens a listening port.
 
 ## Add a case
 
@@ -52,10 +53,11 @@ are map keys. Choosing the next synthetic timer happens before recording its inp
 
 ## Host interface
 
-Replace [the native adapter](src/native.rs) and the prototype build when the Host is available.
-`Host::load` loads the rules once. `Native::open` creates an empty, isolated writer and checks the
-registries. `step` performs one input with a supplied sender, connection and clock, commits or rolls
-back, and returns the outcome before routing. `snapshot` exposes all nonempty Module tables by
-accessor, sequence rows and Character index reads. Use the same writer until the case ends.
-The prototype uses the engine transaction for both saved and live tables. Repeat the comparison
-with the Host's live indexes and undo journal before using it as a release check.
+The [driver](src/native.rs) compiles as a test in the prepared Host checkout. It compares V10
+schema bytes before creating tables. Calls go through the Shard writer with recorded arguments,
+identity, connection and time. Only recorded timer calls run. The wall clock cannot fire timers.
+
+Saved tables use the open engine transaction. The writer owns live rows, indexes and undo.
+A scratch hook observes the combined committed changes before routing. Each step scans both
+stores, verifies that the engine has no live rows, and checks the Character index and sequences.
+Fixture inserts and restart clears use separate transactions and invalidate remembered state.

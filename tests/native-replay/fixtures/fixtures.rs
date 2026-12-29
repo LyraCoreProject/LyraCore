@@ -48,3 +48,10 @@ pub extern "C" fn replay_trace() {
     // The replay import copies the slice before returning.
     unsafe { trace(bytes.as_ptr(), bytes.len()) }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn replay_trace(sink: spacetimedb::native::abi::Sink) -> u32 {
+    let bytes = spacetimedb::trace::take();
+    unsafe { (sink.write)(sink.ctx, bytes.as_slice().into()) }
+}

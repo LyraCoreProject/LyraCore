@@ -91,19 +91,11 @@ impl Database {
 
     pub fn complete(&mut self, result: &mut Observed) -> Result<()> {
         if let Some(delta) = self.finish(result.error.is_none())? {
-            for (name, &id) in &self.names {
-                for (map, rows) in [
-                    (&mut result.inserted, delta.inserts_for_table(id)),
-                    (&mut result.deleted, delta.deletes_for_table(id)),
-                ] {
-                    if let Some(rows) = rows.filter(|r| !r.is_empty()) {
-                        map.insert(
-                            name.clone(),
-                            rows.iter().map(|r| r.to_bsatn_vec().unwrap()).collect(),
-                        );
-                    }
-                }
-            }
+            observe(
+                self.names.iter().map(|(name, &id)| (name, id)),
+                &delta,
+                result,
+            )?;
         }
         Ok(())
     }
@@ -123,26 +115,56 @@ impl Database {
                 tables.insert(name.clone(), self.rows(id)?);
             }
         }
-        if let Some(characters) = tables.get("game_character") {
-            let tx = self.tx.as_ref().unwrap();
-            let index = tx
-                .index_id_from_name_or_alias("game_character_guid_idx_btree")?
-                .context("missing Character index")?;
-            let mut found = vec![];
-            for row in characters {
-                let (_, _, matches) = tx.index_scan_point(index, &row[..8])?;
-                for entry in matches {
-                    found.push(entry.to_bsatn_vec()?);
-                }
-            }
-            ensure!(
-                found == *characters,
-                "Character index does not match the table"
-            );
-            tables.insert("game_character.guid index".into(), found);
-        }
-        tables.insert("st_sequence".into(), self.rows(ST_SEQUENCE_ID)?);
+        check_indexes(self.tx.as_ref().unwrap(), &mut tables)?;
         self.finish(false)?;
         Ok(tables)
     }
+}
+
+pub fn observe<'a>(
+    tables: impl Iterator<Item = (&'a String, TableId)>,
+    delta: &TxData,
+    result: &mut Observed,
+) -> Result<()> {
+    for (name, table) in tables {
+        for (map, rows) in [
+            (&mut result.inserted, delta.inserts_for_table(table)),
+            (&mut result.deleted, delta.deletes_for_table(table)),
+        ] {
+            if let Some(rows) = rows.filter(|r| !r.is_empty()) {
+                map.insert(
+                    name.clone(),
+                    rows.iter()
+                        .map(|r| Ok(r.to_bsatn_vec()?))
+                        .collect::<Result<_>>()?,
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn check_indexes(tx: &MutTxId, tables: &mut Tables) -> Result<()> {
+    if let Some(characters) = tables.get("game_character") {
+        let index = tx
+            .index_id_from_name_or_alias("game_character_guid_idx_btree")?
+            .context("missing Character index")?;
+        let mut found = vec![];
+        for row in characters {
+            for entry in tx.index_scan_point(index, &row[..8])?.2 {
+                found.push(entry.to_bsatn_vec()?);
+            }
+        }
+        ensure!(
+            found == *characters,
+            "Character index does not match the table"
+        );
+        tables.insert("game_character.guid index".into(), found);
+    }
+    let sequences = tx
+        .iter(ST_SEQUENCE_ID)?
+        .map(|r| Ok(r.to_bsatn_vec()?))
+        .collect::<Result<Rows>>()?;
+    tables.insert("st_sequence".into(), sequences);
+    Ok(())
 }

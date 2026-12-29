@@ -24,20 +24,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-host-toolchain
       - run: rustup target add --toolchain "$HOST_TOOLCHAIN" wasm32-unknown-unknown
       - name: Check replay source formatting
-        run: rustfmt --edition 2024 --check --config skip_children=true tests/native-replay/src/*.rs tests/native-replay/prototype/*.rs
+        run: rustfmt --edition 2024 --check --config skip_children=true tests/native-replay/src/*.rs tests/native-replay/fixtures/*.rs
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             ~/.cache/lyracore-scratch/native-build/replay/engine
-            ~/.cache/lyracore-scratch/native-build/replay/inputs
-            ~/.cache/lyracore-scratch/native-build/replay/rules
+            ~/.cache/lyracore-scratch/native-build/replay/*-inputs
+            ~/.cache/lyracore-scratch/native-build/replay/release
+            ~/.cache/lyracore-scratch/native-build/replay/wasm
+            ~/.cache/lyracore-scratch/native-build/replay/native
             ~/.cache/lyracore-scratch/native-build/replay/target
-          key: replay-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'tests/native-replay/Cargo.*', 'native-host/*.patch', 'native-host/prepare-host.py') }}
+          key: replay-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/native-replay', 'tests/native-replay/fixtures/*', 'native-host/*.patch', 'native-host/prepare-host.py') }}
       - name: Compare both builds and test the checker
         run: scripts/native-replay

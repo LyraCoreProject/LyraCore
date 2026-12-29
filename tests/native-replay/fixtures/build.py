@@ -1,0 +1,129 @@
+"""Build the two fixture libraries without changing the checkout or Cargo cache."""
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+
+
+def replace(path, old, new):
+    text = path.read_text()
+    if text.count(old) != 1:
+        raise ValueError(f"{path} no longer has a unique {old!r}")
+    path.write_text(text.replace(old, new))
+
+
+def instrument(bindings):
+    shutil.copy(HERE / 'trace.rs', bindings)
+    rng = bindings / 'rng.rs'
+    for bits in [32, 64]:
+        draw = f'rng.next_u{bits}()'
+        replace(rng, draw, f'let n = {draw}; crate::trace::record("draw", "u{bits}", &n); n')
+    replace(rng, 'rng.fill_bytes(dest)\n',
+            'rng.fill_bytes(dest); crate::trace::record("draw", "bytes", &&*dest);\n')
+    replace(rng, 'rng.try_fill_bytes(dest)\n',
+            'rng.try_fill_bytes(dest)?; crate::trace::record("draw", "try_bytes", &&*dest); Ok(())\n')
+    lib = bindings / 'lib.rs'
+    replace(lib, 'mod rng;', 'mod rng;\npub mod trace;')
+
+def table_calls(path):
+    source = path.read_text()
+
+    def wrap(signature, effect, table='Tbl', before=''):
+        nonlocal source
+        start = source.index(signature)
+        indent = source[source.rindex('\n', 0, start) + 1:start]
+        if indent.strip():
+            raise ValueError(f'unexpected signature {signature}')
+        body = source.index('{', start) + 1
+        end = source.index('\n' + indent + '}', body)
+        trace = effect.replace('@', f'{table}::TABLE_NAME')
+        source = source[:body] + f"""
+        {before}
+        let result = (move || {{ {source[body:end]} }})();
+        {trace}
+        result""" + source[end:]
+
+    def value(kind):
+        return f'crate::trace::record("{kind}", @, &result);'
+
+    def inserted(kind):
+        return f'if let Ok(row) = &result {{ crate::trace::record("{kind}", @, row); }}'
+
+    def scan(index):
+        return f'''crate::trace::record("scan", @, &{index});
+        let result = result.inspect(|row| crate::trace::record("read", @, row));'''
+
+
+    wrap('fn count(&self)', value('count'), 'Self')
+    wrap('fn iter(&self)', scan('""'), 'Self')
+    wrap('fn try_insert(&self,', inserted('insert'), 'Self')
+    wrap('fn delete(&self, row:', value('deleted'), 'Self',
+         'crate::trace::record("delete", Self::TABLE_NAME, &row);')
+    wrap('fn clear(&self)', value('clear'), 'Self')
+    wrap('pub fn count<Tbl: Table>', value('count'))
+    wrap('pub fn delete(&self, col_val:', value('deleted'),
+         before='crate::trace::record("key", Col::INDEX_NAME, col_val.borrow());')
+    wrap('pub fn update(&self, new_row:', value('update'))
+    wrap('pub fn try_insert_or_update(', inserted('upsert'))
+    wrap('fn find<Tbl: Table,', value('find'), before='crate::trace::record("key", Col::INDEX_NAME, col_val);')
+    for signature in ('pub fn delete<P, K>', 'pub fn delete<B, K>'):
+        wrap(signature, value('remove'))
+    for signature in ('fn filter_point<Tbl,', 'fn filter<Tbl, Idx,'):
+        wrap(signature, scan('Idx::INDEX_NAME'))
+    path.write_text(source)
+
+
+def prepare(root, work, native):
+    packages = json.loads(subprocess.check_output(
+        ['cargo', 'metadata', '--locked', '--format-version=1'], cwd=root))['packages']
+    work.mkdir(exist_ok=True, parents=True)
+    for name in ['.cargo', 'crates', 'conformance', 'datascripts', 'importer', 'migrator', 'native-host']:
+        if (work / name).is_symlink():
+            (work / name).unlink()
+        (work / name).symlink_to(root / name)
+    for name in ['Cargo.lock', 'rust-toolchain.toml']:
+        shutil.copy(root / name, work)
+    for name in ['module', 'spacetimedb']:
+        src = root / name if name == 'module' else next(
+            Path(p['manifest_path']).parent for p in packages if p['name'] == name)
+        dest = work / name
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(src, dest, ignore=shutil.ignore_patterns('.git', 'target'))
+    manifest, count = re.subn(r'(?m)^spacetimedb = \{ git = .*$', 'spacetimedb = { path = "spacetimedb" }',
+                              (root / 'Cargo.toml').read_text())
+    if count != 1:
+        raise ValueError('check the bindings pin for replay')
+    (work / 'Cargo.toml').write_text(manifest)
+    (work / 'packages').mkdir(exist_ok=True)
+    replace(work / "module/Cargo.toml", 'crate-type = ["cdylib", "rlib"]', 'crate-type = ["cdylib"]')
+    module = work / 'module/src/native'
+    shutil.copy(HERE / 'fixtures.rs', module / 'replay.rs')
+    with (module / 'mod.rs').open('a') as out:
+        print('\nmod replay;', file=out)
+    bindings = work / 'spacetimedb/src'
+    instrument(bindings)
+    table_calls(bindings / 'table.rs')
+    if native:
+        handles = bindings / 'native/handles.rs'
+        replace(handles, 'let mut next = |col|', 'let mut generated = None; let mut next = |col|')
+        replace(handles, '.next(bound.id, col).map_err(errno)',
+                '.next(bound.id, col).inspect(|n| generated = Some(*n as u64)).map_err(errno)')
+        replace(handles, 'Ok(T::copy_row(&stored))',
+                'if let Some(id) = generated { crate::trace::record("id", T::TABLE_NAME, &id); } Ok(T::copy_row(&stored))')
+        replace(handles, 'T::integrate_generated_columns(&mut row, &generated);', '''
+            if !generated.is_empty() {
+                let mut bytes = [0; 8];
+                bytes[..generated.len()].copy_from_slice(&generated);
+                crate::trace::record("id", T::TABLE_NAME, &u64::from_le_bytes(bytes));
+            }
+            T::integrate_generated_columns(&mut row, &generated);''')
+
+
+if __name__ == '__main__':
+    prepare(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3] == 'native')
