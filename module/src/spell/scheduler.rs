@@ -1697,7 +1697,7 @@ pub fn tick_ground_areas(ctx: &ReducerContext, _schedule: GroundAreaSchedule) {
             })
         })
     });
-    if !ground_area::any_placed(ctx) && !spreading {
+    if !spreading && !ground_area::any_placed(ctx) {
         let schedules = ctx.db.game_ground_area_schedule();
         let ids: Vec<u64> = schedules.iter().map(|s| s.scheduled_id).collect();
         for id in ids {
