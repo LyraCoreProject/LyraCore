@@ -1920,6 +1920,7 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
 }
 
 fn remove_slot(ctx: &ReducerContext, m: GroupMember, departure: Departure) {
+    let _recipients = crate::native::hold_recipients();
     let character_guid = m.character_guid;
     let group_id = m.group_id;
     let primary = primary_roster(group_id, memberships(ctx, character_guid));

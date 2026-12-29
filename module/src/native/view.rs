@@ -89,7 +89,6 @@ fn selection_pet(ctx: &ReducerContext, guid: u64, class: u8) -> Option<codec::Se
 /// Derive leadership from the roster the client sees. A transfer or login may rebuild
 /// the Character without a local change to the group.
 pub(super) fn player_flags(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
-    use lyracore_shared::constants::player_flags::GROUP_LEADER;
     if !unit.is_player() {
         return unit.player_flags;
     }
@@ -102,6 +101,15 @@ pub(super) fn player_flags(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
             .and_then(|member| ctx.db.game_group().group_id().find(member.group_id))
             .is_some_and(|group| group.leader_guid == unit.guid)
     };
+    player_flags_with_leader(ctx, unit, leads)
+}
+
+pub(super) fn player_flags_with_leader(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    leads: bool,
+) -> u32 {
+    use lyracore_shared::constants::player_flags::GROUP_LEADER;
     let mut flags = unit.player_flags | super::aura::fields::ghost(ctx, unit.guid);
     let contested = lyracore_shared::constants::player_flags::CONTESTED_PVP;
     if flags & contested != 0 && crate::pvp::transient_contested(ctx, unit.guid) {
@@ -142,10 +150,14 @@ impl VisiblePlayerFlags {
     }
 
     pub(super) fn to(&self, viewer: u64) -> u32 {
-        if self.raid_mates.contains(&viewer) {
-            self.flags & !lyracore_shared::constants::player_flags::FFA_PVP
+        Self::for_mate(self.flags, self.raid_mates.contains(&viewer))
+    }
+
+    pub(super) fn for_mate(flags: u32, mate: bool) -> u32 {
+        if mate {
+            flags & !lyracore_shared::constants::player_flags::FFA_PVP
         } else {
-            self.flags
+            flags
         }
     }
 }

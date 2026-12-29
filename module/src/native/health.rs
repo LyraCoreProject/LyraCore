@@ -128,6 +128,7 @@ pub(super) fn group_refresh(ctx: &ReducerContext) -> impl FnMut(u64) + '_ {
     };
     let groups = ActiveGroups::read(ctx);
     let mut rosters = HashMap::new();
+    let mut leaders = HashMap::new();
     let mut sight = crate::aoi::PartySight::default();
     let reads = crate::pass::hold_reads();
     use codec::update_mask::{idx, UpdateMaskValues};
@@ -151,16 +152,36 @@ pub(super) fn group_refresh(ctx: &ReducerContext) -> impl FnMut(u64) + '_ {
         {
             let mut fields = UpdateMaskValues::new();
             fields.set_u32(idx::UNIT_FACTIONTEMPLATE, unit.faction_template);
+            let owner = health_owner(ctx, &unit);
+            let (group, extra) = health_audience(ctx, owner, &unit, || groups);
             let flags = unit.is_player().then(|| {
-                super::view::VisiblePlayerFlags::of(
-                    ctx,
-                    &unit,
-                    super::view::player_flags(ctx, &unit),
-                )
+                use crate::group::game_group;
+                // A charmed Character keeps its own leadership flag.
+                let own = if owner == Some(unit.guid) {
+                    group
+                } else {
+                    groups.of(ctx, unit.guid)
+                };
+                let leads = match own {
+                    Some(ActiveGroup::Group(id)) => {
+                        let leader = leaders.entry(id).or_insert_with(|| {
+                            ctx.db
+                                .game_group()
+                                .group_id()
+                                .find(id)
+                                .map(|row| row.leader_guid)
+                        });
+                        *leader == Some(unit.guid)
+                    }
+                    Some(ActiveGroup::BattlegroundRaid { .. }) => {
+                        crate::battleground::leads_raid(ctx, unit.guid)
+                    }
+                    None => false,
+                };
+                super::view::player_flags_with_leader(ctx, &unit, leads)
             });
             // ForceValuesUpdateAtIndex coalesces the changed fields. Each viewer
             // receives just one version, including on the transition out of a party.
-            let (group, extra) = health_audience(ctx, health_owner(ctx, &unit), &unit, || groups);
             let members = group.map(|group| {
                 rosters.entry(group).or_insert_with(|| {
                     group
@@ -174,19 +195,24 @@ pub(super) fn group_refresh(ctx: &ReducerContext) -> impl FnMut(u64) + '_ {
                 let Some(connection) = recipient(viewer) else {
                     continue;
                 };
-                let (health, maximum) = if members.as_ref().is_some_and(|m| m.contains(&viewer))
-                    || extra.contains(&viewer)
-                {
+                let member = members.as_ref().is_some_and(|m| m.contains(&viewer));
+                let (health, maximum) = if member || extra.contains(&viewer) {
                     (unit.health, unit.max_health)
                 } else {
                     hidden_health(unit.health, unit.max_health)
                 };
                 let raw = (health, maximum) == (unit.health, unit.max_health);
-                let masked = flags.as_ref().is_some_and(|f| f.to(viewer) != f.flags);
+                let shown = flags.map(|flags| {
+                    super::view::VisiblePlayerFlags::for_mate(
+                        flags,
+                        member && owner != Some(viewer),
+                    )
+                });
+                let masked = shown != flags;
                 let (opcode, body) = packets[usize::from(raw)][usize::from(masked)]
                     .get_or_insert_with(|| {
-                        if let Some(flags) = &flags {
-                            fields.set_u32(idx::PLAYER_FLAGS, flags.to(viewer));
+                        if let Some(flags) = shown {
+                            fields.set_u32(idx::PLAYER_FLAGS, flags);
                         }
                         fields.set_u32(idx::UNIT_HEALTH, health);
                         fields.set_u32(idx::UNIT_MAXHEALTH, maximum);

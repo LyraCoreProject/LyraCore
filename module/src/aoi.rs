@@ -263,7 +263,7 @@ impl AoiViewer {
 
     fn sees(&self, ctx: &ReducerContext, subject: &Subject, held: impl FnOnce() -> bool) -> bool {
         self.surely_sees(ctx, subject)
-            || Sight::new(ctx, self).is_some_and(|sight| sight.sees(ctx, subject, held()))
+            || Sight::new(ctx, self).is_some_and(|sight| sight.sees(ctx, subject, held(), None))
     }
 
     /// Whether the viewer sees the subject from anywhere its cell allows. Reads no unit row.
@@ -343,7 +343,13 @@ impl Sight {
             .get_or_init(|| crate::gm::in_mode(ctx, self.viewer.guid))
     }
 
-    fn sees(&self, ctx: &ReducerContext, subject: &Subject, held: bool) -> bool {
+    fn sees(
+        &self,
+        ctx: &ReducerContext,
+        subject: &Subject,
+        held: bool,
+        ghosts: Option<&mut GhostSight>,
+    ) -> bool {
         let entity = subject.unit;
         let viewer = &self.viewer;
         if viewer.map_id != entity.map_id || viewer.instance_id != entity.instance_id {
@@ -381,7 +387,7 @@ impl Sight {
                 let rank = crate::auth::gm_level(ctx, viewer.account_id);
                 return rank > 0 && rank >= crate::auth::gm_level(ctx, entity.account_id);
             }
-            if !self.grid_visible(ctx, entity, at) {
+            if !self.grid_visible(ctx, entity, at, ghosts) {
                 return false;
             }
         }
@@ -447,12 +453,37 @@ impl Sight {
         )
     }
 
-    fn grid_visible(&self, ctx: &ReducerContext, entity: &WorldEntity, at: Position) -> bool {
+    fn grid_visible(
+        &self,
+        ctx: &ReducerContext,
+        entity: &WorldEntity,
+        at: Position,
+        mut ghosts: Option<&mut GhostSight>,
+    ) -> bool {
         let viewer = &self.viewer;
         let ghost = viewer.player_flags & GHOST != 0;
         let released = entity.player_flags & GHOST != 0;
-        if !ghost && !released
-            || crate::group::same_group(ctx, viewer.guid, entity.guid)
+        if !ghost && !released {
+            return true;
+        }
+        let together = match &mut ghosts {
+            Some(batch) => {
+                use crate::battleground::tables::game_battleground_player;
+                let membership = if *batch
+                    .battles
+                    .get_or_init(|| ctx.db.game_battleground_player().count() != 0)
+                {
+                    crate::group::active_group_of
+                } else {
+                    crate::group::group_of
+                };
+                batch.together(viewer.guid, entity.guid, |guid| {
+                    membership(ctx, guid).map(|member| member.group_id)
+                })
+            }
+            None => crate::group::same_group(ctx, viewer.guid, entity.guid),
+        };
+        if together
             || self.gm(ctx)
                 && crate::auth::gm_level(ctx, viewer.account_id)
                     >= crate::auth::gm_level(ctx, entity.account_id)
@@ -466,22 +497,28 @@ impl Sight {
             return crate::combat::relation(ctx, entity, viewer)
                 == crate::combat::Relation::Friendly;
         }
-        !entity.dead
-            && ctx
-                .db
+        if entity.dead {
+            return false;
+        }
+        let read = || {
+            ctx.db
                 .game_corpse()
                 .guid()
                 .find(crate::corpse::corpse_guid_for(viewer.guid))
-                .is_some_and(|corpse| {
+                .filter(|corpse| {
                     !corpse.is_bones
                         && corpse.map_id == entity.map_id
                         && corpse.instance_id == entity.instance_id
-                        && near_ghost_corpse(
-                            [corpse.x, corpse.y, corpse.z],
-                            [at.x, at.y, at.z],
-                            bounding_radius(ctx, entity),
-                        )
                 })
+                .map(|corpse| [corpse.x, corpse.y, corpse.z])
+        };
+        let corpse = match ghosts {
+            Some(batch) => *batch.corpses.entry(viewer.guid).or_insert_with(read),
+            None => read(),
+        };
+        corpse.is_some_and(|point| {
+            near_ghost_corpse(point, [at.x, at.y, at.z], bounding_radius(ctx, entity))
+        })
     }
 }
 
@@ -630,12 +667,33 @@ pub(crate) fn refresh_detection(ctx: &ReducerContext, guid: u64) {
 #[derive(Default)]
 pub(crate) struct PartySight {
     eyes: HashMap<u64, Option<Sight>>,
+    ghosts: GhostSight,
     remote: OnceCell<Option<BTreeSet<u64>>>,
     overrides: HashMap<u32, Vec<GameObjectSight>>,
     partitions: HashMap<(u32, u64), PartitionSight>,
 }
 
+#[derive(Default)]
+struct GhostSight {
+    battles: OnceCell<bool>,
+    groups: HashMap<u64, Option<u64>>,
+    corpses: HashMap<u64, Option<[f32; 3]>>,
+}
+
+impl GhostSight {
+    fn together(
+        &mut self,
+        viewer: u64,
+        subject: u64,
+        mut group: impl FnMut(u64) -> Option<u64>,
+    ) -> bool {
+        let mut membership = |guid| *self.groups.entry(guid).or_insert_with(|| group(guid));
+        membership(viewer).is_some_and(|id| membership(subject) == Some(id))
+    }
+}
+
 struct PartitionSight {
+    columns: HashMap<RangeInclusive<i64>, Vec<GameObject>>,
     distant: Vec<(GameObject, f32)>,
     transports: Vec<u64>,
 }
@@ -672,14 +730,14 @@ impl PartySight {
                 .entry(viewer.guid)
                 .or_insert_with(|| Sight::new(ctx, viewer))
                 .as_ref()
-                .is_some_and(|eye| eye.sees(ctx, subject, held))
+                .is_some_and(|eye| eye.sees(ctx, subject, held, Some(&mut self.ghosts)))
     }
 
     fn partition(
         &mut self,
         ctx: &ReducerContext,
         viewer: &AoiViewer,
-    ) -> (&[GameObjectSight], &PartitionSight) {
+    ) -> (&[GameObjectSight], &mut PartitionSight) {
         let (map, instance) = (viewer.map_id, viewer.instance_id);
         let overrides = self
             .overrides
@@ -689,6 +747,7 @@ impl PartySight {
             .partitions
             .entry((map, instance))
             .or_insert_with(|| PartitionSight {
+                columns: HashMap::new(),
                 distant: overrides
                     .iter()
                     .filter_map(|row| Some((row.object(ctx, instance)?, row.distance_yd)))
@@ -1438,7 +1497,7 @@ fn refresh_from(
     ctx: &ReducerContext,
     viewer: &AoiViewer,
     entering: bool,
-    party: Option<&mut PartySight>,
+    mut party: Option<&mut PartySight>,
 ) {
     let Some(view) = Sight::new(ctx, viewer) else {
         return;
@@ -1449,7 +1508,7 @@ fn refresh_from(
     seen.add((WORLD_ENTITY, viewer.guid));
     // A spline may be anywhere in its stored cell. Skip expensive model
     // and aura reads for cells outside the circle even at their near edge.
-    let sees = |entity: &WorldEntity| {
+    let mut sees = |entity: &WorldEntity| {
         let limit =
             creature_range(viewer.map_id, entity.visibility_milliyards, true) + 2. * GRID_CELL_SIZE;
         let (dx, dy) = (view.eye.x - entity.x, view.eye.y - entity.y);
@@ -1458,6 +1517,7 @@ fn refresh_from(
                 ctx,
                 &Subject::of(entity),
                 existing.holds((WORLD_ENTITY, entity.guid)),
+                party.as_deref_mut().map(|batch| &mut batch.ghosts),
             )
     };
     let cells = |padding: f32| {
@@ -1488,7 +1548,7 @@ fn refresh_from(
     let have_corpses = corpses.count() != 0;
     let have_objects = objects.count() != 0;
     let local;
-    let (overrides, partition) = if let Some(batch) = party {
+    let (overrides, mut partition) = if let Some(batch) = party {
         let (rows, partition) = batch.partition(ctx, viewer);
         (rows, Some(partition))
     } else {
@@ -1496,19 +1556,31 @@ fn refresh_from(
         (local.as_slice(), None)
     };
     for cells in cells(OBJECT_RADIUS) {
-        for object in ctx.db.game_gameobject().by_cell().filter(cells.clone()) {
+        let mut consider = |object: &GameObject| {
             let key = (GAME_OBJECT, object.guid);
             if !view.in_object_range(object.x, object.y, 0., || existing.holds(key)) {
-                continue;
+                return;
             }
             let own_sight = object.has_own_sight(ctx, overrides);
             crate::pass::audit(
                 "GameObject sight",
                 || own_sight,
-                || sight(ctx, &object).is_some(),
+                || sight(ctx, object).is_some(),
             );
-            if !own_sight && view.world.sees(ctx, &object) {
+            if !own_sight && view.world.sees(ctx, object) {
                 seen.add(key);
+            }
+        };
+        let read = || ctx.db.game_gameobject().by_cell().filter(cells.clone());
+        if let Some(batch) = &mut partition {
+            let rows = batch
+                .columns
+                .entry(cells.2.clone())
+                .or_insert_with(|| read().collect());
+            rows.iter().for_each(consider);
+        } else {
+            for object in read() {
+                consider(&object);
             }
         }
         if have_corpses {
@@ -1534,7 +1606,7 @@ fn refresh_from(
             seen.add(key);
         }
     };
-    if let Some(partition) = partition {
+    if let Some(partition) = &partition {
         for (object, distance) in &partition.distant {
             distant(object, *distance);
         }
@@ -1846,6 +1918,26 @@ mod tests {
     }
 
     #[test]
+    fn a_ghosts_party_check_reuses_active_slots_in_both_directions() {
+        let mut sight = GhostSight::default();
+        let mut reads = Vec::new();
+        let mut group = |guid| {
+            reads.push(guid);
+            match guid {
+                2 | 5 => Some(14),
+                7 => Some(9),
+                _ => None,
+            }
+        };
+        assert!(sight.together(2, 5, &mut group));
+        assert!(sight.together(5, 2, &mut group));
+        assert!(!sight.together(2, 7, &mut group));
+        assert!(!sight.together(2, 8, &mut group));
+        assert!(!sight.together(8, 9, &mut group));
+        assert_eq!(reads, [2, 5, 7, 8]);
+    }
+
+    #[test]
     fn a_living_game_master_can_see_a_spirit_healer() {
         let ctx = ReducerContext::__dummy();
         let mut healer = crate::helpers::tests::entity(2, 0, 7, 0, 0);
@@ -1863,7 +1955,7 @@ mod tests {
                 viewer,
                 radius: OBJECT_RADIUS,
             }
-            .sees(&ctx, &subject, false)
+            .sees(&ctx, &subject, false, None)
         };
         assert!(!sees(false));
         assert!(sees(true));
