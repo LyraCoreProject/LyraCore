@@ -1217,34 +1217,19 @@ fn refresh_subject(
     }
     let subject = Subject::of(&entity);
     let existing = grants::by_subject(ctx, WORLD_ENTITY, guid);
-    let eyes = OnceCell::new();
-    let widest = creature_range(entity.map_id, entity.visibility_milliyards, true)
-        .max(flight_range(true, true, 0.));
-    // Most viewers stand well inside the range or well outside, and their rows need no read.
-    let clearly_sees = |viewer: &AoiViewer| {
-        if viewer.is_ghost || !viewer.local_camera() {
-            return None;
-        }
-        let (dx, dy, radius) = around::body_offset(ctx, viewer, subject.at(ctx))?;
-        // The shortest sight radius applies even to a flyer with no Grant.
-        let sees = within_range(dx, dy, DEFAULT_VISIBILITY_RADIUS);
-        let near = within_range(dx, dy, widest + radius + subject.radius(ctx) + 1.);
-        if near && !(sees && subject.open(ctx)) {
-            return None;
-        }
-        let eyes = eyes.get_or_init(|| other_eyes(ctx, existing.rows.len()));
-        (!eyes.as_ref()?.contains(&viewer.guid)).then_some(sees)
-    };
+    let clear = ClearSight::of(&subject, existing.rows.len());
     let mut seen = match &unsettled {
         None => Seen::nothing(&existing),
         Some(some) => Seen::keeping(&existing, |viewer| !some.holds(viewer)),
     };
     let ask = |viewer: AoiViewer| {
         let at = existing.find(viewer.guid);
-        let sees = clearly_sees(&viewer).unwrap_or_else(|| match &mut party {
-            Some(batch) => batch.sees(ctx, &viewer, &subject, at.is_some()),
-            None => viewer.sees(ctx, &subject, || at.is_some()),
-        });
+        let sees = clear
+            .sees(ctx, &viewer)
+            .unwrap_or_else(|| match &mut party {
+                Some(batch) => batch.sees(ctx, &viewer, &subject, at.is_some()),
+                None => viewer.sees(ctx, &subject, || at.is_some()),
+            });
         seen.set_at(viewer.guid, at, sees);
     };
     match unsettled {
@@ -1310,6 +1295,44 @@ impl Unsettled {
         Box::new(
             viewers.filter(move |v| (v.map_id, v.instance_id) == place && v.in_span(cell, span)),
         )
+    }
+}
+
+/// Most viewers stand well inside the range or well outside, and their rows need no read.
+struct ClearSight<'a> {
+    subject: &'a Subject<'a>,
+    grants: usize,
+    widest: f32,
+    eyes: OnceCell<Option<BTreeSet<u64>>>,
+}
+
+impl<'a> ClearSight<'a> {
+    fn of(subject: &'a Subject<'a>, grants: usize) -> Self {
+        let unit = subject.unit;
+        Self {
+            subject,
+            grants,
+            widest: creature_range(unit.map_id, unit.visibility_milliyards, true)
+                .max(flight_range(true, true, 0.)),
+            eyes: OnceCell::new(),
+        }
+    }
+
+    /// `None` when the answer needs the rows of the viewer.
+    fn sees(&self, ctx: &ReducerContext, viewer: &AoiViewer) -> Option<bool> {
+        if viewer.is_ghost || !viewer.local_camera() {
+            return None;
+        }
+        let subject = self.subject;
+        let (dx, dy, radius) = around::body_offset(ctx, viewer, subject.at(ctx))?;
+        // The shortest sight radius applies even to a flyer with no Grant.
+        let sees = within_range(dx, dy, DEFAULT_VISIBILITY_RADIUS);
+        let near = within_range(dx, dy, self.widest + radius + subject.radius(ctx) + 1.);
+        if near && !(sees && subject.open(ctx)) {
+            return None;
+        }
+        let eyes = self.eyes.get_or_init(|| other_eyes(ctx, self.grants));
+        (!eyes.as_ref()?.contains(&viewer.guid)).then_some(sees)
     }
 }
 
@@ -1587,9 +1610,11 @@ pub(crate) fn leg_crosses_sight(ctx: &ReducerContext, entity: &WorldEntity) -> b
     }
     let subject = Subject::of(entity);
     let holders = grants::by_subject(ctx, WORLD_ENTITY, entity.guid);
+    let clear = ClearSight::of(&subject, holders.rows.len());
     let crosses = viewers.any(|viewer| {
         let held = holders.holds(viewer.guid);
-        viewer.sees(ctx, &subject, || held) != held
+        let sees = clear.sees(ctx, &viewer);
+        sees.unwrap_or_else(|| viewer.sees(ctx, &subject, || held)) != held
     });
     #[cfg(feature = "conformance_test_fixture")]
     audit::leg(ctx, entity, crosses);
