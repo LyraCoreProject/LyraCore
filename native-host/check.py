@@ -5224,6 +5224,32 @@ def check_aoi(host):
     assert creates(peer.collect()).count(guid) == 1
 
 
+def check_outside_writes(host):
+    """The Module holds what a sight check asks of the units nearby. A write that is not its own must
+    count in the next call. `Host.sql` tells the Module nothing."""
+    # A Module that holds nothing passes the rest of this check too.
+    start = host.request(f'/v1/database/{host.database}/logs?num_lines=100000').decode()
+    assert 'does not report writes from outside' not in start, 'the Module holds nothing on this Host'
+    client = host.enter_world('Native', at=(0, 0, 0, 0))
+    wolf = spawn(host, client.guid, 51000, 40)
+    # Without its spawn row the wolf stays where it is.
+    host.sql(f'DELETE FROM game_creature_spawn WHERE guid = {wolf}')
+    client.collect()
+
+    def move():
+        # Two moves, so that the second one can use what the first one read.
+        for x in (1, 0):
+            host.call('debug_teleport', [client.guid, 0, x, 0, 0, 0])
+        return client.collect()
+
+    assert wolf not in out_of_range(move())
+    for _ in range(3):
+        host.sql(f'UPDATE game_world_entity SET npc_flags = 0, x = 200 WHERE guid = {wolf}')
+        assert out_of_range(move()).count(wolf) == 1
+        host.sql(f'UPDATE game_world_entity SET x = 40 WHERE guid = {wolf}')
+        assert creates(move()).count(wolf) == 1
+
+
 def check_compressed_updates(host):
     client = host.enter_world('Native', at=(0, 0, 0, 0))
     wolves = [spawn(host, client.guid, 51000, distance) for distance in range(30, 54, 2)]
@@ -6429,7 +6455,7 @@ def named(*checks):
 # These checks share one seeded Host and run in this order, with reset() after each.
 SHARED = named(
     check_operator_items, check_operator_spells, check_operator_creatures, check_operator_characters, check_logon, check_character_create, check_queries, check_inspection, check_visibility,
-    check_inventory, check_creature_catalogue, check_pet_level_scaling, check_spell_source_behavior, check_gossip_submenus, check_enchantments, check_quest_chain, check_quest_items, check_group_loot, check_aoi, check_compressed_updates, check_auras, check_ground_cast_go, check_melee,
+    check_inventory, check_creature_catalogue, check_pet_level_scaling, check_spell_source_behavior, check_gossip_submenus, check_enchantments, check_quest_chain, check_quest_items, check_group_loot, check_aoi, check_outside_writes, check_compressed_updates, check_auras, check_ground_cast_go, check_melee,
     check_casting, check_progression, check_taxi, check_death, check_environment, check_fatigue, check_social,
     check_channels, check_party, check_instance_resets,
     check_member_stats, check_guild, check_petitions, check_trade, check_duels, check_meeting_stones, check_mail,

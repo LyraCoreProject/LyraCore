@@ -237,6 +237,7 @@ pub(crate) mod package_fixture;
 
 mod package_import;
 
+mod outside_writes;
 mod package_teardown;
 mod peer;
 

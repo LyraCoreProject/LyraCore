@@ -819,6 +819,7 @@ pub(crate) fn drop_finished(ctx: &ReducerContext, mover: &WorldEntity) {
         .filter(|leg| !crate::world::leg_in_flight(mover, Some(leg), now_micros));
     if let Some(leg) = finished {
         splines.guid().delete(mover.guid);
+        crate::aoi::held::touched(ctx, mover.guid, Some(mover));
         charge_landed(ctx, mover, leg.charge_victim);
     }
 }

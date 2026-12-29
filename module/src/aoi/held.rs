@@ -4,8 +4,11 @@
 //! again when they can have changed. A write only names its unit ([`touched`]). The next scan reads
 //! that unit's rows, and so does the first scan of a later call, because the call that wrote them
 //! can have failed since: the database rolls back, and this memory does not. A new instance (after
-//! a trap, a publish or a reload) starts with nothing, and holds nothing between scans for
-//! [`OVERLAP_MICROS`]. What no writer reports, such as an edit by SQL, lasts [`HOLD_MICROS`] at most.
+//! a trap, a publish or a reload) starts with nothing.
+//!
+//! An edit by SQL and a queued call of the old instance after a publish name nothing here. The Native
+//! Host reports them ([`crate::outside_writes`]). On a Host that does not, nothing is held between
+//! scans.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -17,11 +20,9 @@ use crate::creatures::tick::CreatureSpline;
 
 type CellKey = (u32, u64, i64);
 
-/// A held cell is read again after this long.
+/// A held cell is read again after this long, so that cells without players leave the memory.
 const HOLD_MICROS: u64 = 10_000_000;
 const SWEEP_MICROS: u64 = 1_000_000;
-/// After a publish, queued calls of the old instance still write, and this memory misses them.
-const OVERLAP_MICROS: i64 = 2_000_000;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Footprint {
@@ -57,9 +58,8 @@ struct Held {
     unsettled: HashSet<u64>,
     forgotten: Option<Timestamp>,
     swept: Option<Timestamp>,
-    /// The first scan of this instance, and whether [`OVERLAP_MICROS`] have passed since.
-    first_scan: Option<Timestamp>,
-    alone: bool,
+    /// The Host reports the writes that this instance misses.
+    host_reports: bool,
 }
 
 thread_local! {
@@ -144,13 +144,8 @@ impl Held {
 
     /// The units to read again before a scan. Those the running call wrote stay in the list.
     fn unsettled(&mut self, call: Timestamp) -> HashSet<u64> {
-        if !self.alone {
-            // Also in the scan that ends the overlap, because the scans before it filled the cells.
+        if !self.host_reports {
             self.drop_cells();
-            // With a direction: a queued call with an older timestamp must not end the overlap.
-            let first = *self.first_scan.get_or_insert(call);
-            let [now, first] = [call, first].map(Timestamp::to_micros_since_unix_epoch);
-            self.alone = now - first >= OVERLAP_MICROS;
         }
         if let Some(forgetting) = self.forgotten {
             // The call that forgets can fail too, so nothing that it reads outlives one scan.
@@ -240,7 +235,7 @@ impl Held {
     fn load(&mut self, key: CellKey, read_at: Timestamp, units: Vec<Footprint>) {
         self.drop_cell(&key);
         for unit in &units {
-            // An edit by SQL can have moved the unit here.
+            // A unit is in one held cell only.
             self.remove(unit.guid);
             self.at.insert(unit.guid, key);
         }
@@ -258,6 +253,19 @@ pub(crate) fn touched(ctx: &ReducerContext, guid: u64, unit: Option<&WorldEntity
 /// For a change that names no unit, such as an import.
 pub(crate) fn forget(ctx: &ReducerContext) {
     HELD.with_borrow_mut(|held| held.forget(ctx.timestamp));
+}
+
+/// For [`crate::outside_writes::lyracore_forget`] only: a scan holds cells once this has run.
+pub(crate) fn start_over() {
+    HELD.set(Held {
+        host_reports: true,
+        ..Held::default()
+    });
+}
+
+/// Whether the Native Host reports the writes that this instance misses.
+pub(crate) fn host_reports() -> bool {
+    HELD.with_borrow(|held| held.host_reports)
 }
 
 fn read(ctx: &ReducerContext, guid: u64) -> Option<(CellKey, Footprint)> {
@@ -349,7 +357,7 @@ impl Sight {
     }
 }
 
-/// Tests edit unit rows by SQL, which no writer reports.
+/// For tests that edit unit rows by SQL on a Host that does not report it.
 #[cfg(feature = "debug_reducers")]
 #[spacetimedb::reducer]
 pub fn debug_forget_sight(ctx: &ReducerContext) -> Result<(), String> {
@@ -449,7 +457,7 @@ mod tests {
 
     fn holding() -> Held {
         let mut held = Held {
-            alone: true,
+            host_reports: true,
             ..Held::default()
         };
         held.load(HOME, call(0), vec![at(0.)]);
@@ -526,22 +534,24 @@ mod tests {
     }
 
     #[test]
-    fn a_new_instance_holds_nothing_while_the_old_one_can_write() {
-        let mut held = Held::default();
-        let start = 20 * OVERLAP_MICROS;
-        // The last one was queued long before the first scan.
-        for scan in [start, start + 1, start + OVERLAP_MICROS - 1, 0] {
-            held.unsettled(call(scan));
-            assert_eq!(held.cell(call(scan), &HOME), None);
-            held.load(HOME, call(scan), vec![at(0.)]);
-        }
-        let end = start + OVERLAP_MICROS;
-        held.unsettled(call(end));
-        assert_eq!(held.cell(call(end), &HOME), None);
-        held.load(HOME, call(end), vec![at(90.)]);
-        for scan in [end + 1, start] {
-            held.unsettled(call(scan));
-            assert_eq!(held.cell(call(scan), &HOME), Some(&[at(90.)][..]));
+    fn holds_nothing_until_the_host_calls_and_nothing_from_before_a_later_call() {
+        let held_after_a_scan = |scan: i64| {
+            HELD.with_borrow_mut(|held| {
+                held.unsettled(call(scan));
+                let before = held.cell(call(scan), &HOME).is_some();
+                held.load(HOME, call(scan), vec![at(0.)]);
+                before
+            })
+        };
+        HELD.take();
+        assert!(!host_reports());
+        assert!(!held_after_a_scan(1));
+        assert!(!held_after_a_scan(2));
+        for scan in [3, 5] {
+            crate::outside_writes::lyracore_forget();
+            assert!(host_reports());
+            assert!(!held_after_a_scan(scan));
+            assert!(held_after_a_scan(scan + 1));
         }
     }
 

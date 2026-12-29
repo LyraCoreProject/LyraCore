@@ -66,6 +66,12 @@ pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
     // First, so that no later step can read a row that a restart of the Host would have lost.
     timed("volatile tables", || listed().try_for_each(clear))?;
     crate::aoi::held::forget(ctx);
+    if !crate::aoi::held::host_reports() {
+        log::warn!(
+            "this Native Host is older than the Module and does not report writes from outside, so \
+             sight costs more CPU; update the Native Host"
+        );
+    }
     ctx.db
         .game_creature_tick_cursor()
         .insert(CreatureTickCursor { id: 0, tick: 0 });
