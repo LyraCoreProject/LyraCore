@@ -7,7 +7,7 @@ use lyracore_protocol::{
 };
 use spacetimedb::{ConnectionId, ReducerContext};
 
-use super::{game_native_player, Rollback, Unhandled};
+use super::{Rollback, Unhandled};
 use crate::game_item_instance;
 use crate::items::{
     BankSlotRefusal, BankTransfer, BuyRefusal, BuybackItem, BuybackRefusal, SellRefusal,
@@ -85,7 +85,7 @@ pub(super) fn bank(
     }
     let mut player = super::world_session(ctx, guid).ok_or("missing bank session")?;
     player.current_banker_guid = npc;
-    ctx.db.game_native_player().connection_id().update(player);
+    player.update(ctx);
     Ok(super::send(
         ctx,
         connection,

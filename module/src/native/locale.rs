@@ -37,7 +37,7 @@ pub(super) fn session(ctx: &ReducerContext, account: u64) -> u8 {
 }
 
 pub(super) fn viewer(ctx: &ReducerContext, guid: u64) -> u8 {
-    super::world_session(ctx, guid).map_or(0, |p| p.locale)
+    super::recipient(ctx, guid).map_or(0, |p| p.locale)
 }
 
 impl LocalizedText {

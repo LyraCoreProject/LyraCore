@@ -109,7 +109,7 @@ fn open_loot(ctx: &ReducerContext, connection: ConnectionId) -> u64 {
 fn open(ctx: &ReducerContext, connection: ConnectionId, target: u64) {
     if let Some(mut owner) = ctx.db.game_native_player().connection_id().find(connection) {
         owner.open_loot = target;
-        ctx.db.game_native_player().connection_id().update(owner);
+        owner.update(ctx);
     }
 }
 

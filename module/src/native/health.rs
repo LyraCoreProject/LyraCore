@@ -55,9 +55,10 @@ fn send_fields(
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
+    let _recipients = super::hold_recipients();
     let owner = health_owner(ctx, unit);
     let exclude_connection = owner
-        .and_then(|owner| super::world_session(ctx, owner))
+        .and_then(|owner| super::recipient(ctx, owner))
         .map(|session| session.connection_id);
     let (health, max_health) = hidden_health(unit.health, unit.max_health);
     let (opcode, body) = packet(unit.guid, health, max_health);
@@ -104,6 +105,7 @@ fn send_fields(
 
 /// Refresh health, faction and player flags for group members and their controlled units.
 pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<Item = u64>) {
+    let _recipients = super::hold_recipients();
     let native = ctx.db.game_native_player().count() != 0;
     use codec::update_mask::{idx, UpdateMaskValues};
     let entities = ctx.db.game_world_entity();

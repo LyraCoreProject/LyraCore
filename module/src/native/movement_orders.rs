@@ -4,8 +4,6 @@ use lyracore_protocol::codec::{self, ObservedSpeed};
 use lyracore_protocol::messages::vanilla::opcodes::ClientOpcodeMessage;
 use spacetimedb::{table, ReducerContext, SpacetimeType, Table};
 
-use super::game_native_player;
-
 #[derive(SpacetimeType, Default)]
 pub struct MovementOrders {
     next: u32,
@@ -123,7 +121,7 @@ pub(crate) fn remember(
     } else {
         None
     };
-    ctx.db.game_native_player().connection_id().update(player);
+    player.update(ctx);
 }
 
 pub(super) fn stored_info(
@@ -419,7 +417,7 @@ pub(super) fn expire(ctx: &ReducerContext, player: &mut super::NativePlayer) {
         if let Some(mut current) = super::world_session(ctx, player.character_guid) {
             current.movement_orders = pending;
             current.confirmed_speeds = player.confirmed_speeds.take();
-            *player = ctx.db.game_native_player().connection_id().update(current);
+            *player = current.update(ctx);
         }
     }
 }
@@ -472,7 +470,7 @@ pub(super) fn issue(
             return 0;
         };
         let counter = advance(&mut other.movement_orders.get_or_insert_default().next);
-        ctx.db.game_native_player().connection_id().update(other);
+        other.update(ctx);
         Some(counter)
     };
     let counter = player.movement_orders.get_or_insert_default().issue(
@@ -482,7 +480,7 @@ pub(super) fn issue(
         external,
     );
     super::teleport::schedule_ack(&mut player);
-    ctx.db.game_native_player().connection_id().update(player);
+    player.update(ctx);
     counter
 }
 
@@ -540,7 +538,7 @@ pub(super) fn consume(
             .get_or_insert_default()
             .confirm(*rate);
     }
-    ctx.db.game_native_player().connection_id().update(player);
+    player.update(ctx);
     Some(change)
 }
 

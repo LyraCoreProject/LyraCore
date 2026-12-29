@@ -529,8 +529,8 @@ fn copy(packet: &Packet) -> Packet {
 }
 
 pub(crate) fn grant_added(ctx: &ReducerContext, grant: &AoiGrant, newly_added: bool) {
-    if let Some(player) = super::world_session(ctx, grant.viewer_guid) {
-        if player.teleport != Some(super::teleport::NativeTeleport::WorldPort) {
+    if let Some(player) = super::recipient(ctx, grant.viewer_guid) {
+        if !player.world_porting {
             create(ctx, player.connection_id, grant, newly_added, None);
         }
     }
@@ -551,10 +551,10 @@ pub(crate) fn out_of_range(ctx: &ReducerContext, gone: &[AoiGrant]) {
     let Some(first) = gone.first() else {
         return;
     };
-    let Some(player) = super::world_session(ctx, first.viewer_guid) else {
+    let Some(player) = super::recipient(ctx, first.viewer_guid) else {
         return;
     };
-    if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
+    if player.world_porting {
         return;
     }
     // Even nine bytes per packed GUID keeps each update below the wire limit.
@@ -583,8 +583,8 @@ pub(crate) fn out_of_range(ctx: &ReducerContext, gone: &[AoiGrant]) {
 }
 
 pub(crate) fn grant_removed(ctx: &ReducerContext, grant: &AoiGrant) {
-    if let Some(player) = super::world_session(ctx, grant.viewer_guid) {
-        if player.teleport == Some(super::teleport::NativeTeleport::WorldPort) {
+    if let Some(player) = super::recipient(ctx, grant.viewer_guid) {
+        if player.world_porting {
             return;
         }
         let result = lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_DESTROY_OBJECT(
@@ -788,7 +788,7 @@ pub(super) fn broadcast(
         layer: WORLD_ENTITY,
         entity_guid: guid,
         exclude_connection: exclude_self
-            .then(|| super::world_session(ctx, guid).map(|p| p.connection_id))
+            .then(|| super::recipient(ctx, guid).map(|p| p.connection_id))
             .flatten(),
     };
     broadcast_aoi(ctx, audience, opcode, body);
@@ -829,7 +829,7 @@ pub(crate) fn motion(
         let audience = super::NativeAoi {
             layer: WORLD_ENTITY,
             entity_guid: mover_guid,
-            exclude_connection: super::world_session(ctx, relayed.sender_guid)
+            exclude_connection: super::recipient(ctx, relayed.sender_guid)
                 .map(|session| session.connection_id),
         };
         broadcast_aoi(ctx, audience, opcode, body);
