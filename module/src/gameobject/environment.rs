@@ -1,7 +1,11 @@
 //! GameObject::Update, GO_READY. Search from players so idle maps cost no trap scans.
+use std::cell::RefCell;
+
 use super::wide::NEAR_RADIUS;
 use super::*;
+use crate::outside_writes::Derived;
 use lyracore_shared::spatial::{covering_cell_box, grid_cell_id};
+use rustc_hash::FxHashMap;
 
 const OBJECT_RADIUS: f32 = 0.388_888_9;
 
@@ -385,12 +389,30 @@ struct ProximityTrap {
     custom_anim: bool,
 }
 
-fn proximity_trap(ctx: &ReducerContext, entry: u32) -> Option<ProximityTrap> {
+/// Whether the template is a trap, held between calls: every move asks it for the objects around.
+fn is_trap(ctx: &ReducerContext, entry: u32) -> bool {
+    thread_local! {
+        static TRAPS: RefCell<Derived<FxHashMap<u32, bool>>> = RefCell::default();
+    }
     let templates = ctx.db.game_gameobject_template();
-    let template = templates.entry().find_shared(entry)?;
-    if template.type_id != go_type::TRAP {
+    let load = || {
+        let template = templates.entry().find_shared(entry);
+        template.is_some_and(|template| template.type_id == go_type::TRAP)
+    };
+    let held = TRAPS.with_borrow_mut(|traps| {
+        let traps = traps.at(templates.revision());
+        *traps.entry(entry).or_insert_with(load)
+    });
+    crate::pass::audit("trap template", || held, load);
+    held
+}
+
+fn proximity_trap(ctx: &ReducerContext, entry: u32) -> Option<ProximityTrap> {
+    if !is_trap(ctx, entry) {
         return None;
     }
+    let templates = ctx.db.game_gameobject_template();
+    let template = templates.entry().find_shared(entry)?;
     let query = ctx.db.game_gameobject_query().entry().find(entry)?;
     let settings = ctx
         .db
