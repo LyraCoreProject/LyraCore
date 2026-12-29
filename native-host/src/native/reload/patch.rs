@@ -62,6 +62,8 @@ impl Session {
                     None => None,
                 };
                 unsafe { dispatch(true, lookup) };
+                // What the old code computed and kept is dropped before the next call.
+                writer.native_instance().last_writer = Default::default();
                 Ok::<_, anyhow::Error>(start.elapsed().as_micros())
             })
             .await??;

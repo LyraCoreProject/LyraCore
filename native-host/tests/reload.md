@@ -61,7 +61,8 @@ the patch sees it. The Host refuses the patch when that is not the running image
 passes `lyracore_lookup_v1` to the Module's `lyracore_dispatch_v2` between calls. The lookup
 returns the new address for each slot, or null to restore its original body. A clear sends an
 empty artifact and resets every slot.
-Both operations advance the revision. A whole install resets it to zero.
+Both operations advance the revision. A whole install resets it to zero. After both the Host
+calls `lyracore_forget` before the next reducer, so no value that the old code computed stays held.
 
 A panic unwinding through a replacement marks the call for rollback. The Module catches the
 unwind at the existing ABI boundary. The Host checks the marker after each call, rolls back
