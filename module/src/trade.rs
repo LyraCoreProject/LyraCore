@@ -806,31 +806,42 @@ pub(crate) fn apply_accept_trade(
             return Ok(());
         }
     }
-    if gold_after(actor.money, mine, theirs).is_none()
-        || gold_after(partner.money, theirs, mine).is_none()
-        || offers_untradeable(ctx, &session)
-    {
+    let offered = gold_after(actor.money, mine, theirs)
+        .and_then(|_| gold_after(partner.money, theirs, mine))
+        .and_then(|_| tradeable_offers(ctx, &session));
+    let Some(offered) = offered else {
         touch_session(ctx, session);
         push_trade_event(ctx, actor.guid, event_kind::TRADE_CANCELED, partner.guid);
         return Ok(());
-    }
+    };
     push_trade_event(ctx, partner.guid, event_kind::TRADE_ACCEPT, actor.guid);
     if session.initiator_accepted && session.target_accepted {
-        run_trade_commit(ctx, session, &actor, &partner, mine, theirs)?;
+        run_trade_commit(ctx, session, &actor, &partner, mine, theirs, &offered)?;
     } else {
         touch_session(ctx, session);
     }
     Ok(())
 }
 
-fn offers_untradeable(ctx: &ReducerContext, session: &TradeSession) -> bool {
+struct OfferedItem {
+    slot: TradeSlot,
+    item: Option<crate::ItemInstance>,
+}
+
+// A missing item cancels the final exchange, but does not prevent the first acceptance.
+fn tradeable_offers(ctx: &ReducerContext, session: &TradeSession) -> Option<Vec<OfferedItem>> {
     ctx.db
         .game_trade_slot()
         .by_session()
         .filter(&session.id)
-        .filter(|row| row.trade_slot < WILL_NOT_BE_TRADED_SLOT)
-        .filter_map(|row| ctx.db.game_item_instance().guid().find(row.item_guid))
-        .any(|item| !tradeable(ctx, &item))
+        .filter(|slot| slot.trade_slot < WILL_NOT_BE_TRADED_SLOT)
+        .map(|slot| {
+            let item = ctx.db.game_item_instance().guid().find(slot.item_guid);
+            item.as_ref()
+                .is_none_or(|row| tradeable(ctx, row))
+                .then_some(OfferedItem { slot, item })
+        })
+        .collect()
 }
 
 pub(crate) fn apply_unaccept_trade(
@@ -870,33 +881,28 @@ fn tradeable(ctx: &ReducerContext, item: &crate::ItemInstance) -> bool {
 }
 
 fn offer_to_commit(
-    ctx: &ReducerContext,
-    session: &TradeSession,
+    offered: &[OfferedItem],
     owner_guid: u64,
 ) -> Result<Vec<crate::ItemInstance>, CommitRefusal> {
-    let mut slots: Vec<_> = ctx
-        .db
-        .game_trade_slot()
-        .by_session()
-        .filter(&session.id)
-        .filter(|row| row.owner_guid == owner_guid && row.trade_slot < WILL_NOT_BE_TRADED_SLOT)
+    let mut slots: Vec<_> = offered
+        .iter()
+        .filter(|entry| entry.slot.owner_guid == owner_guid)
         .collect();
-    slots.sort_by_key(|row| row.trade_slot);
-    let mut items = Vec::new();
-    for row in slots {
-        let inst = ctx
-            .db
-            .game_item_instance()
-            .guid()
-            .find(row.item_guid)
-            .filter(|inst| inst.owner_guid == owner_guid)
-            .ok_or(CommitRefusal::OfferGone {
-                side: owner_guid,
-                item_guid: row.item_guid,
-            })?;
-        items.push(inst);
-    }
-    Ok(items)
+    slots.sort_by_key(|entry| entry.slot.trade_slot);
+    slots
+        .into_iter()
+        .map(|entry| {
+            entry
+                .item
+                .as_ref()
+                .filter(|inst| inst.owner_guid == owner_guid)
+                .cloned()
+                .ok_or(CommitRefusal::OfferGone {
+                    side: owner_guid,
+                    item_guid: entry.slot.item_guid,
+                })
+        })
+        .collect()
 }
 
 // Player::CanStoreItems reserves a partial stack only if it takes the whole offer slot.
@@ -1059,16 +1065,13 @@ pub struct TradeTransaction {
 crate::outside_table_catalog!(game_trade_transaction);
 
 // TradeData::FillTransactionLog captures the six exchange slots before the bag checks.
-fn log_transaction(ctx: &ReducerContext, session: &TradeSession) {
+fn log_transaction(ctx: &ReducerContext, session: &TradeSession, offered: &[OfferedItem]) {
     if !crate::package_config::enabled(ctx, "trade", "LogsDB.Transactions") {
         return;
     }
     let mut items = Vec::new();
-    for slot in ctx.db.game_trade_slot().by_session().filter(session.id) {
-        if slot.trade_slot >= WILL_NOT_BE_TRADED_SLOT {
-            continue;
-        }
-        if let Some(item) = ctx.db.game_item_instance().guid().find(slot.item_guid) {
+    for OfferedItem { slot, item } in offered {
+        if let Some(item) = item {
             items.push(TradeTransactionItem {
                 owner_guid: slot.owner_guid,
                 slot: slot.trade_slot,
@@ -1100,10 +1103,11 @@ fn run_trade_commit(
     partner: &WorldEntity,
     mine: u32,
     theirs: u32,
+    offered: &[OfferedItem],
 ) -> Result<(), String> {
-    log_transaction(ctx, &session);
-    let verdict = offer_to_commit(ctx, &session, acceptor.guid).and_then(|acceptor_items| {
-        let partner_items = offer_to_commit(ctx, &session, partner.guid)?;
+    log_transaction(ctx, &session, offered);
+    let verdict = offer_to_commit(offered, acceptor.guid).and_then(|acceptor_items| {
+        let partner_items = offer_to_commit(offered, partner.guid)?;
         for (side, outgoing, incoming) in [
             (acceptor.guid, &acceptor_items, &partner_items),
             (partner.guid, &partner_items, &acceptor_items),

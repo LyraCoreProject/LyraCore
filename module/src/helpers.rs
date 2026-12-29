@@ -1,5 +1,5 @@
 use crate::{game_character, game_operator, game_world_entity, Character, WorldEntity};
-use spacetimedb::ReducerContext;
+use spacetimedb::{ReducerContext, Table};
 
 pub(crate) fn require_operator(ctx: &ReducerContext) -> Result<(), String> {
     match ctx.db.game_operator().id().find(0) {
@@ -22,20 +22,43 @@ pub(crate) fn acting_entity_by_guid(ctx: &ReducerContext, guid: u64) -> Option<W
 }
 
 pub(crate) fn character_by_guid(ctx: &ReducerContext, guid: u64) -> Option<Character> {
-    gate_by_guid(ctx, ctx.db.game_character().guid().find(guid), |c| c.guid)
+    read_character(ctx, guid, true)
+}
+
+/// For a list built without changing either Transfer fence.
+pub(crate) fn characters_by_guid(ctx: &ReducerContext) -> impl Fn(u64) -> Option<Character> + '_ {
+    use crate::transfer::{game_transfer_in, game_transfer_out};
+    let transfers =
+        ctx.db.game_transfer_out().count() != 0 || ctx.db.game_transfer_in().count() != 0;
+    move |guid| read_character(ctx, guid, transfers)
+}
+
+fn read_character(ctx: &ReducerContext, guid: u64, transfers: bool) -> Option<Character> {
+    let character = ctx.db.game_character().guid().find(guid)?;
+    gate_in_transit(
+        Some(character),
+        transfers && crate::transfer::is_in_transit(ctx, guid),
+    )
 }
 
 pub(crate) fn character_account(ctx: &ReducerContext, guid: u64) -> Option<u64> {
+    account_of(ctx, guid, character_by_guid(ctx, guid))
+}
+
+pub(crate) fn character_accounts(ctx: &ReducerContext) -> impl Fn(u64) -> Option<u64> + '_ {
+    let local = characters_by_guid(ctx);
+    move |guid| account_of(ctx, guid, local(guid))
+}
+
+fn account_of(ctx: &ReducerContext, guid: u64, local: Option<Character>) -> Option<u64> {
     use crate::native::directory::game_character_profile;
-    crate::helpers::character_by_guid(ctx, guid)
-        .map(|character| character.account_id)
-        .or_else(|| {
-            ctx.db
-                .game_character_profile()
-                .guid()
-                .find(guid)
-                .map(|profile| profile.account_id)
-        })
+    local.map(|character| character.account_id).or_else(|| {
+        ctx.db
+            .game_character_profile()
+            .guid()
+            .find(guid)
+            .map(|profile| profile.account_id)
+    })
 }
 
 pub(crate) fn account_rank(ctx: &ReducerContext, guid: u64) -> u8 {

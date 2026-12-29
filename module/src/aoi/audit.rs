@@ -42,7 +42,7 @@ fn full_sight(ctx: &ReducerContext, sight: &Sight, entity: &WorldEntity, held: b
             let rank = crate::auth::gm_level(ctx, viewer.account_id);
             return rank > 0 && rank >= crate::auth::gm_level(ctx, entity.account_id);
         }
-        if !sight.grid_visible(ctx, entity, at) {
+        if !sight.grid_visible(ctx, entity, at, None) {
             return false;
         }
     }

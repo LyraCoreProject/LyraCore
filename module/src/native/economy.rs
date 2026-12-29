@@ -45,6 +45,7 @@ pub(super) fn vendor(
     // Player::OnGossipSelect treats a zero mask as VENDOR_MENU_ALL.
     const NORMAL: u32 = 1;
     const TEMPLATE: u32 = 2;
+    let mut modifier = None;
     let items = crate::items::vendor_offers(ctx, &character, &npc)
         .filter(|(row, _)| {
             let source = if row.from_template { TEMPLATE } else { NORMAL };
@@ -54,11 +55,11 @@ pub(super) fn vendor(
         .map(|(row, item)| codec::VendorItemView {
             item_entry: item.entry,
             display_id: item.display_id,
-            buy_price: crate::items::vendor_purchase_price(
-                ctx,
-                guid,
-                npc.faction_template,
+            buy_price: crate::reputation::discounted(
                 item.buy_price,
+                *modifier.get_or_insert_with(|| {
+                    crate::items::vendor_price_modifier(ctx, guid, npc.faction_template)
+                }),
             ),
             max_durability: item.max_durability,
             available_count: crate::items::vendor_stock::available(ctx, npc.guid, &row, &item),

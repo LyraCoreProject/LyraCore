@@ -292,9 +292,11 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
                 .filter(now.saturating_add(TICK_MS + 1)..PARKED_MS),
         )
         .collect();
-    use crate::game_group_member;
+    if due.is_empty() {
+        return;
+    }
     let change = crate::native::health::Change::Regeneration {
-        groups: due.len() <= 1 || ctx.db.game_group_member().count() != 0,
+        groups: crate::group::ActiveGroups::read(ctx),
     };
     for mut row in due {
         let pending_health = std::mem::take(&mut row.pending_health);
