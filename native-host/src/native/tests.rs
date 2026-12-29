@@ -45,7 +45,7 @@ struct Shard {
 impl Shard {
     fn open(db: Arc<RelationalDB>, fresh: bool) -> Result<Self> {
         let shard = Self::with_image(db, fresh, "native_module")?;
-        assert_eq!(shard.host.info().module_def.tables().count(), 4);
+        assert_eq!(shard.host.info().module_def.tables().count(), 6);
         Ok(shard)
     }
 
@@ -354,3 +354,6 @@ fn generated_table_handles_use_both_stores() -> Result<()> {
     shard.call("verify", None)?;
     Ok(())
 }
+
+mod query;
+mod subscription;

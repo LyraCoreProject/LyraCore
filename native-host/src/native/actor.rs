@@ -50,6 +50,7 @@ impl Actor {
         let module = build_common_module_from_raw(context, raw)?;
         let info = module.info();
         let def = &info.module_def;
+        super::idc::validate_outboxes(def)?;
         ensure!(
             def.all_views_with_prefix().is_empty()
                 && def.all_procedures_with_prefix().is_empty()
@@ -69,6 +70,8 @@ impl Actor {
             fenced: image.is_none(),
             image,
             world: None,
+            query_panic: Default::default(),
+            live_sizes: Default::default(),
             last_writer: Default::default(),
         };
         let writer = Writer::new_native(instance, &module);
@@ -151,17 +154,19 @@ impl Actor {
 }
 
 pub struct Instance {
-    pub(super) last_writer: spacetimedb_engine::writers::LastWriter,
     pub(super) current: Arc<AtomicU32>,
     pub(super) env: InstanceEnv,
     pub(super) def: Arc<ModuleDef>,
     pub(super) image: Option<Image>,
     pub(super) world: Option<World>,
     pub(in crate::host) fenced: bool,
+    pub(in crate::host) query_panic: std::cell::Cell<bool>,
+    pub(super) live_sizes: super::subscription::LiveSizes,
+    pub(crate) last_writer: spacetimedb_engine::writers::LastWriter,
 }
 
 impl Instance {
-    fn invoke(&mut self, op: ReducerOp<'_>) -> Result<Result<Option<Bytes>, ExecutionError>> {
+    pub(super) fn open(&mut self) -> Result<()> {
         ensure!(!self.fenced, "native writer fenced");
         if self.world.is_none() {
             self.fenced = true;
@@ -174,11 +179,16 @@ impl Instance {
             )?);
             self.fenced = false;
         }
-        let writer = self.env.replica_ctx.relational_db().writers.count();
+        Ok(())
+    }
+
+    fn invoke(&mut self, op: ReducerOp<'_>) -> Result<Result<Option<Bytes>, ExecutionError>> {
+        self.open()?;
+        let writer = self.env.relational_db().writers.count();
         if self.last_writer.missed_one_before(writer)
             && let Some(forget) = self.image.as_ref().and_then(|image| image.forget)
         {
-            forget();
+            unsafe { forget() }
         }
         let world = self.world.as_mut().unwrap();
         let claims = if *op.caller_connection_id == spacetimedb_lib::ConnectionId::ZERO {
