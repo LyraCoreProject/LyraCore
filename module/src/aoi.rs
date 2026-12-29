@@ -1023,16 +1023,17 @@ pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, new
     let subject = Subject::of(&entity);
     let existing = subject_grants(ctx, WORLD_ENTITY, guid);
     let holders = OnceCell::<BTreeSet<_>>::new();
-    let other_eyes = other_eyes(ctx, existing.len());
+    let eyes = OnceCell::new();
     // Most viewers in a crowd stand well inside the range, and their rows need no read.
     let clearly_sees = |viewer: &AoiViewer| {
-        other_eyes
-            .as_ref()
-            .is_some_and(|eyes| !eyes.contains(&viewer.guid))
-            && !viewer.is_ghost
+        !viewer.is_ghost
             && viewer.local_camera()
             && held::body_in_range(ctx.timestamp, viewer, subject.at(ctx))
             && subject.open(ctx)
+            && eyes
+                .get_or_init(|| other_eyes(ctx, existing.len()))
+                .as_ref()
+                .is_some_and(|eyes| !eyes.contains(&viewer.guid))
     };
     let mut wanted: BTreeSet<_> = unit_viewers(ctx, &entity)
         .filter(|viewer| {

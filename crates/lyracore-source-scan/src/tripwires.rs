@@ -1427,6 +1427,7 @@ mod partition_discipline_tripwire {
     ];
 
     const WHITELIST: &[(&str, usize, &str)] = &[
+        ("module/src/aoi.rs", 2, "row counts only: a viewer scan skips the lookups in each cell while the Shard has no Corpse or DynamicObject"),
         ("module/src/debug/mod.rs", 11, "Debug fixture and Operator migration reducers inspect the whole Shard, including the DynamicObject cell backfill."),
         ("module/src/debug/instance.rs", 1, "The GameObject grid backfill reads every placement."),
         ("module/src/creatures/spawn.rs", 3, "World import replaces authored spawns and entities; timer normalization scans all spawns."),
