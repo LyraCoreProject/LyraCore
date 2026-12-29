@@ -1,0 +1,223 @@
+use super::*;
+
+fn time(n: i64) -> Timestamp {
+    Timestamp::from_micros_since_unix_epoch(n)
+}
+
+fn camera(guid: u64) -> AoiViewer {
+    AoiViewer {
+        guid,
+        map_id: 0,
+        instance_id: 0,
+        cell: 1,
+        is_ghost: false,
+        focus: 0,
+        remote: false,
+    }
+}
+
+fn grant(viewer: u64, subject: u64) -> AoiGrant {
+    AoiGrant {
+        id: 1000 * viewer + subject,
+        viewer_guid: viewer,
+        layer: WORLD_ENTITY,
+        entity_guid: subject,
+        chest_active: None,
+        elevator: false,
+    }
+}
+
+#[derive(Default)]
+struct Fake {
+    grants: Vec<AoiGrant>,
+    cameras: Vec<AoiViewer>,
+}
+
+impl Fake {
+    fn viewer(&self, now: Timestamp) -> Rc<List<SubjectKey>> {
+        let mine = |g: &&AoiGrant| g.viewer_guid == 1;
+        let load = || of_viewer(self.grants.iter().filter(mine).cloned());
+        GRANTS.with_borrow_mut(|rows| rows.by_viewer.read(now, 1, load, |list| list.rows.len()))
+    }
+
+    fn subject(&self, now: Timestamp) -> Rc<List<u64>> {
+        let key = (WORLD_ENTITY, 1);
+        let mine = |g: &&AoiGrant| (g.layer, g.entity_guid) == key;
+        let load = || of_subject(self.grants.iter().filter(mine).cloned());
+        GRANTS.with_borrow_mut(|rows| rows.by_subject.read(now, key, load, |list| list.rows.len()))
+    }
+
+    fn column(&self, now: Timestamp, instance: u64, x: i32) -> Rc<Vec<AoiViewer>> {
+        let key = (0, instance, x);
+        let mine = |v: &&AoiViewer| v.column() == key;
+        let load = || self.cameras.iter().filter(mine).cloned().collect();
+        GRANTS.with_borrow_mut(|rows| rows.columns.read(now, key, load, Vec::len))
+    }
+}
+
+fn warm() -> Fake {
+    crate::outside_writes::lyracore_forget();
+    let db = Fake {
+        grants: vec![grant(3, 1), grant(1, 2), grant(1, 1)],
+        cameras: vec![camera(1), camera(3)],
+    };
+    db.viewer(time(0));
+    db.subject(time(0));
+    db.column(time(0), 0, 0);
+    db
+}
+
+#[test]
+fn an_insert_changes_the_viewers_ordered_list() {
+    let mut db = warm();
+    let row = grant(1, 3);
+    row.changed(time(1));
+    db.grants.push(row);
+    let ids: Vec<_> = db.viewer(time(2)).rows.iter().map(|g| g.id).collect();
+    assert_eq!(ids, [1001, 1002, 1003]);
+}
+
+#[test]
+fn a_delete_changes_the_subjects_revoke_order() {
+    let mut db = warm();
+    let before = db.subject(time(1));
+    assert_eq!(before.rows, [grant(3, 1), grant(1, 1)]);
+    db.grants.remove(0).changed(time(2));
+    assert_eq!(db.subject(time(2)).rows, [grant(1, 1)]);
+}
+
+#[test]
+fn a_chest_update_is_visible_until_rollback() {
+    let mut db = warm();
+    let chest = AoiGrant {
+        layer: GAME_OBJECT,
+        ..grant(1, 4)
+    };
+    chest.changed(time(1));
+    db.grants.push(chest);
+    let before = db.viewer(time(2));
+    let key = (GAME_OBJECT, 4);
+    db.grants[3].chest_active = Some(true);
+    db.grants[3].changed(time(3));
+    let changed = db.viewer(time(3));
+    let at = changed.find(key).unwrap();
+    assert_eq!(changed.rows[at].chest_active, Some(true));
+    db.grants[3].chest_active = None;
+    assert_eq!(db.viewer(time(3)), before);
+    assert_eq!(db.viewer(time(-1)), before);
+}
+
+#[test]
+fn a_new_viewer_joins_its_column() {
+    let mut db = warm();
+    let new = camera(4);
+    new.changed(time(1), None);
+    db.cameras.push(new);
+    assert_eq!(db.column(time(2), 0, 0).len(), 3);
+}
+
+#[test]
+fn switching_instances_changes_both_columns() {
+    let mut db = warm();
+    assert!(db.column(time(0), 7, 0).is_empty());
+    let old = db.cameras[0].clone();
+    db.cameras[0].instance_id = 7;
+    db.cameras[0].changed(time(1), Some(&old));
+    assert_eq!(db.column(time(2), 0, 0).as_slice(), [camera(3)]);
+    assert_eq!(db.column(time(2), 7, 0).as_slice(), [db.cameras[0].clone()]);
+}
+
+#[test]
+fn a_deleted_viewer_leaves_its_column() {
+    let mut db = warm();
+    db.cameras.remove(1).changed(time(1), None);
+    assert_eq!(db.column(time(2), 0, 0).as_slice(), [camera(1)]);
+}
+
+#[test]
+fn rollback_after_a_read_restores_both_directions_and_the_camera() {
+    let db = warm();
+    let before = db.subject(time(1));
+    assert!(Rc::ptr_eq(&before, &db.subject(time(2))));
+    for now in [time(2), time(2), time(-1)] {
+        let empty = Fake::default();
+        db.grants.iter().for_each(|g| g.changed(now));
+        db.cameras.iter().for_each(|v| v.changed(now, None));
+        assert!(empty.viewer(now).rows.is_empty());
+        assert!(empty.subject(now).rows.is_empty());
+        assert!(empty.column(now, 0, 0).is_empty());
+        assert_eq!(db.subject(now), before);
+        assert_eq!(db.viewer(now).rows.len(), 2);
+        assert_eq!(db.column(now, 0, 0).len(), 2);
+    }
+    assert_eq!(db.subject(time(-2)), before);
+}
+
+#[test]
+fn a_bulk_clear_can_fail_and_its_timestamp_can_return() {
+    let db = warm();
+    held::forget(&ReducerContext::__dummy());
+    let empty = Fake::default();
+    assert!(empty.viewer(time(0)).rows.is_empty());
+    assert!(empty.subject(time(0)).rows.is_empty());
+    assert!(empty.column(time(0), 0, 0).is_empty());
+    assert_eq!(db.viewer(time(-1)).rows.len(), 2);
+    db.grants[2].changed(time(0));
+    assert!(empty.viewer(time(1)).rows.is_empty());
+}
+
+#[test]
+fn an_outside_write_can_change_only_the_revoke_order() {
+    let mut db = warm();
+    db.grants.swap(0, 2);
+    crate::outside_writes::lyracore_forget();
+    assert_eq!(db.subject(time(0)).rows, [grant(1, 1), grant(3, 1)]);
+}
+
+#[test]
+fn a_host_without_notifications_gets_a_fresh_read_each_time() {
+    assert!(!held::host_reports());
+    let mut db = Fake::default();
+    assert!(db.viewer(time(0)).rows.is_empty());
+    db.grants.push(grant(1, 2));
+    assert_eq!(db.viewer(time(0)).rows.len(), 1);
+}
+
+#[test]
+fn evicting_a_write_does_not_keep_a_read_that_rolls_back() {
+    let db = warm();
+    for guid in 1..=MAX_KEYS as u64 + 1 {
+        grant(guid, 1).changed(time(1));
+    }
+    assert!(Fake::default().viewer(time(1)).rows.is_empty());
+    assert_eq!(db.viewer(time(2)).rows.len(), 2);
+}
+
+#[test]
+fn a_viewer_that_crosses_columns_leaves_the_old_one() {
+    let mut db = warm();
+    assert!(db.column(time(0), 0, 5).is_empty());
+    let old = db.cameras[0].clone();
+    db.cameras[0] = AoiViewer {
+        cell: grid_cell_id(5, 1),
+        ..old.clone()
+    };
+    db.cameras[0].changed(time(1), Some(&old));
+    assert_eq!(db.column(time(2), 0, 0).as_slice(), [camera(3)]);
+    assert_eq!(db.column(time(2), 0, 5).len(), 1);
+}
+
+#[test]
+fn a_pass_names_what_is_new_and_what_is_gone() {
+    let rows = [grant(9, 1), grant(3, 1), grant(5, 1)];
+    let list = of_subject(rows.clone().into_iter());
+    let mut seen = Seen::nothing(&list);
+    // A pass can name one key twice. That must not hide a Grant that is gone.
+    for viewer in [3, 3, 8, 7, 8] {
+        seen.add(viewer);
+    }
+    let gone: Vec<_> = seen.gone().collect();
+    assert_eq!(gone, [&rows[0], &rows[2]], "in the order of the index");
+    assert_eq!(seen.all(), BTreeSet::from([3, 7, 8]));
+    assert_eq!(seen.new, BTreeSet::from([7, 8]));
+}

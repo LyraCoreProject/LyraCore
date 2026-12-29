@@ -92,7 +92,7 @@ pub(crate) fn refresh_quest_chests(ctx: &ReducerContext, viewer: u64) {
         return;
     }
     let grants = ctx.db.game_aoi_grant();
-    for mut grant in grants.by_viewer().filter((viewer, GAME_OBJECT)) {
+    for grant in grants.by_viewer().filter((viewer, GAME_OBJECT)) {
         let Some(previous) = grant.chest_active else {
             continue;
         };
@@ -101,8 +101,7 @@ pub(crate) fn refresh_quest_chests(ctx: &ReducerContext, viewer: u64) {
         };
         let active = quest_active(ctx, viewer, go.template_entry);
         if previous != active {
-            grant.chest_active = Some(active);
-            grants.id().update(grant);
+            grant.set_chest_active(ctx, active);
             let (opcode, body) = codec::build_gameobject_activation_values(
                 crate::gameobject::script::client_id(ctx, &go),
                 go.animation_progress,

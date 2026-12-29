@@ -1,6 +1,6 @@
 //! Fixture builds repeat each AOI pass with one full read per pair and compare the outcomes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use lyracore_shared::constants::creature_traits::FRIENDLY_ONLY;
 use lyracore_shared::constants::player_flags::GHOST;
@@ -106,7 +106,7 @@ pub(super) fn viewer(
     ctx: &ReducerContext,
     viewer: &AoiViewer,
     view: &Sight,
-    existing: &BTreeMap<(u8, u64), AoiGrant>,
+    existing: &grants::List<(u8, u64)>,
     wanted: &BTreeSet<(u8, u64)>,
 ) {
     let cells = |padding: f32| {
@@ -130,12 +130,7 @@ pub(super) fn viewer(
                 + 2. * GRID_CELL_SIZE;
             let (dx, dy) = (view.eye.x - unit.x, view.eye.y - unit.y);
             dx.abs().max(dy.abs()) <= reach
-                && full_sight(
-                    ctx,
-                    view,
-                    unit,
-                    existing.contains_key(&(WORLD_ENTITY, unit.guid)),
-                )
+                && full_sight(ctx, view, unit, existing.holds((WORLD_ENTITY, unit.guid)))
         })
         .map(|unit| (WORLD_ENTITY, unit.guid))
         .collect();
