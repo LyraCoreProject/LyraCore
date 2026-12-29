@@ -29,7 +29,7 @@ PATCHES = ('host-lock.patch', 'dev-reload.patch', 'compile-cache.patch', 'cranel
     'outside-writes.patch', 'volatile-sequences.patch', 'native-build.patch', 'native-actor.patch', 'native-tx.patch')
 PATCHES += tuple(name for name in ('native-timers.patch', 'native-query.patch', 'native-idc.patch',
     'native-subscription.patch', 'native-program.patch', 'native-open.patch', 'native-reload.patch',
-    'rules-allocator.patch', 'live-reader.patch')
+    'rules-allocator.patch', 'live-reader.patch', 'transaction-counters.patch')
     if (ROOT / name).is_file())
 # Registry crates the patches change. Each is copied to `.lyracore-patched/` at its locked version.
 PATCHED_CRATES = {'cranelift-codegen': '0.126.1', 'wasmtime-internal-cranelift': '39.0.1'}
