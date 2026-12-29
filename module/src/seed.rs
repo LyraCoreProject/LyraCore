@@ -40,8 +40,8 @@ pub fn init(ctx: &ReducerContext) {
     crate::native::query::discovery::initialize(ctx);
     arm_interval_schedules(ctx);
     crate::client_state::stamp_backfilled(ctx);
-    // The durable suites run on a host that has no Shard Start and keeps every table on disk.
-    #[cfg(feature = "conformance_test_fixture")]
+    // Upstream standalone does not run Shard Start.
+    #[cfg(all(feature = "conformance_test_fixture", target_arch = "wasm32"))]
     crate::shard_start::start(ctx).expect("the Module declares every table that a start empties");
 }
 

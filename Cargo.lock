@@ -1540,6 +1540,7 @@ dependencies = [
  "lyracore-shared",
  "serde",
  "serde_json",
+ "sha2",
  "tungstenite",
 ]
 
