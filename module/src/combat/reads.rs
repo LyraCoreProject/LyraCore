@@ -16,7 +16,6 @@ type Requirements = ([u32; 2], Vec<(u32, u32)>);
 
 #[derive(Default)]
 pub(crate) struct Catalogue {
-    pub(crate) settings: Option<crate::nav::Settings>,
     pub(crate) requirements: BTreeMap<u32, Requirements>,
     pub(crate) area_modes: BTreeMap<u64, u8>,
     pub(crate) spell_forms: BTreeMap<(u32, Option<u32>), crate::spell::FormRequirement>,
