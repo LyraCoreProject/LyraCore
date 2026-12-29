@@ -209,3 +209,31 @@ index 769aff3..cfaa518 100644
  }
 
  impl_serialize!([] ModuleKind, (self, ser) => self.0.serialize(ser));
+diff --git a/crates/testing/src/sdk.rs b/crates/testing/src/sdk.rs
+index e971262..9a7cef2 100644
+--- a/crates/testing/src/sdk.rs
++++ b/crates/testing/src/sdk.rs
+@@ -444,6 +444,7 @@ pub fn build_precompiled_modules(output_dir: &Path) -> anyhow::Result<usize> {
+         let extension = match module.host_type {
+             HostType::Wasm => "wasm",
+             HostType::Js => "js",
++            HostType::Native => unreachable!("the SDK tests compile no native modules"),
+         };
+         let destination = output_dir.join(module_name).with_extension(extension);
+         std::fs::copy(module.path(), &destination)?;
+@@ -466,6 +467,7 @@ fn publish_module(paths: &SpacetimePaths, server_url: &str, wasm_file: &str, hos
+             match host_type {
+                 HostType::Wasm => "--bin-path",
+                 HostType::Js => "--js-path",
++                HostType::Native => unreachable!("the SDK tests compile no native modules"),
+             },
+             wasm_file,
+             &name,
+@@ -509,6 +511,7 @@ fn generate_bindings_uncached(
+         match host_type {
+             HostType::Wasm => "--bin-path",
+             HostType::Js => "--js-path",
++            HostType::Native => unreachable!("the SDK tests compile no native modules"),
+         },
+         wasm_file,
+     ];
