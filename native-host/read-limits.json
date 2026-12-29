@@ -1,6 +1,6 @@
 {
   "index_seeks per creature round": 1970,
-  "index_seeks per move": 455,
+  "index_seeks per move": 300,
   "rows_scanned per creature round": 440,
-  "rows_scanned per move": 365
+  "rows_scanned per move": 290
 }
