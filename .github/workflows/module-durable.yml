@@ -16,7 +16,7 @@ on:
       - "docs/**"
       - ".claude/**"
   push:
-    branches: [main, ci/native-durable]
+    branches: [main, ci/one-socket-thread-durable]
     paths-ignore:
       - "**/*.md"
       - "docs/**"
@@ -33,7 +33,7 @@ permissions:
 # A PR runs these jobs once, when the full-ci label is added.
 # Later pushes skip them; remove the label and add it again to rerun them. Pushes to main run them too.
 env:
-  NATIVE_RULES: ${{ github.head_ref == 'native-rules' || github.base_ref == 'native-rules' || github.ref == 'refs/heads/ci/native-durable' }}
+  NATIVE_RULES: ${{ github.head_ref == 'native-rules' || github.base_ref == 'native-rules' || github.ref == 'refs/heads/ci/one-socket-thread-durable' }}
 
 jobs:
   # The shards test one fixture Module, so one job builds it for all of them.
@@ -49,6 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 8463cc3f868666c2a8b7ec5a0faaa97f482fdd4a
           persist-credentials: false
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Build the module wasm
@@ -97,6 +98,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 8463cc3f868666c2a8b7ec5a0faaa97f482fdd4a
           fetch-depth: 0
           persist-credentials: false
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -196,7 +198,7 @@ jobs:
 
       # The Wasm Host can drop an empty table and needs an explicit Shard Start on recovery.
       - name: Check the two Wasm-specific outcomes on the CI branch
-        if: ${{ !cancelled() && github.ref == 'refs/heads/ci/native-durable' && steps.durable-suite.outputs.migration == 'true' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/ci/one-socket-thread-durable' && steps.durable-suite.outputs.migration == 'true' }}
         run: |
           set -o pipefail
           unset LYRACORE_TEST_FIXTURE_MODULE
@@ -256,6 +258,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 8463cc3f868666c2a8b7ec5a0faaa97f482fdd4a
           fetch-depth: 0
           persist-credentials: false
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
