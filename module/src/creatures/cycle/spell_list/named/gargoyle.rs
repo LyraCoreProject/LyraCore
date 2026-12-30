@@ -61,7 +61,7 @@ pub(in crate::creatures) fn can_wake(ctx: &ReducerContext, guid: u64) -> bool {
 pub(in crate::creatures::cycle) fn notice(
     w: &impl EngageSink,
     s: &Sensor,
-    targets: &[AggroTarget],
+    targets: &[&AggroTarget],
 ) -> Option<u64> {
     if s.victim.is_some() || s.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0 {
         return None;

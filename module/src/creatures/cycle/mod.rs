@@ -17,6 +17,7 @@ use super::tick::cadence::{
 use super::tick::TickSweep;
 use crate::combat::reach::{in_melee_reach, standing_reach_yd, MeleeBody, DEFAULT_COMBAT_REACH_YD};
 use crate::threat::{select_victim, Contender, SourceStanding};
+use targets::Targets;
 
 mod chase_math;
 mod ctx;
@@ -25,12 +26,14 @@ mod harness;
 mod pet_autocast;
 pub(crate) mod profile;
 pub(crate) mod spell_list;
+mod targets;
 pub(in crate::creatures) use spell_list::named::{angerforge, aq_trash, gargoyle, lorik};
 
 pub(crate) use ctx::instance_target::created as instance_creature_created;
 #[cfg(test)]
 pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
 pub(in crate::creatures) use ctx::instance_target::{lookup as instance_target, shield_member};
+pub(crate) use ctx::sensing::start_over;
 pub(in crate::creatures) use ctx::wake_list;
 pub(crate) use ctx::{
     character_arrived, charge_projection, direct_attack, home_of, initialize_chase, leg_position,
@@ -686,7 +689,8 @@ pub(crate) trait EngageSink {
     fn engage_additional(&mut self, creature: u64, targets: &[u64]);
     fn sight_guard(&mut self, _caller: u64, _target: u64) {}
     fn sensing_creatures(&self, active: &Awake) -> Vec<Sensor>;
-    fn sensing_for_targets(&self, active: &Awake, _npc_only: bool) -> Vec<Sensor> {
+    /// Can leave out creatures that notice none of the targets and no NPC.
+    fn sensing_for_targets(&self, active: &Awake, _targets: &Targets) -> Vec<Sensor> {
         self.sensing_creatures(active)
     }
     fn accessible(&self, _sensor: &Sensor, _at: Point) -> bool {
@@ -1533,7 +1537,8 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
     active: &Awake,
     targets: &[AggroTarget],
 ) -> (usize, Vec<u64>) {
-    let mut sensors = w.sensing_for_targets(active, targets.is_empty());
+    let targets = Targets::new(targets);
+    let mut sensors = w.sensing_for_targets(active, &targets);
     sensors.sort_unstable_by_key(|c| c.guid);
     let mut pulls = Vec::new();
     let mut additional = Vec::new();
@@ -1558,6 +1563,7 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
         if assisting.contains(&s.guid) {
             continue;
         }
+        let targets = &targets.of(s);
         if let Some(range) = s.guard_range {
             if let Some(enemy) = guard_enemy(w, s, targets, range) {
                 calls.push((s.guid, enemy));
@@ -1631,7 +1637,7 @@ enum Notice {
 fn guard_enemy<W: EngageSink>(
     w: &W,
     s: &Sensor,
-    targets: &[AggroTarget],
+    targets: &[&AggroTarget],
     range: f32,
 ) -> Option<u64> {
     let can_attack = s.aggro_range.is_some()
@@ -1675,7 +1681,7 @@ fn guard_enemy<W: EngageSink>(
 
 /// The lowest GUID that `accepts`. A unit above the best so far is not tested.
 pub(super) fn lowest_guid(
-    targets: &[AggroTarget],
+    targets: &[&AggroTarget],
     accepts: impl Fn(&AggroTarget) -> bool,
 ) -> Option<u64> {
     targets.iter().fold(None, |best, p| match best {
@@ -1718,7 +1724,7 @@ fn without_controlled_targets_only_guards_and_assistants_with_a_range_notice_npc
 fn nearest_noticed<W: EngageSink>(
     w: &W,
     s: &Sensor,
-    targets: &[AggroTarget],
+    targets: &[&AggroTarget],
     noticed: &mut Vec<u64>,
 ) -> Option<Notice> {
     if s.map_id == 469 && s.entry == super::death_talon::CAPTAIN {
@@ -1766,10 +1772,39 @@ fn notice_summon<W: EngageSink + IdleSink>(w: &mut W, owner: u64, npc: AggroTarg
 /// How far the relocation notifier reaches for a creature without a scripted range.
 const NOTICE_MAX_YD: f32 = 40.0;
 
+/// How far its script lets the creature notice, from edge to edge.
+fn scripted_range(map_id: u32, entry: u32) -> Option<f32> {
+    match (map_id, entry) {
+        (_, 15634) => Some(90.0),
+        (429, 11460) => Some(30.0),
+        (531, 15233) => Some(50.0),
+        (30, _) => {
+            super::alterac_troops::sight(entry).or_else(|| super::alterac_command::sight(entry))
+        }
+        (533, 16236) => Some(19.0),
+        (533, _) => super::u2_e::maggot_sight(entry),
+        _ => None,
+    }
+}
+
+/// How far a creature looks for targets, or `None` for one that asks about each of them.
+fn looks_yd(map_id: u32, entry: u32, guard_range: Option<f32>) -> Option<f32> {
+    let named = map_id == 531
+        && matches!(
+            entry,
+            super::ouro::SPAWNER | super::ouro::SCARAB | super::ouro::MOUND
+        )
+        || map_id == 469 && entry == super::death_talon::CAPTAIN
+        || entry == gargoyle::STONESKIN;
+    let reach = NOTICE_MAX_YD.max(guard_range.unwrap_or_default());
+    (!named && reach <= targets::NEAR_YD && scripted_range(map_id, entry).is_none())
+        .then_some(reach)
+}
+
 fn nearest_in_sight<W: EngageSink>(
     w: &W,
     s: &Sensor,
-    targets: &[AggroTarget],
+    targets: &[&AggroTarget],
     npcs: &[AggroTarget],
     noticed: &mut Vec<u64>,
 ) -> Option<Notice> {
@@ -1778,20 +1813,11 @@ fn nearest_in_sight<W: EngageSink>(
     let sensor_radius = || *model.get_or_init(|| w.sensor_radius(s.guid));
     let minion = s.map_id == 429 && s.entry == 11460;
     let temple = s.map_id == 531 && s.entry == 15233 && s.victim.is_none();
-    let scripted_range = match s.map_id {
-        _ if s.entry == 15634 => Some(90.0),
-        _ if minion => Some(30.0),
-        _ if temple => Some(50.0),
-        30 => {
-            super::alterac_troops::sight(s.entry).or_else(|| super::alterac_command::sight(s.entry))
-        }
-        533 if s.entry == 16236 => Some(19.0),
-        533 => super::u2_e::maggot_sight(s.entry),
-        _ => None,
-    };
+    let scripted_range =
+        scripted_range(s.map_id, s.entry).filter(|_| temple || (s.map_id, s.entry) != (531, 15233));
     targets
         .iter()
-        .map(|p| (p, true))
+        .map(|p| (*p, true))
         .chain(npcs.iter().map(|p| (p, false)))
         .filter(|(p, _)| {
             p.map_id == s.map_id && p.instance_id == s.instance_id && Some(p.guid) != s.victim
