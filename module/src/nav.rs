@@ -11,9 +11,9 @@ use lyracore_shared::terrain::{cell_index, cell_key};
 pub(crate) use random::{
     attack_point, deck_path, ground_point, mapped_wander, point_path_available, walk_hit, Slopes,
 };
+use rustc_hash::FxHashMap;
 use spacetimedb::{reducer, table, ReducerContext, Table};
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Walkability and obstruction of one cell in a navigation Geometry Generation. `key` is
@@ -652,9 +652,9 @@ struct CellCache {
     // The same immutable inputs guard both existing legs and new plans.
     // A missing revision or manifest is also stable for this query.
     revision: std::cell::OnceCell<Option<u64>>,
-    coverage: HashMap<u32, Option<u64>>,
-    cells: HashMap<CellKey, (Option<NavCellData>, bool)>,
-    terrain: HashMap<(Option<u64>, u64), Option<Rc<crate::terrain::TerrainCell>>>,
+    coverage: FxHashMap<u32, Option<u64>>,
+    cells: FxHashMap<CellKey, (Option<NavCellData>, bool)>,
+    terrain: FxHashMap<(Option<u64>, u64), Option<Rc<crate::terrain::TerrainCell>>>,
 }
 
 // A route samples the floor, collision and walkability at each step.

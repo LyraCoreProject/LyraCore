@@ -1,12 +1,13 @@
 pub(super) mod instance_target;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use lyracore_shared::constants;
 use lyracore_shared::creature_spell_list::{cast_flag, SlotTarget};
 use lyracore_shared::spell::taxonomy::E_SUMMON_GUARDIANS;
+use rustc_hash::FxHashMap;
 use spacetimedb::{ReducerContext, Table};
 
 use super::spell_list::SlotRefusal;
@@ -152,14 +153,14 @@ struct CtxWorld<'a> {
     legs: RefCell<Option<LegsInScope>>,
     // Only imported spell ranges are shared, for the lifetime of this pass.
     // The live creature's EventAI override and entry are checked each time.
-    caster_ranges: RefCell<HashMap<u32, f32>>,
+    caster_ranges: RefCell<FxHashMap<u32, f32>>,
 }
 
 /// What the advance pass found.
 struct LegsInScope {
     finished_distancing: HashSet<u64>,
     /// The rows of the movers the pass advances, read once by its scan.
-    movers: HashMap<u64, Rc<WorldEntity>>,
+    movers: FxHashMap<u64, Rc<WorldEntity>>,
 }
 
 /// This firing's melee and threat rows; each `&mut self` method that may write them calls `forget`.
@@ -1217,7 +1218,7 @@ impl MotionSink for CtxWorld<'_> {
             TickScope::Only(instance_id) => splines.by_instance().filter(instance_id),
             TickScope::CatchAll { .. } => splines.iter(),
         };
-        let mut movers = HashMap::new();
+        let mut movers = FxHashMap::default();
         let mut legs = Vec::new();
         for s in rows.shared() {
             if scope.owns(s.guid, s.instance_id) {
@@ -2233,7 +2234,7 @@ fn spawning_unselectable_and_feigning_creatures_cannot_initiate_an_attack() {
 
 impl CtxWorld<'_> {
     fn npc_candidates(&self, sensor: &Sensor, units: &[Rc<WorldEntity>]) -> Vec<AggroTarget> {
-        let mut hostile = HashMap::new();
+        let mut hostile = FxHashMap::default();
         units
             .iter()
             .filter(|u| {
@@ -2545,9 +2546,9 @@ impl EngageSink for CtxWorld<'_> {
     fn sensing_for_targets(&self, active: &Awake, npc_only: bool) -> Vec<Sensor> {
         let melee = self.ctx.db.game_melee_attack();
         let templates = self.ctx.db.game_creature_template();
-        let mut by_entry = HashMap::new();
-        let mut dungeons = HashMap::new();
-        let mut faction_flags = HashMap::new();
+        let mut by_entry = FxHashMap::default();
+        let mut dungeons = FxHashMap::default();
+        let mut faction_flags = FxHashMap::default();
         (active.guids().into_iter())
             .filter_map(|guid| crate::pass::unit(self.ctx, guid))
             .filter(|c| !c.is_player() && !c.dead && c.owner_guid == 0)
@@ -4585,7 +4586,7 @@ impl PursuitSink for CtxWorld<'_> {
         // Only this read-only snapshot shares projection, terrain and LOS.
         // Between-tick rechecks commit movement between attackers.
         let now = crate::time::now_micros(self.ctx);
-        let mut targets = HashMap::new();
+        let mut targets = FxHashMap::default();
         self.pursuit_attacks(scope)
             .iter()
             .filter_map(|row| {
