@@ -103,6 +103,8 @@ impl Actor {
             committed_live: Default::default(),
             last_writer: Default::default(),
             stale: Some("start"),
+            lengths: Default::default(),
+            last: None,
         };
         let writer = Writer::new_native(instance, &module);
         Ok((module, writer))
@@ -124,7 +126,7 @@ impl Actor {
                 if w.fenced() {
                     return Err(NoSuchModule);
                 }
-                let result = f(w);
+                let result = logged(w, f);
                 if w.fenced() {
                     fence.send_replace(true);
                 }
@@ -144,7 +146,7 @@ impl Actor {
                 return;
             }
             scopeguard::defer_on_unwind! { panic(); }
-            f(w);
+            logged(w, f);
             if w.fenced() {
                 fence.send_replace(true);
             }
@@ -156,6 +158,7 @@ impl Actor {
         let (ready, paused) = tokio::sync::oneshot::channel();
         let (retire, decision) = std::sync::mpsc::channel();
         self.executor.enqueue_sync_job(move |writer| {
+            super::idle::long_call();
             let _ = ready.send(());
             if decision.recv().is_ok() {
                 writer.native_instance().fenced = true;
@@ -163,6 +166,11 @@ impl Actor {
         });
         paused.await?;
         Ok(retire)
+    }
+
+    pub(in crate::host) fn share(&self, idle: Arc<dyn super::idle::Idle>) {
+        self.executor
+            .enqueue_sync_job(move |_| super::idle::set(idle));
     }
 
     #[cfg(test)]
@@ -174,6 +182,28 @@ impl Actor {
             .run_sync_job(move |w| f(w.native_instance()))
             .await
     }
+}
+
+/// Runs one job. The debug log names each job that kept all players waiting for long.
+fn logged<R>(writer: &mut Writer, job: impl FnOnce(&mut Writer) -> R) -> R {
+    if !log::log_enabled!(log::Level::Debug) {
+        return job(writer);
+    }
+    writer.native_instance().last = None;
+    let start = Instant::now();
+    let result = job(writer);
+    let took = start.elapsed();
+    if took > super::idle::Lengths::LONG {
+        let instance = writer.native_instance();
+        let (id, opcode) = instance.last.unwrap_or((u32::MAX, 0));
+        let reducer = instance.def.get_reducer_by_id(ReducerId(id));
+        log::debug!(
+            "{} with opcode {opcode:#x} kept the writer for {} us",
+            reducer.map_or("no reducer", |reducer| &reducer.name),
+            took.as_micros()
+        );
+    }
+    result
 }
 
 impl ModuleInfo {
@@ -217,6 +247,9 @@ pub struct Instance {
     pub(crate) last_writer: spacetimedb_engine::writers::LastWriter,
     /// Why the rules must drop all that they hold before the next call.
     pub(crate) stale: Option<&'static str>,
+    lengths: super::idle::Lengths,
+    /// Reducer and opcode of the last call.
+    last: Option<(u32, u32)>,
 }
 
 impl Instance {
@@ -353,12 +386,16 @@ impl WasmInstance for Instance {
 
     fn set_module_def(&mut self, def: Arc<ModuleDef>, hash: Hash) {
         self.def = def.clone();
+        self.lengths = Default::default();
         self.env.bind_environment_module(hash, def);
     }
 
     fn call_reducer(&mut self, op: ReducerOp<'_>, budget: FunctionBudget) -> ReducerExecuteResult {
         self.current.store(op.id.0, Relaxed);
+        let kind = super::idle::Lengths::kind(&op);
         let start = Instant::now();
+        self.lengths.starts(kind, start);
+        self.last = Some(kind);
         self.env
             .start_funcall(op.name().clone(), op.timestamp, op.call_type());
         let call_result = self
@@ -371,6 +408,7 @@ impl WasmInstance for Instance {
             ..Default::default()
         };
         stats.timings.total_duration = start.elapsed();
+        self.lengths.ended(kind, stats.timings.total_duration);
         ExecutionResult { stats, call_result }
     }
 
