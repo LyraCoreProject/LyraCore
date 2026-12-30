@@ -403,9 +403,11 @@ its leg, and lanes of eight bodies that a scan compares at once. The
 - **A reader calls `compact::ready` first.** It builds the form from the rows when there is none, and
   reads again what is stale. An import and a write from outside the rules drop the whole form. So does a
   patch of the rules, because the tables drop the watchers of the old code then.
-- **The form is used from the next call on.** A patch and a write from outside drop the functions, and
-  `ready` registers them again. That call can have written before, and nobody would name those rows if it
-  fails. So it takes the way through the rows to its end.
+- **A call that ends inside a watcher drops the whole form.** The watchers after it missed the write, so
+  the tables drop them all, and the next reader builds the form from the rows.
+- **The form is used from the next call on.** When the tables dropped the functions, `ready` registers
+  them again. That call can have written before, and nobody would name those rows if it fails. So it
+  takes the way through the rows to its end.
 - **A body needs a number.** The lanes have room for 1,048,576 bodies in one Shard. With one more, the
   rules drop the form until the next import or edit by SQL, and take the way through the rows.
 - **WASM has no such form.** Its tables cannot tell of every write, `ready` returns `false`, and the

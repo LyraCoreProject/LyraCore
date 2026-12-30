@@ -30,7 +30,8 @@ pub extern "C" fn lyracore_forget() {
     crate::spell::movement::start_over();
 }
 
-/// The watchers of one memory on its tables. A patch and a write from outside drop them all.
+/// The watchers of one memory on its tables. A patch, a write from outside and a call that ended inside
+/// a watcher drop them all.
 #[derive(Default)]
 pub(crate) struct Watched {
     /// As [`watchers`] counts, when they were registered.
@@ -68,7 +69,7 @@ impl Watched {
     }
 }
 
-/// Another number after a patch and a write from outside, and never 0.
+/// Another number each time the tables dropped their watchers, and never 0.
 fn watchers() -> u64 {
     #[cfg(not(target_arch = "wasm32"))]
     return spacetimedb::native::watchers();
