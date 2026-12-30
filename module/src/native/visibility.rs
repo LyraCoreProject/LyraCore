@@ -10,6 +10,7 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 use super::game_native_player;
 use super::{game_native_packet, NativeAudience, NativePacket};
 use crate::aoi::{AoiGrant, CORPSE, DYNAMIC_OBJECT, GAME_OBJECT, TRANSPORT, WORLD_ENTITY};
+use crate::compact::template;
 #[cfg(feature = "debug_reducers")]
 use crate::open_scopes::OPEN;
 use crate::{game_corpse, game_dynamic_object, game_gameobject, game_world_entity, WorldEntity};
@@ -32,6 +33,7 @@ pub fn debug_regrant_unit(
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     crate::aoi::remove_subject(ctx, WORLD_ENTITY, guid);
+    crate::compact::template::start_over();
     OPEN.with(|open| open.regrant.set((refused_viewer, 0)));
     crate::aoi::refresh_entity_with_freshness(ctx, guid, newly_added);
     let (_, read) = OPEN.with(|open| open.regrant.take());
@@ -72,6 +74,82 @@ pub(super) fn with_rosters<T>(ctx: &ReducerContext, many: bool, send: impl FnOnc
 
 pub(super) fn rosters_empty() -> bool {
     BATCH.get().is_some_and(|batch| batch.rosters_empty)
+}
+
+fn freshness(newly_added: bool, layer: u8, guid: u64) -> codec::CreateFreshness {
+    if newly_added && !(layer == WORLD_ENTITY && lyracore_shared::guid::high(guid) == 0) {
+        codec::CreateFreshness::New
+    } else {
+        codec::CreateFreshness::Known
+    }
+}
+
+/// Sends the finished CREATE of the object with its place now, if one is held.
+fn send_held(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    grant: &AoiGrant,
+    newly_added: bool,
+) -> Result<bool, String> {
+    let guid = grant.entity_guid;
+    let packet = template::with(guid, |held| {
+        let place = if held.create.is_unit() {
+            let unit = crate::pass::unit(ctx, guid)?;
+            // A step can set this, and it keeps the CREATE.
+            if unit.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+                return None;
+            }
+            Some(super::view::place(ctx, &unit, || None))
+        } else {
+            None
+        };
+        let quest = held.quest_object;
+        let active = quest.map(|entry| super::object::quest_active(ctx, grant.viewer_guid, entry));
+        let fresh = freshness(newly_added, grant.layer, guid);
+        let packet = held
+            .create
+            .packet(fresh, place.as_ref(), active == Some(true));
+        Some(packet.map(|packet| (packet, active)))
+    });
+    let Some(packet) = packet.flatten() else {
+        return Ok(false);
+    };
+    let (packet, active) = packet.map_err(|error| error.to_string())?;
+    #[cfg(feature = "conformance_test_fixture")]
+    audit_held(ctx, grant, newly_added, &packet);
+    #[cfg(feature = "debug_reducers")]
+    refuse(grant.viewer_guid)?;
+    if let Some(active) = active {
+        note_chest_active(ctx, grant, active);
+    }
+    deliver(ctx, connection, grant, packet);
+    Ok(true)
+}
+
+/// Fixture builds build each held CREATE again for its viewer.
+#[cfg(feature = "conformance_test_fixture")]
+fn audit_held(ctx: &ReducerContext, grant: &AoiGrant, newly_added: bool, sent: &Packet) {
+    let (guid, viewer) = (grant.entity_guid, grant.viewer_guid);
+    let mut now = Shown::read(ctx, grant.layer, guid).expect("a subject with a held CREATE");
+    let holds = now.subject.is_same_for_all(ctx);
+    let variant = now
+        .subject
+        .variant(ctx, viewer, freshness(newly_added, grant.layer, guid));
+    let packet = now.subject.create(ctx, variant).expect("its CREATE");
+    assert!(
+        holds && packet.body == sent.body,
+        "HELD CREATE AUDIT: {guid} for {viewer} (still held: {holds})\nsent {:02x?}\nrows {:02x?}",
+        sent.body,
+        packet.body
+    );
+}
+
+#[cfg(feature = "debug_reducers")]
+fn refuse(viewer: u64) -> Result<(), String> {
+    if OPEN.with(|open| open.regrant.get().0) == viewer {
+        return Err("debug_regrant_unit refused this CREATE".into());
+    }
+    Ok(())
 }
 
 /// Each subject that fans out inside `fan_out` is read and encoded once for all its viewers.
@@ -119,6 +197,8 @@ enum Subject {
         create: codec::ObjectCreate,
         always_known: bool,
         quest_object_entry: Option<u32>,
+        /// It stands in the open world, where its rows alone decide what it shows.
+        placed: bool,
     },
 }
 
@@ -140,17 +220,45 @@ struct Unit {
 }
 
 impl Unit {
+    /// Whether every viewer but the unit itself gets the same CREATE and nothing after it. What ends
+    /// this must drop the held CREATE: `compact::template` watches the tables, and the sender asks for
+    /// the transport.
+    fn is_same_for_all(&self, ctx: &ReducerContext) -> bool {
+        use crate::game_melee_attack;
+        use lyracore_shared::constants::{npc_flags, unit_flags};
+        use lyracore_shared::movement_flags::ON_TRANSPORT;
+        let row = &self.entity;
+        let personal_services = npc_flags::STABLEMASTER | npc_flags::TRAINER | npc_flags::TAXI;
+        let attacks = ctx.db.game_melee_attack();
+        !row.dead
+            && row.owner_guid == 0
+            && row.unit_flags & unit_flags::TAXI_FLIGHT == 0
+            && row.movement_flags & ON_TRANSPORT == 0
+            && (row.is_player() || row.npc_flags & personal_services == 0)
+            && self.view.channel.is_none()
+            && self.creator.is_none()
+            && self.summoner.is_none()
+            && self.party_log.is_none()
+            && self.pet.is_none()
+            && self.auras.is_empty()
+            && self.flags.raid_mates.is_empty()
+            && self.health.is_hidden_from_all_but(row.guid)
+            && attacks.attacker_guid().find(row.guid).is_none()
+            && crate::transport::passenger(ctx, row.guid).is_none()
+            && (row.is_player() || crate::loot::tag::tagger(ctx, row.guid).is_none())
+            && !(self.check_duel && crate::duel::duel_involving(ctx, row.guid).is_some())
+            && !crate::creatures::dire_maul_reactions::keeps_pace(row)
+            && !crate::spell::auras_on(ctx, row.guid)
+                .any(|aura| super::aura::fields::is_personal(&aura))
+    }
+
     fn variant(&self, ctx: &ReducerContext, viewer: u64, fresh: codec::CreateFreshness) -> Variant {
         Variant {
             aboard: self
                 .passenger_movement
                 .as_ref()
                 .is_some_and(|m| m.visible_to(ctx, viewer)),
-            freshness: if self.entity.is_player() {
-                codec::CreateFreshness::Known
-            } else {
-                fresh
-            },
+            freshness: fresh,
             dynamic_flags: super::loot::dynamic_flags(ctx, &self.entity, viewer),
             npc_flags: visible_services(ctx, &self.entity, viewer),
             health: self.health.to(viewer),
@@ -204,11 +312,6 @@ fn replay_attack(newly_added: bool, summoner: Option<u64>, victim: u64) -> bool 
 
 impl Shown {
     fn read(ctx: &ReducerContext, layer: u8, guid: u64) -> Result<Self, String> {
-        #[cfg(feature = "debug_reducers")]
-        OPEN.with(|open| {
-            let (refused, reads) = open.regrant.get();
-            open.regrant.set((refused, reads + 1));
-        });
         let subject = match layer {
             WORLD_ENTITY => {
                 let entity = crate::pass::unit(ctx, guid)
@@ -296,6 +399,8 @@ impl Shown {
                         lyracore_shared::constants::go_type::ELEVATOR
                             | lyracore_shared::constants::go_type::MO_TRANSPORT
                     ),
+                    placed: object.instance_id == 0
+                        && crate::gameobject::script::is_placed(object.guid),
                     create,
                 }
             }
@@ -329,6 +434,7 @@ impl Shown {
                 create: super::transport::create(ctx, guid)?,
                 always_known: true,
                 quest_object_entry: None,
+                placed: false,
             },
             _ => return Err("unknown AOI layer".into()),
         };
@@ -347,44 +453,16 @@ impl Shown {
     ) -> Result<(), String> {
         let viewer = grant.viewer_guid;
         #[cfg(feature = "debug_reducers")]
-        if OPEN.with(|open| open.regrant.get().0) == viewer {
-            return Err("debug_regrant_unit refused this CREATE".into());
+        refuse(viewer)?;
+        let fresh = freshness(newly_added, grant.layer, grant.entity_guid);
+        let variant = self.subject.variant(ctx, viewer, fresh);
+        if let Subject::Object {
+            quest_object_entry: Some(_),
+            ..
+        } = &self.subject
+        {
+            note_chest_active(ctx, grant, variant.dynamic_flags != 0);
         }
-        let fresh = if newly_added {
-            codec::CreateFreshness::New
-        } else {
-            codec::CreateFreshness::Known
-        };
-        let variant = match &self.subject {
-            Subject::Unit(unit) => unit.variant(ctx, viewer, fresh),
-            Subject::Object {
-                always_known,
-                quest_object_entry,
-                ..
-            } => Variant {
-                aboard: false,
-                freshness: if *always_known {
-                    codec::CreateFreshness::Known
-                } else {
-                    fresh
-                },
-                dynamic_flags: quest_object_entry.map_or(0, |entry| {
-                    let active = super::object::quest_active(ctx, viewer, entry);
-                    if grant.chest_active != Some(active) {
-                        grant.set_chest_active(ctx, active);
-                    }
-                    u32::from(active)
-                }),
-                player_flags: 0,
-                npc_flags: 0,
-                health: (0, 0),
-                duel: None,
-                empathy: false,
-                owner_pet_sheet: false,
-                owner_summon: false,
-                totem_level: 0,
-            },
-        };
         let packet = match self.creates.iter().find(|(seen, _)| *seen == variant) {
             Some((_, packet)) => copy(packet),
             None => {
@@ -393,30 +471,7 @@ impl Shown {
                 packet
             }
         };
-        let packet_id = recipient_packet(ctx, connection, grant, Some(packet), true);
-        #[cfg(feature = "conformance_test_fixture")]
-        {
-            let gameobject_type = if grant.layer == GAME_OBJECT {
-                ctx.db
-                    .game_gameobject()
-                    .guid()
-                    .find(grant.entity_guid)
-                    .and_then(|object| super::object::view(ctx, &object).ok())
-                    .map_or(0, |view| view.type_id)
-            } else {
-                0
-            };
-            super::debug::note_create(
-                ctx,
-                packet_id,
-                grant.entity_guid,
-                viewer,
-                grant.layer,
-                gameobject_type,
-            );
-        }
-        #[cfg(not(feature = "conformance_test_fixture"))]
-        let _ = packet_id;
+        deliver(ctx, connection, grant, packet);
         match &self.subject {
             Subject::Unit(unit) => {
                 if let Some(pet) = &unit.pet {
@@ -447,16 +502,126 @@ impl Shown {
     }
 }
 
+fn note_chest_active(ctx: &ReducerContext, grant: &AoiGrant, active: bool) {
+    if grant.chest_active != Some(active) {
+        grant.set_chest_active(ctx, active);
+    }
+}
+
+fn deliver(ctx: &ReducerContext, connection: ConnectionId, grant: &AoiGrant, create: Packet) {
+    let packet_id = recipient_packet(ctx, connection, grant, Some(create), true);
+    #[cfg(feature = "conformance_test_fixture")]
+    {
+        let gameobject_type = if grant.layer == GAME_OBJECT {
+            ctx.db
+                .game_gameobject()
+                .guid()
+                .find(grant.entity_guid)
+                .and_then(|object| super::object::view(ctx, &object).ok())
+                .map_or(0, |view| view.type_id)
+        } else {
+            0
+        };
+        super::debug::note_create(
+            ctx,
+            packet_id,
+            grant.entity_guid,
+            grant.viewer_guid,
+            grant.layer,
+            gameobject_type,
+        );
+    }
+    #[cfg(not(feature = "conformance_test_fixture"))]
+    let _ = packet_id;
+}
+
 impl Subject {
     fn object(create: codec::ObjectCreate) -> Self {
         Self::Object {
             create,
             always_known: false,
             quest_object_entry: None,
+            placed: false,
+        }
+    }
+
+    fn is_same_for_all(&self, ctx: &ReducerContext) -> bool {
+        match self {
+            Self::Unit(unit) => unit.is_same_for_all(ctx),
+            Self::Object {
+                always_known,
+                placed,
+                ..
+            } => *placed && !always_known,
+        }
+    }
+
+    /// Keeps the finished CREATE for the viewers to come, if it can serve them all.
+    fn hold(&mut self, ctx: &ReducerContext, grant: &AoiGrant) -> Result<bool, String> {
+        if !crate::compact::follows() || !self.is_same_for_all(ctx) {
+            return Ok(false);
+        }
+        let (create, quest_object) = match self {
+            Self::Unit(unit) => {
+                let viewer = grant.viewer_guid;
+                let variant = unit.variant(ctx, viewer, codec::CreateFreshness::Known);
+                (self.message(ctx, variant)?.held(), None)
+            }
+            Self::Object {
+                create,
+                quest_object_entry,
+                ..
+            } => (create.held(), *quest_object_entry),
+        };
+        let held = create.map(|create| template::Held {
+            create,
+            quest_object,
+        });
+        let holds = held.is_some();
+        if let Some(held) = held {
+            template::hold(grant.entity_guid, held);
+        }
+        Ok(holds)
+    }
+
+    fn variant(&self, ctx: &ReducerContext, viewer: u64, fresh: codec::CreateFreshness) -> Variant {
+        match self {
+            Self::Unit(unit) => unit.variant(ctx, viewer, fresh),
+            Self::Object {
+                always_known,
+                quest_object_entry,
+                ..
+            } => Variant {
+                aboard: false,
+                freshness: if *always_known {
+                    codec::CreateFreshness::Known
+                } else {
+                    fresh
+                },
+                dynamic_flags: quest_object_entry.map_or(0, |entry| {
+                    u32::from(super::object::quest_active(ctx, viewer, entry))
+                }),
+                player_flags: 0,
+                npc_flags: 0,
+                health: (0, 0),
+                duel: None,
+                empathy: false,
+                owner_pet_sheet: false,
+                owner_summon: false,
+                totem_level: 0,
+            },
         }
     }
 
     fn create(&mut self, ctx: &ReducerContext, variant: Variant) -> Result<Packet, String> {
+        Ok(self.message(ctx, variant)?.packet())
+    }
+
+    fn message(
+        &mut self,
+        ctx: &ReducerContext,
+        variant: Variant,
+    ) -> Result<codec::ObjectCreate, String> {
         let mut message = match self {
             Self::Unit(unit) => {
                 unit.view.dynamic_flags = variant.dynamic_flags;
@@ -558,7 +723,7 @@ impl Subject {
             }
         };
         message.set_freshness(variant.freshness);
-        Ok(message.packet())
+        Ok(message)
     }
 }
 
@@ -765,11 +930,25 @@ fn create_peer(
     grant: &AoiGrant,
     newly_added: bool,
 ) -> Result<(), String> {
+    if send_held(ctx, connection, grant, newly_added)? {
+        return Ok(());
+    }
     let subject = (grant.layer, grant.entity_guid);
-    let held = SHOWN.with(|shown| shown.borrow_mut().as_mut()?.remove(&subject));
-    let mut shown = match held {
+    let shared = SHOWN.with(|shown| shown.borrow_mut().as_mut()?.remove(&subject));
+    let mut shown = match shared {
         Some(shown) => shown,
-        None => Shown::read(ctx, grant.layer, grant.entity_guid)?,
+        None => {
+            #[cfg(feature = "debug_reducers")]
+            OPEN.with(|open| {
+                let (refused, reads) = open.regrant.get();
+                open.regrant.set((refused, reads + 1));
+            });
+            let mut shown = Shown::read(ctx, grant.layer, grant.entity_guid)?;
+            if shown.subject.hold(ctx, grant)? && send_held(ctx, connection, grant, newly_added)? {
+                return Ok(());
+            }
+            shown
+        }
     };
     let sent = shown.send(ctx, connection, grant, newly_added);
     SHOWN.with(|cache| {

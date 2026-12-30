@@ -183,7 +183,7 @@ pub(crate) fn client_id_for_type(ctx: &ReducerContext, object: &GameObject, elev
 
 fn ordinary_client_id(ctx: &ReducerContext, object: &GameObject) -> u64 {
     let counter = lyracore_shared::guid::low(object.guid);
-    if counter < FIRST_TEMP && object.template_entry <= 0xff_ffff {
+    if is_placed(object.guid) && object.template_entry <= 0xff_ffff {
         packed(object.template_entry, counter)
     } else if is_summon(object.guid) {
         ctx.db
@@ -395,6 +395,11 @@ pub(super) fn store_flags(ctx: &ReducerContext, guid: u64, flags: u32) {
 
 pub(super) fn clear_flags(ctx: &ReducerContext, guid: u64) {
     ctx.db.game_script_object_flags().guid().delete(guid);
+}
+
+/// A spawn of the world database, of a Package or of an operator.
+pub(crate) fn is_placed(guid: u64) -> bool {
+    lyracore_shared::guid::low(guid) < FIRST_TEMP
 }
 
 pub(crate) fn is_summon(guid: u64) -> bool {

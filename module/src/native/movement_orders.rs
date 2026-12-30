@@ -58,11 +58,13 @@ pub(crate) fn confirmed(ctx: &ReducerContext, guid: u64, kind: ObservedSpeed) ->
     if lyracore_shared::guid::is_unit(guid) {
         return None;
     }
-    Some(
-        super::world_session(ctx, guid)?
-            .confirmed_speeds?
-            .speed(kind),
-    )
+    super::world_session(ctx, guid)?.confirmed_speed(kind)
+}
+
+impl super::NativePlayer {
+    pub(crate) fn confirmed_speed(&self, kind: ObservedSpeed) -> Option<f32> {
+        Some(self.confirmed_speeds.as_ref()?.speed(kind))
+    }
 }
 
 const OPTIONAL_FIELDS: u32 = {

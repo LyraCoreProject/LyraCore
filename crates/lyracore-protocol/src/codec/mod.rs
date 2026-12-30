@@ -81,7 +81,9 @@ pub use taxi::*;
 pub use ticket::*;
 pub use trade::*;
 pub use trainer::*;
-pub use update_object::{CreateFreshness, ObjectCreate, UpdateObject, SMSG_UPDATE_OBJECT_OPCODE};
+pub use update_object::{
+    CreateFreshness, HeldCreate, HeldPlace, ObjectCreate, UpdateObject, SMSG_UPDATE_OBJECT_OPCODE,
+};
 pub use values::*;
 pub use weather::*;
 

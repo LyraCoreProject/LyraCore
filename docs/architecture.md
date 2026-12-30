@@ -445,7 +445,30 @@ A question must get nothing for an answer and change nothing when none of its ta
 Fixture builds ask it all the same, and fail when it does either. A question that starts to read one
 more table needs its bit. Each entry also names a row of its table about a Character. A durable test
 writes and deletes the row, and fails when the watcher misses one of the two
-(`module/src/compact/special/probe.rs`).
+(`module/src/compact/probe.rs`).
+
+### Held CREATEs
+
+A player who walks sees new units with nearly every step. Most of them look the same to every viewer, and
+the same as an hour ago. So the Native Host [holds the finished CREATE](../module/src/compact/template.rs)
+of such a unit or GameObject: its field mask and values, and the speeds of a unit.
+
+- **Held is what every viewer gets alike.** `Unit::is_same_for_all` in `module/src/native/visibility.rs`
+  says which units these are. A pet, a corpse, a trainer, a tapped creature, a Character in a Group or in
+  a Duel and a unit that attacks, channels or stands on a transport get a new CREATE for each viewer, as
+  in WASM. So does a GameObject of an Instance or one that a spell put there.
+- **The sender fills in what no table can tell.** It reads the place of the unit, its movement flags and
+  its path from the rows. It asks for each viewer whether a quest activates the GameObject. A unit that
+  stepped onto a transport keeps its held CREATE, so the sender asks for that flag too.
+- **A write drops the CREATE.** `TABLES` has a watcher for each table that a held CREATE depends on. It
+  names the objects that the row was about and is about now. A write to a content table drops all, and so
+  does a call that wrote a saved table and was undone.
+- **A unit row is compared.** A step, a new leg and a regeneration time write the row and change nothing in
+  the CREATE. `shows_the_same` lists the fields that do.
+
+A CREATE that starts to read one more table needs a watcher, and one more field of a unit needs its place in
+`shows_the_same`. Fixture builds build each held CREATE again for its viewer and fail when one byte differs.
+A durable test writes and deletes a row for each entry of `TABLES`, as for the special word.
 
 ## Durable state and extension points
 

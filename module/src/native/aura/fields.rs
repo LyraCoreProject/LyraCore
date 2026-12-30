@@ -48,6 +48,11 @@ pub(in crate::native) fn dynamic(auras: impl Iterator<Item = Aura>, viewer: u64)
     })
 }
 
+/// Whether [`dynamic`] shows the Aura to its caster only.
+pub(in crate::native) fn is_personal(aura: &Aura) -> bool {
+    source(aura) == 68
+}
+
 #[derive(Default)]
 struct Header {
     frost: bool,
