@@ -1489,6 +1489,7 @@ mod partition_discipline_tripwire {
 
     const WHITELIST: &[(&str, usize, &str)] = &[
         ("module/src/aoi.rs", 2, "row counts only: a viewer scan skips the lookups in each cell while the Shard has no Corpse or DynamicObject"),
+        ("module/src/compact.rs", 2, "the first read of the compact world after a load of the rules; its watchers follow each later write"),
         ("module/src/debug/mod.rs", 11, "Debug fixture and Operator migration reducers inspect the whole Shard, including the DynamicObject cell backfill."),
         ("module/src/debug/instance.rs", 1, "The GameObject grid backfill reads every placement."),
         ("module/src/creatures/spawn.rs", 3, "World import replaces authored spawns and entities; timer normalization scans all spawns."),
@@ -3690,6 +3691,7 @@ mod stored_position_tripwire {
         ("module/src/aoi.rs", 1, "AOI grants from the stored cell"),
         ("module/src/character.rs", 1, "a Character's saved position is its stored position"),
         ("module/src/combat/swing.rs", 1, "chase change detection compares the last received movement sample before spline lookup"),
+        ("module/src/compact/body.rs", 1, "a compact body copies the stored pose, and its leg says where the unit is"),
         ("module/src/creatures/aq_actors.rs", 1, "the encounter restores the spawn facing after combat"),
         ("module/src/creatures/cycle/ctx/instance_target.rs", 1, "the guardian slot belongs to the room of its spawn"),
         ("module/src/creatures/cycle/ctx.rs", 6, "player extrapolation, grid origins, missing tangents, stationary peers and stale navigation use the recorded pose"),

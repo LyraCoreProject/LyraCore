@@ -32,6 +32,12 @@ fn world_mask(ctx: &ReducerContext, guid: u64) -> u32 {
         .map_or(DEFAULT_WORLD, |row| row.mask)
 }
 
+/// The revision of the masks while there are none and every object is in the world of everyone.
+pub(crate) fn unmasked(ctx: &ReducerContext) -> Option<u64> {
+    let masks = ctx.db.game_world_object_mask();
+    masks.revision().filter(|_| masks.count() == 0)
+}
+
 fn shares_world(viewer: u32, object: u32) -> bool {
     viewer & object != 0
 }

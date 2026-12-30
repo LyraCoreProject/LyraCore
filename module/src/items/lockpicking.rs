@@ -308,7 +308,11 @@ pub(crate) fn check_item_lock(
         let (object, template) = crate::gameobject::opening_target(ctx, caster_guid, item_guid)?;
         if disarms(effect)
             && (template.type_id != lyracore_shared::constants::go_type::TRAP
-                || !crate::hunter_trap::shows_to(ctx, &(&object).into(), caster_guid))
+                || !crate::hunter_trap::shows_to(
+                    ctx,
+                    &crate::aoi::objects::Spot::of(ctx, &object),
+                    caster_guid,
+                ))
         {
             return Err(refuse(CastRefusalReason::BadTargets));
         }

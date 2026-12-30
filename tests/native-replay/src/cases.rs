@@ -185,6 +185,8 @@ const CUSTOM: &[&str] = &[
     "read_finished",
     "replay_connect",
     "replay_place",
+    // Only native rules have the word that it probes.
+    "debug_probe_special_word",
 ];
 
 pub fn suite(def: &ModuleDef) -> Result<Vec<String>> {

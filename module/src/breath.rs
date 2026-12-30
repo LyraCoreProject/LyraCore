@@ -1,6 +1,7 @@
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use crate::combat::EnvironmentalHit;
+use crate::compact::special;
 use crate::fatigue::game_fatigue_state;
 use crate::{game_world_entity, world::WorldEntity, Aura};
 
@@ -407,13 +408,14 @@ pub(crate) fn update_environment(ctx: &ReducerContext, mover: &WorldEntity) {
     let at = crate::world::position(ctx, mover);
     let liquid = crate::terrain::liquid_at(ctx, mover.map_id, at);
     let Some(liquid) = liquid else {
-        crate::spell::interrupt_for_water(ctx, mover.guid, false);
-        if ctx.db.game_magma_state().count() != 0 || ctx.db.game_breath_state().count() != 0 {
-            clear(ctx, mover.guid);
-        }
-        if ctx.db.game_fatigue_state().count() != 0 {
-            crate::fatigue::clear(ctx, mover.guid);
-        }
+        let guid = mover.guid;
+        special::ask(ctx, guid, special::CHANNELS | special::AURA, || {
+            crate::spell::interrupt_for_water(ctx, guid, false);
+        });
+        special::ask(ctx, guid, special::LIQUID, || clear(ctx, guid));
+        special::ask(ctx, guid, special::FATIGUE, || {
+            crate::fatigue::clear(ctx, guid);
+        });
         return;
     };
     let height = crate::combat::reach::collision_height(ctx, mover);

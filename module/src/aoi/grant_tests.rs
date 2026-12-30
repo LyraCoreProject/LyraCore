@@ -320,3 +320,43 @@ fn a_pass_names_what_is_new_and_what_is_gone() {
     assert_eq!(seen.all(), BTreeSet::from([3, 7, 8]));
     assert_eq!(seen.new, BTreeSet::from([7, 8]));
 }
+
+#[test]
+fn a_write_that_this_instance_did_not_make_drops_every_settled_pass() {
+    let settled = Settled {
+        eye: (0., 0.),
+        radius: 0.4,
+        clock: 1,
+        unmasked: None,
+    };
+    let mut held = ViewerLists::default();
+    held.settle(Some(5), 1, settled);
+    // A Grant of this instance moves the revision, and a failed call or an edit by SQL moves it on.
+    held.written([Some(5), Some(6)], &grant(1, 2), true);
+    assert_eq!(held.take_settled(Some(6), 1), Some(settled));
+    held.settle(Some(6), 1, settled);
+    assert_eq!(held.take_settled(Some(7), 1), None);
+}
+
+#[test]
+fn a_step_keeps_units_and_objects_and_asks_about_the_rest() {
+    let of = |layer, subject| AoiGrant {
+        layer,
+        ..grant(1, subject)
+    };
+    let list = List::new(
+        [
+            of(WORLD_ENTITY, 2),
+            of(GAME_OBJECT, 3),
+            of(CORPSE, 4),
+            of(DYNAMIC_OBJECT, 5),
+        ]
+        .into_iter(),
+    );
+    let mut seen = Seen::units_and_objects_of(&list);
+    let gone = |seen: &Seen<_>| seen.gone().map(|g| g.entity_guid).collect::<Vec<_>>();
+    assert_eq!(gone(&seen), [4, 5]);
+    seen.set((GAME_OBJECT, 3), false);
+    seen.set((CORPSE, 4), true);
+    assert_eq!(gone(&seen), [3, 5]);
+}
