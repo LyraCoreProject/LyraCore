@@ -57,7 +57,7 @@ diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core
          let mut tx_slot = inst.tx_slot();
  
          let vm_metrics = self.vm_metrics.get_for_reducer_id(reducer_id);
-@@ -1264,10 +1273,35 @@ impl InstanceCommon {
+@@ -1264,10 +1273,36 @@ impl InstanceCommon {
              .relational_db()
              .late_timer(vm_metrics.reducer_plus_query_duration, tx.timer);
  
@@ -84,6 +84,7 @@ diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core
 +                Err(mut call) => {
 +                    call.tx.ctx = ExecutionContext::with_workload(info.database_identity, workload());
 +                    prepared = call.prepared;
++                    maybe_log_long_running_function(reducer_name, call.duration);
 +                    let budget = FunctionBudget::DEFAULT_BUDGET;
 +                    (call.tx, native::executed(call.result, call.duration, budget))
 +                }
@@ -97,7 +98,7 @@ diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core
  
          // Report execution metrics on each reducer call.
          vm_metrics.report(info.relational_db(), &result.stats);
-@@ -1379,7 +1413,7 @@ impl InstanceCommon {
+@@ -1379,7 +1414,7 @@ impl InstanceCommon {
          };
          let CommitAndBroadcastEventSuccess { event, tx_offset, .. } = info
              .subscriptions
@@ -106,7 +107,7 @@ diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core
              .expect("commit and broadcast")
              .unwrap_or_else(|_| unreachable!("serializable writer"));
  
-@@ -1799,7 +1833,7 @@ impl InstanceCommon {
+@@ -1799,7 +1834,7 @@ impl InstanceCommon {
              .info
              .subscriptions
              // Saved cleanup after a trap must commit without entering the fenced world.
@@ -177,7 +178,7 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +        rules: &mut native::Instance,
 +        live: native::Prepared,
 +    ) -> TxOffset {
-+        // As in a commit, a new reader gets each row once.
++        // Both locks and their order are those of a commit, so a new reader gets each row once.
 +        let subscriptions = self.lock_for_update();
 +        let (offset, metrics) = tx.commit_nothing(|offset, metrics| {
 +            rules.finish_unsaved(live);
@@ -230,11 +231,12 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 diff --git a/crates/datastore/src/locking_tx_datastore/mut_tx.rs b/crates/datastore/src/locking_tx_datastore/mut_tx.rs
 --- a/crates/datastore/src/locking_tx_datastore/mut_tx.rs
 +++ b/crates/datastore/src/locking_tx_datastore/mut_tx.rs
-@@ -3009,6 +3009,37 @@ impl MutTxId {
+@@ -3009,6 +3009,39 @@ impl MutTxId {
          (tx_data, tx_metrics, tx, datastore_memory_bytes)
      }
  
 +    /// Whether the transaction wrote to no saved table, not even a row that it took back, and changed no view.
++    /// Today each insert marks `delete_tables` too. This does not rely on it.
 +    pub fn saves_nothing(&self) -> bool {
 +        let state = &self.tx_state;
 +        state.insert_tables.is_empty()
@@ -247,6 +249,7 @@ diff --git a/crates/datastore/src/locking_tx_datastore/mut_tx.rs b/crates/datast
 +    /// Ends a reducer that [`Self::saves_nothing`] and is no connect or disconnect. Only the ids that it took stay.
 +    /// `before_release` gets the offset of the last transaction in the log.
 +    pub fn commit_nothing(mut self, before_release: impl FnOnce(TxOffset, &mut TxMetrics)) -> (TxOffset, TxMetrics) {
++        debug_assert!(self.saves_nothing());
 +        self.committed_state_write_lock
 +            .reservations
 +            .extend(self.tx_state.reservations);

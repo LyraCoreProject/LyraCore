@@ -137,6 +137,20 @@ fn a_saved_row_that_goes_again_still_needs_a_commit() -> ResultTest<()> {
 }
 
 #[test]
+fn a_call_that_only_deletes_a_saved_row_needs_a_commit() -> ResultTest<()> {
+    let datastore = Locking::bootstrap(Identity::ZERO, PagePool::new_for_test())?;
+    let mut tx = begin_mut_tx(&datastore);
+    let table = datastore.create_table_mut_tx(&mut tx, schema("saved"))?;
+    datastore.insert_mut_tx(&mut tx, table, &bsatn::to_vec(&product!["row"])?)?;
+    commit(&datastore, tx)?;
+    let mut tx = begin_mut_tx(&datastore);
+    let row = datastore.iter_mut_tx(&tx, table)?.next().unwrap().pointer();
+    assert_eq!(datastore.delete_mut_tx(&mut tx, table, [row]), 1);
+    assert!(!tx.saves_nothing());
+    Ok(())
+}
+
+#[test]
 fn a_commit_marks_each_volatile_table_that_it_touched() -> ResultTest<()> {
     let datastore = Locking::bootstrap(Identity::ZERO, PagePool::new_for_test())?;
     let mut tx = begin_mut_tx(&datastore);

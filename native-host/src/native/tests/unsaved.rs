@@ -3,6 +3,7 @@ use super::query::recorded;
 use super::*;
 use crate::host::native::{LiveCommit, live_commits};
 use spacetimedb_datastore::{db_metrics::DB_METRICS, execution_context::WorkloadType};
+use std::sync::atomic::Ordering::Acquire;
 use tokio::sync::mpsc::Receiver;
 
 /// The offset of the next commit and its one event.
@@ -73,6 +74,55 @@ fn a_call_that_saves_nothing_keeps_its_place_and_waits_for_no_later_commit() -> 
     assert_eq!(heard(&mut commits)?, (first + 1, 63));
     assert!(commits.try_recv().is_err());
     assert_eq!(commits_of("notice"), before + 1);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires native-module cdylib"]
+fn the_caller_of_a_call_that_saves_nothing_still_learns_its_place() -> Result<()> {
+    let shard = Shard::new()?;
+    let (sender, _commits) = live_commits();
+    let caller = ConnectionId::from_u128(5);
+    let order = shard.host.read_live(&["volatile_notice"], sender)?;
+    let last = order.register(caller);
+    for place in [1, 2] {
+        let call = shard.host.call_reducer(
+            Identity::ZERO,
+            Some(caller),
+            None,
+            None,
+            None,
+            "notice",
+            FunctionArgs::Nullary,
+        );
+        shard.runtime.block_on(call)?.outcome.into_result()?;
+        assert_eq!(last.load(Acquire), place);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires native-module cdylib"]
+fn a_client_gets_the_answer_of_a_call_that_saves_nothing() -> Result<()> {
+    let shard = Shard::new()?;
+    let (client, mut rx) = shard.client();
+    let answer = shard.runtime.block_on(async {
+        let call = shard.host.call_reducer(
+            Identity::ZERO,
+            Some(client.id.connection_id),
+            Some(client),
+            Some(1),
+            None,
+            "notice",
+            FunctionArgs::Nullary,
+        );
+        call.await?.outcome.into_result()?;
+        anyhow::Ok(timeout(Duration::from_secs(5), rx.recv()).await?)
+    })?;
+    let Some(OutboundMessage::V2(v2::ServerMessage::ReducerResult(answer))) = answer else {
+        panic!("{answer:?}")
+    };
+    assert_eq!(answer.request_id, 1);
     Ok(())
 }
 

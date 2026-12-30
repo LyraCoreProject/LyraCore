@@ -162,17 +162,22 @@ impl Shard {
         assert_eq!(self.live_row("volatile_notice"), None);
     }
 
-    fn subscribe(&self) -> Result<ClientConnectionReceiver> {
+    fn client(&self) -> (Arc<ClientConnectionSender>, ClientConnectionReceiver) {
         let config = ClientConfig {
             version: WsVersion::V2,
             ..ClientConfig::for_test()
         };
         let _entered = self.runtime.enter();
-        let (sender, mut rx) = ClientConnectionSender::dummy_with_channel(
+        let (sender, rx) = ClientConnectionSender::dummy_with_channel(
             ClientActorId::for_test(Identity::ZERO),
             config,
             self.db.clone(),
         );
+        (Arc::new(sender), rx)
+    }
+
+    fn subscribe(&self) -> Result<ClientConnectionReceiver> {
+        let (sender, mut rx) = self.client();
         let request = v2::Subscribe {
             request_id: 1,
             query_set_id: v2::QuerySetId::new(1),
@@ -181,7 +186,7 @@ impl Shard {
         self.runtime.block_on(async {
             self.host
                 .call_view_add_v2_subscription(
-                    Arc::new(sender),
+                    sender,
                     AuthCtx::for_current(Identity::ZERO),
                     request,
                     Instant::now(),
