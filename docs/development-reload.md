@@ -23,8 +23,8 @@ The first run builds the Native Host and a native development library.
 3. The watcher builds the change, loads it into the running Realm and prints the build time, writer
    pause and total time.
 
-Saves that arrive close together are combined. If you save during a build, the watcher discards that build
-and starts again with the latest files.
+Saves that arrive close together are combined. If you save during a build, the watcher discards that
+build and starts again with the latest files.
 
 ### If a Realm is already running
 
@@ -50,9 +50,11 @@ another publish changes the rules, restart `lyracore dev watch` to attach to the
 
 ### Changed function bodies
 
-The watcher can replace reducer bodies, methods and ordinary functions of the Module and of
-Packages.
-They can use `ReducerContext`, tables, private helpers and other Module code. You can add a
+On Linux x86_64 and on macOS with Apple Silicon, the watcher replaces reducer bodies, methods and
+ordinary functions of the Module and of Packages without a whole build. Elsewhere every edit builds
+the whole Module.
+
+Changed bodies can use `ReducerContext`, tables, private helpers and other Module code. You can add a
 helper in the same file as its callers. Each save includes every changed body since the last
 whole build. Reverting all of them clears the patch immediately.
 
