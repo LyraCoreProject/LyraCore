@@ -14,7 +14,6 @@ pub(crate) use random::{
 use rustc_hash::FxHashMap;
 use spacetimedb::{reducer, table, ReducerContext, Table};
 use std::cell::RefCell;
-use std::rc::Rc;
 
 /// Walkability and obstruction of one cell in a navigation Geometry Generation. `key` is
 /// `cell_key(map, x, y)`; `walk` holds `WALK_BYTES`, and `obs` is empty or holds `OBS_BYTES`.
@@ -654,7 +653,6 @@ struct CellCache {
     revision: std::cell::OnceCell<Option<u64>>,
     coverage: FxHashMap<u32, Option<u64>>,
     cells: FxHashMap<CellKey, (Option<NavCellData>, bool)>,
-    terrain: FxHashMap<(Option<u64>, u64), Option<Rc<crate::terrain::TerrainCell>>>,
 }
 
 // A route samples the floor, collision and walkability at each step.
@@ -691,29 +689,7 @@ pub(crate) fn with_cell_cache<T>(query: impl FnOnce() -> T) -> T {
         }
     }
     let _restore = RestoreCache(CELL_CACHE.with(|cache| cache.replace(Some(CellCache::default()))));
-    query()
-}
-
-// A terrain import, fixture change or generation switch runs in another
-// reducer. Cache the raw tile, including absence, but sample each coordinate
-// separately. Dynamic model floors and collisions never enter this cache.
-pub(crate) fn sample_terrain<T>(
-    generation: Option<u64>,
-    key: u64,
-    load: impl FnOnce() -> Option<Rc<crate::terrain::TerrainCell>>,
-    sample: impl FnOnce(&crate::terrain::TerrainCell) -> Option<T>,
-) -> Option<T> {
-    CELL_CACHE.with_borrow_mut(|cache| {
-        let Some(cache) = cache else {
-            return sample(&*load()?);
-        };
-        let tiles = &mut cache.terrain;
-        if tiles.len() >= CELL_CACHE_CELLS && !tiles.contains_key(&(generation, key)) {
-            return sample(&*load()?);
-        }
-        let tile = tiles.entry((generation, key)).or_insert_with(load);
-        sample(tile.as_ref()?)
-    })
+    crate::vmap::with_query_cache(query)
 }
 
 fn cached_cell(
@@ -1751,7 +1727,7 @@ mod tests {
 
     #[test]
     fn walking_samples_climb_close_stairs_without_reducing_wall_clearance() {
-        use lyracore_shared::vmap::{cast_ray, RayFlavor, TriClass, VmapTri};
+        use lyracore_shared::vmap::{cast_ray, Mesh, RayFlavor, TriClass, VmapTri};
         let from = (1200.0, 1200.0, 50.0);
         for wall in [false, true] {
             let mut triangles = Vec::new();
@@ -1785,7 +1761,7 @@ mod tests {
                 let attempted = (point.0, point.1, z);
                 let (endpoint, clipping) = gate_step(from, attempted, |a, b| {
                     cast_ray(
-                        &mut |_, _| Some(triangles.clone()),
+                        &mut |x, y| Some(Mesh::of((x, y), &triangles)),
                         a,
                         b,
                         RayFlavor::Collision,
@@ -1899,7 +1875,7 @@ mod tests {
 
     #[test]
     fn movement_steps_over_a_low_riser_but_stops_before_a_wall() {
-        use lyracore_shared::vmap::{cast_ray, RayFlavor, TriClass, VmapTri};
+        use lyracore_shared::vmap::{cast_ray, Mesh, RayFlavor, TriClass, VmapTri};
         let cur = (-8910.0, -180.0);
         let dest = (-8915.0, -180.0);
         for (height, expected) in [(0.5, dest), (4.0, (-8911.5, -180.0))] {
@@ -1931,7 +1907,7 @@ mod tests {
             let (stepped, _) =
                 gate_step((cur.0, cur.1, 80.0), (dest.0, dest.1, 80.0), |from, to| {
                     cast_ray(
-                        &mut |_, _| Some(tris.clone()),
+                        &mut |x, y| Some(Mesh::of((x, y), &tris)),
                         from,
                         to,
                         RayFlavor::Collision,
@@ -2071,7 +2047,7 @@ mod tests {
 
     #[test]
     fn movement_follows_an_incline_without_hitting_the_floor() {
-        use lyracore_shared::vmap::{cast_ray, RayFlavor, TriClass, VmapTri};
+        use lyracore_shared::vmap::{cast_ray, Mesh, RayFlavor, TriClass, VmapTri};
         let triangles = vec![
             VmapTri {
                 verts: [
@@ -2095,7 +2071,7 @@ mod tests {
             (1205.0, 1200.0, 52.0),
             |from, to| {
                 cast_ray(
-                    &mut |_, _| Some(triangles.clone()),
+                    &mut |x, y| Some(Mesh::of((x, y), &triangles)),
                     from,
                     to,
                     RayFlavor::Collision,
@@ -2109,7 +2085,7 @@ mod tests {
 
     #[test]
     fn rising_movement_stops_before_crossing_an_overhead_surface() {
-        use lyracore_shared::vmap::{cast_ray, RayFlavor, TriClass, VmapTri};
+        use lyracore_shared::vmap::{cast_ray, Mesh, RayFlavor, TriClass, VmapTri};
         let triangles = vec![
             VmapTri {
                 verts: [
@@ -2134,7 +2110,7 @@ mod tests {
         ] {
             let (endpoint, clipping) = gate_step(from, to, |from, to| {
                 cast_ray(
-                    &mut |_, _| Some(triangles.clone()),
+                    &mut |x, y| Some(Mesh::of((x, y), &triangles)),
                     from,
                     to,
                     RayFlavor::Collision,

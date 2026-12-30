@@ -1,19 +1,15 @@
 use lyracore_shared::terrain::cell_key;
-use lyracore_shared::vmap::{
-    cast_ray, decode, triangle_count, vertical_reach, Column, RayFlavor, VmapTri,
-};
+use lyracore_shared::vmap::{cast_ray, decode, triangle_count, Mesh, RayFlavor, VmapTri};
 use spacetimedb::{reducer, table, ReducerContext, Table};
-use std::{
-    cell::{Cell, RefCell},
-    collections::BTreeMap,
-    rc::Rc,
-};
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
-mod held;
+use crate::ground::{self, Ground};
 
 const STAGING: u8 = 0;
 const VERIFIED: u8 = 1;
-const ACTIVE: u8 = 2;
+pub(crate) const ACTIVE: u8 = 2;
 const DISCARDED: u8 = 3;
 const MANIFEST_DOMAIN: &[u8] = b"lyracore-vmap-manifest-v1";
 const COVERAGE_MANIFEST_DOMAIN: &[u8] = b"lyracore-vmap-nav-coverage-manifest-v1";
@@ -1020,7 +1016,7 @@ fn whole_instance_ready(
 }
 
 pub(crate) fn active_generation_id(ctx: &ReducerContext, map_id: u32) -> Option<u64> {
-    held::active_generation(ctx, map_id)
+    ground::models(ctx, map_id)
 }
 
 pub(crate) fn vmap_enabled(ctx: &ReducerContext, map_id: u32) -> bool {
@@ -1058,25 +1054,8 @@ pub(crate) fn or_this_query(revision: Option<u64>) -> Option<u64> {
     })
 }
 
-type Triangles = Rc<[VmapTri]>;
-
-fn cell(ctx: &ReducerContext, map_id: u32, cx: u16, cy: u16) -> Option<Rc<held::Cell>> {
-    let generation_id = active_generation_id(ctx, map_id)?;
-    Some(held::cell(ctx, generation_id, cell_key(map_id, cx, cy)))
-}
-
-fn fetcher(ctx: &ReducerContext, map_id: u32) -> impl FnMut(u16, u16) -> Option<Triangles> + '_ {
-    move |cx, cy| cell(ctx, map_id, cx, cy)?.triangles(ctx)
-}
-
-/// For rays straight up or down at one point.
-fn vertical_fetcher(
-    ctx: &ReducerContext,
-    map_id: u32,
-    x: f32,
-    y: f32,
-) -> impl FnMut(u16, u16) -> Option<Triangles> + '_ {
-    move |cx, cy| cell(ctx, map_id, cx, cy)?.column(ctx, x, y)
+fn fetcher(ctx: &ReducerContext, map_id: u32) -> impl FnMut(u16, u16) -> Option<Rc<Mesh>> + '_ {
+    move |cx, cy| ground::at(ctx, map_id, (cx, cy)).mesh(ctx).cloned()
 }
 
 // GameObject levers use checkDynLos=false so their own collider cannot block use.
@@ -1133,12 +1112,11 @@ fn ray(
     b: [f32; 3],
     flavor: RayFlavor,
 ) -> Option<[f32; 3]> {
-    let static_hit = if a[..2] == b[..2] {
-        cast_ray(&mut vertical_fetcher(ctx, map_id, a[0], a[1]), a, b, flavor)
-    } else if flavor == RayFlavor::Los {
-        held::sight(ctx, map_id, a, b)
+    let cast = || cast_ray(&mut fetcher(ctx, map_id), a, b, flavor);
+    let static_hit = if flavor == RayFlavor::Los && a[..2] != b[..2] {
+        ground::sight(ctx, map_id, a, b, cast)
     } else {
-        cast_ray(&mut fetcher(ctx, map_id), a, b, flavor)
+        cast()
     };
     nearest_hit(
         a,
@@ -1177,7 +1155,7 @@ pub(crate) fn underground_height(
     if !vmap_enabled(ctx, map_id) {
         return None;
     }
-    let mut fetch = vertical_fetcher(ctx, map_id, x, y);
+    let mut fetch = fetcher(ctx, map_id);
     let mut probe = |from, to| {
         cast_ray(&mut fetch, [x, y, from], [x, y, to], RayFlavor::Collision).map(|hit| hit[2])
     };
@@ -1237,7 +1215,7 @@ pub(crate) fn snap_floor_z(
     if !rays_enabled(ctx) {
         return None;
     }
-    let mut fetch = vertical_fetcher(ctx, map_id, x, y);
+    let mut fetch = fetcher(ctx, map_id);
     let model = snap_probes(z, ground, |from, to| {
         cast_ray(&mut fetch, [x, y, from], [x, y, to], RayFlavor::Collision).map(|p| p[2])
     });
@@ -1281,7 +1259,7 @@ pub(crate) fn walking_floor_z(
     let bottom = [x, y, probe_z - FLOOR_PROBE_DOWN_YD];
     nearest_hit(
         top,
-        lyracore_shared::vmap::cast_floor(&mut vertical_fetcher(ctx, map_id, x, y), top, bottom),
+        lyracore_shared::vmap::cast_floor(&mut fetcher(ctx, map_id), top, bottom),
         crate::go_collider::floor_ray(ctx, map_id, instance_id, top, bottom),
     )
     .map(|point| point[2])
@@ -1308,14 +1286,12 @@ pub(crate) fn model_liquid(
     y: f32,
     z: f32,
 ) -> Option<(f32, f32, bool)> {
-    use lyracore_shared::terrain::cell_index;
-    let (cx, cy) = (cell_index(x)?, cell_index(y)?);
-    let cell = cell(ctx, map_id, cx, cy)?;
+    let ground = ground::under(ctx, map_id, x, y)?;
     // Most movement samples land in a dry cell. Avoid decoding its full collision mesh.
-    if !cell.has_liquid(ctx) {
+    if !ground.has_liquid(ctx) {
         return None;
     }
-    lyracore_shared::vmap::model_liquid(&cell.column(ctx, x, y)?, x, y, z)
+    lyracore_shared::vmap::model_liquid(ground.mesh(ctx)?, x, y, z)
 }
 
 pub(crate) fn area_info(
@@ -1325,12 +1301,21 @@ pub(crate) fn area_info(
     y: f32,
     z: f32,
 ) -> Option<lyracore_shared::vmap::AreaInfo> {
-    if !vmap_enabled(ctx, map_id) {
+    area_of(ctx, &*ground::under(ctx, map_id, x, y)?, [x, y, z])
+}
+
+fn area_of(
+    ctx: &ReducerContext,
+    ground: &Ground,
+    [x, y, z]: [f32; 3],
+) -> Option<lyracore_shared::vmap::AreaInfo> {
+    if !rays_enabled(ctx) {
         return None;
     }
+    let mesh = ground.mesh(ctx)?;
     let top = [x, y, z + FLOOR_PROBE_UP_YD];
     let bottom = [x, y, z - lyracore_shared::vmap::AREA_PROBE_DOWN_YD];
-    lyracore_shared::vmap::cast_ray_area(&mut vertical_fetcher(ctx, map_id, x, y), top, bottom)
+    lyracore_shared::vmap::cast_ray_area(&mut |_, _| Some(&**mesh), top, bottom)
 }
 
 #[table(
@@ -1385,23 +1370,13 @@ fn record_indoor_cells(
     }
 }
 
-fn cell_may_be_indoor(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> bool {
-    use lyracore_shared::terrain::cell_index;
-    let cell = || cell(ctx, map_id, cell_index(x)?, cell_index(y)?);
-    cell().is_some_and(|cell| cell.has_indoor(ctx))
-}
-
 fn model_area(
     ctx: &ReducerContext,
-    map_id: u32,
-    x: f32,
-    y: f32,
-    z: f32,
+    ground: &Ground,
+    at: [f32; 3],
 ) -> Option<lyracore_shared::vmap::AreaInfo> {
-    last_area(map_id, [x, y, z], || {
-        cell_may_be_indoor(ctx, map_id, x, y)
-            .then(|| area_info(ctx, map_id, x, y, z))
-            .flatten()
+    last_area(ground.map_id, at, || {
+        ground.has_indoor(ctx).then(|| area_of(ctx, ground, at))?
     })
 }
 
@@ -1425,18 +1400,15 @@ fn last_area(
     info
 }
 
-pub(crate) fn area_override(
-    ctx: &ReducerContext,
-    map_id: u32,
-    x: f32,
-    y: f32,
-    z: f32,
-) -> Option<u32> {
-    let info = model_area(ctx, map_id, x, y, z)?;
+/// The area that a model gives to a point of `ground`.
+pub(crate) fn area_override(ctx: &ReducerContext, ground: &Ground, at: [f32; 3]) -> Option<u32> {
+    let info = model_area(ctx, ground, at)?;
     let area = info.area_id?;
+    let [x, y, z] = at;
     // GridMap.cpp GetAreaInfo ignores model floors concealed by terrain.
-    if crate::terrain::ground_z(ctx, map_id, x, y)
-        .is_some_and(|ground| z + 2.0 > ground && ground > info.point[2])
+    if ground
+        .height(ctx, x, y)
+        .is_some_and(|height| z + 2.0 > height && height > info.point[2])
     {
         return None;
     }
@@ -1444,7 +1416,9 @@ pub(crate) fn area_override(
 }
 
 pub(crate) fn is_indoor(ctx: &ReducerContext, map_id: u32, x: f32, y: f32, z: f32) -> bool {
-    model_area(ctx, map_id, x, y, z).is_some_and(|info| info.indoor)
+    let ground = ground::under(ctx, map_id, x, y);
+    let info = ground.and_then(|ground| model_area(ctx, &ground, [x, y, z]));
+    info.is_some_and(|info| info.indoor)
 }
 
 #[cfg(test)]

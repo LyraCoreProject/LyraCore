@@ -2036,7 +2036,7 @@ pub fn merge_cells(a: &NavCellData, b: &NavCellData) -> NavCellData {
 mod derive_tests {
     use super::*;
     use crate::terrain::cell_index;
-    use crate::vmap::{cast_ray, RayFlavor};
+    use crate::vmap::{cast_ray, Mesh, RayFlavor};
 
     const GROUND_Z: f32 = 80.0;
 
@@ -2365,7 +2365,7 @@ mod derive_tests {
                 .expect("open field");
         assert_eq!((straight.len(), expanded), (1, 0));
 
-        let mut tri_fetch = |x: u16, y: u16| (x == cx && y == cy).then(|| tris.clone());
+        let mut tri_fetch = |x: u16, y: u16| (x == cx && y == cy).then(|| Mesh::of((x, y), &tris));
         assert!(cast_ray(
             &mut tri_fetch,
             [from.0, from.1, GROUND_Z + LOS_EYE_HEIGHT],
@@ -2440,7 +2440,13 @@ mod derive_tests {
                 let by_ray = walkable_spot(&mut fetch, owner, to, 4.0, |node| {
                     let z = GROUND_Z + WALK_STEP_UP;
                     let (a, b) = ([owner.0, owner.1, z], [node.0, node.1, z]);
-                    cast_ray(&mut |_, _| Some(&tris), a, b, RayFlavor::Collision).is_none()
+                    cast_ray(
+                        &mut |x, y| Some(Mesh::of((x, y), &tris)),
+                        a,
+                        b,
+                        RayFlavor::Collision,
+                    )
+                    .is_none()
                 });
                 for spot in [by_grid, by_ray] {
                     assert!(

@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::collections::HashMap;
 
 const FULL_CORNERS_VERSION: u8 = 1;
@@ -242,6 +243,152 @@ fn decode_shared_corners(mut input: &[u8], count: usize) -> Result<Vec<VmapTri>,
     Ok(out)
 }
 
+const LANES: usize = 8;
+
+/// Up to eight triangles side by side, so that a ray meets all of them at once.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TriGroup {
+    /// By axis, corner and lane, because most rays need only x and y. An empty lane holds zeros,
+    /// which no ray hits.
+    corners: [[[f32; LANES]; 3]; 3],
+    classes: [Option<TriClass>; LANES],
+    /// The place of each triangle in its cell. The first of two equal hits counts.
+    places: [u32; LANES],
+}
+
+impl TriGroup {
+    const EMPTY: Self = Self {
+        corners: [[[0.0; LANES]; 3]; 3],
+        classes: [None; LANES],
+        places: [0; LANES],
+    };
+
+    fn set(&mut self, lane: usize, place: u32, tri: &VmapTri) {
+        for (corner, at) in tri.verts.into_iter().enumerate() {
+            for (axis, at) in self.corners.iter_mut().zip(at) {
+                axis[corner][lane] = at;
+            }
+        }
+        self.classes[lane] = Some(tri.class);
+        self.places[lane] = place;
+    }
+
+    fn verts(&self, lane: usize) -> [[f32; 3]; 3] {
+        let corner = |corner: usize| self.corners.each_ref().map(|axis| axis[corner][lane]);
+        [corner(0), corner(1), corner(2)]
+    }
+
+    fn tri(&self, lane: usize) -> Option<VmapTri> {
+        self.classes[lane].map(|class| VmapTri {
+            verts: self.verts(lane),
+            class,
+        })
+    }
+
+    fn tris(&self) -> impl Iterator<Item = (u32, VmapTri)> + '_ {
+        (0..LANES).map_while(|lane| Some((self.places[lane], self.tri(lane)?)))
+    }
+
+    /// [`segment_tri_hit`] for each lane.
+    fn hits(&self, a: [f32; 3], b: [f32; 3]) -> [f32; LANES] {
+        let dir = sub3(b, a);
+        let mut hits = [MISS; LANES];
+        if dir[..2] == [0.0; 2] {
+            let mut inside = [false; LANES];
+            for (lane, inside) in inside.iter_mut().enumerate() {
+                (*inside, _) = plumb_inside(a, dir[2], self.verts(lane));
+            }
+            if inside != [false; LANES] {
+                for (lane, hit) in hits.iter_mut().enumerate() {
+                    *hit = plumb_hit(a, dir[2], self.verts(lane));
+                }
+            }
+            return hits;
+        }
+        for (lane, hit) in hits.iter_mut().enumerate() {
+            *hit = segment_hit(a, dir, self.verts(lane));
+        }
+        hits
+    }
+}
+
+/// The triangles of a cell, so sorted that a vertical ray meets few groups of them.
+#[derive(Debug, PartialEq)]
+pub struct Mesh {
+    cell: (u16, u16),
+    groups: Vec<TriGroup>,
+    /// Between which heights a vertical ray can hit each group.
+    heights: Vec<[f32; 2]>,
+    /// Which groups a vertical ray can hit in each column of the cell, and all groups at the end.
+    lists: Vec<Vec<u32>>,
+}
+
+/// A cell has 8 by 8 columns, each over the whole height of the map.
+const COLUMNS: usize = 64;
+
+impl Mesh {
+    pub fn of(cell: (u16, u16), tris: &[VmapTri]) -> Self {
+        let reach = |(place, tri)| (Reach::of(cell, tri), place, tri);
+        let mut tris: Vec<_> = (0..).zip(tris).map(reach).collect();
+        tris.sort_by_key(|(reach, ..)| {
+            let everywhere = reach.low == f32::NEG_INFINITY;
+            (everywhere, reach.columns, reach.low as i32)
+        });
+        let mut mesh = Self {
+            cell,
+            groups: Vec::new(),
+            heights: Vec::new(),
+            lists: vec![Vec::new(); COLUMNS + 1],
+        };
+        for (number, tris) in (0..).zip(tris.chunks(LANES)) {
+            let mut reach = Reach::NOWHERE;
+            let mut group = TriGroup::EMPTY;
+            for (lane, (one, place, tri)) in tris.iter().enumerate() {
+                reach.add(one);
+                group.set(lane, *place, tri);
+            }
+            mesh.lists[COLUMNS].push(number);
+            let mut columns = reach.columns;
+            while columns != 0 {
+                mesh.lists[columns.trailing_zeros() as usize].push(number);
+                columns &= columns - 1;
+            }
+            mesh.groups.push(group);
+            mesh.heights.push([reach.low, reach.high]);
+        }
+        mesh
+    }
+
+    pub fn bytes(&self) -> usize {
+        let lists = self.lists.iter().map(|list| size_of_val(&**list));
+        size_of_val(&*self.groups) + size_of_val(&*self.heights) + lists.sum::<usize>()
+    }
+
+    /// The groups that a ray can hit.
+    fn along(&self, a: [f32; 3], b: [f32; 3]) -> impl Iterator<Item = &TriGroup> {
+        // The rounding at the far end of a longer ray can be more than `Reach` allows for.
+        const LONG: f32 = 250.0;
+        let (mut list, mut low, mut high) = (COLUMNS, f32::NEG_INFINITY, f32::INFINITY);
+        if a[..2] == b[..2] {
+            let way = b[2] - a[2];
+            let end = if way.abs() > LONG {
+                way * f32::INFINITY
+            } else {
+                b[2]
+            };
+            let square = |cell, at: f32| step(cell, at.into()).clamp(0.0, 7.0) as usize;
+            list = square(self.cell.0, a[0]) + 8 * square(self.cell.1, a[1]);
+            (low, high) = (a[2].min(end), a[2].max(end));
+        }
+        let numbers = self.lists[list].iter().map(|&number| number as usize);
+        let near = move |number: &usize| {
+            let [lowest, highest] = self.heights[*number];
+            (lowest <= high) & (highest >= low)
+        };
+        numbers.filter(near).map(|number| &self.groups[number])
+    }
+}
+
 // M2 doodads block collision but never sight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RayFlavor {
@@ -250,7 +397,7 @@ pub enum RayFlavor {
 }
 
 // Triangles span cells, so choose the globally nearest hit across every crossed cell.
-pub fn cast_ray<T: AsRef<[VmapTri]>>(
+pub fn cast_ray<T: Borrow<Mesh>>(
     fetch: &mut impl FnMut(u16, u16) -> Option<T>,
     a: [f32; 3],
     b: [f32; 3],
@@ -263,7 +410,7 @@ pub fn cast_ray<T: AsRef<[VmapTri]>>(
     nearest_hit(fetch, a, b, want).map(|(t, _)| point_at(a, b, t))
 }
 
-pub fn cast_floor<T: AsRef<[VmapTri]>>(
+pub fn cast_floor<T: Borrow<Mesh>>(
     fetch: &mut impl FnMut(u16, u16) -> Option<T>,
     a: [f32; 3],
     b: [f32; 3],
@@ -289,35 +436,45 @@ pub fn supports_walking(normal: [f32; 3], up: [f32; 3]) -> bool {
         && alignment * alignment >= 50.0f32.to_radians().cos().powi(2) * lengths_squared
 }
 
-fn nearest_hit<T: AsRef<[VmapTri]>>(
+fn nearest_hit<T: Borrow<Mesh>>(
     fetch: &mut impl FnMut(u16, u16) -> Option<T>,
     a: [f32; 3],
     b: [f32; 3],
     want: impl Fn(&VmapTri) -> bool,
 ) -> Option<(f32, TriClass)> {
-    let mut best: Option<(f32, TriClass)> = None;
-    for (cx, cy) in crossed_cells(a, b) {
-        let Some(tris) = fetch(cx, cy) else {
+    // The first of two equal hits counts, by the cell and the place in it.
+    let mut nearest = (1.0, usize::MAX, 0);
+    let mut class = None;
+    for (cell, (cx, cy)) in crossed_cells(a, b).enumerate() {
+        let Some(mesh) = fetch(cx, cy) else {
             continue;
         };
-        for tris in tris.as_ref().chunks(LANES) {
-            for (t, hit_t) in tris.iter().zip(segment_hits(a, b, tris)) {
-                let cur = best.as_ref().map_or(MISS, |(cur, _)| *cur);
-                if hit_t < cur && want(t) {
-                    best = Some((hit_t, t.class));
+        for group in mesh.borrow().along(a, b) {
+            let hits = group.hits(a, b);
+            if !hits
+                .iter()
+                .fold(false, |any, hit| any | (*hit <= nearest.0))
+            {
+                continue;
+            }
+            for (lane, hit) in hits.into_iter().enumerate() {
+                let at = (hit, cell, group.places[lane]);
+                if at < nearest {
+                    if let Some(tri) = group.tri(lane).filter(&want) {
+                        (nearest, class) = (at, Some(tri.class));
+                    }
                 }
             }
         }
     }
-    best
+    Some((nearest.0, class?))
 }
 
 // A model supplies water only over its own supporting group, never through another floor.
-pub fn model_liquid(tris: &[VmapTri], x: f32, y: f32, z: f32) -> Option<(f32, f32, bool)> {
-    if !tris
-        .iter()
-        .any(|t| matches!(t.class, TriClass::Liquid { .. }))
-    {
+pub fn model_liquid(mesh: &Mesh, x: f32, y: f32, z: f32) -> Option<(f32, f32, bool)> {
+    let groups = || mesh.along([x, y, f32::MAX], [x, y, f32::MIN]);
+    let liquid = |class: &Option<TriClass>| matches!(class, Some(TriClass::Liquid { .. }));
+    if !groups().any(|group| group.classes.iter().any(liquid)) {
         return None;
     }
     let height = |t: &VmapTri| {
@@ -330,47 +487,117 @@ pub fn model_liquid(tris: &[VmapTri], x: f32, y: f32, z: f32) -> Option<(f32, f3
             + 1.0;
         segment_tri_hit([x, y, hi], [x, y, lo], t.verts).map(|f| hi + f * (lo - hi))
     };
-    let (floor, group) = tris
-        .iter()
-        .filter_map(|t| {
+    let tris = || groups().flat_map(TriGroup::tris);
+    let (floor, _, group) = tris()
+        .filter_map(|(place, t)| {
             let TriClass::Wmo { group_id, .. } = t.class else {
                 return None;
             };
-            let floor = height(t)?;
-            (z > floor - 2.0).then_some((floor, group_id))
+            let floor = height(&t)?;
+            (z > floor - 2.0).then_some((floor, place, group_id))
         })
-        .max_by(|a, b| a.0.total_cmp(&b.0))?;
-    tris.iter().find_map(|t| {
+        .max_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))?;
+    let surfaces = tris().filter_map(|(place, t)| {
         let TriClass::Liquid { group_id, magma } = t.class else {
             return None;
         };
         if group_id != group {
             return None;
         }
-        let surface = height(t)?;
-        (surface > floor).then_some((surface, floor, magma))
-    })
+        let surface = height(&t)?;
+        (surface > floor).then_some((place, (surface, floor, magma)))
+    });
+    let (_, first) = surfaces.min_by_key(|(place, _)| *place)?;
+    Some(first)
 }
 
-/// One of the 8 by 8 squares of a cell, over the whole height of the map: a bit along x and one
-/// along y.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Column([u8; 2]);
+/// Where a vertical ray can hit a triangle. Bounds what `segment_tri_hit` computes, rounding
+/// included.
+struct Reach {
+    /// A bit for each column of the cell, along x first.
+    columns: u64,
+    low: f32,
+    high: f32,
+}
 
-impl Column {
-    pub fn at((cell_x, cell_y): (u16, u16), x: f32, y: f32) -> Self {
-        let bit = |cell, at: f32| 1 << (step(cell, at.into()).clamp(0.0, 7.0) as u8);
-        Self([bit(cell_x, x), bit(cell_y, y)])
+impl Reach {
+    const NOWHERE: Self = Self {
+        columns: 0,
+        low: f32::INFINITY,
+        high: f32::NEG_INFINITY,
+    };
+
+    fn add(&mut self, other: &Self) {
+        self.columns |= other.columns;
+        self.low = self.low.min(other.low);
+        self.high = self.high.max(other.high);
     }
 
-    /// What a vertical ray in this column can hit, in the order of `tris`. `reach` holds the
-    /// [`vertical_reach`] of each.
-    pub fn triangles<L: FromIterator<VmapTri>>(self, tris: &[VmapTri], reach: &[[u8; 2]]) -> L {
-        let within = |reach: &[u8; 2]| reach[0] & self.0[0] != 0 && reach[1] & self.0[1] != 0;
-        // The places first, so that the list gets its size at once.
-        let places = (0..tris.len()).filter(|&at| within(&reach[at]));
-        let places: Vec<usize> = places.collect();
-        places.iter().map(|&at| tris[at]).collect()
+    fn of(cell: (u16, u16), tri: &VmapTri) -> Self {
+        // More than the rounding of a map coordinate, which can put a point in the next column.
+        const EDGE: f64 = 0.05;
+        let e1 = sub3(tri.verts[1], tri.verts[0]).map(f64::from);
+        let e2 = sub3(tri.verts[2], tri.verts[0]).map(f64::from);
+        let (left, right) = (e1[1] * e2[0], e1[0] * e2[1]);
+        // The determinant of a wall along an axis is exactly zero.
+        if left == 0.0 && right == 0.0 {
+            return Self::NOWHERE;
+        }
+        let area = (left - right).abs();
+        let quad = f64::from(crate::terrain::QUAD);
+        let place = |v: [f32; 3]| [step(cell.0, v[0].into()), step(cell.1, v[1].into())];
+        let corners = tri.verts.map(place);
+        let away = corners[0].map(|at| (at - 4.0).abs() + 4.0);
+        let far = away[0].max(away[1]) * quad;
+        // `u` and `v` are off by at most 4e-6 * edge * (far + edge) / area, the hit by 8 edges of that.
+        let error = |edge: f64| 32e-6 * edge * edge * (far + edge) / area;
+        let pad = |error: f64| {
+            if error <= 1.0 {
+                EDGE + error
+            } else {
+                f64::INFINITY
+            }
+        };
+        let edge = |e: &[f64]| e.iter().fold(0.0, |a: f64, b| a.max(b.abs()));
+        let flat = edge(&e1[..2]).max(edge(&e2[..2]));
+        let around = pad(error(flat)) / quad;
+        let squares = |axis: usize| {
+            let along = corners.map(|corner| corner[axis]);
+            let first = along.into_iter().fold(f64::MAX, f64::min) - around;
+            let last = along.into_iter().fold(f64::MIN, f64::max) + around;
+            [first.max(0.0).trunc(), last.min(7.0)]
+        };
+        // `u` and `v` are the distances from two sides over `area`. For a hit in a narrow triangle
+        // both are small, so the ray is also near the line through the longer of the two sides.
+        let length = |side: [f64; 3]| (side[0] * side[0] + side[1] * side[1]).sqrt();
+        let (one, two) = (length(e1), length(e2));
+        let (side, length) = if one > two { (e1, one) } else { (e2, two) };
+        let normal = [side[1] / length, -side[0] / length];
+        let band = EDGE + 2.0 * area / length + 1e-6 * (far + flat);
+        let beside = band / quad + (normal[0].abs() + normal[1].abs()) / 2.0;
+        let mut columns = 0;
+        let ([left, right], [first, last]) = (squares(0), squares(1));
+        if last >= 0.0 {
+            // A line along x divides by zero here. `min` and `max` then keep the box.
+            let along = 1.0 / normal[0];
+            for y in first as u32..=last as u32 {
+                let away = (f64::from(y) + 0.5 - corners[0][1]) * normal[1];
+                let ends = [-beside, beside].map(|at| (at - away) * along + corners[0][0] - 0.5);
+                let from = ends[0].min(ends[1]).max(left);
+                let to = ends[0].max(ends[1]).min(right);
+                if from <= to {
+                    let row = (0xff << from as u32) & (0xff >> (7 - to as u32));
+                    columns |= row << (8 * y);
+                }
+            }
+        }
+        let heights = || tri.verts.iter().map(|v| v[2]);
+        let above = pad(2.0 * error(flat.max(e1[2].abs()).max(e2[2].abs())));
+        Self {
+            columns,
+            low: (f64::from(heights().fold(f32::MAX, f32::min)) - above) as f32,
+            high: (f64::from(heights().fold(f32::MIN, f32::max)) + above) as f32,
+        }
     }
 }
 
@@ -379,42 +606,6 @@ fn step(cell: u16, at: f64) -> f64 {
     const EIGHTHS_PER_YARD: f64 = 1.0 / crate::terrain::QUAD as f64;
     let corner = f64::from(crate::spatial::MAP_COORD_MAX) - at;
     corner * EIGHTHS_PER_YARD - 8.0 * f64::from(cell)
-}
-
-/// The columns of a cell, along x and along y, where a vertical ray can hit the triangle. Bounds
-/// what `segment_tri_hit` computes, rounding included.
-pub fn vertical_reach(cell: (u16, u16), tri: &VmapTri) -> [u8; 2] {
-    // More than the rounding of a map coordinate, which can put a point in the next column.
-    const EDGE: f64 = 0.05;
-    let flat = |v: [f32; 3]| [f64::from(v[0]), f64::from(v[1])];
-    let corners = tri.verts.map(flat);
-    let e1 = flat(sub3(tri.verts[1], tri.verts[0]));
-    let e2 = flat(sub3(tri.verts[2], tri.verts[0]));
-    let (left, right) = (e1[1] * e2[0], e1[0] * e2[1]);
-    // The determinant of a wall along an axis is exactly zero.
-    if left == 0.0 && right == 0.0 {
-        return [0; 2];
-    }
-    let edge = e1.iter().chain(&e2).fold(0.0, |a: f64, b| a.max(b.abs()));
-    let quad = f64::from(crate::terrain::QUAD);
-    let away = |cell, at| (step(cell, at) - 4.0).abs() + 4.0;
-    let far = away(cell.0, corners[0][0]).max(away(cell.1, corners[0][1])) * quad;
-    // `u` and `v` are off by at most 4e-6 * edge * (far + edge) / area, the hit by 8 edges of that.
-    let error = 32e-6 * edge * edge * (far + edge) / (left - right).abs();
-    if error.is_nan() || error > 1.0 {
-        return [u8::MAX; 2];
-    }
-    let steps = |cell, axis: usize| {
-        let along = corners.map(|corner| step(cell, corner[axis]));
-        let pad = (EDGE + error) / quad;
-        let first = along.into_iter().fold(f64::MAX, f64::min) - pad;
-        let last = along.into_iter().fold(f64::MIN, f64::max) + pad;
-        if last < 0.0 || first >= 8.0 {
-            return 0;
-        }
-        (u8::MAX << first.max(0.0) as u8) & (u8::MAX >> (7 - last.min(7.0) as u8))
-    };
-    [steps(cell.0, 0), steps(cell.1, 1)]
 }
 
 fn point_at(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
@@ -448,7 +639,7 @@ pub fn group_area(key: u32) -> Option<u32> {
     (key & 0x8000_0000 != 0).then_some((key >> 16) & 0x7fff)
 }
 
-pub fn cast_ray_area<T: AsRef<[VmapTri]>>(
+pub fn cast_ray_area<T: Borrow<Mesh>>(
     fetch: &mut impl FnMut(u16, u16) -> Option<T>,
     a: [f32; 3],
     b: [f32; 3],
@@ -482,7 +673,7 @@ pub struct AreaInfo {
     pub point: [f32; 3],
 }
 
-fn crossed_cells(a: [f32; 3], b: [f32; 3]) -> Vec<(u16, u16)> {
+fn crossed_cells(a: [f32; 3], b: [f32; 3]) -> impl Iterator<Item = (u16, u16)> {
     let ua = (
         crate::spatial::MAP_COORD_MAX - a[0],
         crate::spatial::MAP_COORD_MAX - a[1],
@@ -543,17 +734,11 @@ fn crossed_cells(a: [f32; 3], b: [f32; 3]) -> Vec<(u16, u16)> {
         f32::INFINITY
     };
 
-    let push = |cx: i64, cy: i64, out: &mut Vec<(u16, u16)>| {
-        if (0..1024).contains(&cx) && (0..1024).contains(&cy) {
-            out.push((cx as u16, cy as u16));
-        }
-    };
-    let mut out = Vec::new();
-    push(cx, cy, &mut out);
+    let first = std::iter::once((cx, cy));
     // A segment crosses at most 2048 map cells; cap traversal for NaN or infinite inputs.
-    for _ in 0..2048 {
+    let next = (0..2048).map_while(move |_| {
         if cx == end_cx && cy == end_cy {
-            break;
+            return None;
         }
         if t_max_x < t_max_y {
             cx += step_x;
@@ -562,9 +747,12 @@ fn crossed_cells(a: [f32; 3], b: [f32; 3]) -> Vec<(u16, u16)> {
             cy += step_y;
             t_max_y += t_delta_y;
         }
-        push(cx, cy, &mut out);
-    }
-    out
+        Some((cx, cy))
+    });
+    first.chain(next).filter_map(|(cx, cy)| {
+        let index = |c: i64| u16::try_from(c).ok().filter(|&c| c < 1024);
+        Some((index(cx)?, index(cy)?))
+    })
 }
 
 const RAY_EPS: f32 = 1e-6;
@@ -590,31 +778,11 @@ pub fn segment_tri_hit(a: [f32; 3], b: [f32; 3], tri: [[f32; 3]; 3]) -> Option<f
 }
 
 const MISS: f32 = f32::INFINITY;
-const LANES: usize = 8;
 
-/// [`segment_tri_hit`] for up to [`LANES`] triangles.
-fn segment_hits(a: [f32; 3], b: [f32; 3], tris: &[VmapTri]) -> [f32; LANES] {
-    let mut corners = [[[0.0; LANES]; 3]; 3];
-    for (lane, tri) in tris.iter().take(LANES).enumerate() {
-        for (corner, at) in corners.iter_mut().zip(tri.verts) {
-            for (axis, at) in corner.iter_mut().zip(at) {
-                axis[lane] = at;
-            }
-        }
-    }
-    let dir = sub3(b, a);
-    let mut hits = [MISS; LANES];
-    for (lane, hit) in hits.iter_mut().enumerate() {
-        let corner = |c: usize| {
-            [
-                corners[c][0][lane],
-                corners[c][1][lane],
-                corners[c][2][lane],
-            ]
-        };
-        *hit = segment_hit(a, dir, [corner(0), corner(1), corner(2)]);
-    }
-    hits
+#[inline(always)]
+#[allow(clippy::manual_range_contains)] // `contains` has a branch.
+fn within(x: f32) -> bool {
+    (x >= 0.0) & (x <= 1.0)
 }
 
 /// Without a branch, so that the compiler can test several triangles at once.
@@ -630,13 +798,40 @@ fn segment_hit(a: [f32; 3], dir: [f32; 3], tri: [[f32; 3]; 3]) -> f32 {
     let qvec = cross3(tvec, e1);
     let v = dot3(dir, qvec) * inv_det;
     let t = dot3(e2, qvec) * inv_det;
-    #[allow(clippy::manual_range_contains)] // `contains` has a branch.
-    let within = |x: f32| (x >= 0.0) & (x <= 1.0);
     if (det.abs() < RAY_EPS) | !within(u) | (v < 0.0) | (u + v > 1.0) | !within(t) {
         MISS
     } else {
         t
     }
+}
+
+/// [`segment_hit`] of a vertical ray, without the terms that are zero.
+#[inline(always)]
+fn plumb_hit(a: [f32; 3], dz: f32, tri: [[f32; 3]; 3]) -> f32 {
+    let (inside, inv_det) = plumb_inside(a, dz, tri);
+    let e2 = sub3(tri[2], tri[0]);
+    let qvec = cross3(sub3(a, tri[0]), sub3(tri[1], tri[0]));
+    let t = dot3(e2, qvec) * inv_det;
+    if !inside | !within(t) {
+        MISS
+    } else {
+        t
+    }
+}
+
+/// Whether the line of a vertical ray meets a triangle, and one over the determinant. Reads no height.
+#[inline(always)]
+fn plumb_inside(a: [f32; 3], dz: f32, tri: [[f32; 3]; 3]) -> (bool, f32) {
+    let e1 = sub3(tri[1], tri[0]);
+    let e2 = sub3(tri[2], tri[0]);
+    let (px, py) = (-(dz * e2[1]), dz * e2[0]);
+    let det = e1[0] * px + e1[1] * py;
+    let inv_det = 1.0 / det;
+    let tvec = sub3(a, tri[0]);
+    let u = (tvec[0] * px + tvec[1] * py) * inv_det;
+    let v = dz * cross3(tvec, e1)[2] * inv_det;
+    let inside = (det.abs() >= RAY_EPS) & within(u) & (v >= 0.0) & (u + v <= 1.0);
+    (inside, inv_det)
 }
 
 #[cfg(test)]
@@ -780,11 +975,13 @@ mod tests {
             },
         );
         let tris = decode(&encode(&[floor, water])).unwrap();
-        assert_eq!(model_liquid(&tris, 0.1, 0.1, 4.0), Some((8.0, 2.0, false)));
-        assert_eq!(model_liquid(&tris, 0.1, 0.1, 0.0), None);
-        assert_eq!(model_liquid(&tris[1..], 0.1, 0.1, 4.0), None);
+        let mesh = Mesh::of((511, 511), &tris);
+        assert_eq!(model_liquid(&mesh, 0.1, 0.1, 4.0), Some((8.0, 2.0, false)));
+        assert_eq!(model_liquid(&mesh, 0.1, 0.1, 0.0), None);
+        let water = Mesh::of((511, 511), &tris[1..]);
+        assert_eq!(model_liquid(&water, 0.1, 0.1, 4.0), None);
         assert!(cast_ray(
-            &mut |_, _| Some(&tris),
+            &mut |_, _| Some(&mesh),
             [0.1, 0.1, 10.0],
             [0.1, 0.1, 3.0],
             RayFlavor::Collision
@@ -810,7 +1007,7 @@ mod tests {
                 verts: [[0.0, 0.0, 10.0], [1.0, 0.0, 10.0 + rise], [0.0, 1.0, 10.0]],
                 class: surface_class,
             };
-            let mut fetch = |_, _| Some(vec![tri(5.0, class), surface]);
+            let mut fetch = |x, y| Some(Mesh::of((x, y), &[tri(5.0, class), surface]));
             let top = [0.25, 0.25, 12.0];
             let bottom = [0.25, 0.25, 0.0];
             let expected = if rise > 1.0 { 5.0 } else { 10.0 + rise * 0.25 };
@@ -832,9 +1029,14 @@ mod tests {
         };
         let top = [0.25, 0.25, 12.0];
         let bottom = [0.25, 0.25, 0.0];
-        let mut fetch = |_, _| Some(vec![tri(5.0, class), tri(10.0, TriClass::M2)]);
+        let mut fetch = |x, y| {
+            Some(Mesh::of(
+                (x, y),
+                &[tri(5.0, class), tri(10.0, TriClass::M2)],
+            ))
+        };
         assert!((cast_floor(&mut fetch, top, bottom).unwrap()[2] - 10.0).abs() < 0.001);
-        assert!(cast_floor(&mut |_, _| None::<Vec<VmapTri>>, top, bottom).is_none());
+        assert!(cast_floor(&mut |_, _| None::<Mesh>, top, bottom).is_none());
     }
 
     #[test]
@@ -1059,7 +1261,7 @@ mod tests {
     }
 
     #[test]
-    fn a_column_keeps_every_triangle_that_a_vertical_ray_can_hit() {
+    fn a_mesh_leaves_out_only_what_a_vertical_ray_misses() {
         use crate::spatial::MAP_COORD_MAX;
         use crate::terrain::{CELL_SIZE, QUAD};
         let mut state = 7;
@@ -1093,16 +1295,8 @@ mod tests {
                     class: TriClass::M2,
                 });
             }
-            let cell = (cell[0], cell[1]);
-            let column = Column::at(cell, low[0] + QUAD / 2.0, low[1] + QUAD / 2.0);
-            let reach: Vec<_> = tris.iter().map(|tri| vertical_reach(cell, tri)).collect();
-            let inside: Vec<_> = column.triangles(&tris, &reach);
-            let mut kept = inside.iter().peekable();
             for tri in &tris {
-                if kept.next_if_eq(&tri).is_some() {
-                    continue;
-                }
-                left_out += 1;
+                let mesh = Mesh::of((cell[0], cell[1]), &[*tri]);
                 for step in 0..30 {
                     let mut x = low[0] + step as f32 / 29.0 * QUAD;
                     let mut y = low[1] + near(QUAD) + QUAD / 2.0;
@@ -1111,24 +1305,38 @@ mod tests {
                         let [a, b, _] = tri.verts;
                         y = a[1] + (x - a[0]) * ((b[1] - a[1]) / (b[0] - a[0]));
                     }
+                    let mut end = near(60.0);
+                    // Points next to a corner are where the triangle ends.
+                    if step % 4 == 1 {
+                        let corner = tri.verts[step / 4 % 3];
+                        (x, y) = (corner[0] + near(0.01), corner[1] + near(0.01));
+                        end = corner[2] + near(1.0);
+                    }
                     (x, y) = (x.clamp(low[0], high[0]), y.max(low[1]).min(high[1]));
-                    for (top, bottom) in [(50.0, -50.0), (2.0, -10_000.0), (-1.0, 11.0)] {
-                        assert_eq!(
-                            segment_tri_hit([x, y, top], [x, y, bottom], tri.verts),
-                            None
-                        );
+                    for (top, bottom) in [
+                        (50.0, -50.0),
+                        (2.0, -10_000.0),
+                        (-1.0, 11.0),
+                        (end, near(60.0)),
+                        (near(480.0), end),
+                        (10_000.0, end),
+                    ] {
+                        let (a, b) = ([x, y, top], [x, y, bottom]);
+                        if mesh.along(a, b).next().is_none() {
+                            left_out += 1;
+                            assert_eq!(segment_tri_hit(a, b, tri.verts), None, "{tri:?}");
+                        }
                     }
                 }
             }
-            assert!(kept.next().is_none(), "the order changed");
         }
-        assert!(left_out > 40_000, "{left_out}");
+        assert!(left_out > 9_000_000, "{left_out}");
     }
 
     #[test]
     fn the_nearest_of_many_triangles_stops_the_ray_and_the_first_of_equals_wins() {
-        let floor = |z: f32, group_id| VmapTri {
-            verts: [[0.0, 0.0, z], [9.0, 0.0, z], [0.0, 9.0, z]],
+        let floor = |size: f32, z: f32, group_id| VmapTri {
+            verts: [[0.0, 0.0, z], [size, 0.0, z], [0.0, size, z]],
             class: TriClass::Wmo {
                 group_id,
                 mogp_flags: 0,
@@ -1138,9 +1346,17 @@ mod tests {
         for count in 1..2 * LANES + 2 {
             for nearest in 0..count {
                 let height = |at| if at == nearest { 8.0 } else { at as f32 * 0.25 };
-                let mut tris: Vec<_> = (0..count).map(|at| floor(height(at), at as u32)).collect();
-                tris.push(floor(8.0, 99));
-                let hit = nearest_hit(&mut |_, _| Some(&tris[..]), top, bottom, |_| true);
+                let mut tris: Vec<_> = (0..count)
+                    .map(|at| floor(8.0, height(at), at as u32))
+                    .collect();
+                // A smaller floor comes first in the mesh.
+                tris.push(floor(4.0, 8.0, 99));
+                let hit = nearest_hit(
+                    &mut |x, y| Some(Mesh::of((x, y), &tris)),
+                    top,
+                    bottom,
+                    |_| true,
+                );
                 let alone = segment_tri_hit(top, bottom, tris[nearest].verts);
                 assert_eq!(hit, alone.map(|t| (t, tris[nearest].class)));
             }
@@ -1159,7 +1375,12 @@ mod tests {
             let to = [1216.0 + 15.0 * cos, 1216.0 + 15.0 * sin, 50.0];
             let [a, b] = [&cells[0], &cells[1]].map(|tris| {
                 let from = [1216.0, 1216.0, 45.0];
-                cast_ray(&mut |_, _| Some(tris), from, to, RayFlavor::Los)
+                cast_ray(
+                    &mut |x, y| Some(Mesh::of((x, y), tris)),
+                    from,
+                    to,
+                    RayFlavor::Los,
+                )
             });
             assert!(a.is_some());
             assert_eq!(a, b);
@@ -1185,12 +1406,12 @@ mod tests {
                 for _ in 0..rounds {
                     // Copy the bytes first, as a row read does.
                     black_box(cast_ray(
-                        &mut |_, _| {
+                        &mut |x, y| {
                             let mut cell = Vec::new();
                             for blob in &blobs {
                                 cell.append(&mut decode(&black_box(blob).clone()).unwrap());
                             }
-                            Some(cell)
+                            Some(Mesh::of((x, y), &cell))
                         },
                         [1216.0, 1216.0, 45.0],
                         [1217.0, 1216.0, 45.0],
@@ -1241,7 +1462,8 @@ mod tests {
             group_id: 1,
             mogp_flags: 0,
         });
-        let mut fetch = |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| tris.clone());
+        let mut fetch =
+            |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| Mesh::of((fx, fy), &tris));
         let wall_y = tris[0].verts[0][1];
         let mid_x = tris[0].verts[0][0].midpoint(tris[0].verts[1][0]);
         let start = [mid_x, wall_y - 20.0, 5.0];
@@ -1264,7 +1486,8 @@ mod tests {
             group_id: 1,
             mogp_flags: 0,
         });
-        let mut fetch = |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| tris.clone());
+        let mut fetch =
+            |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| Mesh::of((fx, fy), &tris));
         let wall_y = tris[0].verts[0][1];
         let start = [tris[0].verts[0][0], wall_y - 20.0, 5.0];
         let end = [tris[0].verts[0][0], wall_y - 10.0, 5.0];
@@ -1303,9 +1526,9 @@ mod tests {
         let cell_b_tris = vec![far_wall, near_wall];
         let mut fetch = |fx: u16, fy: u16| {
             if fx == cx_a && fy == cy {
-                Some(cell_a_tris.clone())
+                Some(Mesh::of((fx, fy), &cell_a_tris))
             } else if fx == cx_b && fy == cy {
-                Some(cell_b_tris.clone())
+                Some(Mesh::of((fx, fy), &cell_b_tris))
             } else {
                 None
             }
@@ -1324,7 +1547,8 @@ mod tests {
     #[test]
     fn a_doodad_blocks_the_collision_ray_but_not_the_los_ray() {
         let (cx, cy, tris) = wall_cell(TriClass::M2);
-        let mut fetch = |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| tris.clone());
+        let mut fetch =
+            |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| Mesh::of((fx, fy), &tris));
         let wall_y = tris[0].verts[0][1];
         let mid_x = tris[0].verts[0][0].midpoint(tris[0].verts[1][0]);
         let start = [mid_x, wall_y - 20.0, 5.0];
@@ -1373,7 +1597,7 @@ mod tests {
         let x = floors[0].verts[0][0].midpoint(floors[0].verts[1][0]);
         let y = floors[0].verts[0][1].midpoint(floors[0].verts[2][1]);
         let decoded = decode(&encode(&floors)).unwrap();
-        let mut fetch = |fx, fy| (fx == cx && fy == cy).then_some(&decoded);
+        let mut fetch = |fx, fy| (fx == cx && fy == cy).then(|| Mesh::of((fx, fy), &decoded));
         for (z, group, area) in [(10., 893, 2104), (16., 894, 2105)] {
             let info = cast_ray_area(&mut fetch, [x, y, z + 2.], [x, y, z - 10.]).unwrap();
             assert_eq!((info.group_id, info.area_id), (group, Some(area)));
@@ -1400,7 +1624,8 @@ mod tests {
     #[test]
     fn a_probe_no_longer_than_the_area_budget_misses_a_distant_floor() {
         let (cx, cy, tris) = floor_cell(3, 0);
-        let mut fetch = |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| tris.clone());
+        let mut fetch =
+            |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| Mesh::of((fx, fy), &tris));
         let x = tris[0].verts[0][0].midpoint(tris[0].verts[1][0]);
         let y = tris[0].verts[0][1].midpoint(tris[0].verts[2][1]);
         let stand_z = 10.0 + AREA_PROBE_DOWN_YD * 3.0;
@@ -1422,7 +1647,8 @@ mod tests {
     #[test]
     fn a_probe_over_an_indoor_group_floor_reports_indoor_and_its_group() {
         let (cx, cy, tris) = floor_cell(7, 0);
-        let mut fetch = |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| tris.clone());
+        let mut fetch =
+            |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| Mesh::of((fx, fy), &tris));
         let x = tris[0].verts[0][0].midpoint(tris[0].verts[1][0]);
         let y = tris[0].verts[0][1].midpoint(tris[0].verts[2][1]);
         let above = [x, y, 15.0];
@@ -1436,7 +1662,8 @@ mod tests {
     #[test]
     fn a_probe_over_an_outdoor_group_floor_reports_not_indoor() {
         let (cx, cy, tris) = floor_cell(9, WMO_GROUP_OUTDOOR_FLAG);
-        let mut fetch = |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| tris.clone());
+        let mut fetch =
+            |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| Mesh::of((fx, fy), &tris));
         let x = tris[0].verts[0][0].midpoint(tris[0].verts[1][0]);
         let y = tris[0].verts[0][1].midpoint(tris[0].verts[2][1]);
         let info = cast_ray_area(&mut fetch, [x, y, 15.0], [x, y, -5.0])
@@ -1447,7 +1674,7 @@ mod tests {
 
     #[test]
     fn a_probe_with_no_wmo_geometry_in_range_finds_no_area() {
-        let mut fetch = |_fx: u16, _fy: u16| None::<Vec<VmapTri>>;
+        let mut fetch = |_fx: u16, _fy: u16| None::<Mesh>;
         assert_eq!(
             cast_ray_area(&mut fetch, [0.0, 0.0, 15.0], [0.0, 0.0, -5.0]),
             None
@@ -1457,7 +1684,8 @@ mod tests {
     #[test]
     fn a_doodad_alone_never_produces_area_info() {
         let (cx, cy, tris) = wall_cell(TriClass::M2);
-        let mut fetch = |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| tris.clone());
+        let mut fetch =
+            |fx: u16, fy: u16| (fx == cx && fy == cy).then(|| Mesh::of((fx, fy), &tris));
         let wall_y = tris[0].verts[0][1];
         let mid_x = tris[0].verts[0][0].midpoint(tris[0].verts[1][0]);
         assert_eq!(

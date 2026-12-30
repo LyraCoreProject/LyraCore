@@ -1506,7 +1506,10 @@ fn instance_collision_hit(
     to: [f32; 3],
 ) -> Option<[f32; 3]> {
     lyracore_shared::vmap::cast_ray(
-        &mut |cell_x, cell_y| tris.get(&(cell_x, cell_y)).cloned(),
+        &mut |cx, cy| {
+            tris.get(&(cx, cy))
+                .map(|rows| lyracore_shared::vmap::Mesh::of((cx, cy), rows))
+        },
         from,
         to,
         lyracore_shared::vmap::RayFlavor::Collision,
@@ -1521,10 +1524,9 @@ fn walkable_floor(
     lyracore_shared::vmap::cast_floor(
         &mut |cx, cy| {
             tris.get(&(cx, cy)).map(|rows| {
-                rows.iter()
-                    .copied()
-                    .filter(|tri| matches!(tri.class, TriClass::Wmo { .. }))
-                    .collect::<Vec<_>>()
+                let model = |tri: &VmapTri| matches!(tri.class, TriClass::Wmo { .. });
+                let rows: Vec<_> = rows.iter().copied().filter(model).collect();
+                lyracore_shared::vmap::Mesh::of((cx, cy), &rows)
             })
         },
         top,
