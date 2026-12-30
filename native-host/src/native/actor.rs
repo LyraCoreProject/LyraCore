@@ -13,7 +13,9 @@ use crate::worker_metrics::WORKER_METRICS;
 use anyhow::{Result, anyhow, ensure};
 use bytes::Bytes;
 use lyracore_rules_abi as abi;
-use spacetimedb_lib::{Hash, RawModuleDef};
+use spacetimedb_datastore::locking_tx_datastore::state_view::StateView;
+use spacetimedb_datastore::system_tables::ST_CONNECTION_CREDENTIALS_ID;
+use spacetimedb_lib::{ConnectionId, Hash, RawModuleDef};
 use spacetimedb_primitives::TableId;
 use spacetimedb_schema::def::{ModuleDef, ReducerDef};
 use std::sync::{
@@ -266,7 +268,13 @@ impl Instance {
             }
         }
         let world = self.world.as_mut().unwrap();
-        let claims = if *op.caller_connection_id == spacetimedb_lib::ConnectionId::ZERO {
+        // World connections have no token, so a Realm without an operator connection has none.
+        let tokens = self
+            .env
+            .tx
+            .get()?
+            .table_row_count(ST_CONNECTION_CREDENTIALS_ID);
+        let claims = if tokens == Some(0) || *op.caller_connection_id == ConnectionId::ZERO {
             None
         } else {
             self.env.get_jwt_payload(*op.caller_connection_id)?

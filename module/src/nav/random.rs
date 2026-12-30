@@ -430,7 +430,7 @@ fn random_poly(
     radius: f32,
     roll: &mut impl FnMut() -> f32,
 ) -> u32 {
-    let mut nodes = HashMap::from([(start, (center, 0.0_f32, false))]);
+    let mut nodes = FxHashMap::from_iter([(start, (center, 0.0_f32, false))]);
     let mut open = vec![start];
     let mut selected = start;
     let mut sum = 0.0;

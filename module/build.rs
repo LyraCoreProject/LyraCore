@@ -214,10 +214,12 @@ fn main() {
     }
 
     if std::env::var_os("CARGO_FEATURE_PACKAGE_TEST_FIXTURE").is_some() {
-        pkg_mods.push((
-            "test_fixture".to_string(),
-            Path::new(&manifest_dir).join("tests/fixtures/test_fixture.rs"),
-        ));
+        let fixtures = Path::new(&manifest_dir).join("tests/fixtures");
+        let file = fixtures.join("test_fixture.rs");
+        println!("cargo:rerun-if-changed={}", file.display());
+        let prefix = "crate::pkg_test_fixture";
+        scan_file(&file, &fixtures, true, prefix, &mut registries);
+        pkg_mods.push(("test_fixture".to_string(), file));
     }
 
     let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR is set by cargo");
@@ -590,9 +592,12 @@ fn table_attributes(content: &str) -> Vec<(Vec<&str>, usize)> {
     attributes
 }
 
-fn table_accessors(content: &str) -> Vec<String> {
+/// The tables that Package Teardown empties. Only the Host may delete a row of an outbox table, and
+/// it does so with the answer to the message.
+fn teardown_tables(content: &str) -> Vec<String> {
     table_attributes(content)
         .into_iter()
+        .filter(|(items, _)| !items.iter().any(|item| item.trim().starts_with("outbox")))
         .flat_map(|(items, _)| items.into_iter().filter_map(accessor_item))
         .collect()
 }
@@ -1512,7 +1517,7 @@ fn scan_file(file: &Path, scan_root: &Path, in_package: bool, prefix: &str, reg:
     });
 
     if let Some(package) = prefix.strip_prefix("crate::pkg_") {
-        for table in table_accessors(content) {
+        for table in teardown_tables(content) {
             reg.package_tables.push((package.to_string(), table));
         }
     }
@@ -1698,13 +1703,20 @@ mod build_script_tests {
         let source = "#[table(accessor = pkg_demo_one, public)]\nstruct One;\n\
                       #[spacetimedb::table(\n    index(accessor = by_due, btree(columns = [due, id])),\n    accessor = pkg_demo_two,\n)]\nstruct Two;\n\
                       #[derive(Clone)]\n#[tables(accessor = not_a_table)]\nstruct Three;\n";
-        assert_eq!(table_accessors(source), ["pkg_demo_one", "pkg_demo_two"]);
+        assert_eq!(teardown_tables(source), ["pkg_demo_one", "pkg_demo_two"]);
+    }
+
+    #[test]
+    fn teardown_leaves_an_outbox_table_to_the_host() {
+        let source = "#[table(\n    accessor = pkg_demo_message,\n    outbox(remote::idc_demo, on_result = answered)\n)]\nstruct Message;\n\
+                      #[table(accessor = pkg_demo_outbox_log)]\nstruct Log;\n";
+        assert_eq!(teardown_tables(source), ["pkg_demo_outbox_log"]);
     }
 
     #[test]
     #[should_panic(expected = "sets `name`")]
     fn a_package_table_with_its_own_name_fails_the_build() {
-        table_accessors("#[table(accessor = pkg_demo_one, name = other)]\nstruct One;\n");
+        teardown_tables("#[table(accessor = pkg_demo_one, name = other)]\nstruct One;\n");
     }
 
     #[test]

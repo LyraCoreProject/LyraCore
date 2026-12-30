@@ -1,5 +1,7 @@
 //! GameObject::Update, GO_READY. Search from players so idle maps cost no trap scans.
 use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::ops::RangeInclusive;
 
 use super::wide::NEAR_RADIUS;
 use super::*;
@@ -264,13 +266,43 @@ fn visit_pending(
 ) {
     let radius = crate::combat::grid_activation_distance(map);
     let cells = |v: f32| activation_cell(v - radius)..=activation_cell(v + radius);
-    let ys = cells(y);
+    let (xs, ys) = (cells(x), cells(y));
+    if !any_pending(ctx, (map, instance), &xs, &ys) {
+        return;
+    }
     let pending = ctx.db.game_trap_arming();
-    for row in pending.by_scope_x().filter((map, instance, cells(x))) {
+    for row in pending.by_scope_x().filter((map, instance, xs)) {
         if ys.contains(&row.cell_y) {
             visit(row);
         }
     }
+}
+
+/// Every pass asks this around each player, and few traps wait. `true` where the table has no revision.
+fn any_pending(
+    ctx: &ReducerContext,
+    (map, instance): (u32, u64),
+    xs: &RangeInclusive<i32>,
+    ys: &RangeInclusive<i32>,
+) -> bool {
+    type Cells = BTreeSet<(u32, u64, i32, i32)>;
+    thread_local! {
+        static HELD: RefCell<Derived<Option<Cells>>> = RefCell::default();
+    }
+    let pending = ctx.db.game_trap_arming();
+    let Some(revision) = pending.revision() else {
+        return true;
+    };
+    let cell = |row: TrapArming| (row.map_id, row.instance_id, row.cell_x, row.cell_y);
+    let read = || pending.iter().map(cell).collect();
+    HELD.with_borrow_mut(|held| {
+        let cells = held.at(Some(revision)).get_or_insert_with(read);
+        crate::pass::audit("the cells of pending traps", || cells.clone(), read);
+        let at = |x: &i32, y: &i32| (map, instance, *x, *y);
+        cells
+            .range(at(xs.start(), ys.start())..=at(xs.end(), ys.end()))
+            .any(|cell| ys.contains(&cell.3))
+    })
 }
 
 fn arm(ctx: &ReducerContext, row: TrapArming) {

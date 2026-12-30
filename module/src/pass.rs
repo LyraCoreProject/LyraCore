@@ -1,9 +1,9 @@
 //! A pass reads each unit's equipped Items and Aura rows once: ADR 0012 §5.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use spacetimedb::{ReducerContext, Timestamp};
 
 use crate::items::EquippedSummary;
@@ -25,15 +25,15 @@ pub(crate) struct Pass {
     pub(crate) activations: Vec<crate::native::object::Activation>,
     depth: u32,
     opened_at: Timestamp,
-    pub(crate) equipped: HashMap<u64, Rc<EquippedSummary>>,
-    pub(crate) attacks: HashMap<u64, Option<crate::MeleeAttack>>,
-    pub(crate) missing_quests: HashSet<(u64, u32)>,
-    pub(crate) quest_rules: HashMap<u32, crate::quest::QuestRules>,
+    pub(crate) equipped: FxHashMap<u64, Rc<EquippedSummary>>,
+    pub(crate) attacks: FxHashMap<u64, Option<crate::MeleeAttack>>,
+    pub(crate) missing_quests: FxHashSet<(u64, u32)>,
+    pub(crate) quest_rules: FxHashMap<u32, crate::quest::QuestRules>,
 }
 
 #[derive(Default)]
 struct Reads {
-    auras: HashMap<u64, Rc<[Aura]>>,
+    auras: FxHashMap<u64, Rc<[Aura]>>,
     combat: crate::combat::reads::Catalogue,
     ground_areas: Option<u64>,
     charms: Option<u64>,
@@ -83,7 +83,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                     activations: Vec::new(),
                     depth: 1,
                     opened_at: ctx.timestamp,
-                    equipped: HashMap::new(),
+                    equipped: Default::default(),
                     attacks: Default::default(),
                     missing_quests: Default::default(),
                     quest_rules: Default::default(),
