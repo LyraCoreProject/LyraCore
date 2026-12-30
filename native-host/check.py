@@ -5221,7 +5221,7 @@ def check_outside_writes(host):
     start = host.request(f'/v1/database/{host.database}/logs?num_lines=100000').decode()
     assert 'does not report writes from outside' not in start, 'the Module holds nothing on this Host'
     client = host.enter_world('Native', at=(0, 0, 0, 0))
-    wolf = spawn(host, client.guid, 51000, 40)
+    wolf = host.spawn(client.guid, 51000, 40)
     # Without its spawn row the wolf stays where it is.
     host.sql(f'DELETE FROM game_creature_spawn WHERE guid = {wolf}')
     client.collect()
