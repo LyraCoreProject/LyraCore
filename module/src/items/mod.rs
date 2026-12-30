@@ -81,7 +81,7 @@ pub(crate) use properties::{
     property_stat_for_school, seed_compatibility_enchantments, select_loot_property,
     select_property,
 };
-pub(crate) use set_bonus::{item_set_of, wears_any_set, worn_set_spells};
+pub(crate) use set_bonus::{forget_sets, item_set_of, start_over, wears_any_set, worn_set_spells};
 pub(crate) use spell_charges::{
     cast_item_use_of, charged_sale_value, charges_remain, displayed_charges, has_spent_charges,
     record_spent, show_spent_charges, spent_charges, sweep_delete_game_item_spell_charges,

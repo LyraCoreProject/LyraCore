@@ -31,7 +31,7 @@ mod audit;
 #[path = "aoi/grants.rs"]
 mod grants;
 use grants::Seen;
-pub(crate) use grants::{populating, sees_unit};
+pub(crate) use grants::{populating, sees_unit, Index};
 mod around;
 use around::Around;
 mod blocks;
@@ -434,7 +434,7 @@ impl Sight {
             return held;
         }
         if !viewer.is_player()
-            || self.eye.dist_sq(&at) > 30.0 * 30.0
+            || self.eye.dist_sq(&at) > DETECTION_YD * DETECTION_YD
             || crate::spell::is_stunned(ctx, viewer.guid)
         {
             return false;
@@ -545,6 +545,9 @@ impl Sight {
     }
 }
 
+/// Nobody detects stealth from farther away.
+const DETECTION_YD: f32 = 30.;
+
 // Unit::CanDetectStealthOf caps the front distance before the rear penalty.
 fn detects_stealth(
     distance: f32,
@@ -565,7 +568,7 @@ fn detects_stealth(
     };
     let base = if player { 9. } else { 21. };
     let skill = level as f32 * 5. + bonus as f32 - stealth as f32;
-    let range = (base + skill * per_level / 5.).clamp(0., 30.);
+    let range = (base + skill * per_level / 5.).clamp(0., DETECTION_YD);
     distance <= if facing { range } else { range - 9. }
 }
 
@@ -1066,13 +1069,13 @@ pub(crate) fn entity_changed(
             let jitter = !viewer.remote
                 && moved_viewer == viewer
                 && near_cell(previous.cell, entity.x, entity.y, AOI_HYSTERESIS_YD);
-            if previous != viewer && !jitter {
+            let relocated = previous != viewer && !jitter;
+            if relocated {
                 viewer.store(ctx);
             }
-            if previous != viewer
+            if relocated
                 || old.is_none_or(|o| {
                     moved
-                        || o.orientation != entity.orientation
                         || o.level != entity.level
                         || o.dead != entity.dead
                         || o.player_bytes_3 != entity.player_bytes_3
@@ -1085,6 +1088,10 @@ pub(crate) fn entity_changed(
                     (previous.map_id, previous.instance_id) != (viewer.map_id, viewer.instance_id);
                 let from = old.filter(|_| !entering).map(|old| (old.x, old.y));
                 edge = refresh_from(ctx, &viewer, entering, from, None);
+            } else if old.is_some_and(|o| o.orientation != entity.orientation) {
+                refresh_facing(ctx, &viewer);
+                #[cfg(feature = "conformance_test_fixture")]
+                audit::facing(ctx, &viewer, old.expect("a turn has a row before it"));
             }
         } else {
             AoiViewer::delete(ctx, entity.guid);
@@ -1797,27 +1804,72 @@ fn refresh_from(
     #[cfg(feature = "conformance_test_fixture")]
     audit::viewer(ctx, viewer, &view, &existing, &seen.all());
     let clock = passes::now();
-    let gone: Vec<_> = seen.gone().cloned().collect();
-    let new = seen.new;
-    // The writes below then change the held list in place.
+    let (gone, new) = seen.ends();
+    // The writes then change the held list in place.
     drop(existing);
-    for grant in &gone {
-        grant.delete(ctx);
-    }
-    crate::native::visibility::out_of_range(ctx, &gone);
-    // A Passenger's CREATE names its Transport, so the client must already have that Transport.
-    let (transports, others): (Vec<_>, Vec<_>) = new
-        .into_iter()
-        .map(|(layer, id)| new_grant(ctx, viewer.guid, layer, id))
-        .partition(|g| g.layer == TRANSPORT || g.elevator);
-    for row in transports.into_iter().chain(others) {
-        publish_grant(ctx, row, false);
-    }
+    write_grants(ctx, viewer.guid, &gone, new);
     // Another pass inside this one can have changed what this one decided.
     if let Some(settled) = settled.filter(|_| around.own.stands && clock == passes::now()) {
         grants::settle(ctx, viewer.guid, Settled { clock, ..settled });
     }
     (step.is_some() && around.own.only_walked).then_some(edge)
+}
+
+/// A turn on the spot changes only which veiled units near the viewer it detects. The next step starts
+/// from the last whole pass, because this one asks about no other pair.
+fn refresh_facing(ctx: &ReducerContext, viewer: &AoiViewer) {
+    let Some(view) = Sight::new(ctx, viewer) else {
+        return;
+    };
+    let (eye, body) = (view.eye, &view.viewer);
+    // An eye that is not at the stored body can have moved since its last whole pass.
+    if (eye.x, eye.y, eye.z) != (body.x, body.y, body.z) {
+        return refresh_viewer(ctx, viewer);
+    }
+    let existing = grants::by_viewer(ctx, viewer.guid);
+    let mut seen = Seen::everything(&existing);
+    let units = ctx.db.game_world_entity();
+    for guid in around::maybe_veiled(ctx, viewer, &view, DETECTION_YD) {
+        let Some(unit) = units.guid().find(guid) else {
+            continue;
+        };
+        let subject = Subject::of(&unit);
+        if !subject.veiled(ctx) {
+            continue;
+        }
+        let key = (WORLD_ENTITY, guid);
+        let at = existing.find(key);
+        if view.sees(ctx, &subject, at.is_some(), None) {
+            seen.add_at(key, at);
+        } else if let Some(at) = at {
+            seen.drop_at(at);
+        }
+    }
+    let (gone, new) = seen.ends();
+    // The writes then change the held list in place.
+    drop(existing);
+    write_grants(ctx, viewer.guid, &gone, new);
+}
+
+/// Ends the Grants that a pass did not keep, then grants what it found.
+fn write_grants(
+    ctx: &ReducerContext,
+    viewer_guid: u64,
+    gone: &[AoiGrant],
+    new: BTreeSet<(u8, u64)>,
+) {
+    for grant in gone {
+        grant.delete(ctx);
+    }
+    crate::native::visibility::out_of_range(ctx, gone);
+    // A Passenger's CREATE names its Transport, so the client must already have that Transport.
+    let (transports, others): (Vec<_>, Vec<_>) = new
+        .into_iter()
+        .map(|(layer, id)| new_grant(ctx, viewer_guid, layer, id))
+        .partition(|g| g.layer == TRANSPORT || g.elevator);
+    for row in transports.into_iter().chain(others) {
+        publish_grant(ctx, row, false);
+    }
 }
 
 fn replace_subject(

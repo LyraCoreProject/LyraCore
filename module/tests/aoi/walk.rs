@@ -10,7 +10,7 @@ use lyracore_shared::spell::taxonomy::{
 use serde_json::json;
 
 use super::fan_out::character;
-use super::support::{number, position, Standalone};
+use super::support::{actor, number, position, Standalone};
 
 const STEALTH: u32 = 1784;
 const TRANSFORM: u32 = 5_150_303;
@@ -60,6 +60,19 @@ impl World {
         for x in xs {
             self.step(walker, x as f32, y);
         }
+    }
+
+    /// Turns on the spot, by the clock of the client.
+    fn turn(&self, guid: u64, facing: f32, time_ms: u32) {
+        let (x, y) = self.at(guid);
+        let opcode = lyracore_shared::opcodes::movement::MSG_MOVE_SET_FACING;
+        let place = [x, y, 0., facing].map(|value| value.to_string());
+        let [x, y, z, facing] = place.each_ref().map(String::as_str);
+        let [actor, opcode, time] = [actor(guid), opcode.to_string(), time_ms.to_string()];
+        self.shard.assert_call(
+            "gw_movement_update",
+            &[&actor, &opcode, "[0,0,0,0]", x, y, z, facing, &time],
+        );
     }
 
     fn wolves(&self) -> BTreeSet<u64> {
@@ -471,6 +484,24 @@ fn a_character_that_is_teleported_off_its_leg_leaves_the_sight_of_a_walker() {
         &[&other.to_string(), "60", "0", "0", "false"],
     );
     world.step(other, 175., 0.);
+    world.walk(viewer, [5], 0.);
+    assert!(!world.sees(viewer, other) && !world.sees(other, viewer));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_turn_between_two_steps_hides_no_change_from_the_second() {
+    let world = World::new("aoi-walk-turn-between");
+    let viewer = world.viewer("Watcher", 0., 0.);
+    let other = world.viewer("Other", 20., 0.);
+    world.walk(viewer, [1, 0], 0.);
+    // The teleport reads sight before it ends the leg, so no pass asks about the end of it.
+    world.shard.assert_call(
+        "debug_creature_path",
+        &[&other.to_string(), "60", "0", "0", "false"],
+    );
+    world.step(other, 175., 0.);
+    world.turn(viewer, 1., 100);
     world.walk(viewer, [5], 0.);
     assert!(!world.sees(viewer, other) && !world.sees(other, viewer));
 }
