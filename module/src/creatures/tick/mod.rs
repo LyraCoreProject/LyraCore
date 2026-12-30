@@ -588,6 +588,7 @@ fn awake_boxes(
     others: impl IntoIterator<Item = WakeCenter>,
 ) -> Vec<CellBox> {
     let placements = crate::gameobject::active_placements(ctx, |instance| scope.covers(instance))
+        .into_iter()
         .map(|go| {
             (
                 go.map_id,
@@ -764,14 +765,15 @@ pub(crate) fn active_cell_creatures(
         .game_creature_ai_state()
         .by_active_object()
         .filter(&true)
+        .shared()
     {
         let guid = state.creature_guid;
         if state.wakes_cells {
-            objects.extend(
-                crate::pass::unit(ctx, guid).and_then(|e| {
-                    active_object_center(scope, &e, || crate::world::position(ctx, &e))
-                }),
-            );
+            let place = herd::place_of(ctx, guid).filter(|place| scope.covers(place.1));
+            objects.extend(place.map(|(map, instance, x, y)| {
+                let radius = crate::combat::grid_activation_distance(map);
+                (map, instance, x, y, radius)
+            }));
         } else if scope.slice().owns(guid)
             && crate::pass::unit(ctx, guid).is_some_and(|e| scope.owns(guid, e.instance_id))
         {

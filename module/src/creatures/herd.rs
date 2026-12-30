@@ -42,6 +42,8 @@ pub(crate) const UNTIL_CHANGED: u64 = u64::MAX;
 pub(crate) type CellBox = (u32, u64, (i32, i32, i32, i32));
 /// Map, Instance and cell.
 pub(crate) type Cell = (u32, u64, i64);
+/// Map, Instance, x and y.
+type Place = (u32, u64, f32, f32);
 
 /// What a pass can ask of a creature before it reads its row.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -95,6 +97,8 @@ struct Herd {
     woken: Vec<Beast>,
     /// By leader, the members of its group with a note of [`note_behind`]. Some may have lost it.
     behind: FxHashMap<u64, Vec<u64>>,
+    /// The places that [`place_of`] gave of creatures on no leg.
+    standing: FxHashMap<u64, Place>,
 }
 
 thread_local! {
@@ -492,6 +496,34 @@ pub(crate) fn start_over() {
     drop(HERD.with_borrow_mut(Herd::start_over));
 }
 
+/// Where a creature is. While it is on no leg, only a write to its rows makes this read them again.
+pub(crate) fn place_of(ctx: &ReducerContext, guid: u64) -> Option<Place> {
+    let read = || {
+        let unit = crate::pass::unit(ctx, guid).filter(|unit| !unit.is_player())?;
+        let leg = CreatureSpline::find(ctx, guid);
+        let stands = leg.is_none() && !unit.sleeps();
+        let at = if unit.sleeps() {
+            crate::world::position(ctx, &unit)
+        } else {
+            let now = crate::time::now_micros(ctx);
+            crate::world::position_on_leg(&unit, leg.as_deref(), now)
+        };
+        Some(((unit.map_id, unit.instance_id, at.x, at.y), stands))
+    };
+    if let Some(held) = HERD.with_borrow(|herd| herd.standing.get(&guid).copied()) {
+        let fresh = || read().map(|(place, _)| place);
+        crate::pass::audit("where a creature stands", || Some(held), fresh);
+        return Some(held);
+    }
+    let (place, stands) = read()?;
+    HERD.with_borrow_mut(|herd| {
+        if stands && herd.watched.holds() {
+            herd.standing.insert(guid, place);
+        }
+    });
+    Some(place)
+}
+
 /// A write to a unit. It alone moves a creature to another cell or makes it another [`Kind`].
 fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
     let Some(unit) = after.or(before) else {
@@ -508,6 +540,7 @@ fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
     let same_leg = before.map(|unit| unit.leg_ends_ms) == after.map(|unit| unit.leg_ends_ms);
     let (was, kind) = (before.map(Kind::from), after.map(Kind::from));
     HERD.with_borrow_mut(|herd| {
+        herd.standing.remove(&unit.guid);
         herd.end_notes_if(unit.guid, |pass, quiet_ms| match pass {
             _ if !same => true,
             Pass::Idle => true,
@@ -535,6 +568,7 @@ fn leg_written(before: Option<&CreatureSpline>, after: Option<&CreatureSpline>) 
         return start_over();
     };
     HERD.with_borrow_mut(|herd| {
+        herd.standing.remove(&leg.guid);
         // The other passes follow from `leg_ends_ms` of the unit.
         herd.end_notes_if(leg.guid, |pass, _| pass == Pass::Idle);
         if after.is_some() {
