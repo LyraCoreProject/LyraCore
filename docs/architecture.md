@@ -36,7 +36,9 @@ sees a Transport flag. Without a permit, or when a Host check fails, movement go
 `native_world_receive` and the Module relays it. The opcode lists are in
 `native-host/src/motion_opcodes.rs`. A newer Coalescible Motion Relay for the same mover supersedes a
 queued one, so a slow reader falls behind on motion before it reaches the output limit. Discrete
-movement and every other packet always reach the client in order.
+movement and every other packet always reach the client in order. On a busy Shard the moves that the
+Module gets from the Host run together in a Beat, and all output but answers leaves with the next relays
+(ADR 0006, decision 10).
 
 `game_native_packet.id` orders delivery instructions within a transaction. A grant's CREATE comes
 before the packets delivered through that grant. A revoke removes its recipient before later

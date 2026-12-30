@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
-use spacetimedb::host::native::{live_commits, LiveCommit};
+use spacetimedb::host::native::{live_commits, LiveCommit, LiveCommits};
 use spacetimedb::host::ModuleHost;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
 use spacetimedb_data_structures::map::{HashMap, HashSet};
@@ -137,9 +137,10 @@ impl Packet {
 
 const OUTPUT_BYTES: usize = 2 * 1024 * 1024;
 const RELAY_FLUSH: Duration = Duration::from_millis(20);
-/// After relays went to `CROWD` connections. A crowd gives each write enough movers, and writes cost most.
-const CROWD_FLUSH: Duration = Duration::from_millis(28);
-const CROWD: usize = 150;
+/// A connection whose last write carried this many relays sees a crowd. It then sits out `CROWD_PAUSES` times that
+/// relays go out: a write costs more than its bytes, and a crowd fills the later one with more movers.
+const CROWD_RELAYS: usize = 5;
+const CROWD_PAUSES: u8 = 1;
 const SLOT_BYTES: usize = std::mem::size_of::<Option<Arc<Packet>>>();
 
 #[derive(Default)]
@@ -162,6 +163,10 @@ struct Queue {
     motion: HashMap<u64, usize>,
     bytes: usize,
     closed: bool,
+    /// Whether `State::waiting` has this connection.
+    waits: bool,
+    relays: usize,
+    sits_out: u8,
 }
 
 impl Queue {
@@ -193,6 +198,7 @@ impl Queue {
 
     /// Encodes relays at once for a connection that has nothing else to send.
     fn push_relays(&mut self, relays: Vec<&Arc<Packet>>) -> bool {
+        self.relays += relays.len();
         let empty = self.cipher.is_none() && self.slots.is_empty() && self.unsent.is_empty();
         match &mut self.line {
             Some(line) if empty => {
@@ -211,6 +217,8 @@ impl Queue {
         self.motion.clear();
         self.bytes = 0;
         self.needs_task = false;
+        let crowd = std::mem::take(&mut self.relays) >= CROWD_RELAYS;
+        self.sits_out = if crowd { CROWD_PAUSES } else { 0 };
         Some(Delivery {
             unsent: std::mem::take(&mut self.unsent),
             cipher: self.cipher.take(),
@@ -305,6 +313,10 @@ struct State {
     relays: Vec<Relay>,
     // Each connection's last queued relay; newer Coalescible Motion replaces it there.
     last_relay: HashMap<ConnectionId, usize>,
+    /// Whether output waits for the next relays, so that one write carries both.
+    busy: bool,
+    /// Who has relays or other output that waits.
+    waiting: Vec<Arc<Outbox>>,
 }
 
 struct Relay {
@@ -319,8 +331,15 @@ impl State {
         self.router.clear(connection);
     }
 
-    /// Returns the outboxes to flush once the state is unlocked.
-    fn queue_relays(&mut self) -> Vec<Arc<Outbox>> {
+    /// Lets the output wait for the next relays.
+    fn wait(&mut self, outbox: Arc<Outbox>) {
+        if !std::mem::replace(&mut outbox.lock().waits, true) {
+            self.waiting.push(outbox);
+        }
+    }
+
+    /// Gives the relays to everyone who sees the movers, but writes nothing.
+    fn queue_relays(&mut self) {
         self.last_relay.clear();
         let mut relays = std::mem::take(&mut self.relays);
         relays.retain(|relay| self.permits.get(&relay.connection) == Some(&relay.mover));
@@ -344,9 +363,11 @@ impl State {
                 }
             }
         }
-        seen.into_iter()
-            .filter_map(|(viewer, relays)| self.queue(viewer, |queue| queue.push_relays(relays)))
-            .collect()
+        for (viewer, relays) in seen {
+            if let Some(outbox) = self.queue(viewer, |queue| queue.push_relays(relays)) {
+                self.wait(outbox);
+            }
+        }
     }
 
     /// Returns the connection's outbox. A connection over its byte limit loses it.
@@ -457,7 +478,7 @@ impl Router {
 pub(super) struct Feed(
     Mutex<State>,
     tokio::sync::Mutex<()>,
-    /// Wakes `send_relays`: the first relay is queued, or the `Feed` closed.
+    /// Wakes `send_relays`: the first relay or other output waits for it, or the `Feed` closed.
     tokio::sync::Notify,
 );
 
@@ -580,40 +601,46 @@ impl Drop for FeedLifetime {
     }
 }
 
-/// Sends a relay at once, or `RELAY_FLUSH` or `CROWD_FLUSH` after the last ones, so one write carries
-/// many movers.
-async fn send_relays(feed: Arc<Feed>) {
+/// Sends relays and the output that waits at once, or `RELAY_FLUSH` after the last ones, so one write carries
+/// many movers. In the middle of the pause it starts a beat, so that the next write carries its output.
+/// `run_moves` returns whether the Shard is busy.
+async fn send_relays(feed: Arc<Feed>, run_moves: impl Fn() -> bool) {
     while !feed.closed() {
         feed.2.notified().await;
-        tokio::time::sleep(relay_pause(feed.flush_relays())).await;
-    }
-}
-
-fn relay_pause(connections: usize) -> Duration {
-    if connections < CROWD {
-        RELAY_FLUSH
-    } else {
-        CROWD_FLUSH
+        feed.flush_relays();
+        tokio::time::sleep(RELAY_FLUSH / 2).await;
+        feed.lock().busy = run_moves();
+        tokio::time::sleep(RELAY_FLUSH / 2).await;
     }
 }
 
 impl Feed {
-    /// Returns how many connections the relays went to.
-    fn flush_relays(&self) -> usize {
-        let queued = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .queue_relays();
-        queued.iter().for_each(|outbox| outbox.flush());
-        queued.len()
+    fn flush_relays(&self) {
+        let mut state = self.lock();
+        state.queue_relays();
+        let all = std::mem::take(&mut state.waiting).into_iter();
+        let (waiting, ready): (Vec<_>, Vec<_>) = all.partition(|outbox| {
+            let mut queue = outbox.lock();
+            queue.waits = queue.sits_out > 0;
+            queue.sits_out = queue.sits_out.saturating_sub(1);
+            queue.waits
+        });
+        state.waiting = waiting;
+        if !state.waiting.is_empty() {
+            self.2.notify_one();
+        }
+        drop(state);
+        ready.iter().for_each(|outbox| outbox.flush());
     }
 
-    fn closed(&self) -> bool {
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .closed
+    }
+
+    fn closed(&self) -> bool {
+        self.lock().closed
     }
 
     pub(super) fn register(
@@ -640,8 +667,23 @@ impl Feed {
         ))
     }
 
-    /// Delivers the packets of one commit.
-    fn apply(&self, commit: LiveCommit) -> Result<()> {
+    /// Delivers the packets of the commits. On a busy Shard only answers to the caller go out before the
+    /// next relays, and output that needs the connection's task.
+    fn apply(&self, LiveCommits { commits, caller }: LiveCommits) -> Result<()> {
+        let mut at_once = Vec::new();
+        for commit in commits {
+            at_once.extend(self.queue_commit(commit, caller)?);
+        }
+        at_once.iter().for_each(|outbox| outbox.flush());
+        Ok(())
+    }
+
+    /// Returns the outboxes to flush now.
+    fn queue_commit(
+        &self,
+        commit: LiveCommit,
+        caller: Option<ConnectionId>,
+    ) -> Result<Vec<Arc<Outbox>>> {
         let mut deliveries = HashMap::<ConnectionId, Delivery>::default();
         let mut packets = Vec::<Arc<Packet>>::new();
         let mut permits = Vec::<(MotionPermit, bool)>::new();
@@ -670,14 +712,10 @@ impl Feed {
                 table => bail!("unexpected native table {table}"),
             }
         }
-        let mut state = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut state = self.lock();
         // Relays the Host queued before a permit change precede that transaction's packets.
-        let mut queued = Vec::new();
         if !permits.is_empty() {
-            queued = state.queue_relays();
+            state.queue_relays();
         }
         for (permit, insert) in permits {
             if insert {
@@ -688,6 +726,7 @@ impl Feed {
                 state.permits.remove(&permit.connection_id);
             }
         }
+        let mut at_once = Vec::new();
         let State {
             clients, router, ..
         } = &mut *state;
@@ -702,11 +741,22 @@ impl Feed {
             },
         ) in deliveries
         {
-            queued.extend(state.queue(connection, |queue| queue.push(cipher, packets)));
+            let mut now = !state.busy || Some(connection) == caller;
+            let outbox = state.queue(connection, |queue| {
+                let within_limit = queue.push(cipher, packets);
+                now |= queue.needs_task;
+                within_limit
+            });
+            match outbox {
+                Some(outbox) if now => at_once.push(outbox),
+                Some(outbox) => state.wait(outbox),
+                None => {}
+            }
         }
-        drop(state);
-        queued.iter().for_each(|outbox| outbox.flush());
-        Ok(())
+        if !state.waiting.is_empty() {
+            self.2.notify_one();
+        }
+        Ok(at_once)
     }
 }
 
@@ -763,6 +813,7 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>
     let leader = ctx.leader(db.id).await?;
     let mut module_rx = leader.module_watcher().await?;
     let module = module_rx.borrow_and_update().clone();
+    let relay_module = module_rx.clone();
     let (sender, commits) = live_commits();
     spacetimedb::util::asyncify(move || module.read_live(&TABLES, sender)).await?;
     let feed = Arc::new(Feed::default());
@@ -782,24 +833,26 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>
             _ = module_gone => {}
         }
     });
-    tokio::spawn(send_relays(feed.clone()));
+    let run_moves = move || relay_module.borrow().run_waiting_moves();
+    tokio::spawn(send_relays(feed.clone(), run_moves));
     Ok(feed)
 }
 
 async fn read_commits(
     feed: &Feed,
-    mut commits: Receiver<LiveCommit>,
+    mut commits: Receiver<LiveCommits>,
     module: &watch::Receiver<ModuleHost>,
 ) -> Result<()> {
     let mut batch = Vec::with_capacity(32);
     while commits.recv_many(&mut batch, 32).await != 0 {
         // A player sees only what is saved.
         let durable = module.borrow().durable_tx_offset();
-        if let (Some(mut durable), Some(last)) = (durable, batch.last()) {
+        let last = batch.last().and_then(|commits| commits.commits.last());
+        if let (Some(mut durable), Some(last)) = (durable, last) {
             durable.wait_for(last.offset).await?;
         }
-        for commit in batch.drain(..) {
-            feed.apply(commit)?;
+        for commits in batch.drain(..) {
+            feed.apply(commits)?;
         }
         tokio::task::yield_now().await;
     }
@@ -898,18 +951,22 @@ mod tests {
         rows
     }
 
-    fn commit(table: usize, added: EncodedRows, removed: EncodedRows) -> LiveCommit {
-        LiveCommit {
+    fn commit(table: usize, added: EncodedRows, removed: EncodedRows) -> LiveCommits {
+        let commit = LiveCommit {
             offset: 0,
             tables: vec![LiveRows {
                 table,
                 added,
                 removed,
             }],
+        };
+        LiveCommits {
+            commits: vec![commit],
+            caller: None,
         }
     }
 
-    fn transaction(packet: Packet) -> LiveCommit {
+    fn transaction(packet: Packet) -> LiveCommits {
         let packet = rows(Some(bsatn::to_vec(&packet).unwrap()));
         commit(PACKETS, packet, rows(None))
     }
@@ -1004,6 +1061,35 @@ mod tests {
         assert!(take(&mover_deliveries).is_none());
         permit(&feed, OTHER_VIEWER, SUBJECT, false);
         assert!(!mover.relay(0x0ee, &info));
+    }
+
+    #[tokio::test]
+    async fn on_a_busy_shard_only_an_answer_goes_out_before_the_next_relays() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let output = |id, caller| LiveCommits {
+            caller,
+            ..transaction(row(id, Audience::Connection(VIEWER), Some(1), Vec::new()))
+        };
+        let sending = tokio::spawn(send_relays(feed.clone(), || true));
+        feed.lock().busy = true;
+        // The clock stands still, so the first output does not wait for it.
+        feed.apply(output(1, None)).unwrap();
+        tokio::task::yield_now().await;
+        assert_eq!(ids(take(&deliveries).unwrap()), [1]);
+        let mut line = None;
+        let mut deliveries = deliveries;
+        let mut next = Box::pin(deliveries.recv(&mut line));
+        assert!(still_waits(next.as_mut()).await);
+        feed.apply(output(2, Some(OTHER_VIEWER))).unwrap();
+        assert!(still_waits(next.as_mut()).await);
+        feed.apply(output(3, Some(VIEWER))).unwrap();
+        assert_eq!(ids(next.await.unwrap()), [2, 3]);
+        let mut next = Box::pin(deliveries.recv(&mut line));
+        assert!(still_waits(next.as_mut()).await);
+        feed.apply(output(4, None)).unwrap();
+        assert!(still_waits(next.as_mut()).await);
+        assert_eq!(ids(next.await.unwrap()), [4]);
+        sending.abort();
     }
 
     #[test]
@@ -1107,7 +1193,7 @@ mod tests {
         let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
         let lifetime = FeedLifetime(feed.clone());
-        let sending = tokio::spawn(send_relays(feed.clone()));
+        let sending = tokio::spawn(send_relays(feed.clone(), || false));
         assert!(mover.relay(0x0ee, &[1]));
         tokio::task::yield_now().await;
         assert_eq!(take(&deliveries).unwrap().packets.len(), 1);
@@ -1125,46 +1211,56 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn in_a_crowd_relays_wait_longer_and_an_answer_does_not_wait() {
-        assert_eq!(relay_pause(CROWD - 1), RELAY_FLUSH);
-        assert_eq!(relay_pause(CROWD), CROWD_FLUSH);
-        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
-        let mut crowd = Vec::new();
-        for viewer in 0..CROWD as u128 {
-            let recipient = Recipient {
-                connection_id: ConnectionId::from_u128(100 + viewer),
-                layer: WORLD_ENTITY,
-                entity_guid: SUBJECT,
-            };
-            crowd.push(feed.register(recipient.connection_id).unwrap());
-            let grant = row(1, Audience::Grant(recipient), None, Vec::new());
-            feed.apply(transaction(grant)).unwrap();
-        }
-        let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
-        permit(&feed, OTHER_VIEWER, SUBJECT, true);
-        let sending = tokio::spawn(send_relays(feed.clone()));
-        assert!(mover.relay(0x0ee, &[1]));
-        tokio::task::yield_now().await;
-        assert_eq!(ids(take(&deliveries).unwrap()), [0]);
-        assert!(mover.relay(0x0ee, &[2]));
+    async fn who_sees_a_crowd_sits_out_the_next_relays_but_not_an_answer() {
+        let crowd: Vec<_> = (0..CROWD_RELAYS as u64).map(|n| SUBJECT + n).collect();
+        let (feed, _viewer, mut deliveries) = granted_feed(&crowd);
+        let movers: Vec<_> = crowd
+            .iter()
+            .map(|&guid| {
+                let connection = ConnectionId::from_u128(100 + u128::from(guid));
+                let mover = feed.register(connection).unwrap();
+                permit(&feed, connection, guid, true);
+                mover
+            })
+            .collect();
+        let relays_from = |count| {
+            for (mover, _) in &movers[..count] {
+                assert!(mover.relay(0x0ee, &[1]));
+            }
+            feed.flush_relays();
+        };
+        let mut line = None;
+        let mut next = Box::pin(deliveries.recv(&mut line));
+        assert!(still_waits(next.as_mut()).await);
+        relays_from(CROWD_RELAYS);
+        assert_eq!(next.await.unwrap().packets.len(), CROWD_RELAYS);
+        let mut next = Box::pin(deliveries.recv(&mut line));
+        assert!(still_waits(next.as_mut()).await);
+        relays_from(1);
+        assert!(still_waits(next.as_mut()).await);
+        relays_from(0);
+        assert_eq!(next.await.unwrap().packets.len(), 1);
+        let mut next = Box::pin(deliveries.recv(&mut line));
+        assert!(still_waits(next.as_mut()).await);
+        relays_from(CROWD_RELAYS);
+        assert_eq!(next.await.unwrap().packets.len(), CROWD_RELAYS);
+        let mut next = Box::pin(deliveries.recv(&mut line));
+        assert!(still_waits(next.as_mut()).await);
         let answer = row(7, Audience::Connection(VIEWER), Some(0x1dd), Vec::new());
         feed.apply(transaction(answer)).unwrap();
-        assert_eq!(ids(take(&deliveries).unwrap()), [7]);
-        tokio::time::sleep(CROWD_FLUSH * 4).await;
-        assert_eq!(ids(take(&deliveries).unwrap()), [0]);
-        sending.abort();
+        assert_eq!(ids(next.await.unwrap()), [7]);
     }
 
     #[tokio::test]
-    async fn a_relay_goes_out_after_a_permit_change_sent_the_queued_ones() {
+    async fn a_relay_goes_out_after_a_permit_change_queued_the_ones_before_it() {
         let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
         let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
-        let sending = tokio::spawn(send_relays(feed.clone()));
+        let sending = tokio::spawn(send_relays(feed.clone(), || false));
         assert!(mover.relay(0x0ee, &[1]));
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        tokio::task::yield_now().await;
         assert_eq!(take(&deliveries).unwrap().packets[0].body[2], 1);
-        // `send_relays` wakes for the first relay and finds an empty queue.
         tokio::time::sleep(RELAY_FLUSH * 4).await;
         assert!(take(&deliveries).is_none());
         assert!(mover.relay(0x0ee, &[2]));
@@ -1615,16 +1711,17 @@ mod tests {
         }
     }
 
+    async fn still_waits(future: std::pin::Pin<&mut impl std::future::Future>) -> bool {
+        tokio::select! {
+            biased;
+            _ = future => false,
+            _ = std::future::ready(()) => true,
+        }
+    }
+
     #[tokio::test]
     async fn world_entries_run_one_at_a_time_and_one_that_gives_up_holds_up_nobody() {
         const LIMIT: Duration = Duration::from_secs(60);
-        async fn waits(entry: std::pin::Pin<&mut impl std::future::Future>) -> bool {
-            tokio::select! {
-                biased;
-                _ = entry => false,
-                _ = std::future::ready(()) => true,
-            }
-        }
         let feed = Arc::new(Feed::default());
         let [first, second, third, fourth] =
             [1, 2, 3, 4].map(|id| feed.register(ConnectionId::from_u128(id)).unwrap().0);
@@ -1632,16 +1729,16 @@ mod tests {
         let mut gave_up = Box::pin(second.entry_turn(LIMIT));
         let mut next = Box::pin(third.entry_turn(LIMIT));
         let mut last = Box::pin(fourth.entry_turn(LIMIT));
-        assert!(waits(gave_up.as_mut()).await);
-        assert!(waits(next.as_mut()).await);
-        assert!(waits(last.as_mut()).await);
+        assert!(still_waits(gave_up.as_mut()).await);
+        assert!(still_waits(next.as_mut()).await);
+        assert!(still_waits(last.as_mut()).await);
         drop(gave_up);
         drop(entering);
-        assert!(waits(last.as_mut()).await);
+        assert!(still_waits(last.as_mut()).await);
         let entering = next.await;
-        assert!(waits(last.as_mut()).await);
+        assert!(still_waits(last.as_mut()).await);
         drop(entering);
-        assert!(!waits(last.as_mut()).await);
+        assert!(!still_waits(last.as_mut()).await);
     }
 
     #[tokio::test]

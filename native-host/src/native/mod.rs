@@ -1,4 +1,5 @@
 mod actor;
+mod beat;
 mod callbacks;
 mod idc;
 mod loader;
@@ -17,4 +18,4 @@ pub use actor::{Actor, Instance, Writer};
 pub use callbacks::in_callback;
 pub use loader::Image;
 pub(crate) use subscription::LiveReader;
-pub use subscription::{live_commits, EncodedRows, LiveCommit, LiveRows};
+pub use subscription::{live_commits, EncodedRows, LiveCommit, LiveCommits, LiveRows};

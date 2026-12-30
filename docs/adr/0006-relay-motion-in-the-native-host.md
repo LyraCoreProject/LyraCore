@@ -45,12 +45,13 @@ transaction: keep the fast path out of the database and cross into it on purpose
    since the last sample. Under [ADR 0013](./0013-volatile-tables.md), a crash loses motion since
    the last save.
 6. Host relays use the delivery path of Module packets, including Coalescible Motion thinning for
-   slow readers. The Host writes queued relays every 20 ms, and every 28 ms while they go to 150
-   connections or more, so one write carries many movers instead of one socket write per heartbeat
-   per recipient. A connection keeps at most one
+   slow readers. The Host writes queued relays every 20 ms, so one write carries many movers instead
+   of one socket write per heartbeat per recipient. A connection whose last write carried five
+   relays or more sees a crowd and sits out the next time. A connection keeps at most one
    queued Coalescible Motion relay after its last discrete one, so a client that floods heartbeats
-   adds no routing work. A transaction that changes a permit first sends the queued relays, so a
-   relay accepted before a withdrawal reaches observers before that transaction's packets.
+   adds no routing work. A transaction that changes a permit first queues the waiting relays for
+   their viewers, so a relay accepted before a withdrawal reaches observers before that
+   transaction's packets.
 7. Movement opcode lists the Host and Module share live in `native-host/src/motion_opcodes.rs`.
    A Module test checks them against `lyracore-shared`.
 8. A Module must be published before a Host that subscribes to `game_native_motion_permit`. An
@@ -58,6 +59,22 @@ transaction: keep the fast path out of the database and cross into it on purpose
 9. **Withdrawn, 2026-12-14.** An observer more than 40 yards from a mover got only every second
    relayed heartbeat, and one more than 80 yards away every fourth. vmangos sends each queued
    movement update to every observer, so the Host now does the same at every distance.
+10. On a busy Shard, output shares the writes of the relays, and moves run in a Beat (2026-12-30).
+   A socket write costs much more than its bytes. A single move finds cold processor caches, and it
+   wakes the writer, the reader of the commits and the session for itself alone. The rules:
+   - A Shard is busy while it gets 100 `native_world_motion` calls a second or more. Otherwise
+     nothing waits.
+   - All output waits for the connection's next relays, except an answer to a player's own request
+     and output that needs the connection's task: a cipher, a Handoff, a close. A move is no such
+     request.
+   - A move is still its own call, with its own timestamp from its arrival, its own commit and its
+     own undo. Moves that wait run in the middle of the pause between two relays, so that the next
+     write carries their output. 32 waiting moves start a Beat at once.
+   - Every other call to the Shard first runs the moves that wait, so the order of all calls stays.
+     When a player sends another request, the Host runs the Beat and waits for that player's moves
+     first. A publish, a Handoff, a logout and a Shard Stop are such calls.
+   - Relays do not wait for a Beat. They leave before the Shard runs the move, as before.
+   - A Host crash also loses the moves that wait, at most one pause of them.
 
 ## Rejected
 

@@ -1,0 +1,83 @@
+diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
+--- a/crates/core/src/host/module_host.rs
++++ b/crates/core/src/host/module_host.rs
+@@ -2971,4 +2971,35 @@ impl ModuleHost {
+     }
+ 
++    /// Like [`Self::call_reducer`], but the call can wait for [`Self::run_waiting_moves`]. Every other call to
++    /// this module runs the calls that wait first. Returns `None` if the module is not native.
++    pub fn enqueue_move(
++        &self,
++        caller_identity: Identity,
++        caller_connection_id: ConnectionId,
++        reducer_name: &str,
++        args: FunctionArgs,
++    ) -> Option<Result<oneshot::Receiver<Result<ReducerCallResult, NoSuchModule>>, ReducerCallError>> {
++        let actor = self.native_actor()?;
++        let enqueue = || {
++            let caller = Some(caller_connection_id);
++            let (reducer, params) =
++                self.reducer_call_params(caller_identity, caller, None, None, None, reducer_name, args)?;
++            self.guard_closed()?;
++            let timer = self.start_call_timer(&reducer.name);
++            let info = self.info.clone();
++            Ok(actor.enqueue_move(self.on_panic.clone(), move |writer| {
++                drop(timer);
++                let params = writer.rebind(&info, params)?;
++                Ok(writer.call_reducer_with_offset(params).result)
++            }))
++        };
++        Some(enqueue())
++    }
++
++    /// Returns whether moves wait on this Shard now.
++    pub fn run_waiting_moves(&self) -> bool {
++        self.native_actor().is_some_and(|actor| actor.run_waiting_moves())
++    }
++
+     /// Like [`Self::call_reducer_with_offset`], but nothing runs on the main thread of a Wasm module
+     /// after this reducer. Calls that are queued behind it, or arrive later, never return.
+@@ -4403,5 +4434,5 @@ impl ModuleHost {
+         &self,
+         tables: &'static [&'static str],
+-        commits: tokio::sync::mpsc::Sender<super::native::LiveCommit>,
++        commits: tokio::sync::mpsc::Sender<super::native::LiveCommits>,
+     ) -> Result<(), DBError> {
+         self.info.subscriptions.read_live(tables, commits)
+diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/core/src/subscription/module_subscription_actor.rs
+--- a/crates/core/src/subscription/module_subscription_actor.rs
++++ b/crates/core/src/subscription/module_subscription_actor.rs
+@@ -18,5 +18,5 @@ use crate::estimation::{check_row_limit, estimate_rows_scanned};
+ use crate::host::module_host::{DatabaseUpdate, EventStatus, ModuleEvent, RefInstance, WasmInstance};
+ use crate::host::native::query::Live;
+-use crate::host::native::{LiveCommit, LiveReader};
++use crate::host::native::{LiveCommits, LiveReader};
+ use crate::host::{self, ModuleHost};
+ use crate::subscription::query::is_subscribe_to_all_tables;
+@@ -432,5 +432,5 @@ impl ModuleSubscriptions {
+         &self,
+         tables: &'static [&'static str],
+-        commits: tokio::sync::mpsc::Sender<LiveCommit>,
++        commits: tokio::sync::mpsc::Sender<LiveCommits>,
+     ) -> Result<(), DBError> {
+         self.relational_db.with_read_only(Workload::Internal, |tx| {
+@@ -441,4 +441,12 @@ impl ModuleSubscriptions {
+     }
+ 
++    /// Sends what `moves` commit to the [`LiveReader`] in one piece.
++    pub(crate) fn join_live(&self, moves: impl FnOnce()) {
++        let reader = |tell: fn(&LiveReader)| self.subscriptions.read().live_reader.as_ref().map(tell);
++        reader(LiveReader::begin_beat);
++        moves();
++        reader(LiveReader::end_beat);
++    }
++
+     pub fn set_module_def_version(&self, version: RawModuleDefVersion) {
+         self.module_def_version
+@@ -2145,5 +2153,5 @@ impl ModuleSubscriptions {
+                 };
+                 if let Some(reader) = &subscriptions.live_reader {
+-                    reader.send(read_tx.last_tx_offset(), &tx_data, live_rows);
++                    reader.send(read_tx.last_tx_offset(), event.caller_connection_id, &tx_data, live_rows);
+                 }
+                 *db_update = DatabaseUpdate::from_writes(&tx_data);
