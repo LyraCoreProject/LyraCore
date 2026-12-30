@@ -92,7 +92,8 @@ impl World {
         })
     }
 
-    /// The first Shard that a player enters is the World Shard. Its writer gets the loop.
+    /// The writer of the first Shard that a player enters gets the loop. That is the World Shard, but on a
+    /// split Realm it is the Realm Shard.
     pub(super) fn offer(&self, database: Identity, module: &ModuleHost) {
         let first = self
             .shard

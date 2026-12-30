@@ -79,12 +79,14 @@ in one write. A reply never waits for the next relay pass. A partial write waits
 alone. The same path serves native and WebAssembly rules.
 
 [`desk.rs`](../native-host/src/desk.rs) says which thread runs the loop. The writer of the World Shard
-runs it between two calls, so a short request needs no second thread. The thread `world-sockets` takes
-it for a call that will probably be long, and for any call that has run for 50 ms. It keeps the loop
-while both together need more than half a core, or while players relay more than 60,000 packets per
-second to each other, as in a dense crowd. There a creature round would wait for the end of a relay
-pass. After five calm seconds the writer takes the loop back. The Host logs each of these changes.
-With `LYRACORE_WRITER_SOCKETS=0` the loop always stays on `world-sockets`.
+runs it between two calls, so a short request needs no second thread. On a split Realm that is the
+writer of the Realm Shard, where players enter first. The thread `world-sockets` takes the loop for a
+call that will probably be long, and for any other call that has run for 50 to 100 ms. It keeps the
+loop while both together need more than half a core, or while players relay more than 60,000 packets
+per second to each other, as in a dense crowd. There a creature round would wait for the end of a relay
+pass. After five calm seconds the writer takes the loop back. The Host logs each of these changes. A
+log can block, so what the loop logs on the writer goes through a queue, and lines get lost while that
+is full. With `LYRACORE_WRITER_SOCKETS=0` the loop always stays on `world-sockets`.
 
 The loop checks silence and unfinished frames once a second. During a Shard Stop the Host keeps
 the connections open. A player gives others a turn after sixteen frames. Even within a frame,

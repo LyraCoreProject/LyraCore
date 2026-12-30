@@ -210,7 +210,7 @@ impl Desk {
         state.parked_writers > 0 && matches!(state.asleep, Some(Runner::Writer(_)))
     }
 
-    /// The thread `world-sockets`. It ends when the last player and the ports are gone.
+    /// The thread `world-sockets`. It ends with the loop, or with the Host if the loop ends on a writer.
     pub(super) fn help(&self, owner: Owner) {
         let mut owner = owner;
         loop {
@@ -344,6 +344,8 @@ impl Idle for Desk {
             state.claims += 1;
             state.claim = Some(state.claims);
             state.call_waits = false;
+            // The new writer starts with a call, and the helper must not put the loop down for that.
+            state.wanted = false;
             *state.load.slot(Runner::Writer(0)) = Instant::now();
             let writer = state.claims;
             // The replaced writer must leave now, because it hears of no more calls.
@@ -358,14 +360,14 @@ impl Idle for Desk {
             writer,
         }));
         let mut cx = Context::from_waker(&waker);
-        log::info!("the writer of the World Shard runs the world sockets between its calls");
+        log::info!("the writer of the World Shard can run the world sockets between its calls");
         loop {
             if calls.as_mut().poll(&mut cx).is_ready() {
                 let mut state = self.state();
                 if state.claim == Some(writer) {
-                    // The helper finds the loop at its next look.
                     state.claim = None;
                     state.wanted = false;
+                    self.lend(&mut state);
                 }
                 return true;
             }
