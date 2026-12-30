@@ -14,7 +14,7 @@ on:
       build:
         description: What to build
         type: choice
-        options: [both, rules, host, replay, record, release]
+        options: [both, rules, host, replay, record, release, reads]
         default: both
       features:
         description: Features of the rules
@@ -51,7 +51,7 @@ env:
 
 jobs:
   image:
-    if: ${{ !contains(fromJSON('["replay","record","release"]'), inputs.build) }}
+    if: ${{ !contains(fromJSON('["replay","record","release","reads"]'), inputs.build) }}
     strategy:
       fail-fast: false
       matrix:
@@ -220,3 +220,44 @@ jobs:
           path: image
           if-no-files-found: error
           retention-days: 14
+
+  # The read check of native-host.yml with the Host and the Module of one of its runs: as it was, and with every Character in the world.
+  reads:
+    if: inputs.build == 'reads'
+    strategy:
+      fail-fast: false
+      matrix:
+        characters: [old, 54, 80]
+    name: reads ${{ matrix.characters }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .ci-images
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.overlay }}
+          CHARACTERS: ${{ matrix.characters }}
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n native-host -n native-module -D built
+          chmod +x built/native-host/spacetimedb-standalone
+          if [[ $CHARACTERS != old ]]; then
+            git apply .ci-images/overlays/bench-names.patch
+            sed -i "s/^READ_CHECK = {'characters': [0-9]*/READ_CHECK = {'characters': $CHARACTERS/" native-host/unit_bench.py
+          fi
+          grep -n '^READ_CHECK' native-host/unit_bench.py
+          for round in 1 2; do
+            python3 native-host/unit_bench.py --host built/native-host/spacetimedb-standalone \
+              --module built/native-module/lyracore_module.wasm --check-reads 2>&1 | grep -v '^measuring' | tail -8 | tee -a "$GITHUB_STEP_SUMMARY"
+          done

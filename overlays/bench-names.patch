@@ -1,0 +1,128 @@
+diff --git a/docs/testing.md b/docs/testing.md
+index be7065040..2e03bafa3 100644
+--- a/docs/testing.md
++++ b/docs/testing.md
+@@ -245,7 +245,7 @@ unit-cost run and what each value means.
+ 
+ #### Database reads per move and creature round
+ 
+-`native-host/unit_bench.py --host <binary> --check-reads` puts 80 Characters and 200 creatures in one
++`native-host/unit_bench.py --host <binary> --check-reads` puts 54 Characters and 200 creatures in one
+ place. It counts the index lookups and the rows read by one creature round, and what one move adds to
+ them. It fails above a limit in [`native-host/read-limits.json`](../native-host/read-limits.json). The
+ counts hardly depend on the speed of the machine. The run takes about a minute after the Host starts, and
+diff --git a/native-host/load.py b/native-host/load.py
+index 29a862279..30ecb970a 100644
+--- a/native-host/load.py
++++ b/native-host/load.py
+@@ -28,6 +28,12 @@ def percentile(values, fraction):
+     return sorted(values)[min(len(values) - 1, int(len(values) * fraction))]
+ 
+ 
++def character_name(prefix, index):
++    """A name with three equal letters in a row keeps its Character out of the world, so an x stands between them."""
++    letters = 'abcdefghijklmnopqrstuvwyz'
++    return prefix + 'x'.join(letters[index // place % 25] for place in (1, 25, 625))
++
++
+ class Client:
+     def __init__(self, reader, writer, guid, x, metrics):
+         self.reader, self.writer = reader, writer
+@@ -148,11 +154,7 @@ async def run(host, count, seconds, frequency, group_size):
+     pings = asyncio.create_task(keep_alive(clients))
+     try:
+         for index in range(count):
+-            digits, value = [], index
+-            for _ in range(4):
+-                digits.append(chr(ord('a') + value % 26))
+-                value //= 26
+-            name = 'Load' + ''.join(digits)
++            name = character_name('Load', index)
+             x = 1000 + (index // group_size) * 500
+             guid = host.character(name, at=(0, x, 1000, 0))
+             reader, writer = await asyncio.open_connection('127.0.0.1', host.world_port)
+diff --git a/native-host/test_unit_bench.py b/native-host/test_unit_bench.py
+index ab5a2fcdb..eb259807c 100644
+--- a/native-host/test_unit_bench.py
++++ b/native-host/test_unit_bench.py
+@@ -1,9 +1,10 @@
+ import json
++import re
+ import unittest
+ 
+ from unit_bench import (
+-    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, READ_LIMITS, comparison, delta, missing_metrics, outfit,
+-    over_limit, parse_metrics, reads, stopped_early, window_costs,
++    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, READ_LIMITS, character_name, comparison, delta,
++    missing_metrics, outfit, over_limit, parse_metrics, reads, stopped_early, window_costs,
+ )
+ 
+ SHARD = 'c200aa'
+@@ -50,6 +51,13 @@ def window(after=AFTER, seconds=2):
+     return costs
+ 
+ 
++class CharacterNameTest(unittest.TestCase):
++    def test_no_name_has_three_equal_letters_in_a_row(self):
++        names = {character_name('Bench', index) for index in range(4096)}
++        self.assertEqual(len(names), 4096)
++        self.assertEqual([name for name in names if re.search(r'(.)\1\1', name)], [])
++
++
+ class ParseMetricsTest(unittest.TestCase):
+     def test_reads_labels_with_escapes_and_skips_comments(self):
+         samples = parse_metrics('# TYPE x counter\nx{b="say \\"hi\\"",a="back\\\\slash"} 2.5\ny 7\n')
+diff --git a/native-host/unit_bench.py b/native-host/unit_bench.py
+index 8f3250b74..98eb0a41a 100644
+--- a/native-host/unit_bench.py
++++ b/native-host/unit_bench.py
+@@ -23,7 +23,7 @@ import time
+ 
+ from headless import AUTH_CHALLENGE, KEY, auth_session
+ from host import MODULE, Host
+-from load import Client, keep_alive, usage
++from load import Client, character_name, keep_alive, usage
+ from operator_creatures import creature_fields
+ 
+ TRACKED_REDUCERS = ('tick_creatures', 'tick_melee', 'native_world_motion', 'native_world_receive')
+@@ -66,7 +66,7 @@ ROOT = Path(__file__).resolve().parent.parent
+ READ_LIMITS = Path(__file__).resolve().parent / 'read-limits.json'
+ # One crowd, because the reads of a move grow with the number of units around it.
+ # A Character runs there and back in one 10 s window, so every window holds the same moves.
+-READ_CHECK = {'characters': 80, 'creatures': 200, 'groups': 1, 'pairs': 1, 'warmup': 5, 'seconds': 30, 'repeat': 3,
++READ_CHECK = {'characters': 54, 'creatures': 200, 'groups': 1, 'pairs': 1, 'warmup': 5, 'seconds': 30, 'repeat': 3,
+               'speed': 7, 'run_length': 35}
+ RESULTS = ROOT / 'native-host/results/unit-cost'
+ HEALTH = 1_000_000
+@@ -333,14 +333,6 @@ def commit_log_bytes(data):
+     return sum(path.stat().st_size for path in data.glob('replicas/*/clog/*') if path.is_file())
+ 
+ 
+-def character_name(index):
+-    letters = ''
+-    for _ in range(4):
+-        letters += chr(ord('a') + index % 26)
+-        index //= 26
+-    return 'Bench' + letters
+-
+-
+ class Layout:
+     """Where each Character and creature stands. Group g centres at (x0 + g * spacing, y0). Each
+     Character faces +y, and its paired creature stands 1.5 yd in front of it facing back."""
+@@ -544,7 +536,7 @@ def wounds(host, guids):
+ 
+ 
+ async def log_in(host, index, place):
+-    name = character_name(index)
++    name = character_name('Bench', index)
+     x, y, z, orientation = place
+     guid = host.character(name, at=(0, x, y, z))
+     host.sql(f'UPDATE game_character SET orientation = {orientation} WHERE guid = {guid}')
+@@ -560,6 +552,7 @@ async def log_in(host, index, place):
+     client.task = asyncio.create_task(client.drain())
+     client.send(0x3d, struct.pack('<Q', guid))
+     await client.fence()
++    assert host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}'), f'{name} did not enter the world'
+     client.send(0x26a, struct.pack('<Q', guid))
+     host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, max_health = {HEALTH} WHERE guid = {guid}')
+     return client
