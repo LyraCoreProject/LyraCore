@@ -79,8 +79,10 @@ in one write. A reply never waits for the next relay pass. A partial write waits
 alone. The same path serves native and WebAssembly rules.
 
 The thread checks silence and unfinished frames once a second. During a Shard Stop the Host keeps
-the connections open. A player that can serve sixteen frames without waiting gives the others a
-turn. All players share the same thread up to the listener limit in [mod.rs](../native-host/src/mod.rs).
+the connections open. A player gives others a turn after sixteen frames. Even within a frame,
+each turn allows at most 128 read attempts and 128 write attempts. A reset discards pending input.
+An orderly half-close lets the Host drain it. All players share the same thread up to the listener
+limit in [mod.rs](../native-host/src/mod.rs).
 A Feed error closes its Shard's connections. A panic on the socket thread ends the Host process.
 
 [`limits.rs`](../native-host/src/limits.rs) holds the limits for one Account and one address. The Host

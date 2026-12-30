@@ -4,6 +4,7 @@
 use super::{stop, Silence, SILENCE_LIMIT};
 use anyhow::{Context, Result};
 use mio::{unix::SourceFd, Events, Interest, Poll, Token};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::future::Future;
 use std::io::{self, Read, Write};
@@ -13,12 +14,20 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::task::{Context as TaskContext, Poll as Step, Wake, Waker};
+use std::thread::LocalKey;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::Instant;
 
 const NOTICE: Token = Token(0);
 const SCAN: Duration = Duration::from_secs(1);
+const IO_BURST: usize = 128;
+
+thread_local! {
+    // The owner polls one connection at a time. A long read must still leave room for a reply.
+    static READS_LEFT: Cell<usize> = const { Cell::new(IO_BURST) };
+    static WRITES_LEFT: Cell<usize> = const { Cell::new(IO_BURST) };
+}
 
 #[derive(Clone)]
 pub(super) struct World {
@@ -152,23 +161,32 @@ impl Socket {
     }
 }
 
-fn attempt<T>(mut operation: impl FnMut() -> io::Result<T>) -> Step<io::Result<T>> {
-    loop {
+fn attempt<T>(
+    cx: &TaskContext<'_>,
+    left: &'static LocalKey<Cell<usize>>,
+    mut operation: impl FnMut() -> io::Result<T>,
+) -> Step<io::Result<T>> {
+    while let Some(remaining) = left.get().checked_sub(1) {
+        left.set(remaining);
         match operation() {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Step::Pending,
             result => return Step::Ready(result),
         }
     }
+    // The socket may still be ready, so epoll need not report another edge.
+    cx.waker().wake_by_ref();
+    Step::Pending
 }
 
 impl AsyncRead for Socket {
     fn poll_read(
         self: Pin<&mut Self>,
-        _: &mut TaskContext<'_>,
+        cx: &mut TaskContext<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Step<io::Result<()>> {
-        let count = std::task::ready!(attempt(|| (&*self.0).read(buf.initialize_unfilled())))?;
+        let count = std::task::ready!(attempt(cx, &READS_LEFT, || (&*self.0)
+            .read(buf.initialize_unfilled())))?;
         buf.advance(count);
         Step::Ready(Ok(()))
     }
@@ -177,10 +195,10 @@ impl AsyncRead for Socket {
 impl AsyncWrite for Socket {
     fn poll_write(
         self: Pin<&mut Self>,
-        _: &mut TaskContext<'_>,
+        cx: &mut TaskContext<'_>,
         bytes: &[u8],
     ) -> Step<io::Result<usize>> {
-        attempt(|| self.try_write(bytes))
+        attempt(cx, &WRITES_LEFT, || self.try_write(bytes))
     }
     fn poll_flush(self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Step<io::Result<()>> {
         Step::Ready(Ok(()))
@@ -294,7 +312,10 @@ impl Owner {
             // A reset discards unread frames, even behind a request or throttle. A FIN alone keeps them.
             if event.is_error() && !*self.stopping.borrow() {
                 if self.entries.remove(&token).is_some() {
-                    log::debug!("world socket {} closed after a reset or socket error", token.0);
+                    log::debug!(
+                        "world socket {} closed after a reset or socket error",
+                        token.0
+                    );
                 }
                 continue;
             }
@@ -326,7 +347,10 @@ impl Owner {
                         .as_ref()
                         .is_some_and(|(_, activity)| activity.expired(now));
                     if expired {
-                        log::debug!("world socket {} closed because the client went silent", token.0);
+                        log::debug!(
+                            "world socket {} closed because the client went silent",
+                            token.0
+                        );
                     }
                     !expired
                 });
@@ -339,6 +363,8 @@ impl Owner {
             };
             entry.signal.queued.swap(false, Ordering::AcqRel);
             let mut cx = TaskContext::from_waker(&entry.waker);
+            READS_LEFT.set(IO_BURST);
+            WRITES_LEFT.set(IO_BURST);
             match entry.arrival.work.as_mut().poll(&mut cx) {
                 Step::Pending => continue,
                 Step::Ready(Ok(())) => {}
@@ -417,6 +443,51 @@ mod tests {
             })
             .unwrap();
         client
+    }
+
+    #[tokio::test]
+    async fn one_frame_yields_between_bursts_of_reads_and_writes() {
+        const BYTES: usize = 513;
+        async fn peak(
+            mut byte: impl FnMut(&mut TaskContext<'_>) -> Step<io::Result<()>>,
+        ) -> io::Result<usize> {
+            let mut done = 0;
+            let mut most = 0;
+            std::future::poll_fn(|cx| {
+                let start = done;
+                while done < BYTES {
+                    std::task::ready!(byte(cx))?;
+                    done += 1;
+                    most = most.max(done - start);
+                }
+                Step::Ready(Ok(most))
+            })
+            .await
+        }
+
+        let (_stop, stopping) = watch::channel(false);
+        let world = World::start(stopping).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (socket, mut peer) = pair(&listener).await;
+        peer.write_all(&[5; BYTES]).await.unwrap();
+        let (report, counts) = oneshot::channel();
+        world
+            .enter(socket, Silence::Queued, move |mut socket, _| async move {
+                let reads =
+                    peak(|cx| std::pin::pin!(socket.read_u8()).poll(cx).map_ok(|_| ())).await?;
+                let writes = peak(|cx| std::pin::pin!(socket.write_u8(7)).poll(cx)).await?;
+                report.send((reads, writes)).unwrap();
+                Ok(())
+            })
+            .unwrap();
+        let (reads, writes) = timeout(SCAN * 3, counts).await.unwrap().unwrap();
+        assert!(
+            reads <= 128 && writes <= 128,
+            "{reads} reads, {writes} writes"
+        );
+        let mut reply = [0; BYTES];
+        peer.read_exact(&mut reply).await.unwrap();
+        assert_eq!(reply, [7; BYTES]);
     }
 
     #[tokio::test]
