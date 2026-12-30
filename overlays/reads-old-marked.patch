@@ -163,61 +163,6 @@ index aa4e9f0b4..989f75225 100644
  | Real client | WoW build 5875 | Presentation and client interaction |
  
  The load check uses the full Module with seed fixtures, pre-established world-session keys and
-diff --git a/module/src/creatures/cycle/ctx.rs b/module/src/creatures/cycle/ctx.rs
-index e1be96ee9..3c96d62b1 100644
---- a/module/src/creatures/cycle/ctx.rs
-+++ b/module/src/creatures/cycle/ctx.rs
-@@ -2326,6 +2326,7 @@ impl CtxWorld<'_> {
-     fn rest(&self, c: &IdleCreature, under_way: bool) -> (bool, bool) {
-         let db = &self.ctx.db;
-         let guid = c.guid;
-+        println!("Q rest {} {} {}", guid, under_way, c.patrols);
-         let scripted = db
-             .game_creature_ai_movement_intent()
-             .creature_guid()
-diff --git a/module/src/creatures/quiet.rs b/module/src/creatures/quiet.rs
-index 1397e7319..73c2cc989 100644
---- a/module/src/creatures/quiet.rs
-+++ b/module/src/creatures/quiet.rs
-@@ -45,6 +45,7 @@ thread_local! {
- }
- 
- pub(crate) fn note(guid: u64, pass: Pass, quiet_ms: Range<u64>) {
-+    println!("Q note {} {} {}..{}", guid, pass as usize, quiet_ms.start, quiet_ms.end);
-     NOTES.with_borrow_mut(|notes| {
-         if notes.watched {
-             notes.of.entry(guid).or_default().quiet_ms[pass as usize] = quiet_ms;
-@@ -110,6 +111,7 @@ pub(crate) fn end_of_leg(now_ms: u64, leg_ends_ms: u32) -> u64 {
- 
- /// For [`crate::outside_writes::lyracore_forget`] only.
- pub(crate) fn start_over() {
-+    println!("Q start_over");
-     NOTES.take();
- }
- 
-@@ -128,7 +130,10 @@ pub(crate) fn watch(ctx: &ReducerContext) {
-     if NOTES.with_borrow(|notes| notes.watched) {
-         return;
-     }
-+    println!("Q watch");
-+    #[track_caller]
-     fn changed(guid: Option<u64>) {
-+        println!("Q changed {:?} line {}", guid, std::panic::Location::caller().line());
-         NOTES.with_borrow_mut(|notes| match guid {
-             Some(guid) => drop(notes.of.remove(&guid)),
-             None => notes.of.clear(),
-diff --git a/module/src/creatures/tick/mod.rs b/module/src/creatures/tick/mod.rs
-index f4261b8d4..ddc3bcb99 100644
---- a/module/src/creatures/tick/mod.rs
-+++ b/module/src/creatures/tick/mod.rs
-@@ -344,6 +344,7 @@ pub(crate) fn arm_creature_tick(ctx: &ReducerContext, interval: spacetimedb::Tim
- #[reducer]
- pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) -> Result<(), String> {
-     if crate::time::scheduler_authorized(ctx) && crate::shard_start::pass_may_run(ctx)? {
-+        println!("Q tick {}", crate::time::now_ms(ctx));
-         super::quiet::watch(ctx);
-         crate::pass::run(ctx, || {
-             creature_pass(ctx, &schedule);
 diff --git a/native-host/bench/reads.patch b/native-host/bench/reads.patch
 deleted file mode 100644
 index 5375dc93e..000000000
@@ -884,10 +829,27 @@ index 000000000..1dfad3142
 +  "loot rule, for 35 more raid members": {"lookups": 178.5, "rows": 214.2, "Host lookups": 36.8, "Host rows": 112.2}
 +}
 diff --git a/tests/native-replay/fixtures/build.py b/tests/native-replay/fixtures/build.py
-index e6a9f3ffd..b6b4f51b0 100644
+index e6a9f3ffd..cf75d7220 100644
 --- a/tests/native-replay/fixtures/build.py
 +++ b/tests/native-replay/fixtures/build.py
-@@ -97,6 +97,19 @@ def table_calls(path):
+@@ -87,9 +87,14 @@ def table_calls(path):
+     replace(path, '_ => self.next().map(Rc::new),', '''
+             RowSource::Traced(rows, trace) => rows.next_shared().inspect(|row| trace(row)),
+             _ => self.next().map(Rc::new),''')
+-    replace(path, 'return handles::find_shared::<Tbl>(Col::ORDINAL, col_val.borrow());', '''
++    replace(path, '''            if handles::known_empty::<Tbl>() {
++                return None;
++            }
++            return handles::find_shared::<Tbl>(Col::ORDINAL, col_val.borrow());''', '''
+             crate::trace::record("key", Col::INDEX_NAME, col_val.borrow());
+-            let row = handles::find_shared::<Tbl>(Col::ORDINAL, col_val.borrow());
++            let row = if handles::known_empty::<Tbl>() { None } else {
++                handles::find_shared::<Tbl>(Col::ORDINAL, col_val.borrow())
++            };
+             crate::trace::record("find", Tbl::TABLE_NAME, &row.as_deref());
+             return row;''')
+     replace(path, 'return handles::write_shared::<Self>(row, None)',
+@@ -97,6 +102,19 @@ def table_calls(path):
              '.inspect(|row| crate::trace::record("insert", Self::TABLE_NAME, &**row))')
  
  
@@ -907,7 +869,7 @@ index e6a9f3ffd..b6b4f51b0 100644
  def prepare(root, work, native):
      packages = json.loads(subprocess.check_output(
          ['cargo', 'metadata', '--locked', '--format-version=1'], cwd=root))['packages']
-@@ -121,6 +134,8 @@ def prepare(root, work, native):
+@@ -121,6 +139,8 @@ def prepare(root, work, native):
      (work / 'Cargo.toml').write_text(manifest)
      (work / 'packages').mkdir(exist_ok=True)
      replace(work / "module/Cargo.toml", 'crate-type = ["cdylib", "rlib"]', 'crate-type = ["cdylib"]')
@@ -916,7 +878,7 @@ index e6a9f3ffd..b6b4f51b0 100644
      # The replay driver runs no Shard Start, so `init` runs it in both builds.
      replace(work / 'module/src/seed.rs', ', target_arch = "wasm32"))]', '))]')
      module = work / 'module/src/native'
-@@ -131,6 +146,7 @@ def prepare(root, work, native):
+@@ -131,6 +151,7 @@ def prepare(root, work, native):
      instrument(bindings)
      table_calls(bindings / 'table.rs')
      if native:
