@@ -1,9 +1,10 @@
 import json
+import re
 import unittest
 
 from unit_bench import (
-    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, READ_LIMITS, comparison, delta, missing_metrics, outfit,
-    lookup_failures, over_limit, parse_metrics, reads, stopped_early, window_costs,
+    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, READ_LIMITS, character_name, comparison, delta,
+    lookup_failures, missing_metrics, outfit, over_limit, parse_metrics, reads, stopped_early, window_costs,
 )
 
 SHARD = 'c200aa'
@@ -48,6 +49,13 @@ def window(after=AFTER, seconds=2):
     costs = window_costs(delta(parse_metrics(BEFORE), parse_metrics(after)), SHARD, seconds)
     costs.update(commit_log_bytes_per_second=100.0, host_cpu_cores=0.5, driver_cpu_cores=0.1)
     return costs
+
+
+class CharacterNameTest(unittest.TestCase):
+    def test_no_name_has_three_equal_letters_in_a_row(self):
+        names = {character_name('Bench', index) for index in range(4096)}
+        self.assertEqual(len(names), 4096)
+        self.assertEqual([name for name in names if re.search(r'(.)\1\1', name)], [])
 
 
 class ParseMetricsTest(unittest.TestCase):
