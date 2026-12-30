@@ -1,5 +1,5 @@
 diff --git a/docs/releasing.md b/docs/releasing.md
-index a9a081d88..3c27d3cec 100644
+index a9a081d..3c27d3c 100644
 --- a/docs/releasing.md
 +++ b/docs/releasing.md
 @@ -24,6 +24,33 @@ To ship a new Bun, change `engines.bun` in `datascripts/package.json` and the ve
@@ -37,7 +37,7 @@ index a9a081d88..3c27d3cec 100644
  
  [`.github/workflows/release.yml`](../.github/workflows/release.yml) makes the
 diff --git a/docs/testing.md b/docs/testing.md
-index be7065040..2e03bafa3 100644
+index be70650..2e03baf 100644
 --- a/docs/testing.md
 +++ b/docs/testing.md
 @@ -245,7 +245,7 @@ unit-cost run and what each value means.
@@ -50,7 +50,7 @@ index be7065040..2e03bafa3 100644
  them. It fails above a limit in [`native-host/read-limits.json`](../native-host/read-limits.json). The
  counts hardly depend on the speed of the machine. The run takes about a minute after the Host starts, and
 diff --git a/native-host/host.py b/native-host/host.py
-index 70b0a7baf..eb067d4c8 100644
+index 70b0a7b..eb067d4 100644
 --- a/native-host/host.py
 +++ b/native-host/host.py
 @@ -1,6 +1,7 @@
@@ -143,12 +143,12 @@ index 70b0a7baf..eb067d4c8 100644
          if time.monotonic() - started > 60:
              print(f'Module publish took {time.monotonic() - started:.0f} s', flush=True)
          return response
-diff --git a/native-host/release_ground.py b/native-host/release_ground.py
+diff --git b/native-host/release_ground.py b/native-host/release_ground.py
 new file mode 100644
-index 000000000..0ce4fee6e
+index 0000000..b4f0805
 --- /dev/null
 +++ b/native-host/release_ground.py
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,107 @@
 +"""Invented ground for `release_load.py`: flat terrain with houses, ruins, trees and doors. It holds no world data."""
 +
 +import math
@@ -213,6 +213,15 @@ index 000000000..0ce4fee6e
 +    host.call('activate_geometry_generation', [generation])
 +
 +
++def rows_of_cell(boxes, near_x, near_y):
++    """Flat ground as a terrain row, and a navigation row on which the boxes stand in the way."""
++    free = [not covered for covered in footprint(boxes, near_x, near_y, WALK_DIM)]
++    walk = bytes(sum(free[at + bit] << bit for bit in range(8)) for at in range(0, len(free), 8))
++    tops = bytes(16 if covered else 255 for covered in footprint(boxes, near_x, near_y, OBSTACLE_DIM))
++    return (struct.pack('<I145ff?IQBQ', 145, *[0.0] * 145, 0.0, False, 0, 0, 1, 0),
++            struct.pack('<fI', 0.0, len(walk)) + walk + struct.pack('<I', len(tops)) + tops + b'\1')
++
++
 +def lay(host, first_x, last_x, y, open_yards):
 +    """Lays ground from first_x to last_x around y. Houses keep open_yards from y, so that fights see each other."""
 +    draw = random.Random(1)
@@ -227,9 +236,8 @@ index 000000000..0ce4fee6e
 +            near_x, near_y = MAP_EDGE - cell_x * CELL, MAP_EDGE - cell_y * CELL
 +            trees = [(near_x - draw.uniform(3, 32), near_y - draw.uniform(3, 32), 1, 1, 8) for _ in range(6)]
 +            houses = [(near_x - 22, near_y - 20, 12, 8, 5)] if abs(near_y - 16 - y) > open_yards + 4 else []
-+            # A step that every ray must test and that nobody walks around.
++            # A step that many rays test and that nobody walks around.
 +            ruins = [(near_x - 20, near_y - 20, 8, 8, 0.4)]
-+            boxes = houses + trees
 +            runs = [(kind, [triangle for shape in shapes for triangle in box(*shape, squares)])
 +                    for kind, shapes, squares in ((HOUSE, houses, 8), (RUIN, ruins, 6), (TREE, trees, 2)) if shapes]
 +            host.sql('INSERT INTO game_vmap_generation_chunk (id,generation_id,shard_ordinal,key,map_id,cell_x,cell_y,blob) '
@@ -237,11 +245,9 @@ index 000000000..0ce4fee6e
 +            if houses:
 +                host.sql('INSERT INTO game_vmap_indoor_cell (id,generation_id,key) '
 +                         f'VALUES ({key},{GENERATION},{key})')
-+            terrain.append((key, struct.pack('<I145ff?IQBQ', 145, *[0.0] * 145, 0.0, False, 0, 0, 1, 0)))
-+            free = [not covered for covered in footprint(boxes, near_x, near_y, WALK_DIM)]
-+            walk = bytes(sum(free[at + bit] << bit for bit in range(8)) for at in range(0, len(free), 8))
-+            tops = bytes(16 if covered else 255 for covered in footprint(boxes, near_x, near_y, OBSTACLE_DIM))
-+            navigation.append((key, struct.pack('<fI', 0.0, len(walk)) + walk + struct.pack('<I', len(tops)) + tops + b'\1'))
++            ground, paths = rows_of_cell(houses + trees, near_x, near_y)
++            terrain.append((key, ground))
++            navigation.append((key, paths))
 +    store(host, TERRAIN, 'append_terrain_cells', terrain)
 +    store(host, NAVIGATION, 'append_navigation_cells', navigation)
 +    door = walls([(TREE, list(box(-1, -0.1, 2, 0.2, 3, 1)))]).hex()
@@ -250,12 +256,12 @@ index 000000000..0ce4fee6e
 +        host.sql(f'INSERT INTO game_go_model (entry,scale,radius,blob) VALUES ({entry},1.0,4.0,0x{door})')
 +        host.call('debug_spawn_gameobject', [entry, 0, 259, 0, 0, first_x + 25 * number, y + open_yards, 0, 0, 0, 0, 0])
 +    host.call('debug_set_vmap_enabled', [True])
-diff --git a/native-host/release_load.py b/native-host/release_load.py
+diff --git b/native-host/release_load.py b/native-host/release_load.py
 new file mode 100644
-index 000000000..67258d360
+index 0000000..482082b
 --- /dev/null
 +++ b/native-host/release_load.py
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,143 @@
 +"""The load that a build of the native rules of a Release records; see `docs/releasing.md#native-rules`."""
 +
 +import argparse
@@ -263,7 +269,9 @@ index 000000000..67258d360
 +from concurrent.futures import ThreadPoolExecutor
 +import threading
 +
++from headless import teleport_ack
 +from host import Host
++from load import keep_alive
 +from realm_petition import insert
 +import release_ground
 +import unit_bench
@@ -276,6 +284,15 @@ index 000000000..67258d360
 +         'inventory_type': 5, 'item_level': 1, 'required_level': 0, 'max_durability': 100, 'buy_price': 1,
 +         'sell_price': 1, 'max_stack': 1, 'damage_min': 0.0, 'damage_max': 0.0, 'delay_ms': 0}
 +AREA_DAMAGE, DAMAGE_OVER_TIME, HEAL_OVER_TIME = 5090901, 5090902, 5090903
++# Any map of `lyracore_shared::instance::DUNGEON_MAPS`; the load puts its own creatures there.
++DUNGEON, DUNGEON_CREATURE, HUMAN, HOSTILE = 36, 5090920, 1, 5090921
++DUNGEON_RULES = '~'.join((
++    f'5090920,aggro,100,4294967295,once,all,ordinary,any-posture,combat-movement:1+spawn-at-actor:{CREATURE["entry"]}:self:9000',
++    f'5090921,timer:1000:2000,100,4294967295,repeat:2000:4000,all,ordinary,any-posture,cast:{AREA_DAMAGE}:self:0:1:0:0:0',
++    f'5090922,health:0:99,100,4294967295,repeat:3000:5000,all,ordinary,any-posture,cast:{HEAL_OVER_TIME}:self:0:1:1:0:0',
++    f'5090923,timer-ooc:1000:5000,100,4294967295,repeat:5000:9000,all,ordinary,any-posture,cast:{HEAL_OVER_TIME}:self:0:1:1:0:0'))
++# The Module refuses other rules and names the revision that it expects.
++DUNGEON_REVISION = 15993496725660687420
 +# Effect kinds and targets of `lyracore_shared::spell::taxonomy`.
 +EFFECTS = {AREA_DAMAGE: (0x01, 40, 19), DAMAGE_OVER_TIME: (0x90, 20, 1), HEAL_OVER_TIME: (0x91, 5, 2)}
 +
@@ -296,6 +313,60 @@ index 000000000..67258d360
 +            effect_mechanic=0, p0=4, p0_kind=2, p1=0, script_id=0))
 +    # The groups of `play` stand from x 3000 to 3600 at y 3000 and reach 60 yards; the runs go 40 yards along y.
 +    release_ground.lay(host, 2880, 3720, 3000, 45)
++
++
++def stage_dungeon(host):
++    """Creatures that attack players and follow AI rules, in rows along x at y 1000 on the map of a dungeon."""
++    for faction, group, enemies in ((HUMAN, 1, 8), (HOSTILE, 8, 1)):
++        insert(host, None, 'game_faction_template', dict(
++            id=faction, faction=0, faction_group=group, friend_group=group, enemy_group=enemies, enemy_0=0, enemy_1=0,
++            enemy_2=0, enemy_3=0, friend_0=0, friend_1=0, friend_2=0, friend_3=0))
++    insert(host, None, 'game_creature_spawn_map', dict(map_id=DUNGEON))
++    insert(host, None, 'game_creature_template', dict(
++        CREATURE, entry=DUNGEON_CREATURE, creature_type=1, health=unit_bench.HEALTH, faction_template=HOSTILE))
++    host.call('import_creature_ai_definitions_append', [f'entry:{DUNGEON_CREATURE}@{DUNGEON_REVISION}@{DUNGEON_RULES}'])
++    spawns = [{'createCreature': {'entry': DUNGEON_CREATURE, 'placement': dict(
++        map_id=DUNGEON, x=1000 + 12 * column, y=1000 + 12 * row, z=0, orientation=0, rest=None, respawn_secs=300,
++        movement_type=unit_bench.MOVEMENT_RANDOM if column % 3 else unit_bench.MOVEMENT_IDLE)}}
++        for row in range(-12, 13) for column in range(20)]
++    for start in range(0, len(spawns), unit_bench.SPAWN_BATCH):
++        host.call('operator_apply_spawn_edits', [spawns[start:start + unit_bench.SPAWN_BATCH]])
++
++
++def answer_teleports(client):
++    receive = client.received_packet
++
++    def received(opcode, body):
++        if opcode == 0xc7:
++            client.send(opcode, teleport_ack(body))
++        elif opcode == 0x3e:
++            client.send(0xdc)
++        receive(opcode, body)
++    client.received_packet = received
++
++
++async def explore(host):
++    """Five Characters run through an Instance of the dungeon and fight what sees them."""
++    stage_dungeon(host)
++    clients = [await unit_bench.log_in(host, 100 + index, (1010, 1000 + 3 * index, 0, 0)) for index in range(5)]
++    pings = asyncio.create_task(keep_alive(clients))
++    instance = None
++    for client in clients:
++        client.send(0xfc)  # The first login shows a film, and nothing sees its viewer.
++        answer_teleports(client)
++        host.sql(f'UPDATE game_world_entity SET map_id = {DUNGEON} WHERE guid = {client.guid}')
++        if instance is None:
++            host.call('debug_create_fixture_instance', [client.guid])
++            [(instance,)] = host.rows(f'SELECT instance_id FROM game_world_entity WHERE guid = {client.guid}')
++        else:
++            host.call('debug_enter_instance', [client.guid, instance])
++    runs = unit_bench.Runs(clients, speed=7, length=100, hz=2)
++    await asyncio.sleep(15)
++    await runs.stop()
++    if any(client.closed for client in clients) or not host.rows('SELECT attacker_guid FROM game_melee_attack'):
++        raise AssertionError('nobody fought in the dungeon')
++    pings.cancel()
++    await asyncio.gather(*(client.close() for client in clients), return_exceptions=True)
 +
 +
 +def cast(host, stopped):
@@ -330,11 +401,12 @@ index 000000000..67258d360
 +        casts = pool.submit(cast, host, stopped)
 +        try:
 +            asyncio.run(unit_bench.run(host, load))
++            asyncio.run(explore(host))
 +        finally:
 +            stopped.set()
 +        casts.result()
 diff --git a/native-host/test_host.py b/native-host/test_host.py
-index fc9a6feec..9a9bc849d 100644
+index fc9a6fe..9a9bc84 100644
 --- a/native-host/test_host.py
 +++ b/native-host/test_host.py
 @@ -1,3 +1,5 @@
@@ -364,7 +436,7 @@ index fc9a6feec..9a9bc849d 100644
  if __name__ == '__main__':
      unittest.main()
 diff --git a/native-host/test_unit_bench.py b/native-host/test_unit_bench.py
-index ab5a2fcdb..829c46694 100644
+index ab5a2fc..829c466 100644
 --- a/native-host/test_unit_bench.py
 +++ b/native-host/test_unit_bench.py
 @@ -1,9 +1,10 @@
@@ -395,7 +467,7 @@ index ab5a2fcdb..829c46694 100644
      def test_reads_labels_with_escapes_and_skips_comments(self):
          samples = parse_metrics('# TYPE x counter\nx{b="say \\"hi\\"",a="back\\\\slash"} 2.5\ny 7\n')
 diff --git a/native-host/unit_bench.py b/native-host/unit_bench.py
-index 8f3250b74..c2fe5fa2b 100644
+index 8f3250b..c2fe5fa 100644
 --- a/native-host/unit_bench.py
 +++ b/native-host/unit_bench.py
 @@ -66,7 +66,7 @@ ROOT = Path(__file__).resolve().parent.parent
@@ -430,9 +502,9 @@ index 8f3250b74..c2fe5fa2b 100644
      client.send(0x26a, struct.pack('<Q', guid))
      host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, max_health = {HEALTH} WHERE guid = {guid}')
      return client
-diff --git a/scripts/build-release-rules.py b/scripts/build-release-rules.py
+diff --git b/scripts/build-release-rules.py b/scripts/build-release-rules.py
 new file mode 100755
-index 000000000..446a4d460
+index 0000000..446a4d4
 --- /dev/null
 +++ b/scripts/build-release-rules.py
 @@ -0,0 +1,77 @@
