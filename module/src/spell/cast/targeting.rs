@@ -726,7 +726,7 @@ pub(crate) fn select_targets(
             origin
         };
         let radius = modified_area(ctx, &caster, e, hdr, mode);
-        return crate::helpers::area_candidates(
+        let mut hits: Vec<_> = crate::helpers::area_candidates(
             ctx,
             caster.map_id,
             caster.instance_id,
@@ -761,6 +761,8 @@ pub(crate) fn select_targets(
         })
         .map(|u| u.guid)
         .collect();
+        hits.sort_unstable();
+        return hits;
     }
     if e.target == lyracore_shared::spell::taxonomy::T_SCRIPTED {
         // Spell::SetTargetMap has no default unit for TRADE_SKILL (47).

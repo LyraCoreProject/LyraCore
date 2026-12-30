@@ -53,7 +53,7 @@ fn interrupt_nearby_casts(
     eligible: impl Fn(&WorldEntity) -> bool,
 ) {
     let at = crate::world::position(ctx, unit);
-    let nearby = crate::helpers::entities_near(
+    let mut nearby = crate::helpers::entities_near(
         ctx,
         unit.map_id,
         unit.instance_id,
@@ -61,6 +61,7 @@ fn interrupt_nearby_casts(
         at.y,
         CAST_ON_ME_RANGE,
     );
+    nearby.sort_unstable_by_key(|other| other.guid);
     for other in nearby {
         if other.guid == unit.guid || !eligible(&other) {
             continue;

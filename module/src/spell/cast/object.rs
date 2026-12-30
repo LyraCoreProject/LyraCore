@@ -188,7 +188,7 @@ fn object_area(
     let harmful = fire || effect.target == lyracore_shared::spell::taxonomy::T_AREA_ENEMY;
     let origin = (object.x, object.y, object.z);
     let radius = super::targeting::area_radius(effect);
-    crate::helpers::area_candidates(
+    let mut hits: Vec<_> = crate::helpers::area_candidates(
         ctx,
         object.map_id,
         object.instance_id,
@@ -223,7 +223,9 @@ fn object_area(
                 ))
     })
     .map(|u| u.guid)
-    .collect()
+    .collect();
+    hits.sort_unstable();
+    hits
 }
 
 #[test]

@@ -553,7 +553,7 @@ impl Reach {
             .filter(|aura| aura.effect_id == effect.id)
             .map(|aura| aura.target_guid)
             .collect();
-        let candidates = crate::helpers::area_candidates(
+        let mut candidates = crate::helpers::area_candidates(
             ctx,
             area.map_id,
             area.instance_id,
@@ -561,6 +561,7 @@ impl Reach {
             area.y,
             area.radius_yd + lyracore_shared::spatial::GRID_CELL_SIZE,
         );
+        candidates.sort_unstable_by_key(|unit| unit.guid);
         for unit in candidates {
             let due = visited
                 .get(&unit.guid)
