@@ -65,4 +65,6 @@ jobs:
           cargo +"$HOST_TOOLCHAIN" test --locked -p spacetimedb-standalone --lib -- native_world:: --nocapture
           if test -f ../native-host/src/native/commit_order.rs; then
             cargo +"$HOST_TOOLCHAIN" test --locked -p spacetimedb-core --lib -- host::native::subscription::tests
+          else
+            cargo +"$HOST_TOOLCHAIN" test --locked -p spacetimedb-core --lib -- a_tracked_subscription_counts_one_update_per_matching_commit
           fi
