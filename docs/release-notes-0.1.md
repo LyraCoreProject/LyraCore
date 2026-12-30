@@ -384,6 +384,10 @@ steps.
 - When 0.2 is out, `lyracore update` offers it after the last 0.1 release, and downloads it only if you type
   `yes` or pass `--yes`. Without a terminal it names 0.2 and changes nothing, so a script that updates your
   Realm goes on working. ([lyracore-cli#153](https://github.com/LyraCoreProject/lyracore-cli/pull/153))
+- `lyracore start --vpn ADDRESS` runs a Realm on a VPN address in `100.64.0.0/10`, such as Tailscale's.
+  `--lan` still refuses that range. An address that the machine does not have now gives a clear error. See
+  [Play over a VPN](./lan-play.md#play-over-a-vpn).
+  ([lyracore-cli#150](https://github.com/LyraCoreProject/lyracore-cli/pull/150))
 - `lyracore triage` prints what a coding agent or a bug report needs to find a problem: versions, the
   machine, Packages, status and logs. It only reads and sends nothing. It hides addresses, tokens and
   home folders, but not the names of Accounts and Characters.
