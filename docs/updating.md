@@ -3,12 +3,77 @@
 This page has the steps that one version needs and another does not. [Update the
 Realm](./quickstart-release.md#update-the-realm) explains `lyracore update` itself.
 
-0.2 is not out yet. When it is, `lyracore update` moves the Realm to the last 0.1 release first and then
-offers 0.2. That move needs a new import of the world. Read the release notes of 0.2 before you agree to
-it. Until then, `lyracore start` still starts your 0.1 Realm.
+`lyracore update` moves a 0.1 Realm to the last 0.1 release first. Then it offers 0.2 and asks before it goes
+on.
 
 If you skip versions, read each section between your version and the new one. `lyracore --version` in the
 project folder shows the version that the Realm runs.
+
+## From 0.1 to 0.2
+
+The Realm keeps its database: Accounts, Characters, Packages, World Editor edits and the imported world stay.
+0.2 only takes over a Realm that the last 0.1 release runs. `lyracore update` moves an older one there first.
+
+1. Read the release notes of 0.2.
+2. Check that the server has enough [disk and memory](#what-the-update-needs).
+3. In the project folder, run the update and answer `yes`. In a script, pass `--yes`:
+
+   ```bash
+   lyracore update
+   ```
+
+4. Log in and check your Characters.
+
+The Realm is down during the update. 0.2 has no Module any more, so the update stops the Realm and puts new
+rules into its database. First it tries them on every Shard and saves nothing. Then it copies the data. If a
+later step fails, it puts the copy back and starts 0.1 again.
+
+### What the update needs
+
+- **Free disk:** the size of the data plus 2 GiB, because the update keeps a copy. With less, it refuses
+  before it stops the Realm. `lyracore update --check` of 0.1 does not show the amount, so look yourself:
+
+  ```bash
+  du -sh .lyracore/native-data
+  df -h .
+  ```
+
+- **Free memory:** about as much as 0.1 takes for a start with the same data. A large Realm needs 2 GB.
+
+We measured a Realm with 2.1 GiB of data and 3.5 million rows on a server with four processors. It was down
+for 23 seconds, half of that for the copy. The update took 2.3 GiB of disk and 2 GiB of memory.
+
+### The update names tables with rows
+
+0.2 does not have these tables, and it does not delete rows by itself. Nothing has changed, and your Realm
+runs 0.1 as before. The tables belong to a Package that your 0.1 Release has and 0.2 does not. Move to a
+Custom Release of 0.2 that has this Package.
+
+### The update says that a log is damaged
+
+A place in the log of a Shard is damaged, by the disk or by a power cut. 0.1 and 0.2 both read the log only up
+to that place, so the changes after it are lost. The update asks before it goes on. If you do not answer
+`yes`, or if there is no terminal, nothing is updated and the Realm stays stopped, because a start writes to
+the damaged data.
+
+1. Copy the data first. The update has not made a copy yet. The message has this command with your paths:
+
+   ```sh
+   cp -a .lyracore/native-data native-data-damaged
+   ```
+
+2. If you have [a backup](./quickstart-release.md#restore-a-backup), look there for the lost changes.
+3. To go on without them, run `lyracore update` again in a terminal and answer `yes`. To keep 0.1, run
+   `lyracore start`.
+
+After a crash or a power cut, the last write often lacks its end. That is no damage, and the update does not
+ask.
+
+### Going back
+
+0.1 cannot read the data of 0.2, so the copy in `.lyracore/backups/previous/` is the only way back. [Restore
+it](./native-operations.md#going-back-to-010), and start the 0.1 Release that its `project.json` names.
+Everything that players did after the update is then lost.
 
 ## From 0.1.1 to 0.1.2
 

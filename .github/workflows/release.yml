@@ -290,7 +290,7 @@ jobs:
         run: lyracore logs --all || true
 
   # An Operator's Realm of the first Release of the line. It has no imported world. For the first Release of a
-  # line, two later copies of it stand in.
+  # line, two copies of it stand in.
   update:
     needs: build
     runs-on: ubuntu-latest

@@ -1,4 +1,5 @@
-"""Checks that `lyracore update` moves a Realm that an earlier Release made to a later one of its line.
+"""Checks that `lyracore update` moves a Realm that an earlier Release made to a later one of its line, or
+from 0.1 to 0.2.
 
 It installs both archives in a home folder of its own and plays through their real `lyracore`: an
 update that fails after its publish, then one that succeeds, then one with nothing to do.
@@ -42,6 +43,8 @@ RULES = 'share/rules.so'
 # The Shard Start fails if the setting has a value that is not a number. Only the rules of the update that
 # must fail read the second one.
 BREAK, FAIL = b'ShardStart.Break', b'ShardStart.Fails'
+# The first Release of 0.1 whose Realm goes to 0.2, as `FIRST_CONVERTED` in the CLI.
+FIRST_CONVERTED = (0, 1, 2)
 # These must hold rows, and a restart must not change these columns, or the check would prove nothing.
 OWNED = {'game_account': ('id', 'username', 'salt', 'verifier'),
          'game_character': ('guid', 'account_id', 'name', 'level', 'money'),
@@ -71,9 +74,15 @@ def begins_a_line(version):
     return numbers(version)[2] == 0
 
 
-def require_same_line(old, new):
-    if numbers(new)[:2] != numbers(old)[:2] or numbers(new) <= numbers(old):
-        raise Refused(f'LyraCore {new} is not a later release of the line of {old}, so no Realm moves to it. '
+def converts(old, new):
+    """Whether the update gives the database the rules of the next line."""
+    return numbers(new)[:2] == (0, 2) and FIRST_CONVERTED <= numbers(old) < (0, 2, 0)
+
+
+def require_move(old, new):
+    same_line = numbers(new)[:2] == numbers(old)[:2] and numbers(new) > numbers(old)
+    if not same_line and not converts(old, new):
+        raise Refused(f'no Realm moves from LyraCore {old} to {new}. '
                       f'{RECORD.relative_to(ROOT)} names the first Release of the line.')
 
 
@@ -122,8 +131,10 @@ class Realm(Host):
         print(text, end='', flush=True)
         return code, text
 
-    def lyracore(self, *arguments, **options):
-        code, text = self.run(self.binary, *arguments, cwd=self.folder, **options)
+    def lyracore(self, *arguments, release=None, **options):
+        """Runs the `lyracore` of `release`, or else the one that the link names."""
+        program = release / 'bin/lyracore' if release else self.binary
+        code, text = self.run(program, *arguments, cwd=self.folder, **options)
         assert code == 0, f'`lyracore {" ".join(arguments)}` ended with {code}'
         return text
 
@@ -317,17 +328,18 @@ def change_rules(release, change):
 
 
 def stand_ins(archive, folder):
-    """No Realm moves to the first Release of a line. Two copies of it with later versions stand in, so that
-    the line's own update is checked before it ships. The second one has other rules for the Host."""
-    major, minor, _ = numbers(version_of(archive))
+    """The first Release of a line has no earlier one in its line. Two copies of it stand in, a release candidate
+    and a later release, so that the line's own update is checked before it ships. Both have rules of their own."""
+    # The build of a pull request is 0.0.0, but `lyracore` updates a release candidate only from 0.2 on.
+    major, minor = max(numbers(version_of(archive))[:2], (0, 2))
     source = folder / 'candidate'
     source.mkdir()
     subprocess.run(['tar', '-xzf', archive, '-C', source, '--strip-components=1'], check=True)
-    for patch in (1, 2):
-        name = f'lyracore-{major}.{minor}.{patch}-{PLATFORM}'
-        write_manifest(source, version=f'{major}.{minor}.{patch}')
+    for mark, version in enumerate((f'{major}.{minor}.0-rc.1', f'{major}.{minor}.1')):
+        name = f'lyracore-{version}-{PLATFORM}'
+        write_manifest(source, version=version)
         # The loader reads nothing behind the last section of a library.
-        change_rules(source, lambda rules: rules + bytes([patch]))
+        change_rules(source, lambda rules: rules + bytes([mark]))
         copy = folder / f'{name}.tar.gz'
         source = source.rename(folder / name)
         subprocess.run(['tar', '--use-compress-program', 'gzip -1', '-cf', copy, '-C', folder, name], check=True)
@@ -343,13 +355,19 @@ def holds(data, digest):
     return any(digest.encode() in path.read_bytes() for path in data.rglob('*') if path.is_file())
 
 
+def file_digests(folder):
+    return {str(path.relative_to(folder)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in folder.rglob('*') if path.is_file()}
+
+
 def step(text):
     print(f'\n== {text}', flush=True)
 
 
-def check(realm, old_archive, new_archive):
-    step(f'A Realm of LyraCore {version_of(old_archive)}')
-    old = realm.install(old_archive)
+def check(realm, old_archive, new_archive, made_by=None):
+    """`made_by` is a still earlier Release that makes the Realm, which then moves to the old one first."""
+    step(f'A Realm of LyraCore {version_of(made_by or old_archive)}')
+    old = realm.install(made_by or old_archive)
     realm.create()
     realm.start()
     realm.lyracore('account', 'create', ACCOUNT, '--password-stdin', stdin=password_input(realm.password))
@@ -369,6 +387,12 @@ def check(realm, old_archive, new_archive):
     items = {item for [item] in realm.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {guid}')}
     realm.sql("INSERT INTO game_package_config (id,package_name,key,value) "
               f"VALUES (0,'debug','{FAIL.decode()}','yes')")
+    if made_by:
+        step(f'It moves to LyraCore {version_of(old_archive)} first')
+        old = realm.install(old_archive)
+        realm.lyracore('update', '--version', version_of(old_archive))
+        realm.require_runs(old)
+        realm.play(guid, items)
     old_module = realm.module_hash()
 
     step(f'LyraCore {version_of(new_archive)} is installed beside it')
@@ -399,7 +423,16 @@ def check(realm, old_archive, new_archive):
 
     step(f'The update to LyraCore {version_of(new_archive)}')
     before = realm.settled_rows()
-    realm.lyracore('update')
+    if converts(version_of(old_archive), version_of(new_archive)):
+        realm.stop()
+        files = file_digests(realm.state / 'native-data')
+        realm.lyracore('update', '--check', '--version', version_of(new_archive), release=new)
+        assert file_digests(realm.state / 'native-data') == files, '`update --check` changed the data'
+        realm.start()
+        # The Operator still has the old `lyracore`, which hands over to the new one.
+        realm.lyracore('update', '--version', version_of(new_archive), '--prerelease', '--yes', release=old)
+    else:
+        realm.lyracore('update')
     realm.require_runs(new)
     assert realm.module_hash() != old_module, 'the update did not publish the new Module'
     after = stored_rows(realm)
@@ -437,6 +470,8 @@ def main():
     parser.add_argument('candidate', type=Path, help='the archive of the later Release, with its .sha256 beside it')
     parser.add_argument('--from', dest='earlier', type=Path, metavar='ARCHIVE',
                         help=f'the archive of the earlier Release, with its .sha256 beside it (default: download the one in {RECORD.relative_to(ROOT)})')
+    parser.add_argument('--made-by', type=Path, metavar='ARCHIVE',
+                        help='the archive of a still earlier Release, which makes the Realm. It moves to that of --from first')
     parser.add_argument('--work', type=Path, default=Path.home() / '.cache/lyracore-scratch/release-update',
                         help='a folder that does not exist yet; a failed check leaves it (default: %(default)s)')
     args = parser.parse_args()
@@ -444,7 +479,9 @@ def main():
         candidate = version_of(args.candidate)
         first = not args.earlier and begins_a_line(candidate)
         if not first:
-            require_same_line(version_of(args.earlier or recorded_archive()), candidate)
+            require_move(version_of(args.earlier or recorded_archive()), candidate)
+        if args.made_by:
+            require_move(version_of(args.made_by), version_of(args.earlier or recorded_archive()))
         require_free_ports()
         if args.work.exists():
             raise Refused(f'{args.work} exists. Delete it, or give another --work.')
@@ -452,7 +489,7 @@ def main():
         work = args.work.resolve()
         later = args.candidate
         if first:
-            print(f'LyraCore {candidate} begins a line, so two later copies of it are checked.', flush=True)
+            print(f'LyraCore {candidate} begins a line, so two copies of it are checked.', flush=True)
             earlier, later = stand_ins(args.candidate.resolve(), work)
         else:
             earlier = args.earlier or download_first_release(work)
@@ -461,7 +498,7 @@ def main():
         return 2
     realm = Realm(work)
     try:
-        check(realm, earlier, later)
+        check(realm, earlier, later, args.made_by)
     except Exception as error:
         traceback.print_exc(file=sys.stdout)
         realm.print_logs()
