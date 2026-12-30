@@ -598,6 +598,18 @@ impl Recording<'_> {
         for arg in &mut step.args {
             self.substitute(arg)?;
         }
+        if step.call == "$load" {
+            let rows = step.args.pop().context("missing rows")?;
+            let rows: Vec<Value> = serde_json::from_value(rows)?;
+            let table = step.args[1].as_str().unwrap();
+            let mut bytes = (rows.len() as u32).to_le_bytes().to_vec();
+            for fields in rows {
+                bytes.extend(row(&self.pair.def, table, fields)?);
+            }
+            // LoadMode::Insert
+            step.args.extend([json!([1, []]), json!(bytes)]);
+            step.call = "load_rows".into();
+        }
         let name = step.call.as_str();
         match name {
             "$pair" => {
@@ -669,6 +681,12 @@ impl Recording<'_> {
                     "sender has {coins} copper and {} payments",
                     letters.len()
                 );
+                return Ok(());
+            }
+            "$rows" => {
+                let table = step.args[0].as_str().unwrap();
+                let count = self.pair.rows.get(table).map_or(0, Vec::len);
+                ensure!(json!(count) == step.args[1], "{table} has {count} rows");
                 return Ok(());
             }
             "$restart" => {

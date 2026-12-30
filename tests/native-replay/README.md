@@ -26,6 +26,10 @@ the restart. The payment case also checks the postage and the effect of retrying
 Every reducer except `init` runs twice. The first run fails after its last write, so whatever the rules
 hold between calls has to survive an undo. After a timer call the replay deletes the row of the timer, as
 the Host does. `$finish` deletes the first row of a table, for example of an outbox.
+`$load` gives rows to the import, which writes this table alone. `$insert` writes past the rules, so they
+forget all that they hold. The next call arms their watchers again. `$rows` checks how many rows a table has.
+`$pending` calls the one-shot timers that wait. A repeating timer such as `tick_melee` runs only where a step
+calls it.
 
 The remaining probes use the registered argument types and the examples in `samples.json`.
 A probe can commit or return an error. Inspect `coverage.tsv` for the counts of calls, commits,
