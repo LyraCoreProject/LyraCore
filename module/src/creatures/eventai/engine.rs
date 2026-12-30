@@ -1,5 +1,5 @@
 use crate::{CreatureAiRuleState, CreatureAiState};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use spacetimedb::{ReducerContext, Table};
 
@@ -11,7 +11,7 @@ use super::{
     RecurrencePolicy, RuleState, SpeakInstruction, SpeechMode, SummonLocation,
 };
 use crate::chat::{is_supported_chat_type, CHAT_SAY, CHAT_TEXT_EMOTE, CHAT_YELL};
-use crate::creatures::quiet;
+use crate::creatures::herd::{self, Awake};
 use crate::creatures::TickScope;
 use crate::quest::{EventAiQuestCredit, EventAiQuestCreditContext, QuestCreditOutcome};
 use crate::{game_aura, game_spell};
@@ -30,7 +30,13 @@ pub(crate) trait EventAiWorld {
     /// Takes the result of [`quiet_until`].
     fn eventai_note_quiet(&mut self, _creature_guid: u64, _until_ms: u64) {}
     fn eventai_fights(&self, scope: &TickScope) -> Vec<EngagedFight>;
-    fn eventai_cycle_actors(&self, scope: &TickScope, active: &HashSet<u64>) -> Vec<CycleActor>;
+    /// In GUID order.
+    fn eventai_cycle_actors(&self, scope: &TickScope, active: &Awake) -> Vec<CycleActor>;
+    /// Those after `visited` that were quiet until an earlier creature of the cycle changed one of
+    /// their rows.
+    fn eventai_woken(&self, _active: &Awake, _visited: u64) -> Vec<CycleActor> {
+        Vec::new()
+    }
     fn eventai_definition(&self, creature_guid: u64) -> std::rc::Rc<EventAiDefinition>;
     fn eventai_creature_state(&self, creature_guid: u64) -> CreatureState;
     fn eventai_definition_and_state(
@@ -333,36 +339,39 @@ pub(crate) trait EventAiWorld {
 }
 
 pub(crate) fn evaluate<W: EventAiWorld>(world: &mut W, request: EventAiRequest<'_>) -> u64 {
-    // A cycle names each creature once, by GUID.
-    let requests: Vec<RequestContexts> = match &request {
-        EventAiRequest::Edge(context) => vec![RequestContexts::Edge(*context)],
-        EventAiRequest::Cycle { scope, active } => {
-            super::combat::cycle_contexts(world, scope, active)
-                .into_iter()
-                .map(RequestContexts::Cycle)
-                .collect()
+    let (scope, active) = match request {
+        EventAiRequest::Edge(context) => {
+            return evaluate_creature(world, RequestContexts::Edge(context));
         }
+        EventAiRequest::Cycle { scope, active } => (scope, active),
     };
+    let actors = world.eventai_cycle_actors(scope, active);
+    let mut left = super::combat::cycle_contexts(world, actors);
+    left.reverse();
     let mut visited = 0;
-    for contexts in requests {
-        let idle = match &contexts {
-            RequestContexts::Edge(_) => None,
-            RequestContexts::Cycle(contexts) => {
-                (!contexts.engaged()).then(|| contexts.creature_guid())
-            }
-        };
-        // An earlier creature of this cycle may have ended the quiet of this one.
-        if idle.is_some_and(|guid| world.eventai_quiet(guid)) {
-            quiet::check_skipped("EventAI", || evaluate_creature(world, contexts));
-            continue;
-        }
-        visited += evaluate_creature(world, contexts);
-        if let Some(guid) = idle {
-            // The rules may have given the creature another entry or phase.
-            let (definition, state) = world.eventai_definition_and_state(guid);
-            let until = quiet_until(world, guid, &definition, state);
-            world.eventai_note_quiet(guid, until);
-        }
+    while let Some(contexts) = left.pop() {
+        let guid = contexts.creature_guid();
+        visited += evaluate_cycle(world, contexts);
+        let woken = world.eventai_woken(active, guid);
+        let woken = super::combat::cycle_contexts(world, woken);
+        herd::take_turns(&mut left, woken, |contexts| contexts.creature_guid());
+    }
+    visited
+}
+
+fn evaluate_cycle<W: EventAiWorld>(world: &mut W, contexts: super::combat::CycleContexts) -> u64 {
+    let idle = (!contexts.engaged()).then(|| contexts.creature_guid());
+    let contexts = RequestContexts::Cycle(contexts);
+    if idle.is_some_and(|guid| world.eventai_quiet(guid)) {
+        herd::check_skipped("EventAI", || evaluate_creature(world, contexts));
+        return 0;
+    }
+    let visited = evaluate_creature(world, contexts);
+    if let Some(guid) = idle {
+        // The rules may have given the creature another entry or phase.
+        let (definition, state) = world.eventai_definition_and_state(guid);
+        let until = quiet_until(world, guid, &definition, state);
+        world.eventai_note_quiet(guid, until);
     }
     visited
 }
@@ -443,7 +452,7 @@ pub(crate) fn quiet_until<W: EventAiWorld>(
     creature: CreatureState,
 ) -> u64 {
     let now = world.eventai_now_ms();
-    let mut until = quiet::UNTIL_CHANGED;
+    let mut until = herd::UNTIL_CHANGED;
     if creature.definition_revision != definition.revision {
         return 0;
     }
@@ -2093,7 +2102,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn eventai_quiet(&self, guid: u64) -> bool {
-        quiet::has_nothing_to_do(guid, quiet::Pass::EventAi, self.eventai_now_ms())
+        herd::has_nothing_to_do(guid, herd::Pass::EventAi, self.eventai_now_ms())
     }
 
     fn eventai_note_quiet(&mut self, guid: u64, until_ms: u64) {
@@ -2101,7 +2110,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
         // Whether a unit with an owner runs EventAI depends on a row that ends no note.
         let plain = |unit: std::rc::Rc<WorldEntity>| unit.owner_guid == 0 && !unit.dead;
         if now < until_ms && crate::pass::unit(self.ctx, guid).is_some_and(plain) {
-            quiet::note(guid, quiet::Pass::EventAi, now..until_ms);
+            herd::note(guid, herd::Pass::EventAi, now..until_ms);
         }
     }
 
@@ -2127,7 +2136,15 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .collect()
     }
 
-    fn eventai_cycle_actors(&self, scope: &TickScope, active: &HashSet<u64>) -> Vec<CycleActor> {
+    fn eventai_woken(&self, active: &Awake, visited: u64) -> Vec<CycleActor> {
+        (active
+            .woken(herd::Pass::EventAi, self.eventai_now_ms(), visited)
+            .into_iter())
+        .map(CycleActor::idle)
+        .collect()
+    }
+
+    fn eventai_cycle_actors(&self, scope: &TickScope, active: &Awake) -> Vec<CycleActor> {
         // Snapshot the targets before executing any rules. The same melee
         // rows supply actors outside active cells and unreachable evades.
         let fights = self
@@ -2135,7 +2152,8 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .take()
             .unwrap_or_else(|| self.ctx.db.game_melee_attack().iter().collect());
         let now = self.eventai_now_ms();
-        let by_attacker: std::collections::HashMap<_, _> = if active.is_empty() {
+        let due = active.due(herd::Pass::EventAi, now);
+        let by_attacker: std::collections::HashMap<_, _> = if due.is_empty() {
             std::collections::HashMap::new()
         } else {
             fights
@@ -2144,19 +2162,12 @@ impl EventAiWorld for DatabaseWorld<'_> {
                 .collect()
         };
         let mut actors = BTreeMap::new();
-        for guid in active {
-            if self.eventai_quiet(*guid) {
-                actors.insert(
-                    *guid,
-                    CycleActor {
-                        creature_guid: *guid,
-                        current_target_guid: None,
-                        engaged: false,
-                    },
-                );
+        for guid in due {
+            if self.eventai_quiet(guid) {
+                actors.insert(guid, CycleActor::idle(guid));
                 continue;
             }
-            let Some(creature) = crate::pass::unit(self.ctx, *guid) else {
+            let Some(creature) = crate::pass::unit(self.ctx, guid) else {
                 continue;
             };
             if creature.dead

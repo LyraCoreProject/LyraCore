@@ -1405,7 +1405,7 @@ impl EventKind {
 pub(crate) enum EventAiRequest<'a> {
     Cycle {
         scope: &'a TickScope,
-        active: &'a std::collections::HashSet<u64>,
+        active: &'a crate::creatures::herd::Awake,
     },
     Edge(EventContext),
 }
@@ -1421,6 +1421,16 @@ pub(crate) struct CycleActor {
     pub creature_guid: u64,
     pub current_target_guid: Option<u64>,
     pub engaged: bool,
+}
+
+impl CycleActor {
+    pub(crate) fn idle(creature_guid: u64) -> Self {
+        Self {
+            creature_guid,
+            current_target_guid: None,
+            engaged: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

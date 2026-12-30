@@ -15,7 +15,6 @@ use super::{
     SpellCastTarget, SpellCasterAdmission, SpellCasterRole, SpellStartMode, SpellTargetRole,
 };
 use crate::creatures::ai::{rout_close_ms, rout_window_open, SCRIPT_FLEE_MS};
-use crate::creatures::TickScope;
 use crate::outside_writes::Derived;
 use crate::{game_creature_ai_definition, game_creature_ai_state, game_creature_spawn};
 
@@ -47,10 +46,8 @@ impl CycleContexts {
 
 pub(super) fn cycle_contexts<W: EventAiWorld>(
     world: &W,
-    scope: &TickScope,
-    active: &HashSet<u64>,
+    actors: Vec<CycleActor>,
 ) -> Vec<CycleContexts> {
-    let actors = world.eventai_cycle_actors(scope, active);
     let now_ms = world.eventai_now_ms();
     actors
         .into_iter()
