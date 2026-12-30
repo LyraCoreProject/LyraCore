@@ -129,13 +129,25 @@ jobs:
       - run: |
           sudo fallocate -l 10G /mnt/rules-swap && sudo chmod 600 /mnt/rules-swap
           sudo mkswap /mnt/rules-swap && sudo swapon /mnt/rules-swap
+      # Tuned rules take about 5 minutes more. An archive that can become a Release always has them.
+      - if: github.event_name != 'pull_request'
+        run: |
+          rustup component add llvm-tools
+          echo TUNED=--tuned >> "$GITHUB_ENV"
       - name: Build the Release
         env:
           VERSION: ${{ steps.version.outputs.version }}
           LYRACORE_OFFICIAL_PACKAGES: official-packages
         run: |
           chmod +x "$RUNNER_TEMP/editor/Meld"
-          ./lyracore build --version "$VERSION" --out "$RUNNER_TEMP/release" --editor "$RUNNER_TEMP/editor"
+          ./lyracore build --version "$VERSION" --out "$RUNNER_TEMP/release" --editor "$RUNNER_TEMP/editor" $TUNED
+      # With this profile and the same commit, Cargo makes the same rules again.
+      - if: env.TUNED != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rules-profile
+          path: target/release-rules/rules.profdata
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ steps.version.outputs.name }}
