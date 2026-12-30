@@ -286,7 +286,7 @@ pub(crate) struct TickContext {
 }
 
 impl TickContext {
-    fn idle_beat(&self, guid: u64) -> bool {
+    pub(crate) fn idle_beat(&self, guid: u64) -> bool {
         self.beat
             .map_or(self.cadence.sense(), |beat| beat.is_due(guid))
     }
@@ -472,14 +472,14 @@ pub(crate) trait IdleSink {
     fn ground_slot(&self, _leader: &LegInFlight, slot: Point) -> Point {
         slot
     }
-    fn idle_creatures(&self, active: &Awake, pass: Pass) -> Vec<IdleCreature>;
+    fn idle_creatures(&self, tick: &TickContext, active: &Awake, pass: Pass) -> Vec<IdleCreature>;
     /// Those of [`Pass::Idle`] after `visited` that rested until an earlier creature of the
     /// pass changed one of their rows.
     fn idle_woken(&self, _active: &Awake, _visited: u64) -> Vec<IdleCreature> {
         Vec::new()
     }
     /// `idle_movement` would do nothing for this creature now. Most creatures of a round stand at home.
-    fn rests(&self, _c: &IdleCreature, _under_way: bool) -> bool {
+    fn rests(&self, _tick: &TickContext, _c: &IdleCreature, _under_way: bool) -> bool {
         false
     }
     fn sleeping_returns(&self, active: &Awake, scope: &TickScope) -> Vec<u64>;
@@ -1263,19 +1263,24 @@ pub(super) const PATROL_REACH_YD: f32 = 40.0;
 // Wander legs span the sense cadence, rather than one movement firing.
 const WANDER_HOP_SECS: f32 = MOVE_TICK_SECS * SENSE_EVERY_N_TICKS as f32;
 
-fn idle_order(w: &impl IdleSink, active: &Awake, returns: Option<&TickScope>) -> Vec<IdleCreature> {
+fn idle_order(
+    w: &impl IdleSink,
+    tick: &TickContext,
+    active: &Awake,
+    returns: Option<&TickScope>,
+) -> Vec<IdleCreature> {
     let pass = if returns.is_some() {
         Pass::Idle
     } else {
         Pass::Patrol
     };
-    let mut candidates = w.idle_creatures(active, pass);
+    let mut candidates = w.idle_creatures(tick, active, pass);
     // Losing the last nearby player can itself trigger an evade. Finish those trips without
     // waking the rest of the cell or admitting the returners to other passes.
     if let Some(scope) = returns {
         let returning = w.sleeping_returns(active, scope);
         if !returning.is_empty() {
-            candidates.extend(w.idle_creatures(&returning.into_iter().collect(), pass));
+            candidates.extend(w.idle_creatures(tick, &returning.into_iter().collect(), pass));
         }
     }
     candidates.sort_unstable_by_key(|c| c.guid);
@@ -1288,7 +1293,7 @@ fn moves_itself<W: IdleSink + MotionSink>(w: &W, guid: u64) -> bool {
 
 fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Awake) -> usize {
     let mut visited = 0usize;
-    for c in idle_order(w, active, None) {
+    for c in idle_order(w, tick, active, None) {
         visited += 1;
         // A leg and a stay at a waypoint both end at `leg_ends_ms`, which costs no read.
         if leg_in_flight(tick.now_ms, c.leg_ends_ms)
@@ -2861,7 +2866,7 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
     let mut visited = 0usize;
     let mut candidates = {
         let _timer = profile::span("idle.candidates");
-        idle_order(w, active, Some(&tick.scope))
+        idle_order(w, tick, active, Some(&tick.scope))
     };
     candidates.reverse();
     while let Some(c) = candidates.pop() {
@@ -2879,7 +2884,7 @@ fn visit_idle<W: IdleSink + MotionSink + PursuitSink>(
     c: IdleCreature,
 ) {
     let held = leg_in_flight(tick.now_ms, c.leg_ends_ms);
-    if w.rests(&c, held) {
+    if w.rests(tick, &c, held) {
         return;
     }
     let eligibility = profile::span("idle.eligibility");

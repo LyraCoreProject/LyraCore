@@ -16,8 +16,8 @@ pub(super) const ACTIONS: &[Action] = &[retry(
     (5000, 10000),
     (5000, 15000),
 )];
-pub(crate) const RESERVIST: u32 = 8901;
-pub(crate) const MEDIC: u32 = 8894;
+const RESERVIST: u32 = 8901;
+const MEDIC: u32 = 8894;
 
 pub(crate) fn boss(unit: &WorldEntity) -> bool {
     unit.entry == ENTRY && unit.map_id == 230 && unit.instance_id != 0
@@ -97,7 +97,12 @@ pub(crate) fn summon(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-// Static guards of the same entries have no summon origin.
+/// Static guards of the same entries have no summon origin, and never get one.
+pub(crate) fn summoned(ctx: &ReducerContext, add: &WorldEntity) -> bool {
+    let origins = ctx.db.game_creature_ai_summon_origin();
+    matches!(add.entry, RESERVIST | MEDIC) && origins.creature_guid().find(add.guid).is_some()
+}
+
 pub(crate) fn leader(ctx: &ReducerContext, add: &WorldEntity) -> Option<Rc<WorldEntity>> {
     if add.map_id != 230 || add.instance_id == 0 || !matches!(add.entry, RESERVIST | MEDIC) {
         return None;
