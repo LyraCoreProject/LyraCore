@@ -8,7 +8,7 @@ on:
         type: string
       mode:
         type: choice
-        options: [reproduce, verify]
+        options: [reproduce, verify, recheck]
 permissions:
   contents: read
 env:
@@ -41,7 +41,7 @@ jobs:
           PY
       - uses: ./.github/actions/setup-host-toolchain
       - run: rustfmt +"$HOST_TOOLCHAIN" --edition 2021 --config skip_children=true --check native-host/src/*.rs
-      - if: inputs.mode == 'verify'
+      - if: inputs.mode != 'reproduce'
         run: |
           cargo fmt --all
           git diff --exit-code
@@ -70,6 +70,9 @@ jobs:
             features=(--features tokio/test-util)
           fi
           cargo +"$HOST_TOOLCHAIN" test --locked -p spacetimedb-standalone "${features[@]}" --lib -- native_world:: --nocapture
+          if test "${{ inputs.mode }}" = recheck; then
+            exit 0
+          fi
           if test -f ../native-host/src/native/commit_order.rs; then
             cargo +"$HOST_TOOLCHAIN" test --locked -p spacetimedb-core --lib -- host::native::subscription::tests
           else
