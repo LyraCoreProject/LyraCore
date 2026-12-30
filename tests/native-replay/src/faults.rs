@@ -9,7 +9,7 @@ pub struct Faults(BTreeSet<&'static str>);
 
 impl Faults {
     pub fn finish(&self) -> Result<()> {
-        ensure!(self.0.len() == 19, "only caught these faults: {:?}", self.0);
+        ensure!(self.0.len() == 20, "only caught these faults: {:?}", self.0);
         println!("Caught all {} planted faults", self.0.len());
         Ok(())
     }
@@ -39,7 +39,7 @@ impl Faults {
         clean: &Observed,
         rows: &Tables,
     ) -> Result<()> {
-        if self.0.len() >= 17 {
+        if self.0.len() >= 18 {
             return Ok(());
         }
         let mut test = |name, expected: &str, change: fn(&mut Observed)| -> Result<()> {
@@ -70,6 +70,11 @@ impl Faults {
                     .find(|ids| ids.len() > 1)
                     .unwrap()
                     .swap(0, 1)
+            })?;
+        }
+        if (clean.inserted.get("game_native_packet")).is_some_and(|rows| rows.len() > 1) {
+            test("event order", "insert row 0 game_native_packet", |o| {
+                o.inserted.get_mut("game_native_packet").unwrap().swap(0, 1)
             })?;
         }
         if clean.inserted.contains_key("game_native_packet") {

@@ -64,10 +64,12 @@ identifies the case and call, then the affected effect, table and column or conn
 
 ## Ordering
 
-There are no comparison exceptions. The checker preserves the order of fixture scans, hash iteration,
-row changes, packets, timer changes, IDs and draws. The Host's Router orders packets by ID for
-each connection. We compare the original packet rows too. Table names and independent connections
-are map keys. Choosing the next synthetic timer happens before recording its input.
+There is one exception. Native rules keep the rows of a live table in an order of their own. So the
+checker sorts the rows that a commit changed there, and the rows of a snapshot. Event tables have no
+exception. The checker preserves the order of fixture scans, hash iteration, writes, events, packets,
+IDs and draws. The Host's Router orders packets by ID for each connection. We compare the original
+packet rows too. Table names and independent connections are map keys. Choosing the next synthetic
+timer happens before recording its input.
 
 ## Host interface
 

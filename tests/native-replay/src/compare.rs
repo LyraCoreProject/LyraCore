@@ -35,13 +35,22 @@ fn difference(def: &ModuleDef, name: &str, left: &[u8], right: &[u8]) -> String 
     )
 }
 
+/// Native rules keep the rows of a live table in an order of their own. Events have the order of their writes.
+fn any_order(def: &ModuleDef, name: &str) -> bool {
+    let table = def.tables().find(|t| &*t.accessor_name == name);
+    table.is_some_and(|t| t.name.starts_with("volatile_") && !t.is_event)
+}
+
 pub fn tables(def: &ModuleDef, kind: &str, left: &Tables, right: &Tables) -> Result<()> {
     if left == right {
         return Ok(());
     }
     for name in left.keys().chain(right.keys()) {
-        let a = left.get(name).map(Vec::as_slice).unwrap_or_default();
-        let b = right.get(name).map(Vec::as_slice).unwrap_or_default();
+        let mut sides = [left, right].map(|rows| rows.get(name).cloned().unwrap_or_default());
+        if any_order(def, name) {
+            sides.iter_mut().for_each(|rows| rows.sort_unstable());
+        }
+        let [a, b] = &sides;
         if a == b {
             continue;
         }
