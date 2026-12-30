@@ -183,8 +183,8 @@ Take the first thing that failed. What failed later is often only its result. Ch
 
 1. **Rule out this Realm's own changes.** Ask about Packages, edits with the World Editor, GM commands, the
    `.speed` and `.tele` test tools, SQL changes, and changes to the client. A Package's problem belongs to
-   that Package. Read its source to find out. Do not disable it as a test: `packages disable` deletes its
-   data.
+   that Package. Read its source to find out. Do not disable it as a test: a Package with Rust cannot leave a
+   Realm that has data.
 2. **Find what 1.12.1 does.** The reference is vMaNGOS. The Behavior file in `conformance/features/` names
    its `commit`, `path` and `symbol`. Read that file at
    `https://raw.githubusercontent.com/vmangos/core/<commit>/<path>`, and describe the result in your own
