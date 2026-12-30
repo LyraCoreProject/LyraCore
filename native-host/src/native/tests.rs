@@ -336,9 +336,11 @@ fn rejects_wrong_version_before_reading_the_table() {
 fn generated_table_handles_use_both_stores() -> Result<()> {
     let shard = Shard::with_image(TestDB::in_memory()?.db, true, image("examples/handles")?)?;
     shard.call("exercise", None)?;
-    let err = shard.call("refuse", None).unwrap_err();
-    assert!(err.to_string().contains("both go back"), "{err:#}");
-    shard.call("verify", None)?;
+    // `refuse` checks first that the rules still remember, so the second call shows that an error keeps it.
+    for _ in 0..2 {
+        let err = shard.call("refuse", None).unwrap_err();
+        assert!(err.to_string().contains("both go back"), "{err:#}");
+    }
     let row = bsatn::to_vec(&(1u64, 11u32, -2i16, true))?;
     assert_eq!(shard.engine_rows("saved"), [row.clone()]);
     assert!(shard.engine_rows("volatile_live").is_empty());
@@ -351,6 +353,7 @@ fn generated_table_handles_use_both_stores() -> Result<()> {
             .insert(tx, id, &bsatn::to_vec(&(8u64, 23u32, 1i16, false))?)?;
         Ok(())
     })?;
+    // `verify` checks that this write from outside made the rules forget.
     shard.call("verify", None)?;
     Ok(())
 }
