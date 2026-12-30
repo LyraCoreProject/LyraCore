@@ -3284,12 +3284,13 @@ fn regenerate<W: RegenSink>(w: &mut W, flagged: &[u64]) -> usize {
 
 fn combat_exit<W: EngageSink>(w: &mut W, tick: &TickContext, flagged: &[u64]) -> usize {
     let now_ms = tick.now_micros / 1000;
-    let expired: Vec<u64> = w
+    let mut expired: Vec<u64> = w
         .flagged_in_combat(flagged)
         .into_iter()
         .filter(|c| now_ms >= c.combat_until_ms)
         .map(|c| c.guid)
         .collect();
+    expired.sort_unstable();
     for guid in expired {
         w.leave_combat(guid);
     }

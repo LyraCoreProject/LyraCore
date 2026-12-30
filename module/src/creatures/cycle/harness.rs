@@ -10291,6 +10291,22 @@ fn regeneration_and_combat_exit_run_only_on_the_catch_all_sense_firing() {
     }
 }
 
+#[test]
+fn units_leave_combat_by_guid_in_any_row_order() {
+    for rows in [[WOLF, PACK_MATE], [PACK_MATE, WOLF]] {
+        let mut w = rows
+            .into_iter()
+            .fold(Scenario::new(SETTLED), |world, guid| {
+                world
+                    .creature(guid, p(5.0, 0.0, 10.0))
+                    .in_combat_until(guid, SETTLED_MS - 1000)
+            });
+        let tick = w.tick(true, catch_all());
+        combat_exit(&mut w, &tick, &rows);
+        assert_eq!(w.unflagged(), [WOLF.min(PACK_MATE), WOLF.max(PACK_MATE)]);
+    }
+}
+
 const DEDICATED: u64 = 7;
 const WARDEN: u64 = RANGER + 1;
 
