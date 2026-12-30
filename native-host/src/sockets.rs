@@ -844,6 +844,10 @@ pub(super) mod tests {
             }
             println!("{count} clients: {late} late rounds, the slowest took {slowest:?}");
             assert!(late < ROUNDS / 300, "{late} late rounds");
+            assert!(
+                slowest < SCAN * 2 / 5,
+                "a round waited for the scan: {slowest:?}"
+            );
             drop((publish, clients));
             for thread in threads {
                 thread.join().unwrap();
@@ -852,6 +856,77 @@ pub(super) mod tests {
             client.write_u8(7).await.unwrap();
             assert_eq!(client.read_u8().await.unwrap(), 7);
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    unsafe extern "C" {
+        safe fn gettid() -> i32;
+        safe fn sched_getcpu() -> i32;
+        safe fn sched_setaffinity(thread: i32, size: usize, processors: &[u64; 16]) -> i32;
+        safe fn sched_setscheduler(thread: i32, policy: i32, priority: &i32) -> i32;
+    }
+
+    /// Until `done` a busy thread is on the one processor of this thread, which gets only what it leaves.
+    #[cfg(target_os = "linux")]
+    fn slow_down(thread: i32, processor: i32, done: Arc<AtomicBool>) {
+        const SCHED_IDLE: i32 = 5;
+        let mut processors = [0; 16];
+        processors[processor as usize / 64] = 1 << (processor % 64);
+        let size = std::mem::size_of_val(&processors);
+        assert_eq!(sched_setaffinity(thread, size, &processors), 0);
+        assert_eq!(sched_setscheduler(thread, SCHED_IDLE, &0), 0);
+        let (busy, begun) = mpsc::channel();
+        std::thread::spawn(move || {
+            busy.send(sched_setaffinity(0, size, &processors)).unwrap();
+            while !done.load(Ordering::Relaxed) {}
+        });
+        assert_eq!(begun.recv().unwrap(), 0);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_call_reaches_the_new_writer_while_the_old_one_is_slow_to_leave() {
+        const ROUNDS: usize = 30;
+        let (mut reached, mut slowest) = (0, Duration::ZERO);
+        for _ in 0..ROUNDS {
+            let (_stop, stopping) = watch::channel(false);
+            let world = World::start(stopping).unwrap();
+            let (old, _old) = writer(&world);
+            // The helper gets the loop for a long call. After it the old writer waits for the loop.
+            let desk = world.desk.clone();
+            let (done, ended) = oneshot::channel();
+            let long = Box::new(move || {
+                desk.long_call();
+                std::thread::sleep(Duration::from_millis(2));
+                done.send((gettid(), sched_getcpu())).unwrap();
+            });
+            assert!(old.send(long).is_ok());
+            let (thread, processor) = ended.await.unwrap();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let left = Arc::new(AtomicBool::new(false));
+            slow_down(thread, processor, left.clone());
+            let started = Instant::now();
+            let (new, _new) = writer(&world);
+            while !world.desk.has_a_slow_writer() && started.elapsed() < Duration::from_millis(20) {
+                std::thread::yield_now();
+            }
+            reached += usize::from(world.desk.has_a_slow_writer());
+            let (done, answer) = oneshot::channel();
+            let started = Instant::now();
+            assert!(new.send(Box::new(move || done.send(()).unwrap())).is_ok());
+            answer.await.unwrap();
+            slowest = slowest.max(started.elapsed());
+            left.store(true, Ordering::Relaxed);
+        }
+        println!("{reached} of {ROUNDS} old writers were slow, the slowest call took {slowest:?}");
+        assert!(
+            reached > 0,
+            "no old writer was slow, so this test shows nothing"
+        );
+        assert!(
+            slowest < SCAN * 2 / 5,
+            "a call waited for the scan: {slowest:?}"
+        );
     }
 
     #[tokio::test]

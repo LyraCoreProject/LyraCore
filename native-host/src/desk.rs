@@ -211,6 +211,13 @@ impl Desk {
         self.state().split = split;
     }
 
+    /// Does a writer sleep in epoll while another one still has to leave?
+    #[cfg(test)]
+    pub(super) fn has_a_slow_writer(&self) -> bool {
+        let state = self.state();
+        state.parked_writers > 0 && matches!(state.asleep, Some(Runner::Writer(_)))
+    }
+
     /// The thread `world-sockets`. It ends when the last player and the ports are gone.
     pub(super) fn help(&self, owner: Owner) {
         let mut owner = owner;
@@ -278,10 +285,11 @@ impl Desk {
             return;
         }
         state.call_waits = true;
-        if state.parked_writers > 0 {
-            self.writer.notify_all();
-        } else if state.asleep == Some(Runner::Writer(writer)) {
+        // Another writer can still be on its way out, so `parked_writers` alone says nothing about this one.
+        if state.asleep == Some(Runner::Writer(writer)) {
             self.rouse(state);
+        } else {
+            self.announce(&state);
         }
     }
 
