@@ -626,6 +626,25 @@ fn a_spawned_creature_gives_every_viewer_the_same_new_create() {
     assert_creates_differ_only_in(&spawn, &NAMES, &BTreeMap::new());
 }
 
+/// The rules hold the finished CREATE of such a wolf, so a write has to reach it.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_that_comes_into_view_again_is_created_as_it_is_now() {
+    let mut scene = Scene::start("fan-out-again");
+    let (wolf, _) = wolf(&mut scene);
+    let stranger = scene.guid("Stranger");
+    let visit = |scene: &mut Scene| {
+        scene.step("debug_teleport", json!([stranger, 0, 900.0, 0.0, 0.0, 0.0]));
+        let packets = scene.step("debug_teleport", json!([stranger, 0, 6.0, 0.0, 0.0, 0.0]));
+        scene.fan(&packets, wolf).create("Stranger")
+    };
+    let [first, again] = [(); 2].map(|()| visit(&mut scene));
+    assert_eq!(first, again);
+    let args = [&wolf.to_string(), "5"];
+    scene.shard.assert_call("debug_set_health", &args);
+    assert_ne!(visit(&mut scene).health(), again.health());
+}
+
 fn create_position(create: &Create) -> (f32, f32, f32) {
     let Some(Field::Object(at)) = create.movement.get("position") else {
         panic!("a unit CREATE carries a position: {:?}", create.movement);

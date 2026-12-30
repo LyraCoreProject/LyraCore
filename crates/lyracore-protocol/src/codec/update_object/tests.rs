@@ -1,4 +1,4 @@
-use super::{CreateFreshness, ObjectCreate, UpdateObject, SMSG_UPDATE_OBJECT_OPCODE};
+use super::{CreateFreshness, HeldPlace, ObjectCreate, UpdateObject, SMSG_UPDATE_OBJECT_OPCODE};
 use crate::codec::corpse::{build_corpse_create_object, CorpseView};
 use crate::codec::entity::{
     build_peer_create_object, build_self_create_object, set_create_damage_bonuses,
@@ -7,7 +7,8 @@ use crate::codec::entity::{
 };
 use crate::codec::gameobject::{
     build_dynamicobject_create_object, build_gameobject_create_object,
-    build_gameobject_viewer_values, build_transport_create_object, GameObjectView, TransportView,
+    build_gameobject_viewer_values, build_transport_create_object,
+    set_create_gameobject_activation, GameObjectView, TransportView,
 };
 use crate::codec::item::{build_item_create_object, ItemInstanceView};
 use crate::codec::pet::{
@@ -1145,4 +1146,70 @@ fn transport_removals_share_one_block_with_the_transport_header() {
         .packet();
     assert_eq!(ordinary.body[4], 0);
     assert_eq!(&ordinary.body[5..], &packet.body[5..]);
+}
+
+const FRESHNESSES: [CreateFreshness; 2] = [CreateFreshness::New, CreateFreshness::Known];
+
+#[test]
+fn a_held_create_of_a_unit_is_right_for_every_place() {
+    let leg = CreateSpline {
+        leg: Some(crate::codec::CreaturePathMode {
+            run: true,
+            flying: false,
+            facing: Some(1.25),
+        }),
+        ..spline()
+    };
+    for (unit, items) in [(character(), inventory()), (creature(), Vec::new())] {
+        let held = build_peer_create_object(&unit, &items).unwrap().held();
+        let held = held.unwrap();
+        for spline in [None, Some(spline()), Some(leg.clone())] {
+            let there = EntityView {
+                x: 7.5,
+                y: -3.25,
+                z: 1.0,
+                orientation: 2.5,
+                last_move_ms: 99_999,
+                movement_flags: 0x0000_1102,
+                spline: spline.clone(),
+                ..unit.clone()
+            };
+            let mut create = build_peer_create_object(&there, &items).unwrap();
+            let place = HeldPlace {
+                movement_flags: there.movement_flags,
+                last_move_ms: there.last_move_ms,
+                pose: [there.x, there.y, there.z, there.orientation],
+                spline,
+            };
+            for freshness in FRESHNESSES {
+                create.set_freshness(freshness);
+                let sent = held.packet(freshness, Some(&place), false).unwrap();
+                assert_eq!(sent.body, create.packet().body);
+            }
+        }
+        assert!(held.packet(CreateFreshness::New, None, false).is_err());
+    }
+}
+
+#[test]
+fn a_held_create_of_an_object_tells_its_viewer_whether_a_quest_activates_it() {
+    let mut create = build_gameobject_create_object(&chest());
+    let held = create.held().unwrap();
+    for active in [false, true] {
+        set_create_gameobject_activation(&mut create, active);
+        for freshness in FRESHNESSES {
+            create.set_freshness(freshness);
+            let sent = held.packet(freshness, None, active).unwrap();
+            assert_eq!(sent.body, create.packet().body);
+        }
+    }
+}
+
+#[test]
+fn a_create_with_more_than_a_place_to_fill_in_is_not_held() {
+    let mut attacker = build_peer_create_object(&creature(), &[]).unwrap();
+    attacker.set_melee_victim(CHARACTER);
+    assert!(attacker.held().is_none());
+    let own = build_self_create_object(&character(), &defence(), 0, &[], &[], &[]).unwrap();
+    assert!(own.held().is_none());
 }

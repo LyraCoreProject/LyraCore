@@ -486,7 +486,7 @@ pub(crate) fn loot_recipient_party(ctx: &ReducerContext, creature_guid: u64) -> 
     }
 }
 
-fn tagger(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
+pub(crate) fn tagger(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
     ctx.db
         .game_creature_quest_tap()
         .creature_guid()

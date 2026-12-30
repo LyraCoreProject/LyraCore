@@ -285,12 +285,13 @@ fn a_failed_first_call_after_an_edit_leaves_a_unit_hidden() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_write_to_a_table_of_the_special_word_makes_its_character_unsure() {
-    let world = World::new("aoi-walk-special-word");
+fn every_table_that_a_memory_watches_tells_it_of_a_write() {
+    let world = World::new("aoi-walk-watchers");
     // The tables have watchers from the first scan on.
     let viewer = world.viewer("Watcher", 0., 0.);
     world.step(viewer, 1., 0.);
     world.shard.assert_call("debug_probe_special_word", &[]);
+    world.shard.assert_call("debug_probe_held_creates", &[]);
 }
 
 #[test]
