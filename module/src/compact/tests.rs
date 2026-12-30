@@ -332,6 +332,21 @@ fn a_body_whose_own_pass_asked_every_viewer_is_not_met_again() {
 }
 
 #[test]
+fn a_body_that_moved_during_its_own_pass_is_met_again() {
+    let [near, far] = [20., 175.].map(|x| unit(GUID, 0, x));
+    let mut world = World::default();
+    world.unit_written(None, Some(&near));
+    settled(&mut world);
+    WORLD.set(Some(world));
+    let step = edges(0., 5.);
+    let began = passes::now();
+    with(|world| world.unit_written(Some(&near), Some(&far)));
+    scan::tested(GUID, began);
+    let met = scan::around((0, 0), step, step.never_near()).met;
+    assert_eq!(met.first().map(|met| met.body.guid), Some(GUID));
+}
+
+#[test]
 fn a_viewer_that_stood_too_long_cannot_leave_anything_out() {
     let rows = [20., 120.].map(|x| unit(GUID, 0, x));
     found_after(&rows[..1], |world| {
