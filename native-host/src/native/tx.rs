@@ -195,8 +195,8 @@ impl Staging<'_> {
             },
             written: changed.added as usize * table.row_size,
         });
-        let decoded = schema.schedule.is_some()
-            || self.env.replica_ctx.subscriptions.queries_read_table(id);
+        let decoded =
+            schema.schedule.is_some() || self.env.replica_ctx.subscriptions.queries_read_table(id);
         let read = decoded || self.env.replica_ctx.subscriptions.reads_table(id);
         if read {
             self.rows.push(LiveDelta::new(schema.clone(), decoded));
@@ -336,6 +336,14 @@ impl Instance {
     }
 
     pub(crate) fn finish(&mut self, mut prepared: Prepared, saved: Arc<TxData>) -> Arc<TxData> {
+        if super::feed_clock::active() {
+            super::feed_clock::saved(
+                saved.tx_offset(),
+                saved.num_tables_affected(),
+                saved.has_rows_or_connect_disconnect(None)
+                    || saved.persistent_truncates().next().is_some(),
+            );
+        }
         let world = self.world.as_ref().expect("prepared native world");
         if unsafe { (world.rules.finish)(world.handle) } != abi::OK {
             // The commit is final. Fence this writer and suppress unconfirmed live output.

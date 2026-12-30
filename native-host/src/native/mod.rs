@@ -4,6 +4,7 @@ mod callbacks;
 mod commit_order;
 pub mod convert;
 pub mod damage;
+pub mod feed_clock;
 mod idc;
 mod loader;
 pub mod publish;

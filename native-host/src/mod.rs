@@ -548,6 +548,8 @@ async fn serve(
     slots: Slots,
 ) -> Result<()> {
     let peer = socket.peer_addr()?.ip().to_string();
+    use spacetimedb::host::native::feed_clock;
+    let peer_port = socket.peer_addr()?.port();
     let seed = ProofSeed::new();
     let (client, deliveries, closed) = (&shard.client, &mut shard.deliveries, &mut shard.closed);
     let handshake = async {
@@ -606,6 +608,7 @@ async fn serve(
         silence,
         move |writer, clock| async move {
             let _slots = slots;
+            let _session = feed_clock::connect(connection_id, peer_port);
             let ctx = &ctx;
             let reader = writer.clone();
             let mut reader = tokio::io::BufReader::with_capacity(CLIENT_BUFFER, reader);
@@ -630,6 +633,26 @@ async fn serve(
                     let opcode = stop::unless_begun(&mut stopping, packet).await?;
                     let now = Instant::now();
                     clock.heard(opcode, now.into());
+                    if feed_clock::active() && matches!(opcode, 0x104 | 0x1dc | 0x1ce | 0xda | 0xee)
+                    {
+                        let stamp = if matches!(opcode, 0xda | 0xee) {
+                            body.get(4..8)
+                                .map_or(0, |v| u32::from_le_bytes(v.try_into().unwrap()))
+                        } else {
+                            0
+                        };
+                        feed_clock::note(
+                            "read",
+                            [
+                                feed_clock::tag(connection_id),
+                                opcode.into(),
+                                stamp.into(),
+                                0,
+                                0,
+                                0,
+                            ],
+                        );
+                    }
                     let slowdown = allowance.lock().receive(motion::is_movement(opcode), now);
                     for limit in slowdown.report {
                         log::warn!(
@@ -722,6 +745,9 @@ async fn serve(
                     }
                     let line = line.as_mut().context("the Feed kept the socket")?;
                     line.send(delivery.unsent, packets).await?;
+                    if delivery.ticket != 0 {
+                        feed_clock::note("written", [delivery.ticket, 1, 0, 0, 0, 0]);
+                    }
                     if let Some(database) = target {
                         let next = attach(ctx, database, connection_id, &handoffs).await?;
                         {

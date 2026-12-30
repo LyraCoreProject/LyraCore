@@ -64,6 +64,7 @@ impl LiveDelta {
 
 /// A commit's changes of the tables that a reader chose.
 pub struct LiveCommit {
+    pub timing_call: u64,
     /// The reader waits until this offset is durable, as a subscription with confirmed reads does.
     pub offset: TxOffset,
     pub tables: Vec<LiveRows>,
@@ -156,12 +157,20 @@ impl LiveReader {
                 });
             }
         }
+        let timing_call = super::feed_clock::commit(offset, !tables.is_empty());
         if tables.is_empty() {
             return;
         }
         let mut commits = self.commits.lock();
         if let Some(waiting) = &*commits {
-            if waiting.try_send(LiveCommit { offset, tables }).is_ok() {
+            if waiting
+                .try_send(LiveCommit {
+                    offset,
+                    tables,
+                    timing_call,
+                })
+                .is_ok()
+            {
                 self.order.publish(caller);
             } else {
                 *commits = None;

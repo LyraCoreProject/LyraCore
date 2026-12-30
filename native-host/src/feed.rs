@@ -15,6 +15,7 @@ use tokio::sync::{mpsc::Receiver, watch};
 use super::sockets::World;
 use super::wire::Line;
 use crate::StandaloneEnv;
+use spacetimedb::host::native::feed_clock as clock;
 
 const WORLD_ENTITY: u8 = 0;
 
@@ -147,6 +148,7 @@ const SLOT_BYTES: usize = std::mem::size_of::<Option<Arc<Packet>>>();
 
 #[derive(Default)]
 pub(super) struct Delivery {
+    pub ticket: u64,
     /// The end of an earlier write, which the socket did not take yet.
     pub unsent: Vec<u8>,
     pub cipher: Option<Cipher>,
@@ -156,6 +158,7 @@ pub(super) struct Delivery {
 /// Output one connection has not taken yet; superseded Coalescible Motion leaves an empty slot.
 #[derive(Default)]
 struct Queue {
+    ticket: u64,
     /// The Feed borrows the line while the World Session waits for output.
     line: Option<Line>,
     needs_session: bool,
@@ -169,6 +172,44 @@ struct Queue {
 }
 
 impl Queue {
+    // Match a queued reply or relay to the write that drained it. Several
+    // packets can share the same ticket. A partial write keeps its ticket.
+    fn timed(&mut self, viewer: ConnectionId, packet: &Packet, call: u64) {
+        let Some(op @ (0x105 | 0x1dd | 0x1cf | 0xee | 0xda)) = packet.opcode else {
+            return;
+        };
+        if !clock::active() {
+            return;
+        }
+        if self.ticket == 0 {
+            self.ticket = clock::ticket();
+        }
+        let mut stamp = 0u32;
+        if matches!(op, 0xee | 0xda) {
+            if let Some(mask) = packet.body.first() {
+                let pos = 1 + mask.count_ones() as usize + 4;
+                if let Some(bytes) = packet.body.get(pos..pos + 4) {
+                    stamp = u32::from_le_bytes(bytes.try_into().unwrap());
+                }
+            }
+        }
+        let mover = match packet.audience {
+            Audience::Aoi(aoi) => aoi.entity_guid,
+            _ => 0,
+        };
+        clock::note(
+            "queue",
+            [
+                self.ticket,
+                clock::tag(viewer),
+                op.into(),
+                call,
+                mover,
+                stamp.into(),
+            ],
+        );
+    }
+
     /// A rejected transaction closes the connection. Earlier queued frames can still drain.
     fn push(&mut self, cipher: Option<Cipher>, packets: Vec<Arc<Packet>>) -> bool {
         if let Some(cipher) = cipher {
@@ -243,6 +284,7 @@ impl Queue {
         self.bytes = 0;
         self.needs_session = false;
         Some(Delivery {
+            ticket: std::mem::take(&mut self.ticket),
             unsent: std::mem::take(&mut self.unsent),
             cipher: self.cipher.take(),
             packets: self.slots.drain(..).flatten().collect(),
@@ -274,17 +316,27 @@ impl Outbox {
         queue.scheduled = false;
         if queue.line.is_some() && !queue.needs_session {
             let Delivery {
-                unsent, packets, ..
+                unsent,
+                packets,
+                ticket,
+                ..
             } = queue.take().unwrap_or_default();
             let line = queue.line.as_mut().expect("nobody else takes the line");
             match line.try_send(unsent, packets) {
                 Ok(unsent) if unsent.is_empty() => {
+                    if ticket != 0 {
+                        clock::note("written", [ticket, 0, 0, 0, 0, 0]);
+                    }
                     if unsent.capacity() <= super::RETAINED_BUFFER_BYTES {
                         queue.unsent = unsent;
                     }
                     return;
                 }
                 Ok(unsent) => {
+                    if ticket != 0 {
+                        clock::note("partial", [ticket, 0, 0, 0, 0, 0]);
+                    }
+                    queue.ticket = ticket;
                     queue.bytes = unsent.len();
                     queue.unsent = unsent;
                 }
@@ -438,6 +490,11 @@ impl State {
         let count = viewers.len();
         for viewer in viewers.drain(..) {
             self.queue(viewer, |queue, indices| {
+                if clock::active() {
+                    for &i in indices.iter() {
+                        queue.timed(viewer, &relays[i].packet, 0);
+                    }
+                }
                 queue.push_relays(indices.drain(..).map(|index| &relays[index].packet))
             });
         }
@@ -632,6 +689,22 @@ impl Registration {
             packet,
         };
         let after = self.last_commit.load(Ordering::Acquire);
+        if clock::active() && matches!(opcode, 0xee | 0xda) {
+            if let Some(bytes) = movement_info.get(4..8) {
+                let stamp = u32::from_le_bytes(bytes.try_into().unwrap());
+                clock::note(
+                    "relay",
+                    [
+                        clock::tag(self.connection_id),
+                        mover,
+                        opcode.into(),
+                        stamp.into(),
+                        after,
+                        state.routed,
+                    ],
+                );
+            }
+        }
         if after > state.routed {
             // A commit has one caller. Only that caller can queue behind it.
             let waiting = state.waiting.entry(after).or_default();
@@ -859,9 +932,17 @@ impl Feed {
             },
         ) in deliveries
         {
-            state.queue(connection, |queue, _| queue.push(cipher, packets));
+            state.queue(connection, |queue, _| {
+                if clock::active() {
+                    for packet in &packets {
+                        queue.timed(connection, packet, commit.timing_call);
+                    }
+                }
+                queue.push(cipher, packets)
+            });
         }
         state.commit_routed(&self.2);
+        clock::note("routed", [commit.timing_call, state.routed, 0, 0, 0, 0]);
         Ok(())
     }
 }
@@ -971,10 +1052,28 @@ async fn read_commits(
     while commits.recv_many(&mut batch, 32).await != 0 {
         // A player sees only what is saved.
         let durable = module.borrow().durable_tx_offset();
+        let id = clock::ticket();
         if let (Some(mut durable), Some(last)) = (durable, batch.last()) {
-            durable.wait_for(last.offset).await?;
+            if id != 0 {
+                clock::note(
+                    "batch",
+                    [
+                        id,
+                        last.offset,
+                        durable.last_seen().unwrap_or(u64::MAX),
+                        batch.len() as u64,
+                        0,
+                        0,
+                    ],
+                );
+            }
+            let reached = durable.wait_for(last.offset).await?;
+            clock::note("ready", [id, reached, 0, 0, 0, 0]);
+        } else {
+            clock::note("memory", [id, batch.len() as u64, 0, 0, 0, 0]);
         }
         for commit in batch.drain(..) {
+            clock::note("member", [id, commit.timing_call, commit.offset, 0, 0, 0]);
             feed.queue_commit(commit)?;
         }
         tokio::task::yield_now().await;
@@ -1076,6 +1175,7 @@ mod tests {
 
     fn commit(table: usize, added: EncodedRows, removed: EncodedRows) -> LiveCommit {
         LiveCommit {
+            timing_call: 0,
             offset: 0,
             tables: vec![LiveRows {
                 table,

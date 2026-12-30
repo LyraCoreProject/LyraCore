@@ -1,0 +1,57 @@
+diff --git a/crates/commitlog/src/lib.rs b/crates/commitlog/src/lib.rs
+--- a/crates/commitlog/src/lib.rs
++++ b/crates/commitlog/src/lib.rs
+@@ -10,6 +10,16 @@
+ use spacetimedb_paths::server::CommitLogDir;
+
+ pub use spacetimedb_fs_utils::compression::CompressionStats;
++
++/// Diagnostic only. The observer retains timestamps in memory until the players have left.
++pub static FEED_CLOCK: std::sync::OnceLock<fn(&'static str, [u64; 6])> = std::sync::OnceLock::new();
++
++pub fn feed_clock_ns() -> u64 {
++    std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .unwrap_or_default()
++        .as_nanos() as u64
++}
+
+ pub mod commit;
+ pub mod commitlog;
+@@ -315,10 +325,17 @@
+     pub fn flush_and_sync(&self) -> io::Result<Option<u64>> {
+         let mut inner = self.inner.write().unwrap();
+         trace!("flush and sync commitlog");
++        let start = feed_clock_ns();
+         inner.flush()?;
++        let flushed = feed_clock_ns();
+         inner.sync();
+-
+-        Ok(inner.max_committed_offset())
++        let synced = feed_clock_ns();
++        let end = inner.max_committed_offset();
++        drop(inner);
++        if let (Some(record), Some(offset)) = (FEED_CLOCK.get(), end) {
++            record("sync", [offset, start, flushed, synced, 0, 0]);
++        }
++        Ok(end)
+     }
+
+     /// Obtain an iterator which traverses the log from the start, yielding
+diff --git a/crates/durability/src/imp/local.rs b/crates/durability/src/imp/local.rs
+--- a/crates/durability/src/imp/local.rs
++++ b/crates/durability/src/imp/local.rs
+@@ -344,9 +344,13 @@
+             .inspect(|maybe_offset| {
+                 if let Some(new_offset) = maybe_offset {
+                     trace!("synced to offset {new_offset}");
++                    let at = spacetimedb_commitlog::feed_clock_ns();
+                     self.durable_offset.send_modify(|val| {
+                         val.replace(*new_offset);
+                     });
++                    if let Some(record) = spacetimedb_commitlog::FEED_CLOCK.get() {
++                        record("published", [*new_offset, at, 0, 0, 0, 0]);
++                    }
+                 }
+             })
+     }

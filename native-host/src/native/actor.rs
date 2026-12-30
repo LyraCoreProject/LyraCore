@@ -357,6 +357,17 @@ impl WasmInstance for Instance {
     }
 
     fn call_reducer(&mut self, op: ReducerOp<'_>, budget: FunctionBudget) -> ReducerExecuteResult {
+        if super::feed_clock::active() {
+            let opcode = if &**op.name == "native_world_receive" {
+                op.args
+                    .get_bsatn()
+                    .first_chunk()
+                    .map_or(0, |bytes| u32::from_le_bytes(*bytes))
+            } else {
+                0
+            };
+            super::feed_clock::begin(op.id.0, &**op.name, *op.caller_connection_id, opcode);
+        }
         self.current.store(op.id.0, Relaxed);
         let start = Instant::now();
         self.env
@@ -365,6 +376,7 @@ impl WasmInstance for Instance {
             .invoke(op)
             .unwrap_or_else(|err| Err(ExecutionError::Recoverable(err)));
         self.env.finish_funcall();
+        super::feed_clock::end();
         self.current.store(u32::MAX, Relaxed);
         let mut stats = ExecutionStats {
             energy: EnergyStats::from_used(budget, FunctionBudget::ZERO),
