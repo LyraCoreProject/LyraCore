@@ -242,7 +242,7 @@ pub struct Instance {
     pub(super) world: Option<World>,
     pub(in crate::host) fenced: bool,
     pub(in crate::host) query_panic: std::cell::Cell<bool>,
-    pub(super) live_reports: Vec<super::subscription::LiveReport>,
+    pub(super) live_reports: super::subscription::LiveReports,
     pub(super) committed_live: Vec<super::subscription::LiveDelta>,
     pub(crate) last_writer: spacetimedb_engine::writers::LastWriter,
     /// Why the rules must drop all that they hold before the next call.

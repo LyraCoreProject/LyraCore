@@ -254,6 +254,9 @@ length in one go when the Module reads a row, also when other columns vary in le
 a string does. The bytes are the same.
 [`idle-wakeups.patch`](../native-host/idle-wakeups.patch) lets the Host's own tasks sleep while they
 have nothing to do.
+[`late-metrics.patch`](../native-host/late-metrics.patch) and
+[`recorder.rs`](../native-host/src/recorder.rs) let a call write its numbers into one list. A task adds
+them to the metrics up to 100 ms later.
 [`timer-rollback.patch`](../native-host/timer-rollback.patch) puts a timer in the queue when its
 transaction commits, so a call that changes a timer and then fails leaves the timer as it was. It
 also numbers the changes in commit order. The end of an older firing then cannot replace a newer entry,
