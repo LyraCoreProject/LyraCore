@@ -333,10 +333,12 @@ fn world_entry_computes_the_sheet_once_for_all_talents_and_known_passives() {
     shard.assert_call("debug_set_level", &["1", "60"]);
     let computed = || -> u32 {
         shard.assert_call("debug_count_entry_sheets", &["1"]);
-        let logs = String::from_utf8_lossy(&shard.module_logs(20).stdout).into_owned();
-        let (_, count) = logs
-            .rsplit_once("sheet computations: ")
-            .expect("the entry logs its count");
+        let output = shard.module_logs(1_000);
+        let logs = String::from_utf8_lossy(&output.stdout).into_owned();
+        let (_, count) = logs.rsplit_once("sheet computations: ").unwrap_or_else(|| {
+            let error = String::from_utf8_lossy(&output.stderr);
+            panic!("the entry logs no count: {error}{logs}")
+        });
         let digits: String = count.chars().take_while(char::is_ascii_digit).collect();
         digits.parse().unwrap()
     };
