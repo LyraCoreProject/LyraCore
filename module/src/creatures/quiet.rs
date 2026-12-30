@@ -29,7 +29,8 @@ pub(crate) const UNTIL_CHANGED: u64 = u64::MAX;
 
 #[derive(Default)]
 struct Notes {
-    watched: bool,
+    /// The number of `spacetimedb::native::watchers` under which [`watch`] ran. 0 before that.
+    watchers: u64,
     of: FxHashMap<u64, Note>,
 }
 
@@ -46,7 +47,7 @@ thread_local! {
 
 pub(crate) fn note(guid: u64, pass: Pass, quiet_ms: Range<u64>) {
     NOTES.with_borrow_mut(|notes| {
-        if notes.watched {
+        if notes.watchers != 0 {
             notes.of.entry(guid).or_default().quiet_ms[pass as usize] = quiet_ms;
         }
     });
@@ -110,7 +111,7 @@ pub(crate) fn end_of_leg(now_ms: u64, leg_ends_ms: u32) -> u64 {
 
 /// For [`crate::outside_writes::lyracore_forget`] only.
 pub(crate) fn start_over() {
-    NOTES.take();
+    NOTES.with_borrow_mut(|notes| notes.of.clear());
 }
 
 /// Names the rows that notes follow from. Run it before the first pass of a call.
@@ -125,7 +126,11 @@ pub(crate) fn watch(ctx: &ReducerContext) {
     use super::u2_b::game_patrol_member;
     use crate::*;
 
-    if NOTES.with_borrow(|notes| notes.watched) {
+    #[cfg(not(target_arch = "wasm32"))]
+    let watchers = spacetimedb::native::watchers();
+    #[cfg(target_arch = "wasm32")]
+    let watchers = 0;
+    if NOTES.with_borrow(|notes| notes.watchers == watchers) {
         return;
     }
     fn changed(guid: Option<u64>) {
@@ -154,6 +159,7 @@ pub(crate) fn watch(ctx: &ReducerContext) {
             .on_change(|row| changed(row.map(|row| row.creature_guid))),
         db.game_patrol_member()
             .on_change(|row| changed(row.map(|row| row.creature_guid))),
+        // Its own spawn only: a creature in a formation gets no note while it stands.
         db.game_creature_spawn()
             .on_change(|row| changed(row.map(|row| row.guid))),
         db.game_creature_waypoint()
@@ -165,7 +171,12 @@ pub(crate) fn watch(ctx: &ReducerContext) {
         db.game_creature_ai_script_policy()
             .on_change(|_| changed(None)),
     ];
-    NOTES.with_borrow_mut(|notes| notes.watched = watched.into_iter().all(|named| named));
+    let named = watched.into_iter().all(|named| named);
+    // Since the tables lost their old watchers, a note may have missed a write.
+    NOTES.set(Notes {
+        watchers: if named { watchers } else { 0 },
+        of: FxHashMap::default(),
+    });
 }
 
 #[cfg(test)]
@@ -176,7 +187,7 @@ mod tests {
     fn a_note_holds_for_its_time_and_its_pass() {
         note(7, Pass::Patrol, 100..200);
         assert!(!has_nothing_to_do(7, Pass::Patrol, 150), "nobody watches");
-        NOTES.with_borrow_mut(|notes| notes.watched = true);
+        NOTES.with_borrow_mut(|notes| notes.watchers = 1);
         note(7, Pass::Patrol, 100..200);
         let at = |pass, now| has_nothing_to_do(7, pass, now);
         assert!(at(Pass::Patrol, 100) && at(Pass::Patrol, 199));
@@ -184,5 +195,7 @@ mod tests {
         assert!(!at(Pass::Idle, 150));
         start_over();
         assert!(!at(Pass::Patrol, 150));
+        note(7, Pass::Patrol, 100..200);
+        assert!(at(Pass::Patrol, 150), "the tables keep their watchers");
     }
 }
