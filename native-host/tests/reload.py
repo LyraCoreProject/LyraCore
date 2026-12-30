@@ -30,8 +30,12 @@ def images(bindings, target, root):
         subprocess.run(['git', 'apply', HERE / (name + '.patch')], cwd=sample, check=True,
                        env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(root)))
     shutil.copyfile(HERE / 'query.rs', sample / 'src/query.rs')
-    with (sample / 'examples/handles.rs').open('a') as handles:
-        handles.write((HERE / 'reload.rs').read_text())
+    handles = sample / 'examples/handles.rs'
+    forget = 'REMEMBERED.set(false);\n'
+    rules = handles.read_text()
+    assert forget in rules
+    rules = rules.replace(forget, forget + '    eprintln!("the rules forget");\n', 1)
+    handles.write_text(rules + (HERE / 'reload.rs').read_text())
     manifest = sample / 'Cargo.toml'
     manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"'))
     platform = next(line.split()[1] for line in subprocess.check_output(

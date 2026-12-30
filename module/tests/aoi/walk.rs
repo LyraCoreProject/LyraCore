@@ -429,7 +429,7 @@ fn a_character_that_is_teleported_off_its_leg_leaves_the_sight_of_a_walker() {
     world.walk(viewer, [1, 0], 0.);
     // The teleport reads sight while the leg still holds the Character near.
     world.shard.assert_call(
-        "debug_encounter_move",
+        "debug_creature_path",
         &[&other.to_string(), "60", "0", "0", "false"],
     );
     world.step(other, 175., 0.);
@@ -443,11 +443,11 @@ fn a_walker_does_not_find_a_huge_unit_beyond_the_cells_around_it() {
     const HUGE_DISPLAY: u32 = 5_150_501;
     let world = World::new("aoi-walk-huge-unit");
     world.shard.insert_row(
-        "game_display_combat_reach",
+        "game_creature_display",
         &[
+            ("id", &HUGE_DISPLAY),
             ("display_id", &HUGE_DISPLAY),
-            ("combat_reach", &80.),
-            ("display_scale", &1.),
+            ("scale", &1.),
             ("bounding_radius", &80.),
         ],
     );
