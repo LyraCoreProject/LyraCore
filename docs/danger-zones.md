@@ -152,16 +152,15 @@ Fixtures on Fixture-Reserved Identifiers are written only by a Module built for 
 
 ### Removing a table
 
-A publish of native rules cannot remove a table. The Native Host refuses every plan that is not additive
-(`additive` in `native-host/src/native/publish.rs`), even if the table is empty, and it changes nothing.
-Keep the declaration, stop every write to the table, and delete its rows in `debug_repair_after_publish`.
+A publish drops a table that the new rules no longer declare, but only while the table is empty. The plan
+lists each table that goes. If one of them holds a row, the publish aborts, and the data and the running
+rules stay as they were. The Native Host names every such table with its number of rows (`check_plan` in
+`native-host/src/native/publish.rs`). A WASM Module, as in LyraCore 0.1, gets SpacetimeDB's own refusal,
+which names only one: "Cannot remove table `…`: table contains data".
 
-The rest of this section is about the publish of a WASM Module, as LyraCore 0.1 does it. SpacetimeDB 2.14
-drops a table that the new Module no longer declares only when the table is empty.
-If a removed table holds a row, the publish aborts with "Cannot remove table `…`: table contains
-data", and the data and the running Module stay as they were. A scheduled table is removed the same
-way, with its schedule. A table that stays cannot lose its `outbox(...)` attribute; that needs a
-manual migration, which SpacetimeDB does not run.
+A Volatile Table goes together with its rows. The rules hold them, so the Host counts none. A scheduled
+table is removed the same way as any other, with its schedule. A table that stays cannot lose its
+`outbox(...)` attribute; that needs a manual migration, which SpacetimeDB does not run.
 
 Drop an outbox table only when each of its delivery streams has every message acknowledged. The
 drop keeps the table's `st_outbound_stream` rows. When the host starts, it resumes each stream

@@ -125,7 +125,12 @@ impl Session {
             let next = writer.native_info();
             let def = &next.module_def;
             let plan = ponder_migrate(&old.module_def, def)?;
-            publish::additive(&plan)?;
+            let removed = publish::additive(&plan)?;
+            ensure!(
+                removed.is_empty(),
+                "a reload cannot remove tables, only a publish can: {}",
+                removed.join(", ")
+            );
             // `ponder_migrate` holds the reducers that the Host calls. A queued call to another one
             // fails when that is gone, but an armed timer has to find its reducer again.
             for schedule in old.module_def.schedules() {

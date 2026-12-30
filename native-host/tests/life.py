@@ -20,14 +20,20 @@ def modules(bindings, target, root):
     subprocess.run(['git', 'apply', HERE / 'life.patch'], cwd=sample, check=True,
                    env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(root)))
     manifest = sample / 'Cargo.toml'
-    manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"'))
+    manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"')
+                        + '\n[[example]]\nname = "package"\ncrate-type = ["cdylib"]\n\n[features]\npackage = []\n')
+    shutil.copyfile(HERE / 'package.rs', sample / 'examples/package.rs')
     platform = next(line.split()[1] for line in subprocess.check_output(
         ['rustc', '-vV'], text=True).splitlines() if line.startswith('host:'))
     suffix = '.dylib' if sys.platform == 'darwin' else '.so'
-    for variant in ['first', 'broken', 'second', 'volatile', 'event', 'rename', 'write', 'live', 'append']:
-        subprocess.run(['cargo', 'build', '--lib', '--quiet'], cwd=sample, check=True,
+    for variant in ['first', 'broken', 'second', 'volatile', 'event', 'rename', 'write', 'live', 'append',
+                    'package', 'no package']:
+        build = ['--example', 'package'] if 'package' in variant else ['--lib']
+        if variant == 'package':
+            build += ['--features', 'package']
+        subprocess.run(['cargo', 'build', *build, '--quiet'], cwd=sample, check=True,
                        env=dict(os.environ, LIFE_VARIANT=variant))
-        image = target / ('libnative_module' + suffix)
+        image = target / (('examples/libpackage' if 'package' in variant else 'libnative_module') + suffix)
         with image.open('rb') as stream:
             digest = hashlib.file_digest(stream, 'sha256').hexdigest()
         directory = root / digest
@@ -74,7 +80,7 @@ class Shard(Host):
         assert self.process.poll() is None, self.log_text()[-500:]
 
     def plan(self, digest, database=None):
-        result = self.request(f'/v1/database/{database or self.database}/pre_publish?host_type=Native',
+        result = self.request(f'/v1/database/{database or self.database}/pre_publish?host_type=Native&style=NoColor',
                               digest.encode(), 'POST', 'application/octet-stream')
         plan = json.loads(result)
         if 'ManualMigrate' in plan:
@@ -186,6 +192,7 @@ def lifecycle(host, images):
     refused(lambda: host.install(images['live']), 'native_shard_publish')
     host.install(second)
     assert not host.rows('SELECT * FROM added')
+    host.sql('INSERT INTO added (n) VALUES (5)')
     for variant in ['rename', 'volatile', 'event', 'first']:
         refused(lambda: host.plan(images[variant]))
         refused(lambda: host.install(images[variant]))
@@ -202,7 +209,6 @@ def lifecycle(host, images):
     host.install(second)
     assert host.rows('SELECT value FROM saved') == [[42]]
     host.install(second, 'other')
-    host.sql('INSERT INTO added (n) VALUES (5)')
     plan = host.plan(images['append'])
     assert plan['break_clients'], plan
     refused(lambda: host.install(images['append']))
@@ -216,6 +222,51 @@ def lifecycle(host, images):
     refused(lambda: host.call('empty', database='other'))
     host.install(images['append'], 'other', host.plan(images['append'], 'other')['token'])
     assert host.rows('SELECT value FROM saved', 'other') == [[666]]
+
+
+def removed_tables(host, images):
+    """A publish removes the empty tables of a Package. The same library brings them back empty."""
+    package, without = images['package'], images['no package']
+    full = 'do not declare them: package_note (1), package_row (1)'
+
+    def play(value):
+        host.call('check', [0, 0])
+        host.call('put', [value])
+        host.call('check', [value, value])
+        host.call('check', [value, value])
+        return host.rows('SELECT writes FROM heard')
+
+    host.database = 'package'
+    host.install(package)
+    [[writes]] = play(5)
+    assert writes
+    refused(lambda: host.plan(without), full)
+    host.call('clear')
+    plan = host.plan(without)
+    for table in ['package_note', 'package_row', 'volatile_package_unit']:
+        assert f'Removed table: {table}' in plan['migrate_plan'], plan
+    # Rows that come after the plan stop the publish too, and the old rules go on.
+    host.call('put', [6])
+    refused(lambda: host.install(without, token=plan['token']), full)
+    host.call('check', [6, 6])
+    host.call('clear')
+    host.install(without, token=plan['token'])
+    refused(lambda: host.rows('SELECT * FROM package_row'))
+    refused(lambda: host.call('check', [0, 0]))
+    # The Host still has this library loaded. Nothing of its first tables may come back.
+    host.install(package)
+    assert play(7) == [[writes]]
+    host.stop()
+    host.start()
+    host.call('check', [7, 0])
+    host.call('clear')
+    host.install(without, token=host.plan(without)['token'])
+    host.stop()
+    host.start()
+    assert host.rows('SELECT id FROM heard') == [[1]]
+    host.install(package)
+    assert play(8) == [[writes]]
+    host.database = 'life'
 
 
 def faults(host):
@@ -262,6 +313,7 @@ if __name__ == '__main__':
         try:
             host.start()
             lifecycle(host, images)
+            removed_tables(host, images)
             faults(host)
             host.call('put', [999], 'other')
             host.stop()

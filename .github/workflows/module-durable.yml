@@ -194,7 +194,7 @@ jobs:
           set -o pipefail
           cargo test -p lyracore-module "${args[@]}" --no-fail-fast -- "${libtest[@]}" 2>&1 | tee durable.log
 
-      # The Wasm Host can drop an empty table and needs an explicit Shard Start on recovery.
+      # The Wasm Host refuses a removed table with other words and needs an explicit Shard Start on recovery.
       - name: Check the two Wasm-specific outcomes on the CI branch
         if: ${{ !cancelled() && github.ref == 'refs/heads/ci/native-durable' && steps.durable-suite.outputs.migration == 'true' }}
         run: |

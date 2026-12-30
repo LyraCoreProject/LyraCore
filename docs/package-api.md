@@ -381,9 +381,9 @@ asynchronous relocation automatically.
 ### Package Teardown
 
 `teardown_package(package_name)` is an Operator reducer. It empties a Package before the Package leaves the
-build, and only rules without the Package end the teardown. The Native Host cannot remove a table from a
-Realm that has data, also an empty one. So do not call it for a Package with tables: every later publish
-without the Package would fail, and the Package stays stopped.
+build. A publish removes a table only [while it is empty](danger-zones.md#removing-a-table), so call the
+reducer on every Shard, then publish rules without the Package. If a table got a row in between, the
+publish refuses, names the table and changes nothing. Call the reducer again.
 
 `lyracore packages disable` does not call it. It refuses a Package with Rust if the Realm has data, and a
 Package that a Custom Release has built in. It changes nothing then. In every other case it only moves the

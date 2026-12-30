@@ -33,14 +33,17 @@ def images(bindings, target, root):
     with (sample / 'examples/handles.rs').open('a') as handles:
         handles.write((HERE / 'reload.rs').read_text())
     manifest = sample / 'Cargo.toml'
-    manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"'))
+    manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"')
+                        + '\n[features]\nmore = []\n')
     platform = next(line.split()[1] for line in subprocess.check_output(
         ['rustc', '-vV'], text=True).splitlines() if line.startswith('host:'))
     suffix = '.dylib' if sys.platform == 'darwin' else '.so'
     result = {}
-    for variant in ('first', 'second', 'slow', 'abi', 'layout', 'panic', 'lost', 'kill', 'append', 'handles'):
-        if variant == 'handles':
-            subprocess.run(['cargo', 'build', '--quiet', '--release', '--example', 'handles'], cwd=sample, check=True)
+    for variant in ('first', 'second', 'slow', 'abi', 'layout', 'panic', 'lost', 'kill', 'append', 'fewer', 'handles'):
+        if variant in ('fewer', 'handles'):
+            more = ['--features', 'more'] if variant == 'handles' else []
+            subprocess.run(['cargo', 'build', '--quiet', '--release', '--example', 'handles', *more],
+                           cwd=sample, check=True)
             image = target.parent / 'release/examples' / ('libhandles' + suffix)
         elif variant == 'abi':
             subprocess.run(['cargo', 'build', '--quiet', '--example', 'wrong_version'], cwd=sample, check=True)
@@ -273,6 +276,7 @@ if __name__ == '__main__':
             host.database = 'generated'
             host.install(builds['handles'], host.database)
             host.call('before_reload')
+            refused(lambda: switch(host, builds['fewer']), 'cannot remove tables, only a publish can: more')
             switch(host, builds['handles'])
             host.call('after_reload')
             print('native whole reload passed')
