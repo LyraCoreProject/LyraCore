@@ -342,6 +342,106 @@ impl ObjectCreate {
     }
 }
 
+/// Where a unit is, which a held CREATE does not know.
+pub struct HeldPlace {
+    pub flags: u32,
+    pub timestamp: u32,
+    pub pose: [f32; 4],
+    pub spline: Option<super::entity::CreateSpline>,
+}
+
+/// A finished CREATE without the place of its unit, or the whole CREATE of another object.
+pub struct HeldCreate {
+    guid: u64,
+    speeds: [f32; 2],
+    kind: u8,
+    unit: bool,
+    always_known: bool,
+    /// A unit's field mask and values, or the whole body.
+    rest: Box<[u8]>,
+}
+
+impl ObjectCreate {
+    pub fn held(&self, always_known: bool) -> HeldCreate {
+        let (unit, speeds, rest) = match &self.movement {
+            CreateMovement::Living { ground_speeds, .. } => {
+                let mut rest = Vec::new();
+                write_mask(&mut rest, self.sent_fields().into_iter());
+                (true, *ground_speeds, rest)
+            }
+            _ => (false, [0.0; 2], self.packet().body),
+        };
+        HeldCreate {
+            guid: self.guid,
+            speeds,
+            kind: self.kind.type_id(),
+            unit,
+            always_known,
+            rest: rest.into(),
+        }
+    }
+}
+
+impl HeldCreate {
+    pub fn is_unit(&self) -> bool {
+        self.unit
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.rest.len()
+    }
+
+    pub fn packet(&self, freshness: CreateFreshness, place: Option<HeldPlace>) -> Option<Packet> {
+        let block = match freshness {
+            CreateFreshness::New if !self.always_known => UPDATETYPE_CREATE_OBJECT2,
+            _ => UPDATETYPE_CREATE_OBJECT,
+        };
+        let Some(place) = place else {
+            let mut body = self.rest.to_vec();
+            body[5] = block;
+            return Some(Packet {
+                opcode: SMSG_UPDATE_OBJECT_OPCODE,
+                body,
+            });
+        };
+        let spline = match &place.spline {
+            Some(spline) => Some(super::entity::spline_block(spline).ok()?),
+            None => None,
+        };
+        let path = spline.as_ref().map_or(0, |s| 24 + 12 * (s.nodes.len() + 1));
+        let mut body = Vec::with_capacity(5 + 11 + 57 + path + self.rest.len());
+        body.extend_from_slice(&[1, 0, 0, 0, 0, block]);
+        write_packed_guid_u64(&mut body, self.guid);
+        body.push(self.kind);
+        let spline_flag = if spline.is_some() {
+            MOVEFLAG_SPLINE_ENABLED
+        } else {
+            0
+        };
+        let flags = place.flags
+            & (SIMPLE_MOVE_MASK
+                | lyracore_shared::movement_flags::FLYING
+                | lyracore_shared::movement_flags::MOVED)
+            | spline_flag;
+        let [x, y, z, orientation] = place.pose;
+        CreateMovement::living(
+            false,
+            flags,
+            place.timestamp,
+            Vector3d { x, y, z },
+            orientation,
+            self.speeds,
+            spline,
+        )
+        .write(&mut body);
+        body.extend_from_slice(&self.rest);
+        Some(Packet {
+            opcode: SMSG_UPDATE_OBJECT_OPCODE,
+            body,
+        })
+    }
+}
+
 /// An SMSG_UPDATE_OBJECT body under construction, one block after another.
 #[derive(Debug)]
 pub struct UpdateObject {

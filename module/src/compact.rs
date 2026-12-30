@@ -163,6 +163,13 @@ fn with<T>(change: impl FnOnce(&mut World) -> T) -> Option<T> {
 
 fn watch(ctx: &ReducerContext) -> bool {
     let db = &ctx.db;
+    if crate::native::visibility::trial(b'w')
+        && !db
+            .game_world_entity()
+            .on_write(crate::native::visibility::unit_written)
+    {
+        return false;
+    }
     db.game_world_entity().on_write(unit_written)
         && db.game_creature_spline().on_write(leg_written)
         && db.game_gameobject().on_write(|before, after| {

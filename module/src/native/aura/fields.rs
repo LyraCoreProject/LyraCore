@@ -48,6 +48,11 @@ pub(in crate::native) fn dynamic(auras: impl Iterator<Item = Aura>, viewer: u64)
     })
 }
 
+/// Shows its caster more than others.
+pub(in crate::native) fn personal(aura: &Aura) -> bool {
+    matches!(source(aura), 68 | 121)
+}
+
 #[derive(Default)]
 struct Header {
     frost: bool,

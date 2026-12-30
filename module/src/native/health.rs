@@ -30,6 +30,10 @@ impl VisibleHealth {
         }
     }
 
+    pub(super) fn hidden_from_all_but(&self, guid: u64) -> bool {
+        self.raw_viewers.iter().all(|&viewer| viewer == guid)
+    }
+
     /// A viewer outside the unit's raid sees health as a percent of a maximum of 100, unless it
     /// holds an Empathy Aura on the unit.
     /// This follows vmangos Object::BuildValuesUpdate and Player::CanSeeHealthOf.

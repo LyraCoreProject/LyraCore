@@ -147,9 +147,10 @@ pub struct DefenceView {
 }
 
 fn create_spline(entity: &EntityView) -> Result<Option<SplineBlock>> {
-    let Some(spline) = &entity.spline else {
-        return Ok(None);
-    };
+    entity.spline.as_ref().map(spline_block).transpose()
+}
+
+pub(super) fn spline_block(spline: &CreateSpline) -> Result<SplineBlock> {
     anyhow::ensure!(
         spline.nodes.len() >= 4
             && spline
@@ -170,14 +171,14 @@ fn create_spline(entity: &EntityView) -> Result<Option<SplineBlock>> {
             node.z += if index & 1 == 0 { 0.02 } else { 0.01 };
         }
     }
-    Ok(Some(SplineBlock {
+    Ok(SplineBlock {
         leg: spline.leg,
         time_passed_ms: spline.time_passed_ms,
         duration_ms: spline.duration_ms,
         id: spline.id,
         nodes,
         final_node: *spline.nodes.last().expect("validated spline has nodes"),
-    }))
+    })
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

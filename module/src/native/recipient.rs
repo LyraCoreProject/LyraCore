@@ -35,7 +35,15 @@ pub(crate) fn hold_recipients() -> impl Drop {
     })
 }
 
+thread_local! {
+    static KEPT: RefCell<rustc_hash::FxHashMap<u64, Option<Recipient>>> = RefCell::default();
+}
+
 fn remember(guid: u64, recipient: Option<Recipient>) {
+    if super::visibility::trial(b'r') {
+        KEPT.with_borrow_mut(|kept| kept.insert(guid, recipient));
+        return;
+    }
     RECIPIENTS.with_borrow_mut(|rows| {
         if let Some(rows) = rows {
             rows.insert(guid, recipient);
@@ -44,6 +52,15 @@ fn remember(guid: u64, recipient: Option<Recipient>) {
 }
 
 fn resolve(guid: u64, read: impl FnOnce() -> Option<Recipient>) -> Option<Recipient> {
+    if super::visibility::trial(b'r') {
+        return KEPT
+            .with_borrow(|kept| kept.get(&guid).copied())
+            .unwrap_or_else(|| {
+                let recipient = read();
+                remember(guid, recipient);
+                recipient
+            });
+    }
     let held = RECIPIENTS.with_borrow(|rows| rows.as_ref()?.get(&guid).copied());
     held.unwrap_or_else(|| {
         let recipient = read();

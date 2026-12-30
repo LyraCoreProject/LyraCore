@@ -43,6 +43,117 @@ pub fn debug_regrant_unit(
     Ok(())
 }
 
+/// TRIAL holds letters: c keeps finished CREATEs, r keeps recipients, w compares each written unit, m reports.
+pub(crate) fn trial(letter: u8) -> bool {
+    thread_local!(static LETTERS: Cell<u32> = const { Cell::new(1) });
+    let mut letters = LETTERS.get();
+    if letters == 1 {
+        let text = std::env::var("TRIAL").unwrap_or_default();
+        letters = text.bytes().fold(0, |all, b| all | 2 << (b - b'a'));
+        LETTERS.set(letters);
+    }
+    letters & 2 << (letter - b'a') != 0
+}
+
+thread_local! {
+    static KEPT: RefCell<rustc_hash::FxHashMap<(u8, u64), codec::HeldCreate>> = RefCell::default();
+    /// CREATEs from the store, CREATEs built, and those of them that depend on the viewer.
+    static SENT: Cell<[u64; 3]> = const { Cell::new([0; 3]) };
+}
+
+fn note(which: usize) {
+    if trial(b'm') {
+        let mut sent = SENT.get();
+        sent[which] += 1;
+        SENT.set(sent);
+        if (sent[0] + sent[1]) % 4096 == 0 {
+            KEPT.with_borrow(|kept| {
+                let bytes: usize = kept.values().map(codec::HeldCreate::bytes).sum();
+                eprintln!(
+                    "TRIAL {} held, {} built, {} personal; {} units and objects, {bytes} bytes, capacity {}",
+                    sent[0], sent[1], sent[2], kept.len(), kept.capacity()
+                );
+            });
+        }
+    }
+}
+
+fn place(ctx: &ReducerContext, guid: u64) -> Option<codec::HeldPlace> {
+    use lyracore_shared::movement_flags::WALK_MODE;
+    let unit = crate::pass::unit(ctx, guid)?;
+    let now = crate::time::now_micros(ctx);
+    let leg = if unit.is_player() {
+        None
+    } else {
+        crate::creatures::tick::CreatureSpline::find(ctx, guid)
+    };
+    let at = super::creature::create_pose(&unit, leg.as_deref(), now);
+    let mut flags = unit.movement_flags;
+    let spline = leg
+        .filter(|row| crate::world::leg_in_flight(&unit, Some(row), now))
+        .and_then(|row| {
+            let spline = super::creature::create_spline(&row, now)?;
+            flags &= !WALK_MODE;
+            flags |= crate::combat::reach::leg_movement_flags(row.dur_ms, row.run);
+            Some(spline)
+        });
+    Some(codec::HeldPlace {
+        flags,
+        timestamp: unit.last_move_ms,
+        pose: at.pose(),
+        spline,
+    })
+}
+
+fn send_kept(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    grant: &AoiGrant,
+    newly_added: bool,
+) -> bool {
+    let packet = KEPT.with_borrow(|kept| {
+        let held = kept.get(&(grant.layer, grant.entity_guid))?;
+        let freshness = if newly_added {
+            codec::CreateFreshness::New
+        } else {
+            codec::CreateFreshness::Known
+        };
+        let at = if held.is_unit() {
+            Some(place(ctx, grant.entity_guid)?)
+        } else {
+            None
+        };
+        held.packet(freshness, at)
+    });
+    let Some(packet) = packet else { return false };
+    recipient_packet(ctx, connection, grant, Some(packet), true);
+    note(0);
+    true
+}
+
+/// A pose write keeps the CREATE.
+pub(crate) fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
+    let guid = match (before, after) {
+        (Some(before), Some(after)) => {
+            let mut moved = before.clone();
+            (moved.x, moved.y, moved.z) = (after.x, after.y, after.z);
+            moved.orientation = after.orientation;
+            moved.cell = after.cell;
+            (moved.grid_x, moved.grid_y) = (after.grid_x, after.grid_y);
+            moved.movement_flags = after.movement_flags;
+            moved.last_move_ms = after.last_move_ms;
+            moved.movement_received_micros = after.movement_received_micros;
+            if moved == *after {
+                return;
+            }
+            after.guid
+        }
+        (Some(row), None) | (None, Some(row)) => row.guid,
+        (None, None) => return KEPT.with_borrow_mut(|kept| kept.clear()),
+    };
+    KEPT.with_borrow_mut(|kept| kept.remove(&(WORLD_ENTITY, guid)));
+}
+
 #[derive(Clone, Copy)]
 struct Batch {
     rosters_empty: bool,
@@ -447,6 +558,54 @@ impl Shown {
     }
 }
 
+impl Shown {
+    /// Keeps the CREATE if every viewer but the unit itself gets the same one and nothing after it.
+    fn keep(&mut self, ctx: &ReducerContext, grant: &AoiGrant) {
+        use lyracore_shared::constants::{npc_flags, unit_flags};
+        let same_for_all = match &self.subject {
+            Subject::Object {
+                always_known,
+                quest_object_entry,
+                ..
+            } => !always_known && quest_object_entry.is_none(),
+            Subject::Unit(unit) => {
+                let row = &unit.entity;
+                let personal = npc_flags::STABLEMASTER | npc_flags::TRAINER | npc_flags::TAXI;
+                unit.summon.is_none()
+                    && unit.creator.is_none()
+                    && unit.passenger_movement.is_none()
+                    && unit.party_log.is_none()
+                    && !unit.check_duel
+                    && unit.pet.is_none()
+                    && unit.attack.is_none()
+                    && unit.summoner.is_none()
+                    && unit.auras.is_empty()
+                    && unit.flags.raid_mates.is_empty()
+                    && unit.health.hidden_from_all_but(row.guid)
+                    && row.owner_guid == 0
+                    && !row.dead
+                    && (row.is_player() || row.npc_flags & personal == 0)
+                    && row.unit_flags & unit_flags::TAXI_FLIGHT == 0
+                    && !crate::spell::auras_on(ctx, row.guid)
+                        .any(|aura| super::aura::fields::personal(&aura))
+            }
+        };
+        note(1);
+        let Some(&(variant, _)) = self.creates.last() else {
+            return;
+        };
+        if !same_for_all {
+            return note(2);
+        }
+        let player =
+            grant.layer == WORLD_ENTITY && lyracore_shared::guid::high(grant.entity_guid) == 0;
+        if let Ok(message) = self.subject.message(ctx, variant) {
+            let subject = (grant.layer, grant.entity_guid);
+            KEPT.with_borrow_mut(|kept| kept.insert(subject, message.held(player)));
+        }
+    }
+}
+
 impl Subject {
     fn object(create: codec::ObjectCreate) -> Self {
         Self::Object {
@@ -457,6 +616,14 @@ impl Subject {
     }
 
     fn create(&mut self, ctx: &ReducerContext, variant: Variant) -> Result<Packet, String> {
+        Ok(self.message(ctx, variant)?.packet())
+    }
+
+    fn message(
+        &mut self,
+        ctx: &ReducerContext,
+        variant: Variant,
+    ) -> Result<codec::ObjectCreate, String> {
         let mut message = match self {
             Self::Unit(unit) => {
                 unit.view.dynamic_flags = variant.dynamic_flags;
@@ -558,7 +725,7 @@ impl Subject {
             }
         };
         message.set_freshness(variant.freshness);
-        Ok(message.packet())
+        Ok(message)
     }
 }
 
@@ -765,6 +932,9 @@ fn create_peer(
     grant: &AoiGrant,
     newly_added: bool,
 ) -> Result<(), String> {
+    if trial(b'c') && send_kept(ctx, connection, grant, newly_added) {
+        return Ok(());
+    }
     let subject = (grant.layer, grant.entity_guid);
     let held = SHOWN.with(|shown| shown.borrow_mut().as_mut()?.remove(&subject));
     let mut shown = match held {
@@ -772,6 +942,9 @@ fn create_peer(
         None => Shown::read(ctx, grant.layer, grant.entity_guid)?,
     };
     let sent = shown.send(ctx, connection, grant, newly_added);
+    if trial(b'c') && sent.is_ok() {
+        shown.keep(ctx, grant);
+    }
     SHOWN.with(|cache| {
         if let Some(cache) = cache.borrow_mut().as_mut() {
             cache.insert(subject, shown);
