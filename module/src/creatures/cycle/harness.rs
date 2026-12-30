@@ -3555,7 +3555,7 @@ impl IdleSink for Scenario {
             })
             .collect()
     }
-    fn idle_creatures(&self, active: &Awake, pass: Pass) -> Vec<IdleCreature> {
+    fn idle_creatures(&self, _tick: &TickContext, active: &Awake, pass: Pass) -> Vec<IdleCreature> {
         let creatures = self.creatures.borrow();
         let routes = self.routes.borrow();
         (active.guids().into_iter())
@@ -5417,10 +5417,11 @@ fn the_patrol_pass_skips_a_wanderer_until_it_gets_a_route() {
     let at = p(0.0, 0.0, 10.0);
     let w = idle_wolf(at, true);
     let active = Awake::from_iter([WOLF]);
-    assert!(idle_order(&w, &active, None).is_empty());
-    assert_eq!(idle_order(&w, &active, Some(&catch_all())).len(), 1);
+    let tick = w.tick(false, catch_all());
+    assert!(idle_order(&w, &tick, &active, None).is_empty());
+    assert_eq!(idle_order(&w, &tick, &active, Some(&catch_all())).len(), 1);
     let w = w.route(WOLF, &[(1, at), (2, p(10.0, 0.0, 10.0))]);
-    assert_eq!(idle_order(&w, &active, None).len(), 1);
+    assert_eq!(idle_order(&w, &tick, &active, None).len(), 1);
 }
 
 #[test]
@@ -6652,7 +6653,7 @@ fn kernobee_runs_to_the_follow_offset_and_walks_short_adjustments() {
         let mut tick = w.tick(false, catch_all());
         tick.tick_secs = 1.;
         let escort = w
-            .idle_creatures(&Awake::from_iter([WOLF]), Pass::Idle)
+            .idle_creatures(&tick, &Awake::from_iter([WOLF]), Pass::Idle)
             .pop()
             .unwrap();
         follow_authored(&mut w, &tick, &escort, FollowTarget::Escort(escort.at));
@@ -6694,7 +6695,7 @@ fn ouro_mound_queues_only_visible_players_in_its_run_and_follows_to_zero_gap() {
 
     let mut tick = w.tick(false, catch_all());
     tick.tick_secs = 1.0;
-    let mound = w.idle_creatures(&active, Pass::Idle).pop().unwrap();
+    let mound = w.idle_creatures(&tick, &active, Pass::Idle).pop().unwrap();
     follow_authored(&mut w, &tick, &mound, FollowTarget::MoundPlayer(at));
     let legs = w.effects();
     assert_eq!(legs.len(), 1);

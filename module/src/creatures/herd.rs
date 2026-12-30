@@ -6,8 +6,8 @@
 //! changed their cell.
 //!
 //! A pass that finds nothing to do for an awake creature may note it, with the time when that ends. The
-//! note must follow from that time and the rows that [`watch`] lists. A note never waits for anything
-//! else: a creature that looks for units near it, or that a script can make follow one, gets none.
+//! note must follow from that time and the rows that [`watch`] lists; [`note_wait`] names the one
+//! exception. A creature that looks for units near it, or that a script can make follow one, gets none.
 //!
 //! What wakes a creature early is always a write to one of those rows, also by a script, an operator
 //! or a rollback, and [`watch`] is the one place that ends its notes. A write from outside the Module
@@ -24,7 +24,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use spacetimedb::{ReducerContext, Table};
 
 use super::tick::cadence::{TickSlice, TICK_SLICES};
-use super::tick::merged;
+use super::tick::{merged, CreatureSpline};
 use crate::outside_writes::Watched;
 use crate::{game_world_entity, WorldEntity};
 
@@ -56,6 +56,8 @@ struct Beast {
     guid: u64,
     /// For each [`Pass`]. The clock can step back, and a note says nothing about then.
     quiet_ms: [Range<u64>; 3],
+    /// Its note for [`Pass::Idle`] is one of [`note_wait`]. True also if a viewer ends the wait.
+    waits: Option<bool>,
 }
 
 #[derive(Default)]
@@ -75,6 +77,8 @@ struct Herd {
     moved: FxHashSet<u64>,
     /// The notes that ended since the last call of [`Awake::due`].
     woken: Vec<Beast>,
+    /// By leader, the members of its group with a note of [`note_behind`]. Some may have lost it.
+    behind: FxHashMap<u64, Vec<u64>>,
 }
 
 thread_local! {
@@ -159,6 +163,11 @@ impl Herd {
         }
     }
 
+    fn beast(&self, guid: u64) -> Option<&Beast> {
+        let &place = self.places.get(&guid)?;
+        Some(&self.slices[slice_of(guid)][place as usize])
+    }
+
     fn end_notes(&mut self, guid: u64) {
         self.end_notes_if(guid, |_, _| true);
     }
@@ -177,7 +186,17 @@ impl Herd {
             }
         });
         if quiet_ms.iter().any(|quiet_ms| !quiet_ms.is_empty()) {
-            self.woken.push(Beast { guid, quiet_ms });
+            self.woken.push(Beast {
+                guid,
+                quiet_ms,
+                waits: None,
+            });
+        }
+    }
+
+    fn sets_off(&mut self, leader: u64) {
+        for guid in self.behind.remove(&leader).unwrap_or_default() {
+            self.end_notes_if(guid, |pass, _| pass == Pass::Idle);
         }
     }
 
@@ -241,14 +260,32 @@ impl Awake {
         }
     }
 
+    /// Those with a note of [`note_wait`], and whether a viewer ends it.
+    pub(crate) fn wanderers(&self, now_ms: u64) -> Vec<(u64, bool)> {
+        let waits = |beast: &Beast| {
+            let waits = beast.quiet_ms[Pass::Idle as usize].contains(&now_ms);
+            Some((beast.guid, beast.waits.filter(|_| waits)?))
+        };
+        // A firing that lists its creatures still finds the notes of the last one that did not.
+        HERD.with_borrow(|herd| match self {
+            Self::Slice(slice) => herd.slices[*slice].iter().filter_map(waits).collect(),
+            Self::Listed(guids) => {
+                let beasts = guids.iter();
+                beasts
+                    .filter_map(|&guid| waits(herd.beast(guid)?))
+                    .collect()
+            }
+        })
+    }
+
     /// Those without a note for `pass`, in no order. The conformance build gets all of them, and the
     /// pass checks that a note is right.
     pub(crate) fn due(&self, pass: Pass, now_ms: u64) -> Vec<u64> {
+        HERD.with_borrow_mut(|herd| herd.woken.clear());
         let Self::Slice(slice) = self else {
             return self.guids();
         };
-        HERD.with_borrow_mut(|herd| {
-            herd.woken.clear();
+        HERD.with_borrow(|herd| {
             herd.slices[*slice]
                 .iter()
                 .filter(|beast| {
@@ -334,25 +371,52 @@ pub(crate) fn gather(
     Awake::Slice(slice)
 }
 
-pub(crate) fn note(guid: u64, pass: Pass, quiet_ms: Range<u64>) {
+fn with_beast(guid: u64, change: impl FnOnce(&mut Beast)) {
     HERD.with_borrow_mut(|herd| {
         if let Some(&place) = herd.places.get(&guid) {
-            herd.slices[slice_of(guid)][place as usize].quiet_ms[pass as usize] = quiet_ms;
+            change(&mut herd.slices[slice_of(guid)][place as usize]);
         }
     });
 }
 
-/// Whether a standing creature can have a note for [`Pass::Idle`]. A script can break up a group
-/// without a write to a row. It cannot put a creature into one.
-pub(crate) fn can_stand<Group>(group: Option<Group>) -> bool {
-    group.is_none()
+pub(crate) fn note(guid: u64, pass: Pass, quiet_ms: Range<u64>) {
+    with_beast(guid, |beast| {
+        beast.quiet_ms[pass as usize] = quiet_ms;
+        if pass == Pass::Idle {
+            beast.waits = None;
+        }
+    });
+}
+
+/// A note for [`Pass::Idle`] of a creature that sets off on its beat, or with `for_viewers` as soon as
+/// one sees it. No row of [`watch`] tells either: ask for [`Awake::wanderers`] and call [`end_wait`].
+pub(crate) fn note_wait(guid: u64, for_viewers: bool, now_ms: u64) {
+    with_beast(guid, |beast| {
+        beast.quiet_ms[Pass::Idle as usize] = now_ms..UNTIL_CHANGED;
+        beast.waits = Some(for_viewers);
+    });
+}
+
+pub(crate) fn end_wait(guid: u64) {
+    note(guid, Pass::Idle, 0..0);
+}
+
+/// A note for [`Pass::Idle`] of a creature that stands in a group. The next leg of its `leader` ends
+/// it, and so does all that can give the group another leader.
+pub(crate) fn note_behind(guid: u64, leader: u64, now_ms: u64) {
+    note(guid, Pass::Idle, now_ms..UNTIL_CHANGED);
+    HERD.with_borrow_mut(|herd| {
+        let members = herd.behind.entry(leader).or_default();
+        if !members.contains(&guid) {
+            members.push(guid);
+        }
+    });
 }
 
 pub(crate) fn has_nothing_to_do(guid: u64, pass: Pass, now_ms: u64) -> bool {
     HERD.with_borrow(|herd| {
-        herd.places.get(&guid).is_some_and(|&place| {
-            herd.slices[slice_of(guid)][place as usize].quiet_ms[pass as usize].contains(&now_ms)
-        })
+        herd.beast(guid)
+            .is_some_and(|beast| beast.quiet_ms[pass as usize].contains(&now_ms))
     })
 }
 
@@ -395,7 +459,7 @@ fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
     }
     let is = |unit: &WorldEntity| {
         let at = (unit.map_id, unit.instance_id);
-        (unit.entry, at, unit.owner_guid, unit.dead)
+        (unit.entry, at, unit.owner_guid, unit.dead, unit.health > 0)
     };
     let same = before.map(is) == after.map(is);
     let same_leg = before.map(|unit| unit.leg_ends_ms) == after.map(|unit| unit.leg_ends_ms);
@@ -407,8 +471,24 @@ fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
             Pass::Patrol => !same_leg && quiet_ms.end != UNTIL_CHANGED,
             Pass::EventAi => false,
         });
+        if !same {
+            herd.sets_off(unit.guid);
+        }
         if before.map(cell_of) != after.map(cell_of) {
             herd.moved.insert(unit.guid);
+        }
+    });
+}
+
+fn leg_written(before: Option<&CreatureSpline>, after: Option<&CreatureSpline>) {
+    let Some(leg) = after.or(before) else {
+        return start_over();
+    };
+    HERD.with_borrow_mut(|herd| {
+        // The other passes follow from `leg_ends_ms` of the unit.
+        herd.end_notes_if(leg.guid, |pass, _| pass == Pass::Idle);
+        if after.is_some() {
+            herd.sets_off(leg.guid);
         }
     });
 }
@@ -440,8 +520,7 @@ fn watch_rows(ctx: &ReducerContext) -> bool {
     let db = &ctx.db;
     [
         db.game_world_entity().on_write(unit_written),
-        db.game_creature_spline()
-            .on_change(|row| changed(row.map(|row| row.guid))),
+        db.game_creature_spline().on_write(leg_written),
         db.game_creature_ai_state()
             .on_change(|row| changed(row.map(|row| row.creature_guid))),
         db.game_creature_ai_rule_state()
@@ -456,7 +535,6 @@ fn watch_rows(ctx: &ReducerContext) -> bool {
             .on_change(|row| changed(row.map(|row| row.creature_guid))),
         db.game_patrol_member()
             .on_change(|row| changed(row.map(|row| row.creature_guid))),
-        // Its own spawn only: a creature in a formation gets no note while it stands.
         db.game_creature_spawn()
             .on_change(|row| changed(row.map(|row| row.guid))),
         db.game_creature_waypoint()
@@ -533,7 +611,8 @@ mod tests {
             herd.take_boxes(vec![AROUND]);
             herd.settle(7, Some(AT));
         });
-        let unit = WorldEntity::blank(7, 0, 0, [0.; 4]);
+        let mut unit = WorldEntity::blank(7, 0, 0, [0.; 4]);
+        unit.health = 1;
         let ended = |change: fn(&mut WorldEntity), patrol_until| {
             let mut after = unit.clone();
             change(&mut after);
@@ -553,12 +632,70 @@ mod tests {
         assert_eq!(ended(|unit| unit.health += 1, 200), [false, true, false]);
         for change in [
             (|unit| unit.dead = true) as fn(&mut WorldEntity),
+            |unit| unit.health = 0,
             |unit| unit.owner_guid = 5,
             |unit| unit.entry += 1,
             |unit| unit.map_id += 1,
             |unit| unit.instance_id += 1,
         ] {
             assert_eq!(ended(change, UNTIL_CHANGED), [true; 3]);
+        }
+    }
+
+    #[test]
+    fn a_standing_member_waits_for_the_next_leg_or_the_end_of_its_leader() {
+        HERD.with_borrow_mut(|herd| {
+            herd.take_boxes(vec![AROUND]);
+            for guid in [7, 8] {
+                herd.settle(guid, Some(AT));
+            }
+        });
+        let waits = || has_nothing_to_do(8, Pass::Idle, 150);
+        let leader = WorldEntity::blank(7, 0, 0, [0.; 4]);
+        let writes = |change: fn(&mut WorldEntity)| {
+            let mut after = leader.clone();
+            change(&mut after);
+            note_behind(8, 7, 100);
+            assert!(waits());
+            unit_written(Some(&leader), Some(&after));
+        };
+        writes(|unit| unit.leg_ends_ms = 900);
+        assert!(waits(), "its stay");
+        writes(|unit| unit.dead = true);
+        assert!(!waits());
+        writes(|unit| unit.instance_id = 1);
+        assert!(!waits());
+        for _ in 0..2 {
+            note_behind(8, 7, 100);
+            note(8, Pass::Patrol, 100..UNTIL_CHANGED);
+            HERD.with_borrow_mut(|herd| herd.sets_off(7));
+            assert!(!waits());
+            assert!(has_nothing_to_do(8, Pass::Patrol, 150));
+        }
+        assert!(HERD.with_borrow(|herd| herd.behind.is_empty()));
+    }
+
+    #[test]
+    fn a_wait_ends_on_its_beat_also_after_the_tick_changed_its_period() {
+        HERD.with_borrow_mut(|herd| {
+            herd.take_boxes(vec![AROUND]);
+            for guid in [3, 7] {
+                herd.settle(guid, Some(AT));
+            }
+        });
+        note(3, Pass::Idle, 100..UNTIL_CHANGED);
+        for awake in [Awake::Slice(slice_of(7)), Awake::from_iter([3, 5, 7])] {
+            note_wait(7, true, 100);
+            assert!(awake.wanderers(99).is_empty());
+            assert_eq!(awake.wanderers(150), [(7, true)]);
+            end_wait(7);
+            assert!(awake.wanderers(150).is_empty());
+            assert!(!has_nothing_to_do(7, Pass::Idle, 150));
+
+            note_wait(7, true, 100);
+            HERD.with_borrow_mut(|herd| herd.end_notes(7));
+            awake.due(Pass::Idle, 150);
+            assert!(HERD.with_borrow(|herd| herd.woken.is_empty()));
         }
     }
 

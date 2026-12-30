@@ -1494,8 +1494,15 @@ impl IdleSink for CtxWorld<'_> {
             })
             .collect()
     }
-    fn idle_creatures(&self, active: &Awake, pass: Pass) -> Vec<IdleCreature> {
+    fn idle_creatures(&self, tick: &TickContext, active: &Awake, pass: Pass) -> Vec<IdleCreature> {
         let now = crate::time::now_ms(self.ctx);
+        if pass == Pass::Idle {
+            for (guid, for_viewers) in active.wanderers(now) {
+                if tick.idle_beat(guid) || for_viewers && self.wander_between_senses(guid) {
+                    herd::end_wait(guid);
+                }
+            }
+        }
         self.read_idle(active.due(pass, now), pass)
     }
     fn idle_woken(&self, active: &Awake, visited: u64) -> Vec<IdleCreature> {
@@ -1506,26 +1513,31 @@ impl IdleSink for CtxWorld<'_> {
         }
         self.read_idle(woken, Pass::Idle)
     }
-    fn rests(&self, c: &IdleCreature, under_way: bool) -> bool {
+    fn rests(&self, tick: &TickContext, c: &IdleCreature, under_way: bool) -> bool {
         let now = crate::time::now_ms(self.ctx);
         if herd::has_nothing_to_do(c.guid, Pass::Idle, now) {
             crate::pass::audit(
                 "an idle creature that rests",
                 || true,
-                || self.rest(c, under_way).0,
+                || self.rest(tick, c, under_way).is_some(),
             );
             return true;
         }
-        let (rests, own_rows) = self.rest(c, under_way);
-        if own_rows {
-            let until = if under_way {
-                herd::end_of_leg(now, c.leg_ends_ms)
-            } else {
-                herd::UNTIL_CHANGED
-            };
-            herd::note(c.guid, Pass::Idle, now..until);
+        let rest = self.rest(tick, c, under_way);
+        match rest {
+            None | Some(Rest::Once) => {}
+            Some(Rest::OnItsWay) => {
+                herd::note(
+                    c.guid,
+                    Pass::Idle,
+                    now..herd::end_of_leg(now, c.leg_ends_ms),
+                );
+            }
+            Some(Rest::Stands) => herd::note(c.guid, Pass::Idle, now..herd::UNTIL_CHANGED),
+            Some(Rest::Behind(leader)) => herd::note_behind(c.guid, leader, now),
+            Some(Rest::ForItsBeat) => herd::note_wait(c.guid, c.leg_ends_ms != 0, now),
         }
-        rests
+        rest.is_some()
     }
     fn route_of(&self, guid: u64) -> Vec<Waypoint> {
         if let Some(intent) = eventai::movement::intent(self.ctx, guid) {
@@ -1707,7 +1719,7 @@ impl IdleSink for CtxWorld<'_> {
             return None;
         }
         let creature = crate::pass::unit(self.ctx, guid)?;
-        let scripted = follows_by_script(creature.entry);
+        let scripted = follows_by_script(self.ctx, &creature);
         if scripted && creature.entry == crate::creatures::spirit_shade::ENTRY {
             return crate::creatures::spirit_shade::following(self.ctx, &creature);
         }
@@ -2245,14 +2257,27 @@ impl CtxWorld<'_> {
     }
 }
 
-/// Entries that their script can make follow a unit without an order in their movement rows.
-/// `follow_target_at` asks the scripts for these entries only, and none of them gets a note while it
-/// stands.
-fn follows_by_script(entry: u32) -> bool {
-    use super::angerforge;
+/// Why the idle pass leaves a creature alone.
+#[derive(Clone, Copy)]
+enum Rest {
+    /// Ask again next time.
+    Once,
+    /// Until its leg or its stay ends, or a row of [`herd::watch`] changes.
+    OnItsWay,
+    /// Until such a row changes.
+    Stands,
+    /// Until such a row changes, or this leader of its group sets off.
+    Behind(u64),
+    /// Until such a row changes, its beat comes, or a viewer sees a creature that walked before.
+    ForItsBeat,
+}
+
+/// Whether its script can make the creature follow a unit without an order in its movement rows.
+/// `follow_target_at` asks the scripts for these only, and none of them gets a note while it stands.
+fn follows_by_script(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
     use crate::creatures::{darkshore_follow, kernobee, ouro, quest_releases, spirit_shade};
     matches!(
-        entry,
+        creature.entry,
         spirit_shade::ENTRY
             | kernobee::ENTRY
             | kernobee::BOMB
@@ -2261,10 +2286,8 @@ fn follows_by_script(entry: u32) -> bool {
             | darkshore_follow::RINGO
             | darkshore_follow::KINDAL
             | quest_releases::CAPTURED_BEAR
-            | angerforge::RESERVIST
-            | angerforge::MEDIC
             | ouro::MOUND
-    )
+    ) || super::angerforge::summoned(ctx, creature)
 }
 
 impl CtxWorld<'_> {
@@ -2326,9 +2349,8 @@ impl CtxWorld<'_> {
             .collect()
     }
 
-    /// Whether the idle pass leaves the creature alone, and whether that follows from the rows of
-    /// [`herd::watch`] until its leg or its stay ends, or without one until they change.
-    fn rest(&self, c: &IdleCreature, under_way: bool) -> (bool, bool) {
+    /// `None` if the idle pass has work for the creature.
+    fn rest(&self, tick: &TickContext, c: &IdleCreature, under_way: bool) -> Option<Rest> {
         let db = &self.ctx.db;
         let guid = c.guid;
         let scripted = db
@@ -2352,32 +2374,46 @@ impl CtxWorld<'_> {
                 .find_shared(guid)
                 .is_some();
         if scripted || (!under_way && self.follow_target_at(guid).is_some()) {
-            return (false, false);
+            return None;
         }
+        let noted = |noted: bool| match noted {
+            false => Rest::Once,
+            true if under_way => Rest::OnItsWay,
+            true => Rest::Stands,
+        };
         if under_way && c.patrols {
-            return (true, true);
+            return Some(noted(true));
         }
         let spawn = self.idle_spawn(guid);
-        if !under_way && !herd::can_stand(self.formation(&spawn)) {
-            return (false, false);
-        }
-        let unit = crate::pass::unit(self.ctx, guid);
+        let unit = crate::pass::unit(self.ctx, guid)?;
         // A deck moves its passenger without a write.
-        let aboard = unit.as_ref().is_none_or(|unit| {
-            unit.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
-        });
-        let alone = under_way
-            || unit.is_some_and(|unit| {
-                !aboard
-                    && !follows_by_script(unit.entry)
-                    && !crate::creatures::patrol::has_scripted_formation(unit.entry)
-            }) && CreatureSpline::find(self.ctx, guid).is_none();
+        let aboard = unit.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0;
+        let plain = !aboard
+            && !follows_by_script(self.ctx, &unit)
+            && !crate::creatures::patrol::has_scripted_group(unit.entry, spawn.1.as_deref());
+        if let Some((_, leader)) =
+            crate::creatures::patrol::formation_at(self.ctx, &unit, spawn.1.as_deref())
+        {
+            // Only a leg of its leader gives it work, and only once its own is over.
+            let now_micros = crate::time::now_ms(self.ctx) * 1000;
+            let walks = |leader| {
+                CreatureSpline::find(self.ctx, leader)
+                    .is_some_and(|leg| leg.start_micros + u64::from(leg.dur_ms) * 1000 > now_micros)
+            };
+            return match leader {
+                _ if under_way => Some(noted(plain)),
+                Some(leader) if walks(leader) => None,
+                Some(leader) if plain => Some(Rest::Behind(leader)),
+                _ => Some(Rest::Once),
+            };
+        }
+        let alone = under_way || plain && CreatureSpline::find(self.ctx, guid).is_none();
         let Some(home) = (!c.patrols).then(|| self.home_of(spawn)).flatten() else {
-            return (true, alone);
+            return Some(noted(alone));
         };
         let from_home = |x: f32, y: f32| (home.at.x - x).powi(2) + (home.at.y - y).powi(2);
         let leash = crate::creatures::rest::home_leash_sq(home.wander_yd);
-        let rests = from_home(c.at.x, c.at.y) <= leash && (under_way || !home.wanders);
+        let rests = from_home(c.at.x, c.at.y) <= leash;
         let stays = || {
             // A point between two points inside the circle can round to one just outside.
             let inside = |x: f32, y: f32| from_home(x, y) < leash * 0.98;
@@ -2388,7 +2424,16 @@ impl CtxWorld<'_> {
                     inside(leg.dx, leg.dy) && turns.all(|point| inside(point.x, point.y))
                 })
         };
-        (rests, rests && alone && stays())
+        if rests && home.wanders && !under_way {
+            if tick.idle_beat(guid) || c.leg_ends_ms != 0 && self.wander_between_senses(guid) {
+                return None;
+            }
+            return Some(match alone && stays() {
+                true => Rest::ForItsBeat,
+                false => Rest::Once,
+            });
+        }
+        rests.then(|| noted(alone && stays()))
     }
 }
 
