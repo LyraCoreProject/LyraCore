@@ -1,0 +1,43 @@
+name: Bench driver
+on:
+  push:
+    branches: [ci/moves-driver]
+permissions:
+  contents: read
+jobs:
+  driver:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: 1.97.1
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: false
+      CARGO_PROFILE_TEST_OVERFLOW_CHECKS: false
+      CARGO_PROFILE_TEST_OPT_LEVEL: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: |
+          sudo fallocate -l 10G /mnt/image-swap && sudo chmod 600 /mnt/image-swap
+          sudo mkswap /mnt/image-swap && sudo swapon /mnt/image-swap
+      - run: |
+          python3 native-host/prepare-host.py --checkout engine
+          python3 bench/install_driver.py . engine
+      - run: |
+          cd engine
+          cargo test -p spacetimedb-core --lib --features spacetimedb-datastore/portable --no-run --message-format=json-render-diagnostics > ../artifacts.json
+          cd .. && mkdir image
+          python3 - <<'P'
+          import json, shutil
+          made = [a['executable'] for a in map(json.loads, open('artifacts.json')) if a.get('executable') and a['target']['name'] == 'spacetimedb']
+          shutil.copy(made[-1], 'image/driver')
+          P
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: driver
+          path: image/driver
+          retention-days: 5
