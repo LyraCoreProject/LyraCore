@@ -473,7 +473,9 @@ mod tests {
         assert!(!at(Pass::Patrol, 150), "it sleeps");
         HERD.with_borrow_mut(|herd| {
             herd.take_boxes(vec![AROUND]);
-            [3, 7, 8].map(|guid| herd.settle(guid, Some(AT)));
+            for guid in [3, 7, 8] {
+                herd.settle(guid, Some(AT));
+            }
         });
         note(7, Pass::Patrol, 100..200);
         assert!(at(Pass::Patrol, 100) && at(Pass::Patrol, 199));
@@ -529,7 +531,9 @@ mod tests {
     fn the_last_of_a_slice_takes_the_place_of_one_that_leaves() {
         let mut herd = Herd::default();
         herd.take_boxes(vec![AROUND]);
-        [0, 4, 8, 12].map(|guid| herd.settle(guid, Some(AT)));
+        for guid in [0, 4, 8, 12] {
+            herd.settle(guid, Some(AT));
+        }
         herd.settle(4, Some((1, 0, 500)));
         assert_eq!(awake(&herd), [0, 8, 12]);
         herd.settle(12, None);
