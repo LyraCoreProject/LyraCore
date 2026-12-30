@@ -987,7 +987,7 @@ pub fn drawn_at_virtual_now(shard: &Standalone, guid: &str) -> (f32, f32, f32) {
     );
     let legs = shard.query_rows(&format!(
         "SELECT sx, sy, sz, dx, dy, dz, start_micros, dur_ms FROM game_creature_spline \
-         WHERE guid = {guid} AND dur_ms > 0 AND facing = false"
+         WHERE guid = {guid} AND dur_ms > 0"
     ));
     match legs.first() {
         Some(leg) => leg_point(leg, now),

@@ -957,7 +957,17 @@ impl RoutePath {
         }
     }
 
-    fn reaches(&self, goal: PathPoint) -> bool {
+    /// Whether nothing stopped the points from `start` before they were as long as one walk can be.
+    pub(crate) fn fills_a_walk(&self, start: PathPoint) -> bool {
+        use lyracore_shared::movement_path::{length, MAX_DISTANCE, MAX_POINTS};
+        // On a slope the last sample can be too long for what is left.
+        let least = MAX_DISTANCE - 2.0 * lyracore_shared::terrain::QUAD;
+        let full = self.points.len() == MAX_POINTS || length(start, &self.points) >= least;
+        self.step.status != RouteStatus::Blocked && self.step.clipping.is_none() && full
+    }
+
+    /// Whether the points end at `goal`, on its floor.
+    pub(crate) fn reaches(&self, goal: PathPoint) -> bool {
         matches!(
             self.step.status,
             RouteStatus::Complete | RouteStatus::Direct
@@ -969,7 +979,7 @@ impl RoutePath {
 }
 
 impl RouteStep {
-    fn unmoved(at: (f32, f32)) -> Self {
+    pub(crate) fn unmoved(at: (f32, f32)) -> Self {
         Self {
             from: at.into(),
             endpoint: at.into(),
