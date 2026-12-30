@@ -1,5 +1,5 @@
 diff --git a/docs/releasing.md b/docs/releasing.md
-index a9a081d88..c4ea6acf8 100644
+index 882c2bcfe..ee9a0ab3e 100644
 --- a/docs/releasing.md
 +++ b/docs/releasing.md
 @@ -24,6 +24,34 @@ To ship a new Bun, change `engines.bun` in `datascripts/package.json` and the ve
@@ -37,113 +37,6 @@ index a9a081d88..c4ea6acf8 100644
  ## The Official Release
  
  [`.github/workflows/release.yml`](../.github/workflows/release.yml) makes the
-diff --git a/docs/testing.md b/docs/testing.md
-index be7065040..2e03bafa3 100644
---- a/docs/testing.md
-+++ b/docs/testing.md
-@@ -245,7 +245,7 @@ unit-cost run and what each value means.
- 
- #### Database reads per move and creature round
- 
--`native-host/unit_bench.py --host <binary> --check-reads` puts 80 Characters and 200 creatures in one
-+`native-host/unit_bench.py --host <binary> --check-reads` puts 54 Characters and 200 creatures in one
- place. It counts the index lookups and the rows read by one creature round, and what one move adds to
- them. It fails above a limit in [`native-host/read-limits.json`](../native-host/read-limits.json). The
- counts hardly depend on the speed of the machine. The run takes about a minute after the Host starts, and
-diff --git a/native-host/host.py b/native-host/host.py
-index 70b0a7baf..eb067d4c8 100644
---- a/native-host/host.py
-+++ b/native-host/host.py
-@@ -1,6 +1,7 @@
- from collections import namedtuple
- from sql_defaults import in_table_order, published_columns
- 
-+import hashlib
- import json
- import os
- from pathlib import Path
-@@ -50,11 +51,13 @@ class Host:
-     on exit. A Host that compiles the Module the same way shares the compiled code through `CACHE_ENV`.
-     A development Host, or one with `own_cache`, keeps an empty cache of its own, for checks that depend
-     on compiling or on losing the compiled code. With `lan` the game ports are on this machine's own
--    address, because the Host does not limit the connections of loopback."""
-+    address, because the Host does not limit the connections of loopback. A `module` that is not WASM is
-+    a library of native rules."""
- 
-     def __init__(self, binary, module=MODULE, dev=False, seeded=False, config='', own_cache=False, lan=False):
-         self.binary = Path(binary)
-         self.module = Path(module)
-+        self.native = self.module.suffix != '.wasm'
-         self.dev = dev
-         self.seeded = seeded
-         self.config = config
-@@ -79,6 +82,8 @@ class Host:
-         self.operator_token = run / 'operator-token'
-         self.data = run / 'data'
-         self.data.mkdir()
-+        self.rules = run / 'rules'
-+        self.rules.mkdir(mode=0o700)
-         self.share_compile_cache()
-         # The Host ignores `level` when there are directives, so each target that a check reads needs one.
-         config = ('[logs]\nlevel = "WARN"\n'
-@@ -141,7 +146,7 @@ class Host:
-     def listens(self, port):
-         """Whether the Host process itself listens on the port, not another process. Without /proc it assumes so."""
-         try:
--            fds = f'/proc/{self.process.pid}/fd'
-+            fds = f'/proc/{self.pid}/fd'
-             sockets = {os.readlink(f'{fds}/{fd}')[8:-1] for fd in os.listdir(fds) if os.readlink(f'{fds}/{fd}').startswith('socket:[')}
-             with open('/proc/net/tcp') as table:
-                 rows = [row.split() for row in table.read().splitlines()[1:]]
-@@ -160,6 +165,8 @@ class Host:
-             LYRACORE_NATIVE_OPERATOR_TOKEN=str(self.operator_token))
-         if self.dev:
-             env['LYRACORE_NATIVE_DEV'] = '1'
-+        if self.native:
-+            env['LYRACORE_RULES_DIR'] = str(self.rules)
-         self.process = subprocess.Popen([str(self.binary), 'start', '--listen-addr', f'127.0.0.1:{self.http_port}',
-             '--data-dir', str(self.data), '--non-interactive', '--jwt-priv-key-path', str(self.private),
-             '--jwt-pub-key-path', str(self.public), '--page_pool_max_size', '1073741824'],
-@@ -190,6 +197,10 @@ class Host:
- 
-     @property
-     def pid(self):
-+        """The process that serves. With native rules, it is the child of the process that was started."""
-+        if self.native:
-+            child = subprocess.run(['pgrep', '-P', str(self.process.pid)], capture_output=True, text=True).stdout.split()
-+            return int(child[0]) if child else self.process.pid
-         return self.process.pid
- 
-     def log_text(self):
-@@ -223,10 +234,26 @@ class Host:
-             return False
-         return True
- 
--    def publish(self, wasm, database=None):
-+    def install(self, library):
-+        """Puts native rules where the Host looks for them, as `tests/life.md` says. Returns their digest."""
-+        digest = hashlib.sha256(library).hexdigest()
-+        image = self.rules / digest
-+        if not image.exists():
-+            image.mkdir(mode=0o700)
-+            rules = image / ('rules' + self.module.suffix)
-+            rules.write_bytes(library)
-+            rules.chmod(0o500)
-+            compiler = subprocess.check_output(['rustc', '-vV'], text=True)
-+            platform = re.search('^host: (.+)$', compiler, re.MULTILINE)[1]
-+            (image / 'receipt.json').write_text(json.dumps(dict(sha256=digest, abi=1, version='check', platform=platform)))
-+        return digest
-+
-+    def publish(self, module, database=None):
-         started = time.monotonic()
-         self.schemas.pop(database or self.database, None)
--        response = self.request(f'/v1/database/{database or self.database}?host_type=Wasm', wasm, 'PUT', 'application/wasm', timeout=PUBLISH_SECONDS)
-+        body = self.install(module).encode() if self.native else module
-+        kind, content_type = ('Native', 'application/octet-stream') if self.native else ('Wasm', 'application/wasm')
-+        response = self.request(f'/v1/database/{database or self.database}?host_type={kind}', body, 'PUT', content_type, timeout=PUBLISH_SECONDS)
-         if time.monotonic() - started > 60:
-             print(f'Module publish took {time.monotonic() - started:.0f} s', flush=True)
-         return response
 diff --git a/native-host/release_ground.py b/native-host/release_ground.py
 new file mode 100644
 index 000000000..b4f08057f
@@ -259,10 +152,10 @@ index 000000000..b4f08057f
 +    host.call('debug_set_vmap_enabled', [True])
 diff --git a/native-host/release_load.py b/native-host/release_load.py
 new file mode 100644
-index 000000000..695644257
+index 000000000..e8cccd673
 --- /dev/null
 +++ b/native-host/release_load.py
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,145 @@
 +"""The load that a build of the native rules of a Release records; see `docs/releasing.md#native-rules`."""
 +
 +import argparse
@@ -372,27 +265,6 @@ index 000000000..695644257
 +    await asyncio.gather(*(client.close() for client in clients), return_exceptions=True)
 +
 +
-+async def gather(host, creatures):
-+    """A crowd in one place: half of it runs, and the other half fights the creatures there. Rules that ask
-+    who sees a unit then go through long lists, as on a busy Realm."""
-+    clients = [await unit_bench.log_in(host, 200 + index, (3185 + 2 * (index % 15), 2990 + 2 * (index // 15), 0, 0))
-+               for index in range(150)]
-+    for client in clients:
-+        client.send(0xfc)
-+    pings = asyncio.create_task(keep_alive(clients))
-+    fighters, runners = clients[:75], clients[75:]
-+    for client, creature in zip(fighters, creatures, strict=True):
-+        host.call('debug_engage', [client.guid, creature])
-+        host.call('debug_engage', [creature, client.guid])
-+    runs = unit_bench.Runs(runners, speed=7, length=40, hz=1)
-+    await asyncio.sleep(15)
-+    await runs.stop()
-+    if any(client.closed for client in clients):
-+        raise AssertionError('the crowd lost a Character')
-+    pings.cancel()
-+    await asyncio.gather(*(client.close() for client in clients), return_exceptions=True)
-+
-+
 +def cast(host, stopped):
 +    """Every Character in a fight casts the three spells about once a second."""
 +    learned = set()
@@ -425,109 +297,10 @@ index 000000000..695644257
 +        casts = pool.submit(cast, host, stopped)
 +        try:
 +            asyncio.run(unit_bench.run(host, load))
-+            near = host.rows('SELECT guid FROM game_world_entity WHERE entry <> 0 AND x > 3170 AND x < 3230')
-+            asyncio.run(gather(host, [guid for guid, in near][:75]))
 +            asyncio.run(explore(host))
 +        finally:
 +            stopped.set()
 +        casts.result()
-diff --git a/native-host/test_host.py b/native-host/test_host.py
-index fc9a6feec..9a9bc849d 100644
---- a/native-host/test_host.py
-+++ b/native-host/test_host.py
-@@ -1,3 +1,5 @@
-+import hashlib
-+import json
- import os
- from pathlib import Path
- import tempfile
-@@ -39,5 +41,19 @@ class CompileCacheTest(unittest.TestCase):
-                 self.assertFalse((Path(directory) / 'shared').exists())
- 
- 
-+class NativeRulesTest(unittest.TestCase):
-+    def test_a_library_is_published_by_its_digest(self):
-+        with tempfile.TemporaryDirectory() as directory:
-+            checked = host.Host('binary', Path(directory) / 'liblyracore_module.so')
-+            checked.rules, checked.database = Path(directory), 'world'
-+            with patch.object(checked, 'request') as request:
-+                checked.publish(b'library')
-+            path, body, *_ = request.call_args.args
-+            self.assertEqual(path, '/v1/database/world?host_type=Native')
-+            image = checked.rules / body.decode()
-+            self.assertEqual((image / 'rules.so').read_bytes(), b'library')
-+            self.assertEqual(json.loads((image / 'receipt.json').read_text())['sha256'], hashlib.sha256(b'library').hexdigest())
-+
-+
- if __name__ == '__main__':
-     unittest.main()
-diff --git a/native-host/test_unit_bench.py b/native-host/test_unit_bench.py
-index ab5a2fcdb..829c46694 100644
---- a/native-host/test_unit_bench.py
-+++ b/native-host/test_unit_bench.py
-@@ -1,9 +1,10 @@
- import json
-+import re
- import unittest
- 
- from unit_bench import (
--    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, READ_LIMITS, comparison, delta, missing_metrics, outfit,
--    over_limit, parse_metrics, reads, stopped_early, window_costs,
-+    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, READ_LIMITS, character_name, comparison, delta,
-+    missing_metrics, outfit, over_limit, parse_metrics, reads, stopped_early, window_costs,
- )
- 
- SHARD = 'c200aa'
-@@ -50,6 +51,13 @@ def window(after=AFTER, seconds=2):
-     return costs
- 
- 
-+class CharacterNameTest(unittest.TestCase):
-+    def test_no_name_has_three_equal_letters_in_a_row(self):
-+        names = {character_name(index) for index in range(1000)}
-+        self.assertEqual(len(names), 1000)
-+        self.assertEqual([name for name in names if re.search(r'(.)\1\1', name)], [])
-+
-+
- class ParseMetricsTest(unittest.TestCase):
-     def test_reads_labels_with_escapes_and_skips_comments(self):
-         samples = parse_metrics('# TYPE x counter\nx{b="say \\"hi\\"",a="back\\\\slash"} 2.5\ny 7\n')
-diff --git a/native-host/unit_bench.py b/native-host/unit_bench.py
-index 8f3250b74..c2fe5fa2b 100644
---- a/native-host/unit_bench.py
-+++ b/native-host/unit_bench.py
-@@ -66,7 +66,7 @@ ROOT = Path(__file__).resolve().parent.parent
- READ_LIMITS = Path(__file__).resolve().parent / 'read-limits.json'
- # One crowd, because the reads of a move grow with the number of units around it.
- # A Character runs there and back in one 10 s window, so every window holds the same moves.
--READ_CHECK = {'characters': 80, 'creatures': 200, 'groups': 1, 'pairs': 1, 'warmup': 5, 'seconds': 30, 'repeat': 3,
-+READ_CHECK = {'characters': 54, 'creatures': 200, 'groups': 1, 'pairs': 1, 'warmup': 5, 'seconds': 30, 'repeat': 3,
-               'speed': 7, 'run_length': 35}
- RESULTS = ROOT / 'native-host/results/unit-cost'
- HEALTH = 1_000_000
-@@ -334,11 +334,9 @@ def commit_log_bytes(data):
- 
- 
- def character_name(index):
--    letters = ''
--    for _ in range(4):
--        letters += chr(ord('a') + index % 26)
--        index //= 26
--    return 'Bench' + letters
-+    """A name with three equal letters in a row keeps its Character out of the world, so an x stands between them."""
-+    letters = 'abcdefghijklmnopqrstuvwyz'
-+    return 'Bench' + 'x'.join(letters[index // place % 25] for place in (1, 25, 625))
- 
- 
- class Layout:
-@@ -560,6 +558,7 @@ async def log_in(host, index, place):
-     client.task = asyncio.create_task(client.drain())
-     client.send(0x3d, struct.pack('<Q', guid))
-     await client.fence()
-+    assert host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}'), f'{name} did not enter the world'
-     client.send(0x26a, struct.pack('<Q', guid))
-     host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, max_health = {HEALTH} WHERE guid = {guid}')
-     return client
 diff --git a/scripts/build-release-rules.py b/scripts/build-release-rules.py
 new file mode 100755
 index 000000000..e3b5d9d4c
