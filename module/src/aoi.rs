@@ -20,6 +20,7 @@ use crate::gameobject::script::ViewerWorld;
 use crate::gameobject::{
     game_gameobject, game_gameobject_sight, has_own_sight, sight, GameObject, GameObjectSight,
 };
+use crate::outside_writes::Derived;
 use crate::spell::charm::game_charm;
 use crate::world::{game_world_entity, position, Position, WorldEntity};
 use crate::{game_dynamic_object, game_ground_area, DynamicObject};
@@ -238,20 +239,19 @@ fn invisible_trigger(entity: &WorldEntity) -> bool {
 
 impl AoiViewer {
     pub(crate) fn of(ctx: &ReducerContext, entity: &WorldEntity) -> Self {
-        let possession = crate::native::charm::possession_focus(ctx, entity);
+        let elsewhere = || {
+            let possessed = crate::native::charm::possession_focus(ctx, entity);
+            possessed.map(|target| target.cell).or_else(|| {
+                crate::spell::ground_area::focus_position(ctx, entity)
+                    .map(|(x, y, _)| lyracore_shared::spatial::cell_id_at(x, y))
+            })
+        };
+        let eye = may_look_away(ctx, entity.guid).then(elsewhere).flatten();
         Self {
             guid: entity.guid,
             map_id: entity.map_id,
             instance_id: entity.instance_id,
-            cell: possession.map_or_else(
-                || {
-                    crate::spell::ground_area::focus_position(ctx, entity)
-                        .map_or(entity.cell, |(x, y, _)| {
-                            lyracore_shared::spatial::cell_id_at(x, y)
-                        })
-                },
-                |target| target.cell,
-            ),
+            cell: eye.unwrap_or(entity.cell),
             focus: 0,
             remote: false,
             is_ghost: entity.player_flags & GHOST != 0,
@@ -286,9 +286,7 @@ impl AoiViewer {
 
     /// Whether the stored cell follows the viewer's own body, and no other eye.
     fn looks_from_body(&self, ctx: &ReducerContext) -> bool {
-        self.local_camera()
-            && crate::spell::charm::charm_of(ctx, self.guid).is_none()
-            && crate::spell::ground_area::focus(ctx, self.guid).is_none()
+        self.local_camera() && !may_look_away(ctx, self.guid)
     }
 
     /// As far as the viewer row and this call can tell.
@@ -324,6 +322,8 @@ impl Sight {
         } else if camera.remote {
             // Cinematic waypoints store only their cell.
             (eye.x, eye.y) = lyracore_shared::spatial::cell_center(camera.cell);
+        } else if !may_look_away(ctx, viewer.guid) {
+            // The eye is at the body.
         } else if let Some(target) = crate::native::charm::possession_focus(ctx, &viewer) {
             eye = position(ctx, &target);
             radius = bounding_radius(ctx, &target);
@@ -671,7 +671,6 @@ pub(crate) fn refresh_detection(ctx: &ReducerContext, guid: u64) {
 pub(crate) struct PartySight {
     eyes: HashMap<u64, Option<Sight>>,
     ghosts: GhostSight,
-    remote: OnceCell<Option<BTreeSet<u64>>>,
     overrides: HashMap<u32, Vec<GameObjectSight>>,
     partitions: HashMap<(u32, u64), PartitionSight>,
 }
@@ -717,13 +716,7 @@ impl PartySight {
         held: bool,
     ) -> bool {
         // A remote eye may follow a patrol that a previous viewer woke.
-        if !viewer.local_camera()
-            || self
-                .remote
-                .get_or_init(|| other_eyes(ctx, usize::MAX))
-                .as_ref()
-                .is_none_or(|eyes| eyes.contains(&viewer.guid))
-        {
+        if !viewer.looks_from_body(ctx) {
             return viewer.sees(ctx, subject, || held);
         }
         viewer.surely_sees(ctx, subject)
@@ -1179,7 +1172,7 @@ fn refresh_subject(
     };
     let subject = Subject::of(&entity);
     let existing = grants::by_subject(ctx, WORLD_ENTITY, guid);
-    let clear = ClearSight::of(&subject, existing.rows.len());
+    let clear = ClearSight::of(&subject);
     let mut seen = Seen::nothing(&existing);
     for viewer in unit_viewers(ctx, &entity) {
         let at = existing.find(viewer.guid);
@@ -1204,20 +1197,16 @@ fn refresh_subject(
 /// Most viewers stand well inside the range or well outside, and their rows need no read.
 struct ClearSight<'a> {
     subject: &'a Subject<'a>,
-    grants: usize,
     widest: f32,
-    eyes: OnceCell<Option<BTreeSet<u64>>>,
 }
 
 impl<'a> ClearSight<'a> {
-    fn of(subject: &'a Subject<'a>, grants: usize) -> Self {
+    fn of(subject: &'a Subject<'a>) -> Self {
         let unit = subject.unit;
         Self {
             subject,
-            grants,
             widest: creature_range(unit.map_id, unit.visibility_milliyards, true)
                 .max(flight_range(true, true, 0.)),
-            eyes: OnceCell::new(),
         }
     }
 
@@ -1234,32 +1223,33 @@ impl<'a> ClearSight<'a> {
         if near && !(sees && subject.open(ctx)) {
             return None;
         }
-        let eyes = self.eyes.get_or_init(|| other_eyes(ctx, self.grants));
-        (!eyes.as_ref()?.contains(&viewer.guid)).then_some(sees)
+        (!may_look_away(ctx, viewer.guid)).then_some(sees)
     }
 }
 
-/// Every viewer whose eye can be away from its body. `None` when asking each viewer costs less than
-/// this list.
-fn other_eyes(ctx: &ReducerContext, grants: usize) -> Option<BTreeSet<u64>> {
-    let charms = ctx.db.game_charm();
-    let areas = ctx.db.game_ground_area();
-    match crate::spell::charm::count(ctx) + crate::spell::ground_area::count(ctx) {
-        0 => Some(BTreeSet::new()),
-        n if n > grants as u64 => None,
-        _ => Some(
-            charms
-                .iter()
-                .map(|charm| charm.charmer_guid)
-                .chain(
-                    areas
-                        .iter()
-                        .filter(|area| area.farsight)
-                        .map(|area| area.caster_guid),
-                )
-                .collect(),
-        ),
+/// Whether the eye of a unit can be away from its body: it charms a unit or watches an area.
+fn may_look_away(ctx: &ReducerContext, guid: u64) -> bool {
+    thread_local! {
+        static HELD: RefCell<Derived<Option<BTreeSet<u64>>>> = RefCell::default();
     }
+    let (charms, areas) = (ctx.db.game_charm(), ctx.db.game_ground_area());
+    let Some(revision) = charms.revision().zip(areas.revision()) else {
+        return crate::spell::charm::charm_of(ctx, guid).is_some()
+            || crate::spell::ground_area::focus(ctx, guid).is_some();
+    };
+    let read = || {
+        let charmers = charms.iter().map(|charm| charm.charmer_guid);
+        let watched = areas.iter().filter(|area| area.farsight);
+        charmers
+            .chain(watched.map(|area| area.caster_guid))
+            .collect()
+    };
+    HELD.with_borrow_mut(|held| {
+        let held = held.at(Some(revision.0 + revision.1));
+        let eyes = held.get_or_insert_with(read);
+        crate::pass::audit("the eyes away from their body", || eyes.clone(), read);
+        eyes.contains(&guid)
+    })
 }
 
 // WorldObject::IsVisibleForInState uses the larger of the modifier and
@@ -1495,7 +1485,7 @@ pub(crate) fn leg_crosses_sight(ctx: &ReducerContext, entity: &WorldEntity) -> b
     }
     let subject = Subject::of(entity);
     let holders = grants::by_subject(ctx, WORLD_ENTITY, entity.guid);
-    let clear = ClearSight::of(&subject, holders.rows.len());
+    let clear = ClearSight::of(&subject);
     let crosses = viewers.any(|viewer| {
         let held = holders.holds(viewer.guid);
         let sees = clear.sees(ctx, &viewer);
