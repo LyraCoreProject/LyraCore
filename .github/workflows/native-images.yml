@@ -239,14 +239,17 @@ jobs:
           path: .ci-images
           persist-credentials: false
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
-      - run: git apply .ci-images/overlays/bench-names.patch
+      - run: git apply ".ci-images/overlays/$OVERLAY.patch"
       - run: |
-          python3 native-host/prepare-host.py --checkout engine
+          python3 native-host/prepare-host.py --checkout "$PWD/engine"
+          if [[ -f native-host/bench/reads.patch ]]; then git -C engine apply "$PWD/native-host/bench/reads.patch"; fi
           (cd engine && cargo build --release --locked -p spacetimedb-standalone)
       - run: cargo build --locked --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture
       - run: |
-          for round in 1 2 3; do
+          check() {
             python3 native-host/unit_bench.py --host engine/target/release/spacetimedb-standalone \
-              --module target/wasm32-unknown-unknown/release/lyracore_module.wasm --check-reads 2>&1 |
-              grep -v '^measuring' | tail -8 | tee -a "$GITHUB_STEP_SUMMARY" || true
-          done
+              --module target/wasm32-unknown-unknown/release/lyracore_module.wasm "$@" 2>&1 |
+              grep -v '^measuring' | tail -12 | tee -a "$GITHUB_STEP_SUMMARY" || true
+          }
+          for round in 1 2 3; do check --check-reads; done
+          if [[ -f native-host/bench/reads.patch ]]; then check --check-lookups; fi
