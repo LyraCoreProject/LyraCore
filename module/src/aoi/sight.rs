@@ -76,7 +76,7 @@ impl Keyed for u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Held {
     pub(crate) guid: u64,
-    /// Only the rows show it. Five bytes last 34 years at 1,000 new Grants a second.
+    /// Only the rows show it. Five bytes last 22 years at 1,000 new Grants a second, as the sequence skips numbers.
     id: [u8; 5],
     pub(crate) layer: u8,
     pub(crate) chest_active: Option<bool>,
