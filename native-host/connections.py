@@ -84,18 +84,20 @@ def enter_at_once(host, stayed, crowd):
         client.send(LOGIN, struct.pack('<Q', guid))
 
     missing = {guid for guid, _ in crowd}
-    pings = []
-    while True:
+    ahead, seconds = [], []
+    while missing:
         pinged = time.monotonic()
-        missing.difference_update(creates(stayed.collect()))
-        if not missing:
-            break
-        pings.append(time.monotonic() - pinged)
+        entered = missing.intersection(creates(stayed.collect()))
+        seconds.append(time.monotonic() - pinged)
+        ahead.append(len(entered))
+        missing -= entered
         assert time.monotonic() - started < 20, f'{len(missing)} of {len(crowd)} Characters did not enter'
-    # Without turns, the first ping waits behind the whole crowd.
-    assert len(pings) >= 5, f'the player who stayed had {len(pings)} pings answered while the crowd entered'
-    print(f'{len(crowd)} Characters entered in {time.monotonic() - started:.2f} s; the player who stayed had '
-          f'{len(pings)} pings answered meanwhile, the slowest in {max(pings) * 1000:.0f} ms', flush=True)
+    result = (f'{len(crowd)} Characters entered in {time.monotonic() - started:.2f} s, {ahead[0]} of them before the '
+              f'first PONG of the player who stayed; {len(ahead)} pings, the slowest in {max(seconds) * 1000:.0f} ms')
+    # Without turns, the first ping waits behind the whole crowd. Its time does not show that, because a
+    # PONG also waits for the disk. A pause of this client lets a few Characters enter before its ping.
+    assert ahead[0] < CROWD // 2, result
+    print(result, flush=True)
     for guid, client in crowd:
         assert guid in creates(client.collect()), guid
     assert any(opcode == LOGIN_FAILED for opcode, _ in refused.collect())
