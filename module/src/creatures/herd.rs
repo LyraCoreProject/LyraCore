@@ -27,7 +27,7 @@ use super::tick::cadence::{TickSlice, TICK_SLICES};
 use super::tick::merged;
 use crate::{game_world_entity, WorldEntity};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Pass {
     Patrol,
     Idle,

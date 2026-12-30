@@ -12,7 +12,7 @@ use spacetimedb::{ReducerContext, Table};
 use super::spell_list::SlotRefusal;
 use super::{
     run_cycle, AggroTarget, CastSink, CastWhen, Caster, Combatant, CreatureWorld, CycleOutcome,
-    EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdlePass, IdleSink, Leg,
+    EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdleSink, Leg,
     LegInFlight, ListCaster, ListSlot, ListTimers, ListUnit, MotionSink, Panicked, PatrolProgress,
     PatrolStep, Pet, PetAutocastSink, PetOrder, PetOwner, PetReact, PetSink, Point, Pull, Pursuit,
     PursuitSink, Recovering, RegenSink, RoutSink, Router, Sensor, SpellListSink, SpellOption,
@@ -27,7 +27,7 @@ use crate::creatures::eventai::movement::{
     AuthoredWalkingMode,
 };
 use crate::creatures::eventai::{self, EventAiRequest};
-use crate::creatures::herd::{self, Awake};
+use crate::creatures::herd::{self, Awake, Pass};
 use crate::creatures::leg;
 use crate::creatures::pet::{self, is_pet};
 use crate::creatures::pet_spell::{self, AutocastState, Autocasts};
@@ -1494,24 +1494,21 @@ impl IdleSink for CtxWorld<'_> {
             })
             .collect()
     }
-    fn idle_creatures(&self, active: &Awake, pass: IdlePass) -> Vec<IdleCreature> {
-        let noted = match pass {
-            IdlePass::Patrol => herd::Pass::Patrol,
-            IdlePass::Movement => herd::Pass::Idle,
-        };
-        self.read_idle(active.due(noted, crate::time::now_ms(self.ctx)), pass)
+    fn idle_creatures(&self, active: &Awake, pass: Pass) -> Vec<IdleCreature> {
+        let now = crate::time::now_ms(self.ctx);
+        self.read_idle(active.due(pass, now), pass)
     }
     fn idle_woken(&self, active: &Awake, visited: u64) -> Vec<IdleCreature> {
         let now = crate::time::now_ms(self.ctx);
-        let woken = active.woken(herd::Pass::Idle, now, visited);
+        let woken = active.woken(Pass::Idle, now, visited);
         if woken.is_empty() {
             return Vec::new();
         }
-        self.read_idle(woken, IdlePass::Movement)
+        self.read_idle(woken, Pass::Idle)
     }
     fn rests(&self, c: &IdleCreature, under_way: bool) -> bool {
         let now = crate::time::now_ms(self.ctx);
-        if herd::has_nothing_to_do(c.guid, herd::Pass::Idle, now) {
+        if herd::has_nothing_to_do(c.guid, Pass::Idle, now) {
             crate::pass::audit(
                 "an idle creature that rests",
                 || true,
@@ -1526,7 +1523,7 @@ impl IdleSink for CtxWorld<'_> {
             } else {
                 herd::UNTIL_CHANGED
             };
-            herd::note(c.guid, herd::Pass::Idle, now..until);
+            herd::note(c.guid, Pass::Idle, now..until);
         }
         rests
     }
@@ -2271,7 +2268,7 @@ fn follows_by_script(entry: u32) -> bool {
 }
 
 impl CtxWorld<'_> {
-    fn read_idle(&self, guids: Vec<u64>, pass: IdlePass) -> Vec<IdleCreature> {
+    fn read_idle(&self, guids: Vec<u64>, pass: Pass) -> Vec<IdleCreature> {
         // A no-threat spell can start flight without creating a combat reference.
         let fleeing: HashSet<_> = self
             .ctx
@@ -2287,15 +2284,20 @@ impl CtxWorld<'_> {
             _ => crate::creatures::patrol::has_route(self.ctx, c.guid),
         };
         let read = |guid: u64| {
-            let c = crate::pass::unit(self.ctx, guid).filter(|c| {
-                !fleeing.contains(&guid)
-                    && !c.is_player()
-                    && !c.dead
-                    && (c.entry != 11492 || !crate::creatures::u2_d::channeling(self.ctx, c.guid))
-            })?;
+            let c = crate::pass::unit(self.ctx, guid)?;
+            if c.dead {
+                herd::note(guid, pass, now..herd::UNTIL_CHANGED);
+                return None;
+            }
+            if fleeing.contains(&guid)
+                || c.is_player()
+                || (c.entry == 11492 && crate::creatures::u2_d::channeling(self.ctx, c.guid))
+            {
+                return None;
+            }
             let patrols = patrols(&c);
             let under_way = super::leg_in_flight(now as u32, c.leg_ends_ms);
-            if pass == IdlePass::Patrol && (!patrols || under_way) {
+            if pass == Pass::Patrol && (!patrols || under_way) {
                 // `patrol` leaves a leg alone. A guardian's owner decides who writes its intent.
                 if c.owner_guid == 0 {
                     let until = if patrols {
@@ -2303,7 +2305,7 @@ impl CtxWorld<'_> {
                     } else {
                         herd::UNTIL_CHANGED
                     };
-                    herd::note(c.guid, herd::Pass::Patrol, now..until);
+                    herd::note(c.guid, Pass::Patrol, now..until);
                 }
                 return None;
             }
@@ -2316,8 +2318,7 @@ impl CtxWorld<'_> {
             })
         };
         let waits = |guid: u64| {
-            let waits =
-                pass == IdlePass::Patrol && herd::has_nothing_to_do(guid, herd::Pass::Patrol, now);
+            let waits = pass == Pass::Patrol && herd::has_nothing_to_do(guid, Pass::Patrol, now);
             waits.then(|| crate::pass::audit("a patrol that waits", || None, || read(guid)))
         };
         (guids.into_iter().filter(|&guid| waits(guid).is_none()))
