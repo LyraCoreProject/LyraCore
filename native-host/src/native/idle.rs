@@ -57,11 +57,15 @@ pub(super) struct Lengths(HashMap<(u32, u32), Duration>);
 
 impl Lengths {
     pub(super) const LONG: Duration = Duration::from_millis(1);
+    /// 1.12.1 has no opcode from here on. All of these are one kind, or a client could fill the table.
+    const NO_OPCODE: u32 = 0x400;
 
     /// A message to the world counts by its opcode.
     pub(super) fn kind(op: &ReducerOp<'_>) -> (u32, u32) {
         let opcode = match op.args.get_bsatn().first_chunk() {
-            Some(opcode) if &**op.name == "native_world_receive" => u32::from_le_bytes(*opcode),
+            Some(opcode) if &**op.name == "native_world_receive" => {
+                u32::from_le_bytes(*opcode).min(Self::NO_OPCODE)
+            }
             _ => 0,
         };
         (op.id.0, opcode)
@@ -95,6 +99,11 @@ pub(super) fn long_call() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::ArgsTuple;
+    use spacetimedb_lib::{ConnectionId, Identity, Timestamp};
+    use spacetimedb_primitives::ReducerId;
+    use spacetimedb_sats::product;
+    use spacetimedb_schema::reducer_name::ReducerName;
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
     #[derive(Default)]
@@ -150,5 +159,28 @@ mod tests {
         assert!((0..5).any(|_| hand_overs(known(), &[SHORT; 2], took) == [0, 0]));
         let row = hand_overs(known(), &[SHORT; 20], took);
         assert!(row[19] > 0, "{row:?}");
+    }
+
+    #[test]
+    fn a_client_cannot_fill_the_table_with_opcodes() {
+        let name = ReducerName::for_test("native_world_receive");
+        let mut lengths = Lengths::default();
+        for opcode in (0..0x10000).chain([u32::MAX - 1, u32::MAX]) {
+            let args = ArgsTuple {
+                tuple: product![opcode],
+                bsatn: Default::default(),
+                json: Default::default(),
+            };
+            let op = ReducerOp {
+                id: ReducerId(7),
+                name: &name,
+                caller_identity: &Identity::ZERO,
+                caller_connection_id: &ConnectionId::ZERO,
+                timestamp: Timestamp::UNIX_EPOCH,
+                args: &args,
+            };
+            lengths.ended(Lengths::kind(&op), Duration::from_micros(100));
+        }
+        assert_eq!(lengths.0.len(), 0x401);
     }
 }
