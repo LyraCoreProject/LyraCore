@@ -21,6 +21,7 @@ use crate::gameobject::script::ViewerWorld;
 use crate::gameobject::{
     game_gameobject, game_gameobject_sight, has_own_sight, sight, GameObject, GameObjectSight,
 };
+use crate::outside_writes::Derived;
 use crate::spell::charm::game_charm;
 use crate::world::{game_world_entity, position, Position, WorldEntity};
 use crate::{game_dynamic_object, game_ground_area, DynamicObject};
@@ -244,20 +245,19 @@ fn invisible_trigger(entity: &WorldEntity) -> bool {
 
 impl AoiViewer {
     pub(crate) fn of(ctx: &ReducerContext, entity: &WorldEntity) -> Self {
-        let possession = crate::native::charm::possession_focus(ctx, entity);
+        let elsewhere = || {
+            let possessed = crate::native::charm::possession_focus(ctx, entity);
+            possessed.map(|target| target.cell).or_else(|| {
+                crate::spell::ground_area::focus_position(ctx, entity)
+                    .map(|(x, y, _)| lyracore_shared::spatial::cell_id_at(x, y))
+            })
+        };
+        let eye = may_look_away(ctx, entity.guid).then(elsewhere).flatten();
         Self {
             guid: entity.guid,
             map_id: entity.map_id,
             instance_id: entity.instance_id,
-            cell: possession.map_or_else(
-                || {
-                    crate::spell::ground_area::focus_position(ctx, entity)
-                        .map_or(entity.cell, |(x, y, _)| {
-                            lyracore_shared::spatial::cell_id_at(x, y)
-                        })
-                },
-                |target| target.cell,
-            ),
+            cell: eye.unwrap_or(entity.cell),
             focus: 0,
             remote: false,
             is_ghost: entity.player_flags & GHOST != 0,
@@ -293,9 +293,7 @@ impl AoiViewer {
 
     /// Whether the stored cell follows the viewer's own body, and no other eye.
     fn looks_from_body(&self, ctx: &ReducerContext) -> bool {
-        self.local_camera()
-            && crate::spell::charm::charm_of(ctx, self.guid).is_none()
-            && crate::spell::ground_area::focus(ctx, self.guid).is_none()
+        self.local_camera() && !may_look_away(ctx, self.guid)
     }
 
     /// As far as the viewer row and this call can tell.
@@ -319,35 +317,33 @@ struct Sight {
 impl Sight {
     fn new(ctx: &ReducerContext, camera: &AoiViewer) -> Option<Self> {
         let viewer = crate::pass::unit(ctx, camera.guid)?;
-        let mut eye = position(ctx, &viewer);
-        let mut radius = bounding_radius(ctx, &viewer);
-        let mut from_body = false;
-        if camera.remote && dynamic_focus(camera.focus) {
+        let stand = |unit: &WorldEntity| (position(ctx, unit), bounding_radius(ctx, unit));
+        let body = stand(&viewer);
+        let point = |(x, y, z)| (Position { x, y, z, ..body.0 }, OBJECT_RADIUS);
+        let elsewhere = if camera.remote && dynamic_focus(camera.focus) {
             let focus = ctx.db.game_dynamic_object().guid().find(camera.focus)?;
-            (eye.x, eye.y, eye.z) = (focus.x, focus.y, focus.z);
-            radius = OBJECT_RADIUS;
+            Some(point((focus.x, focus.y, focus.z)))
         } else if camera.remote && camera.focus != 0 {
-            let focus = crate::pass::unit(ctx, camera.focus)?;
-            eye = position(ctx, &focus);
-            radius = bounding_radius(ctx, &focus);
+            Some(stand(&*crate::pass::unit(ctx, camera.focus)?))
         } else if camera.remote {
             // Cinematic waypoints store only their cell.
-            (eye.x, eye.y) = lyracore_shared::spatial::cell_center(camera.cell);
-        } else if let Some(target) = crate::native::charm::possession_focus(ctx, &viewer) {
-            eye = position(ctx, &target);
-            radius = bounding_radius(ctx, &target);
-        } else if let Some(point) = crate::spell::ground_area::focus_position(ctx, &viewer) {
-            (eye.x, eye.y, eye.z) = point;
-            radius = OBJECT_RADIUS;
+            let (x, y) = lyracore_shared::spatial::cell_center(camera.cell);
+            Some((Position { x, y, ..body.0 }, body.1))
+        } else if may_look_away(ctx, viewer.guid) {
+            let possessed = crate::native::charm::possession_focus(ctx, &viewer);
+            possessed
+                .map(|target| stand(&target))
+                .or_else(|| crate::spell::ground_area::focus_position(ctx, &viewer).map(point))
         } else {
-            from_body = true;
-        }
+            None
+        };
+        let (eye, radius) = elsewhere.unwrap_or(body);
         Some(Self {
             gm: OnceCell::new(),
             world: ViewerWorld::new(viewer.guid),
             viewer,
             eye,
-            from_body,
+            from_body: elsewhere.is_none(),
             radius,
         })
     }
@@ -695,7 +691,6 @@ pub(crate) fn refresh_detection(ctx: &ReducerContext, guid: u64) {
 pub(crate) struct PartySight {
     eyes: HashMap<u64, Option<Sight>>,
     ghosts: GhostSight,
-    remote: OnceCell<Option<BTreeSet<u64>>>,
     overrides: HashMap<u32, Vec<GameObjectSight>>,
     partitions: HashMap<(u32, u64), PartitionSight>,
 }
@@ -741,13 +736,7 @@ impl PartySight {
         held: bool,
     ) -> bool {
         // A remote eye may follow a patrol that a previous viewer woke.
-        if !viewer.local_camera()
-            || self
-                .remote
-                .get_or_init(|| other_eyes(ctx, usize::MAX))
-                .as_ref()
-                .is_none_or(|eyes| eyes.contains(&viewer.guid))
-        {
+        if !viewer.looks_from_body(ctx) {
             return viewer.sees(ctx, subject, || held);
         }
         viewer.surely_sees(ctx, subject)
@@ -1217,10 +1206,10 @@ fn refresh_subject(
     }
     let subject = Subject::of(&entity);
     let existing = grants::by_subject(ctx, WORLD_ENTITY, guid);
-    let clear = ClearSight::of(&subject, existing.rows.len());
+    let clear = ClearSight::of(&subject);
     let mut seen = match &unsettled {
         None => Seen::nothing(&existing),
-        Some(some) => Seen::keeping(&existing, |viewer| !some.holds(viewer)),
+        Some(some) => Seen::keeping(&existing, |viewer| !some.holds(ctx, viewer)),
     };
     let ask = |viewer: AoiViewer| {
         let at = existing.find(viewer.guid);
@@ -1249,32 +1238,28 @@ fn refresh_subject(
 struct Unsettled {
     /// In order.
     edge: Vec<u64>,
-    /// `None` when every viewer looks from where its last pass left it.
-    elsewhere: Option<BTreeSet<u64>>,
+    /// Not every viewer looks from where its last pass left it.
+    elsewhere: bool,
 }
 
 impl Unsettled {
     fn new(ctx: &ReducerContext, mut edge: Vec<u64>) -> Self {
         edge.sort_unstable();
         edge.dedup();
-        let elsewhere = other_eyes(ctx, usize::MAX).unwrap_or_default();
         let settled = grants::settled_viewers() == ctx.db.game_aoi_viewer().count();
         Self {
             edge,
-            elsewhere: (!settled || !elsewhere.is_empty()).then_some(elsewhere),
+            elsewhere: !settled || eyes_away(ctx, BTreeSet::is_empty) != Some(true),
         }
     }
 
     fn none(&self) -> bool {
-        self.edge.is_empty() && self.elsewhere.is_none()
+        self.edge.is_empty() && !self.elsewhere
     }
 
-    fn holds(&self, viewer: u64) -> bool {
+    fn holds(&self, ctx: &ReducerContext, viewer: u64) -> bool {
         self.edge.binary_search(&viewer).is_ok()
-            || self
-                .elsewhere
-                .as_ref()
-                .is_some_and(|eyes| !grants::is_settled(viewer) || eyes.contains(&viewer))
+            || self.elsewhere && (!grants::is_settled(viewer) || may_look_away(ctx, viewer))
     }
 
     fn viewers<'a>(
@@ -1282,8 +1267,8 @@ impl Unsettled {
         ctx: &'a ReducerContext,
         entity: &WorldEntity,
     ) -> Box<dyn Iterator<Item = AoiViewer> + 'a> {
-        if self.elsewhere.is_some() {
-            return Box::new(unit_viewers(ctx, entity).filter(move |v| self.holds(v.guid)));
+        if self.elsewhere {
+            return Box::new(unit_viewers(ctx, entity).filter(move |v| self.holds(ctx, v.guid)));
         }
         let viewers = ctx.db.game_aoi_viewer();
         let (place, cell) = ((entity.map_id, entity.instance_id), entity.cell);
@@ -1301,20 +1286,16 @@ impl Unsettled {
 /// Most viewers stand well inside the range or well outside, and their rows need no read.
 struct ClearSight<'a> {
     subject: &'a Subject<'a>,
-    grants: usize,
     widest: f32,
-    eyes: OnceCell<Option<BTreeSet<u64>>>,
 }
 
 impl<'a> ClearSight<'a> {
-    fn of(subject: &'a Subject<'a>, grants: usize) -> Self {
+    fn of(subject: &'a Subject<'a>) -> Self {
         let unit = subject.unit;
         Self {
             subject,
-            grants,
             widest: creature_range(unit.map_id, unit.visibility_milliyards, true)
                 .max(flight_range(true, true, 0.)),
-            eyes: OnceCell::new(),
         }
     }
 
@@ -1331,32 +1312,37 @@ impl<'a> ClearSight<'a> {
         if near && !(sees && subject.open(ctx)) {
             return None;
         }
-        let eyes = self.eyes.get_or_init(|| other_eyes(ctx, self.grants));
-        (!eyes.as_ref()?.contains(&viewer.guid)).then_some(sees)
+        (!may_look_away(ctx, viewer.guid)).then_some(sees)
     }
 }
 
-/// Every viewer whose eye can be away from its body. `None` when asking each viewer costs less than
-/// this list.
-fn other_eyes(ctx: &ReducerContext, grants: usize) -> Option<BTreeSet<u64>> {
-    let charms = ctx.db.game_charm();
-    let areas = ctx.db.game_ground_area();
-    match crate::spell::charm::count(ctx) + crate::spell::ground_area::count(ctx) {
-        0 => Some(BTreeSet::new()),
-        n if n > grants as u64 => None,
-        _ => Some(
-            charms
-                .iter()
-                .map(|charm| charm.charmer_guid)
-                .chain(
-                    areas
-                        .iter()
-                        .filter(|area| area.farsight)
-                        .map(|area| area.caster_guid),
-                )
-                .collect(),
-        ),
+/// Whether the eye of a unit can be away from its body: it charms a unit or watches an area.
+fn may_look_away(ctx: &ReducerContext, guid: u64) -> bool {
+    eyes_away(ctx, |eyes| eyes.contains(&guid)).unwrap_or_else(|| {
+        crate::spell::charm::charm_of(ctx, guid).is_some()
+            || crate::spell::ground_area::focus(ctx, guid).is_some()
+    })
+}
+
+/// Asks about all units whose eye can be away from their body. `None` where the tables count no writes.
+fn eyes_away<T>(ctx: &ReducerContext, ask: impl FnOnce(&BTreeSet<u64>) -> T) -> Option<T> {
+    thread_local! {
+        static HELD: RefCell<Derived<Option<BTreeSet<u64>>>> = RefCell::default();
     }
+    let (charms, areas) = (ctx.db.game_charm(), ctx.db.game_ground_area());
+    let revision = charms.revision()? + areas.revision()?;
+    let read = || {
+        let charmers = charms.iter().map(|charm| charm.charmer_guid);
+        let watched = areas.iter().filter(|area| area.farsight);
+        charmers
+            .chain(watched.map(|area| area.caster_guid))
+            .collect()
+    };
+    HELD.with_borrow_mut(|held| {
+        let eyes = held.at(Some(revision)).get_or_insert_with(read);
+        crate::pass::audit("the eyes away from their body", || eyes.clone(), read);
+        Some(ask(eyes))
+    })
 }
 
 // WorldObject::IsVisibleForInState uses the larger of the modifier and
@@ -1610,7 +1596,7 @@ pub(crate) fn leg_crosses_sight(ctx: &ReducerContext, entity: &WorldEntity) -> b
     }
     let subject = Subject::of(entity);
     let holders = grants::by_subject(ctx, WORLD_ENTITY, entity.guid);
-    let clear = ClearSight::of(&subject, holders.rows.len());
+    let clear = ClearSight::of(&subject);
     let crosses = viewers.any(|viewer| {
         let held = holders.holds(viewer.guid);
         let sees = clear.sees(ctx, &viewer);
