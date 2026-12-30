@@ -49,7 +49,6 @@ pub(super) fn install(root: &Path, module: &[u8]) -> String {
         };
         let receipt = serde_json::json!({
             "sha256": digest,
-            "abi": 1,
             "version": env!("CARGO_PKG_VERSION"),
             "platform": format!("{}-{target}", std::env::consts::ARCH),
         });

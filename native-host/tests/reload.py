@@ -60,7 +60,7 @@ def images(bindings, target, root):
         directory = root / digest
         directory.mkdir(mode=0o700)
         shutil.copyfile(image, directory / ('rules' + suffix)).chmod(0o500)
-        receipt = dict(sha256=digest, abi=1, version=variant, platform=platform)
+        receipt = dict(sha256=digest, version=variant, platform=platform)
         (directory / 'receipt.json').write_text(json.dumps(receipt))
         result[variant] = digest
     return result

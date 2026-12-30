@@ -97,7 +97,7 @@ impl Actor {
             image,
             world: None,
             query_panic: Default::default(),
-            live_sizes: Default::default(),
+            live_reports: Default::default(),
             committed_live: Default::default(),
             last_writer: Default::default(),
             stale: Some("start"),
@@ -210,7 +210,7 @@ pub struct Instance {
     pub(super) world: Option<World>,
     pub(in crate::host) fenced: bool,
     pub(in crate::host) query_panic: std::cell::Cell<bool>,
-    pub(super) live_sizes: super::subscription::LiveSizes,
+    pub(super) live_reports: Vec<super::subscription::LiveReport>,
     pub(super) committed_live: Vec<super::subscription::LiveDelta>,
     pub(crate) last_writer: spacetimedb_engine::writers::LastWriter,
     /// Why the rules must drop all that they hold before the next call.

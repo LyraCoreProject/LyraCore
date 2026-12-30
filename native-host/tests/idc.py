@@ -37,7 +37,7 @@ def images(bindings, target, root):
         directory = root / digest
         directory.mkdir(mode=0o700)
         shutil.copyfile(image, directory / ('rules' + suffix)).chmod(0o500)
-        receipt = dict(sha256=digest, abi=1, version=name, platform=platform)
+        receipt = dict(sha256=digest, version=name, platform=platform)
         (directory / 'receipt.json').write_text(json.dumps(receipt))
         digests.append(digest)
     shutil.copyfile(HERE / 'idc_wasm.rs', sample / 'src/lib.rs')

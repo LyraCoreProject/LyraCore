@@ -27,12 +27,10 @@ use std::{
 };
 
 #[derive(serde::Serialize, serde::Deserialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
 struct Receipt {
     sha256: String,
     version: String,
     platform: String,
-    abi: u32,
 }
 
 fn installed(path: &Path, directory: bool) -> Result<()> {
@@ -105,10 +103,7 @@ fn verified<T>(
         receipt.platform == format!("{}-{target}", env::consts::ARCH),
         "wrong native platform"
     );
-    ensure!(
-        receipt.abi == abi::VERSION && !receipt.version.is_empty(),
-        "invalid native version"
-    );
+    ensure!(!receipt.version.is_empty(), "invalid native version");
     ensure!(
         receipt.sha256 == hash && expected.is_none_or(|old| *old == receipt),
         "wrong native receipt"
@@ -295,6 +290,13 @@ impl Instance {
     pub(in crate::host) fn check_publish(&self, args: &[u8]) -> Result<()> {
         unsafe extern "C" fn reject_change(
             _: abi::Handle,
+            _: abi::Changed,
+            _: *mut bool,
+        ) -> abi::Status {
+            abi::FAILURE
+        }
+        unsafe extern "C" fn reject_row(
+            _: abi::Handle,
             _: u32,
             _: u32,
             _: abi::Bytes,
@@ -343,7 +345,8 @@ impl Instance {
             unsafe { (world.rules.call)(world.handle, &call, callbacks::output(&mut output)) };
         let sink = abi::Changes {
             ctx: std::ptr::null_mut(),
-            emit: reject_change,
+            table: reject_change,
+            emit: reject_row,
         };
         let changed =
             status == abi::OK && unsafe { (world.rules.prepare)(world.handle, sink) } != abi::OK;

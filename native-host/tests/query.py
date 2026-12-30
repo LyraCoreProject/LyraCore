@@ -21,7 +21,7 @@ def install_sample(host, root, target):
     directory = root / digest
     directory.mkdir(mode=0o700)
     shutil.copyfile(sample, directory / ('rules' + suffix)).chmod(0o500)
-    receipt = dict(sha256=digest, abi=1, version='query', platform=platform)
+    receipt = dict(sha256=digest, version='query', platform=platform)
     (directory / 'receipt.json').write_text(json.dumps(receipt))
     host.install(digest)
 

@@ -36,8 +36,9 @@ impl Image {
             header.version == abi::VERSION
                 && header.rules_size == abi::HEADER.rules_size
                 && header.host_size == abi::HEADER.host_size,
-            "incompatible native rules ABI {}",
-            header.version
+            "incompatible native rules ABI {}, this Host needs {}: build both from one version",
+            header.version,
+            abi::VERSION
         );
         let dispatch = unsafe { library.get::<Dispatch>(b"lyracore_dispatch_v2") }
             .ok()
