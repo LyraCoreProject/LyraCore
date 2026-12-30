@@ -272,6 +272,16 @@ fn a_failed_first_call_after_an_edit_leaves_a_unit_hidden() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_write_to_a_table_of_the_special_word_makes_its_character_unsure() {
+    let world = World::new("aoi-walk-special-word");
+    // The tables have watchers from the first scan on.
+    let viewer = world.viewer("Watcher", 0., 0.);
+    world.step(viewer, 1., 0.);
+    world.shard.assert_call("debug_probe_special_word", &[]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_walker_asks_again_about_a_unit_that_lost_what_hid_it() {
     let world = World::new("aoi-walk-unveil");
     let viewer = world.viewer("Watcher", 0., 0.);

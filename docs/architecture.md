@@ -441,7 +441,9 @@ bit for each of these tables. While the bit is not set, `special::ask` leaves th
 
 A question must get nothing for an answer and change nothing when none of its tables holds anything.
 Fixture builds ask it all the same, and fail when it does either. A question that starts to read one
-more table needs its bit.
+more table needs its bit. Each entry also names a row of its table about a Character. A durable test
+writes and deletes the row, and fails when the watcher misses one of the two
+(`module/src/compact/special/probe.rs`).
 
 ## Durable state and extension points
 

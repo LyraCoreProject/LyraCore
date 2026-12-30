@@ -1,5 +1,8 @@
 //! What a move has to ask besides its own unit: docs/architecture.md#the-special-word.
 
+#[cfg(feature = "conformance_test_fixture")]
+mod probe;
+
 use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
@@ -11,7 +14,9 @@ use crate::creatures::tick::game_creature_spline;
 use crate::fatigue::game_fatigue_state;
 use crate::game_world_entity;
 use crate::gameobject::fishing::game_fishing_channel;
-use crate::items::tables::{game_item_instance, game_item_set_bonus, ItemInstance};
+use crate::items::tables::{
+    game_item_instance, game_item_set_bonus, game_item_set_item, ItemInstance,
+};
 use crate::native::game_native_player;
 use crate::quest::channel::game_quest_channel;
 use crate::spell::charm::game_charm;
@@ -71,15 +76,32 @@ struct Entry {
     /// Tells which Characters a write to the table is about.
     watch: fn(&ReducerContext) -> bool,
     holds: fn(&ReducerContext, u64) -> bool,
+    /// Writes a row about a Character, to prove that `watch` tells of it.
+    #[cfg(feature = "conformance_test_fixture")]
+    probe: fn(&mut probe::Probe),
+}
+
+/// The rows are gone at the end of the call, so nothing else has to hear of them.
+#[cfg(feature = "conformance_test_fixture")]
+macro_rules! probe {
+    ($($table:ident: $name:expr),+) => {
+        |probe| {
+            $(probe.row(probe.ctx.db.$table(), $name);)+
+        }
+    };
 }
 
 macro_rules! table {
     ($bit:ident, $table:ident.$key:ident) => {
-        table!($bit, $table, |row| [row.$key, 0], |ctx, guid| {
-            ctx.db.$table().$key().find_shared(guid).is_some()
-        })
+        table!(
+            $bit,
+            $table,
+            |row| [row.$key, 0],
+            |ctx, guid| ctx.db.$table().$key().find_shared(guid).is_some(),
+            |row, guid| row.$key = guid
+        )
     };
-    ($bit:ident, $table:ident, $of:expr, $holds:expr) => {
+    ($bit:ident, $table:ident, $of:expr, $holds:expr $(, $name:expr)+) => {
         Entry {
             bit: $bit,
             watch: |ctx| {
@@ -91,6 +113,8 @@ macro_rules! table {
                 })
             },
             holds: $holds,
+            #[cfg(feature = "conformance_test_fixture")]
+            probe: probe!($($table: $name),+),
         }
     };
 }
@@ -117,7 +141,9 @@ const TABLES: &[Entry] = &[
             let charms = ctx.db.game_charm();
             charms.charmed_guid().find_shared(guid).is_some()
                 || charms.by_charmer().filter(guid).next().is_some()
-        }
+        },
+        |row, guid| row.charmer_guid = guid,
+        |row, guid| row.charmed_guid = guid
     ),
     table!(
         TRADE,
@@ -127,7 +153,9 @@ const TABLES: &[Entry] = &[
             let sessions = ctx.db.game_trade_session();
             sessions.by_initiator().filter(guid).next().is_some()
                 || sessions.by_target().filter(guid).next().is_some()
-        }
+        },
+        |row, guid| row.initiator_guid = guid,
+        |row, guid| row.target_guid = guid
     ),
     table!(
         LOOT,
@@ -144,7 +172,8 @@ const TABLES: &[Entry] = &[
             let players = ctx.db.game_native_player();
             let player = players.character_guid().find_shared(guid);
             player.is_some_and(|player| player.open_loot != 0)
-        }
+        },
+        |row, guid| (row.character_guid, row.open_loot) = (guid, 1)
     ),
     table!(
         PET,
@@ -153,26 +182,36 @@ const TABLES: &[Entry] = &[
         |ctx, guid| {
             let units = ctx.db.game_world_entity();
             guid != 0 && units.by_owner_guid().filter(guid).shared().next().is_some()
-        }
+        },
+        |row, guid| row.owner_guid = guid
     ),
     table!(
         OUTDOOR_SPELL,
         game_player_spell,
         |row| [row.character_guid, 0],
-        crate::mount::knows_outdoor_passive
+        crate::mount::knows_outdoor_passive,
+        |row, guid| row.character_guid = guid
     ),
     Entry {
         bit: OUTDOOR_SET,
         watch: |ctx| {
             let bonuses = ctx.db.game_item_set_bonus();
+            let sets = ctx.db.game_item_set_item();
             let items = ctx.db.game_item_instance();
             bonuses.on_write(|_, _| written(OUTDOOR_SET, None, None))
+                && sets.on_write(|_, _| written(OUTDOOR_SET, None, None))
                 && items.on_write(|before, after| {
                     let owner = |item: &ItemInstance| [item.owner_guid, 0];
                     written(OUTDOOR_SET, before.map(owner), after.map(owner));
                 })
         },
         holds: crate::mount::may_wear_outdoor_set,
+        #[cfg(feature = "conformance_test_fixture")]
+        probe: probe!(
+            game_item_set_bonus: |_, _| (),
+            game_item_set_item: |_, _| (),
+            game_item_instance: |row, guid| row.owner_guid = guid
+        ),
     },
     table!(
         CAMERA,
@@ -181,7 +220,8 @@ const TABLES: &[Entry] = &[
         |ctx, guid| {
             let viewers = ctx.db.game_aoi_viewer();
             guid != 0 && viewers.by_focus().filter(guid).next().is_some()
-        }
+        },
+        |row, guid| row.focus = guid
     ),
     table!(
         GROUND_AREA,
@@ -190,7 +230,8 @@ const TABLES: &[Entry] = &[
         |ctx, guid| {
             let areas = ctx.db.game_ground_area();
             areas.by_caster().filter(guid).next().is_some()
-        }
+        },
+        |row, guid| row.caster_guid = guid
     ),
     table!(
         CAST,
@@ -203,7 +244,8 @@ const TABLES: &[Entry] = &[
                 .filter(guid)
                 .next()
                 .is_some()
-        }
+        },
+        |row, guid| row.caster_guid = guid
     ),
     Entry {
         bit: AURA,
@@ -215,12 +257,16 @@ const TABLES: &[Entry] = &[
             })
         },
         holds: |ctx, guid| crate::spell::auras_on(ctx, guid).any(|aura| aura.answers_moves(ctx)),
+        #[cfg(feature = "conformance_test_fixture")]
+        probe: probe!(game_aura: |row, guid| row.target_guid = guid),
     },
     Entry {
         bit: CHANNEL_AURA,
         // The entry before this one tells of both.
         watch: |_| true,
         holds: |ctx, guid| crate::spell::channel_auras(ctx, guid).next().is_some(),
+        #[cfg(feature = "conformance_test_fixture")]
+        probe: probe!(game_aura: |row, guid| row.caster_guid = guid),
     },
 ];
 
@@ -375,5 +421,13 @@ mod tests {
         [GUID, 8].into_iter().for_each(know);
         written(TAXI, None, None);
         assert_eq!([GUID, 8].map(unsure), [TAXI, TAXI]);
+    }
+
+    /// The spell of an Aura says whether the Aura answers a move.
+    #[test]
+    fn a_written_spell_leaves_no_word_of_any_character() {
+        know(GUID);
+        crate::spell::movement::forget(&ReducerContext::__dummy());
+        assert!(WORDS.with_borrow(FxHashMap::is_empty));
     }
 }
