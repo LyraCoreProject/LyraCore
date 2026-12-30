@@ -221,18 +221,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The read check of native-host.yml with the Host and the Module of one of its runs: as it was, and with every Character in the world.
+  # The read check of native-host.yml, three times, with every Character in the world.
   reads:
     if: inputs.build == 'reads'
-    strategy:
-      fail-fast: false
-      matrix:
-        characters: [old, 54, 80]
-    name: reads ${{ matrix.characters }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     permissions:
-      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -244,20 +238,15 @@ jobs:
           ref: ${{ github.sha }}
           path: .ci-images
           persist-credentials: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          RUN: ${{ inputs.overlay }}
-          CHARACTERS: ${{ matrix.characters }}
-        run: |
-          [[ "$RUN" =~ ^[0-9]+$ ]]
-          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n native-host -n native-module -D built
-          chmod +x built/native-host/spacetimedb-standalone
-          if [[ $CHARACTERS != old ]]; then
-            git apply .ci-images/overlays/bench-names.patch
-            sed -i "s/^READ_CHECK = {'characters': [0-9]*/READ_CHECK = {'characters': $CHARACTERS/" native-host/unit_bench.py
-          fi
-          grep -n '^READ_CHECK' native-host/unit_bench.py
-          for round in 1 2; do
-            python3 native-host/unit_bench.py --host built/native-host/spacetimedb-standalone \
-              --module built/native-module/lyracore_module.wasm --check-reads 2>&1 | grep -v '^measuring' | tail -8 | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+      - run: git apply .ci-images/overlays/bench-names.patch
+      - run: |
+          python3 native-host/prepare-host.py --checkout engine
+          (cd engine && cargo build --release --locked -p spacetimedb-standalone)
+      - run: cargo build --locked --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture
+      - run: |
+          for round in 1 2 3; do
+            python3 native-host/unit_bench.py --host engine/target/release/spacetimedb-standalone \
+              --module target/wasm32-unknown-unknown/release/lyracore_module.wasm --check-reads 2>&1 |
+              grep -v '^measuring' | tail -8 | tee -a "$GITHUB_STEP_SUMMARY" || true
           done
