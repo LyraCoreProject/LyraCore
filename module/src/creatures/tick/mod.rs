@@ -18,6 +18,7 @@ use crate::game_creature_template;
 pub(crate) mod cadence;
 pub(crate) mod critter;
 mod lifecycle;
+mod scripts;
 
 pub(crate) use lifecycle::{
     cancel_corpse, game_creature_corpse_timer, load_creature, pass_decay, pass_respawn,
@@ -96,6 +97,13 @@ pub struct CreatureSpline {
 impl CreatureSpline {
     pub(crate) fn find(ctx: &ReducerContext, guid: u64) -> Option<Rc<Self>> {
         ctx.db.game_creature_spline().guid().find_shared(guid)
+    }
+
+    /// Where it turns and where it ends.
+    pub(crate) fn turns(&self) -> impl Iterator<Item = (f32, f32)> + '_ {
+        let path = self.path.iter().flat_map(|path| path.points.iter());
+        path.map(|point| (point.x, point.y))
+            .chain([(self.dx, self.dy)])
     }
 
     pub(crate) fn remove(ctx: &ReducerContext, guid: u64) {
@@ -429,93 +437,15 @@ fn creature_pass(ctx: &ReducerContext, schedule: &CreatureMoveSchedule) {
         dozing: crate::doze::dozing(schedule),
         scope,
     };
-    let scope_label = scope_label(&tick.scope);
-
-    crate::instance::molten_core::ragnaros::update(ctx, &tick.scope);
-    super::demetria::update(ctx, &tick.scope);
-    super::nightmare::update_fogs(ctx, &tick.scope);
-    if cadence.proximity() {
-        super::eventai::saurfang::update(ctx, &tick.scope);
-        super::andorhal::update(ctx, &tick.scope);
-        crate::quest::named::fallen_sky_lords(ctx, &tick.scope);
-    }
-    super::darkshore_follow::update(ctx, &tick.scope);
-    super::darters::update(ctx, &tick.scope);
-    super::kernobee::update(ctx, &tick.scope);
-    super::obsidion::update(ctx, &tick.scope);
-    super::piznik::update(ctx, &tick.scope);
-    super::onyxia::update(ctx, &tick.scope);
-    super::viscidus::update(ctx, &tick.scope);
-    super::ruins::update(ctx, &tick.scope);
-    super::ouro::update(ctx, &tick.scope);
-    super::alterac_command::update(ctx, &tick.scope);
-    super::alterac_troops::update(ctx, &tick.scope);
-    super::death_talon::update(ctx, &tick.scope);
-    super::naxx_hazards::update(ctx, &tick.scope);
-    crate::encounter::dungeons::stratholme::check_ambush(ctx, &tick.scope);
-    super::guardian_scripts::cannons(ctx, &tick.scope);
-    super::blackwing::update(ctx, &tick.scope);
-    super::brood_afflictions::update(ctx, &tick.scope);
-    super::nefarian::update(ctx, &tick.scope);
-    super::doan::update(ctx, &tick.scope);
-    super::vekniss::update(ctx, &tick.scope);
-    super::aq_actors::update(ctx, &tick.scope);
-    super::u2_e::update(ctx, &tick.scope);
-    super::scarlet_trainees::update(ctx, &tick.scope);
-    super::willey::update(ctx, &tick.scope);
-    crate::encounter::foulweald::update(ctx, &tick.scope);
-    crate::creatures::silithus::update(ctx, &tick.scope);
-    crate::encounter::krug::update(ctx, &tick.scope);
-    crate::encounter::sylvanas::update(ctx, &tick.scope);
-    super::maleki::update(ctx, &tick.scope);
-    super::bat_rider::update(ctx, &tick.scope);
-    super::smite::update(ctx, &tick.scope);
-    super::dathrohan::update(ctx, &tick.scope);
-    super::windsor::update(ctx, &tick.scope);
-    super::simone::update(ctx, &tick.scope);
-    super::affray::update(ctx, &tick.scope);
-    super::artorius::update(ctx, &tick.scope);
-    super::solenor::update(ctx, &tick.scope);
-    super::cleaner::update(ctx, &tick.scope);
-    super::spirit_shade::update(ctx, &tick.scope);
-    super::battle_standards::update(ctx, &tick.scope);
-    super::clockwork::update(ctx, &tick.scope);
-    super::dark_touched::update(ctx, &tick.scope);
-    super::maws::update(ctx, &tick.scope);
-    super::minion_casts::update(ctx, &tick.scope);
-    super::training_dummy::update(ctx, &tick.scope);
-    super::plugger::update(ctx, &tick.scope);
-    super::wyrmthalak::update(ctx, &tick.scope);
-    super::magrami::update(ctx, &tick.scope);
-    super::shahram::update(ctx, &tick.scope);
-    super::triage::update(ctx, &tick.scope);
-    super::havenfire::update(ctx, &tick.scope);
-    super::wing_buffet::update(ctx, &tick.scope);
-    super::regional_ai::update(ctx, &tick.scope);
-    super::redpath::update(ctx, &tick.scope);
-    super::renataki::update(ctx, &tick.scope);
-    super::stratholme_named::anastari::update(ctx, &tick.scope);
-    super::mandokir::update(ctx, &tick.scope);
-    super::arlokk::update(ctx, &tick.scope);
-    super::venoxis::update(ctx, &tick.scope);
-    super::unbagwa::update(ctx, &tick.scope);
-    super::quest_releases::update(ctx, &tick.scope);
-    super::u2_d::update(ctx, &tick.scope);
-    super::faulk::update(ctx, &tick.scope);
-    super::vaelastrasz::update(ctx, &tick.scope);
-    critter::update(ctx, &tick.scope);
-    super::totem::update(ctx, &tick.scope);
-    blackrock_spire::stadium::update(ctx, &tick.scope);
-    crate::areatrigger::named::timed::update_murlocs(ctx, &tick.scope);
-    crate::encounter::dungeons::temple::update(ctx, &tick.scope);
-    crate::encounter::dungeons::zulgurub::creatures::update(ctx, &tick.scope);
+    scripts::run(ctx, &tick.scope, cadence.proximity());
     // A window shorter than the four-second Sense cycle can alias with
     // the minute period and sample the same movement cadence indefinitely.
     let profile =
         now_micros.rem_euclid(ACTIVE_CELL_LOG_PERIOD_MICROS) < interval_micros.max(5_000_000);
+    let logged_scope = profile.then(|| scope_label(&tick.scope));
     let outcome = crate::creatures::cycle::run(ctx, tick, profile);
-    if profile {
-        log_pass_stats(&scope_label, cadence, outcome.awake, &outcome.rows_visited);
+    if let Some(scope) = logged_scope {
+        log_pass_stats(&scope, cadence, outcome.awake, &outcome.rows_visited);
     }
 }
 

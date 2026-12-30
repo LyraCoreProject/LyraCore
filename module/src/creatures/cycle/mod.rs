@@ -413,6 +413,17 @@ impl Home {
         self
     }
 
+    /// Whether a creature here is at home. The rim is left out: a point between two points inside can
+    /// round to one just outside.
+    pub(crate) fn keeps(&self, x: f32, y: f32) -> bool {
+        let far = (self.at.x - x).powi(2) + (self.at.y - y).powi(2);
+        far < super::rest::home_leash_sq(self.wander_yd) * 0.98
+    }
+
+    pub(crate) fn keeps_all(&self, turns: impl IntoIterator<Item = (f32, f32)>) -> bool {
+        turns.into_iter().all(|(x, y)| self.keeps(x, y))
+    }
+
     /// RandomMovementGenerator::GetResetPosition uses IsWithinDist2d with the model radius.
     pub(crate) fn accepts(self, at: Point, bounding_radius: f32) -> bool {
         self.at == at
@@ -485,6 +496,12 @@ pub(crate) trait IdleSink {
     fn rests(&self, _tick: &TickContext, _c: &IdleCreature, _under_way: bool) -> bool {
         false
     }
+    /// The home of a creature with no other idle work than to stay or wander there.
+    fn haunt(&self, _guid: u64) -> Option<Home> {
+        None
+    }
+    /// After a step around its home.
+    fn strolls(&self, _tick: &TickContext, _c: &IdleCreature) {}
     fn sleeping_returns(&self, active: &Awake, scope: &TickScope) -> Vec<u64>;
     fn route_of(&self, guid: u64) -> Vec<Waypoint>;
     fn script_repeat(&self, guid: u64) -> Option<bool>;
@@ -2926,30 +2943,63 @@ fn visit_idle<W: IdleSink + MotionSink + PursuitSink>(
     if w.rests(tick, &c, held) {
         return;
     }
+    let home = match w.haunt(c.guid) {
+        None => home_after_other_work(w, tick, &c, held),
+        haunt => haunt
+            .filter(|_| moves_itself(w, c.guid))
+            .filter(|_| !held || !w.script_leg_active(c.guid)),
+    };
+    let Some(home) = home else {
+        return;
+    };
+    let home_timer = profile::span("idle.home");
+    let (hdx, hdy) = (home.at.x - c.at.x, home.at.y - c.at.y);
+    if hdx * hdx + hdy * hdy > crate::creatures::rest::home_leash_sq(home.wander_yd) {
+        walk_home(w, tick, &c, home);
+        return;
+    }
+    // A wanderer has its own first delay and pauses. The four-second beat alone could skip its first walk.
+    if tick.idle_beat(c.guid)
+        || (home.wanders && !held && c.leg_ends_ms != 0 && w.wander_between_senses(c.guid))
+    {
+        profile::end(home_timer);
+        let _timer = profile::span("idle.loiter");
+        loiter(w, tick, &c, home);
+        w.strolls(tick, &c);
+    }
+}
+
+/// Does what comes before staying at home. Returns the home if there was nothing.
+fn home_after_other_work<W: IdleSink + MotionSink + PursuitSink>(
+    w: &mut W,
+    tick: &TickContext,
+    c: &IdleCreature,
+    held: bool,
+) -> Option<Home> {
     let eligibility = profile::span("idle.eligibility");
     if w.returning_home(c.guid) {
         profile::end(eligibility);
         let _timer = profile::span("idle.return");
-        return_home(w, tick, &c);
-        return;
+        return_home(w, tick, c);
+        return None;
     }
     if !moves_itself(w, c.guid) {
-        return;
+        return None;
     }
     if let Some(orientation) = w.pending_facing(c.guid) {
         w.face(c.guid, c.at, orientation);
         w.clear_pending_facing(c.guid);
-        return;
+        return None;
     }
     if held && w.script_leg_active(c.guid) {
-        return;
+        return None;
     }
     if let Some(target) = w.follow_target_at(c.guid) {
-        follow_authored(w, tick, &c, target);
-        return;
+        follow_authored(w, tick, c, target);
+        return None;
     }
     if c.patrols && held {
-        return;
+        return None;
     }
     profile::end(eligibility);
     let formation = profile::span("idle.formation");
@@ -2957,34 +3007,16 @@ fn visit_idle<W: IdleSink + MotionSink + PursuitSink>(
     let spawn = w.idle_spawn(c.guid);
     if let Some(slot) = w.formation(&spawn) {
         if !held && !w.patrol_paused(c.guid) {
-            follow_formation(w, tick, &c, slot);
+            follow_formation(w, tick, c, slot);
         }
-        return;
+        return None;
     }
     profile::end(formation);
-    let home_timer = profile::span("idle.home");
+    let _timer = profile::span("idle.home");
     if c.patrols || w.idle_stationary(c.guid) {
-        return;
+        return None;
     }
-    let Some(home) = w.home_of(spawn) else {
-        return;
-    };
-    let (hdx, hdy) = (home.at.x - c.at.x, home.at.y - c.at.y);
-    if hdx * hdx + hdy * hdy > crate::creatures::rest::home_leash_sq(home.wander_yd) {
-        walk_home(w, tick, &c, home);
-        return;
-    }
-    // Returners already took the return_home branch above. No callback
-    // has run for this candidate since the returning_home check.
-    // RandomMovementGenerator has its own initial delay and pauses.
-    // Waiting for a four-second beat can skip the entire first walk.
-    if tick.idle_beat(c.guid)
-        || (home.wanders && !held && c.leg_ends_ms != 0 && w.wander_between_senses(c.guid))
-    {
-        profile::end(home_timer);
-        let _timer = profile::span("idle.loiter");
-        loiter(w, tick, &c, home);
-    }
+    w.home_of(spawn)
 }
 
 /// How long a formation member without a route waits before it searches the same leader leg again.
@@ -3497,6 +3529,19 @@ mod drawn_heading_tests {
             ground_navigation: None,
             waypoints,
         }
+    }
+
+    #[test]
+    fn a_leg_with_a_corner_outside_the_home_radius_does_not_stay_at_home() {
+        let mut home = Home::fixed(Point {
+            x: 100.0,
+            y: 0.0,
+            z: 0.0,
+        });
+        assert!(home.keeps_all([(110.0, 0.0), (100.0, -14.0)]));
+        assert!(!home.keeps_all([(110.0, 0.0), (100.0, 16.0), (100.0, -14.0)]));
+        home.wander_yd = 30.0;
+        assert!(home.keeps_all([(110.0, 0.0), (100.0, 16.0), (100.0, -14.0)]));
     }
 
     #[test]
