@@ -1,0 +1,570 @@
+diff --git a/tests/native-replay/cases/crowd-reads.json b/tests/native-replay/cases/crowd-reads.json
+new file mode 100644
+index 000000000..0967ef424
+--- /dev/null
++++ b/tests/native-replay/cases/crowd-reads.json
+@@ -0,0 +1 @@
++{}
+diff --git a/tests/native-replay/fixtures/build.py b/tests/native-replay/fixtures/build.py
+index 076f96d7d..075f71ab4 100644
+--- a/tests/native-replay/fixtures/build.py
++++ b/tests/native-replay/fixtures/build.py
+@@ -94,6 +94,23 @@ def table_calls(path):
+             return row;''')
+ 
+ 
++def host_reads(native):
++    """Marks each read that leaves the rules and reaches the Host."""
++    durable = native / 'durable.rs'
++    replace(durable, 'let mut count = 0;\n        check(unsafe { (self.host.count)',
++            'let mut count = 0;\n        crate::trace::record("host", "", &table.0);\n'
++            '        check(unsafe { (self.host.count)')
++    replace(durable, 'let mut request = scan.request(table);',
++            'crate::trace::record("host", "", &table.0);\n        let mut request = scan.request(table);')
++    # These follow the mark of their lookup.
++    replace(durable, 'let bytes = unsafe { row.get() };\n                let row = if',
++            'crate::trace::record("host_row", "", &());\n'
++            '                let bytes = unsafe { row.get() };\n                let row = if')
++    replace(native / 'held.rs', 'bytes(&read(a).0)', 'crate::trace::apart(|| bytes(&read(a).0))')
++    replace(native / 'handles.rs', 'debug_assert!(!empty || count_slot(a, slot) == Ok(0)',
++            'debug_assert!(!empty || crate::trace::apart(|| count_slot(a, slot)) == Ok(0)')
++
++
+ def prepare(root, work, native):
+     packages = json.loads(subprocess.check_output(
+         ['cargo', 'metadata', '--locked', '--format-version=1'], cwd=root))['packages']
+@@ -127,7 +144,12 @@ def prepare(root, work, native):
+     bindings = work / 'spacetimedb/src'
+     instrument(bindings)
+     table_calls(bindings / 'table.rs')
++    # The checks of the fixture build read rows again. The count of reads leaves them out.
++    replace(work / 'module/src/pass.rs', '(held(), fresh());', '(held(), spacetimedb::trace::apart(fresh));')
++    replace(work / 'module/src/creatures/patrol_sleep.rs', '\n    audit(ctx);',
++            '\n    spacetimedb::trace::apart(|| audit(ctx));')
+     if native:
++        host_reads(bindings / 'native')
+         handles = bindings / 'native/handles.rs'
+         replace(handles, 'let mut next = |col|', 'let mut generated = None; let mut next = |col|')
+         replace(handles, '.next(bound.id, col).map_err(errno)',
+diff --git a/tests/native-replay/fixtures/trace.rs b/tests/native-replay/fixtures/trace.rs
+index cf63e5371..9fde83cad 100644
+--- a/tests/native-replay/fixtures/trace.rs
++++ b/tests/native-replay/fixtures/trace.rs
+@@ -6,6 +6,7 @@ type Effect = (String, String, Vec<u8>);
+ thread_local! {
+     static TRACE: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
+     static UNDO: Cell<bool> = const { Cell::new(false) };
++    static APART: Cell<bool> = const { Cell::new(false) };
+ }
+ 
+ pub fn undo() {
+@@ -20,7 +21,18 @@ pub fn end(result: Result<(), Box<str>>) -> Result<(), Box<str>> {
+     }
+ }
+ 
++/// Runs a check of this fixture build that reads rows a second time. A release build has no such read.
++pub fn apart<T>(check: impl FnOnce() -> T) -> T {
++    let outer = APART.replace(true);
++    let result = check();
++    APART.set(outer);
++    result
++}
++
+ pub fn record<T: Serialize>(op: &str, name: &str, value: &T) {
++    if APART.get() {
++        return;
++    }
+     TRACE.with_borrow_mut(|t| t.push((op.into(), name.into(), bsatn::to_vec(value).unwrap())));
+ }
+ 
+diff --git a/tests/native-replay/src/cases.rs b/tests/native-replay/src/cases.rs
+index 20c446c91..9761e72fc 100644
+--- a/tests/native-replay/src/cases.rs
++++ b/tests/native-replay/src/cases.rs
+@@ -8,8 +8,8 @@ use spacetimedb_sats::{
+ };
+ use spacetimedb_schema::schema::{Schema, TableSchema};
+ 
+-const START: u64 = 1_800_000_010_000_000;
+-const OPERATOR: [u64; 4] = [u64::from_le_bytes([1; 8]); 4];
++pub const START: u64 = 1_800_000_010_000_000;
++pub const OPERATOR: [u64; 4] = [u64::from_le_bytes([1; 8]); 4];
+ 
+ #[derive(Deserialize, Default, Clone)]
+ #[serde(default, deny_unknown_fields)]
+@@ -167,13 +167,14 @@ const CUSTOM: &[&str] = &[
+ ];
+ 
+ pub fn suite(def: &ModuleDef) -> Result<Vec<String>> {
+-    let mut names = std::fs::read_dir("cases")?
++    let mut names = vec!["crowd".to_string()];
++    let files = std::fs::read_dir("cases")?
+         .map(|file| Ok(file?.path()))
+         .collect::<Result<Vec<_>>>()?
+         .into_iter()
+         .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+-        .map(|p| p.file_stem().unwrap().to_str().unwrap().to_string())
+-        .collect::<Vec<_>>();
++        .map(|p| p.file_stem().unwrap().to_str().unwrap().to_string());
++    names.extend(files);
+     names.retain(|n| n != "pair");
+     names.sort();
+     for category in ["timer", "gateway", "operator", "peer", "answer", "debug"] {
+@@ -275,6 +276,48 @@ fn scenario(def: &ModuleDef, case: &str) -> Result<Vec<Step>> {
+     Ok(calls)
+ }
+ 
++fn schema(def: &ModuleDef, table: &str) -> Result<TableSchema> {
++    let t = def
++        .tables()
++        .find(|t| &*t.accessor_name == table)
++        .with_context(|| format!("unknown table {table}"))?;
++    Ok(TableSchema::from_module_def(def, t, (), TableId::SENTINEL))
++}
++
++pub fn query<const N: usize>(
++    def: &ModuleDef,
++    rows: &Tables,
++    table: &str,
++    fields: [&str; N],
++) -> Result<Vec<[u64; N]>> {
++    let schema = schema(def, table)?;
++    let columns = fields.map(|f| schema.get_column_id_by_name(f).unwrap());
++    rows.get(table)
++        .into_iter()
++        .flatten()
++        .map(|bytes| {
++            let row = ProductValue::decode(&schema.row_type, &mut &bytes[..])?;
++            Ok(columns.map(|c| match row.elements[c.0 as usize] {
++                AlgebraicValue::U64(n) => n,
++                AlgebraicValue::U32(n) => n.into(),
++                AlgebraicValue::U8(n) => n.into(),
++                AlgebraicValue::F32(n) => f32::from(n).to_bits().into(),
++                AlgebraicValue::Bool(v) => v.into(),
++                _ => panic!("unexpected column type on {table}"),
++            }))
++        })
++        .collect()
++}
++
++pub fn arguments(def: &ModuleDef, name: &str, args: Vec<Value>) -> Result<Vec<u8>> {
++    let reducer = def.reducer(name).context("unregistered reducer")?;
++    let args = def
++        .arg_seed_for(reducer)
++        .deserialize(SerdeDeserializer::new(Value::Array(args)))
++        .map_err(|e| anyhow::anyhow!("arguments for {name}: {}", e.0))?;
++    Ok(bsatn::to_vec(&args)?)
++}
++
+ struct Recording<'a> {
+     pair: &'a mut Pair,
+     summary: &'a mut Summary,
+@@ -386,34 +429,8 @@ impl Recording<'_> {
+         Ok(())
+     }
+ 
+-    fn schema(&self, table: &str) -> Result<TableSchema> {
+-        let def = &self.pair.def;
+-        let t = def
+-            .tables()
+-            .find(|t| &*t.accessor_name == table)
+-            .with_context(|| format!("unknown table {table}"))?;
+-        Ok(TableSchema::from_module_def(def, t, (), TableId::SENTINEL))
+-    }
+-
+     fn query<const N: usize>(&self, table: &str, fields: [&str; N]) -> Result<Vec<[u64; N]>> {
+-        let schema = self.schema(table)?;
+-        let columns = fields.map(|f| schema.get_column_id_by_name(f).unwrap());
+-        self.pair
+-            .rows
+-            .get(table)
+-            .into_iter()
+-            .flatten()
+-            .map(|bytes| {
+-                let row = ProductValue::decode(&schema.row_type, &mut &bytes[..])?;
+-                Ok(columns.map(|c| match row.elements[c.0 as usize] {
+-                    AlgebraicValue::U64(n) => n,
+-                    AlgebraicValue::U32(n) => n.into(),
+-                    AlgebraicValue::U8(n) => n.into(),
+-                    AlgebraicValue::Bool(v) => v.into(),
+-                    _ => panic!("unexpected column type on {table}"),
+-                }))
+-            })
+-            .collect()
++        query(&self.pair.def, &self.pair.rows, table, fields)
+     }
+ 
+     fn substitute(&self, arg: &mut Value) -> Result<()> {
+@@ -482,7 +499,7 @@ impl Recording<'_> {
+         let Some(rows) = self.pair.rows.get(table) else {
+             return Ok(vec![]);
+         };
+-        let schema = self.schema(table)?;
++        let schema = schema(&self.pair.def, table)?;
+         let col = schema
+             .get_column_id_by_name("scheduled_at")
+             .context("missing scheduled_at")?;
+@@ -531,7 +548,7 @@ impl Recording<'_> {
+     }
+ 
+     fn insert(&mut self, name: &str, fields: Value) -> Result<()> {
+-        let schema = self.schema(name)?;
++        let schema = schema(&self.pair.def, name)?;
+         let row = WithTypespace::new(self.pair.def.typespace(), &schema.row_type)
+             .deserialize(SerdeDeserializer::new(fields))
+             .map_err(|e| anyhow::anyhow!("{name}: {}", e.0))?;
+@@ -652,12 +669,8 @@ impl Recording<'_> {
+                 return self.call(name, 0, args, step.expect);
+             }
+         }
+-        let reducer = def.reducer(name).context("unregistered reducer")?;
+-        let args = def
+-            .arg_seed_for(reducer)
+-            .deserialize(SerdeDeserializer::new(Value::Array(step.args)))
+-            .map_err(|e| anyhow::anyhow!("arguments for {name}: {}", e.0))?;
+-        self.call(name, step.connection, bsatn::to_vec(&args)?, step.expect)
++        let args = arguments(def, name, step.args)?;
++        self.call(name, step.connection, args, step.expect)
+     }
+ }
+ 
+diff --git a/tests/native-replay/src/crowd.rs b/tests/native-replay/src/crowd.rs
+new file mode 100644
+index 000000000..993be9f43
+--- /dev/null
++++ b/tests/native-replay/src/crowd.rs
+@@ -0,0 +1,248 @@
++//! Counts what native rules read for a crowd of Characters and creatures at one place. The clock is
++//! fixed, so the same rules count the same in every run. The debug build is slow, so take no time here.
++use super::cases::{OPERATOR, START, arguments, query};
++use super::*;
++use serde_json::{Value, json};
++
++const CHARACTERS: u64 = 80;
++const CREATURES: usize = 200;
++const CREATURE: u32 = 620;
++const ROUND: u64 = 500_000;
++const WARM: usize = 20;
++const COUNTED: usize = 20;
++const MSG_MOVE_START_FORWARD: u32 = 0xb5;
++const MSG_MOVE_HEARTBEAT: u32 = 0xee;
++const FORWARD: u32 = 1;
++const YARDS_PER_ROUND: f32 = 3.5;
++const LIMITS: &str = "cases/crowd-reads.json";
++
++/// Lookups and rows, in all and of those the ones that the Host served.
++#[derive(Default)]
++struct Reads {
++    calls: usize,
++    counts: BTreeMap<&'static str, usize>,
++    tables: BTreeMap<String, usize>,
++}
++
++impl Reads {
++    fn add(&mut self, observed: &Observed, native: &native::Native) {
++        self.calls += 1;
++        let mut count = |what, table: String| {
++            *self.counts.entry(what).or_default() += 1;
++            *self.tables.entry(format!("{what} {table}")).or_default() += 1;
++        };
++        for (op, table, value) in &observed.effects {
++            match op.as_str() {
++                "scan" | "count" => count("lookups", table.clone()),
++                "read" => count("rows", table.clone()),
++                "find" => {
++                    count("lookups", table.clone());
++                    // The tag of a row that was found.
++                    if value[0] == 0 {
++                        count("rows", table.clone());
++                    }
++                }
++                _ => {}
++            }
++        }
++        for &(table, rows) in &native.host_reads {
++            count("Host lookups", native.table_name(table));
++            for _ in 0..rows {
++                count("Host rows", native.table_name(table));
++            }
++        }
++    }
++
++    /// One decimal, rounded up, so that a limit is a number that the report printed.
++    fn per_call(&self, count: usize) -> f64 {
++        (count as f64 * 10. / self.calls as f64).ceil() / 10.
++    }
++
++    fn report(&self, name: &str, limits: &BTreeMap<String, f64>, over: &mut Vec<String>) {
++        println!("{name}, the mean of {} calls:", self.calls);
++        for what in ["lookups", "rows", "Host lookups", "Host rows"] {
++            let count = self.per_call(self.counts.get(what).copied().unwrap_or(0));
++            let key = format!("{what} per {name}");
++            let limit = limits.get(&key).copied();
++            println!("  {key}: {count}, limit {limit:?}");
++            if limit.is_none_or(|limit| count > limit) {
++                over.push(key);
++            }
++            let prefix = format!("{what} ");
++            let mut tables: Vec<_> = self
++                .tables
++                .iter()
++                .filter_map(|(table, n)| Some((*n, table.strip_prefix(&prefix)?)))
++                .collect();
++            tables.sort_by(|a, b| b.cmp(a));
++            for (n, table) in tables.into_iter().take(12) {
++                println!("    {:>9.1} {table}", self.per_call(n));
++            }
++        }
++    }
++}
++
++struct Crowd<'a> {
++    def: &'a ModuleDef,
++    native: native::Native,
++    now: u64,
++}
++
++impl Crowd<'_> {
++    fn call(&mut self, name: &str, connection: u64, args: Vec<Value>) -> Result<Observed> {
++        let args = arguments(self.def, name, args)?;
++        self.send(name, connection, args)
++    }
++
++    fn send(&mut self, name: &str, connection: u64, args: Vec<u8>) -> Result<Observed> {
++        self.now += 100;
++        let host = matches!(name, "init" | "tick_creatures");
++        let observed = self.native.step(&Input::Call(Call {
++            reducer: name.into(),
++            sender: if host { [0; 4] } else { OPERATOR },
++            connection: connection.into(),
++            clock_micros: self.now,
++            seed: self.now,
++            args,
++            undo: false,
++        }))?;
++        ensure!(observed.error.is_none(), "{name}: {:?}", observed.error);
++        Ok(observed)
++    }
++
++    fn enter(&mut self, index: u64) -> Result<u64> {
++        let letters = [index / 26, index % 26].map(|n| char::from(b'a' + n as u8));
++        let name = format!("Crowd{}{}", letters[0], letters[1]);
++        let secret = json!(vec![0; 32]);
++        let account = self.call(
++            "provision_account",
++            0,
++            vec![json!(name.to_uppercase()), secret.clone(), secret],
++        )?;
++        let [account] = query(self.def, &account.inserted, "game_account", ["id"])?[0];
++        let mut fields = vec![json!(account), json!(name), json!(1), json!(1)];
++        fields.resize(10, json!(0));
++        let character = self.call("create_character", 0, fields)?;
++        let [guid] = query(self.def, &character.inserted, "game_character", ["guid"])?[0];
++        self.call("native_world_open", guid, vec![json!(42)])?;
++        self.call("native_world_peer", guid, vec![json!("::1")])?;
++        self.call("debug_native_enter_world", guid, vec![json!(guid)])?;
++        Ok(guid)
++    }
++
++    fn round(&mut self) -> Result<Observed> {
++        self.now += ROUND;
++        let rows = self.native.snapshot()?;
++        let timer = rows
++            .get("game_creature_move_schedule")
++            .and_then(|timers| timers.first())
++            .context("no creature round is due")?;
++        self.send("tick_creatures", 0, timer.clone())
++    }
++
++    fn position(&mut self, guid: u64) -> Result<[f32; 3]> {
++        let rows = self.native.snapshot()?;
++        let units = query(
++            self.def,
++            &rows,
++            "game_world_entity",
++            ["guid", "x", "y", "z"],
++        )?;
++        let unit = units.into_iter().find(|unit| unit[0] == guid);
++        let [_, at @ ..] = unit.context("the Character is not in the world")?;
++        Ok(at.map(|bits| f32::from_bits(bits as u32)))
++    }
++
++    fn step(&mut self, guid: u64, opcode: u32, at: [f32; 3]) -> Result<Observed> {
++        let mut body = Vec::new();
++        body.extend(FORWARD.to_le_bytes());
++        body.extend(((self.now / 1000) as u32).to_le_bytes());
++        for part in [at[0], at[1], at[2], 0.] {
++            body.extend(part.to_le_bytes());
++        }
++        body.extend(0u32.to_le_bytes());
++        self.call(
++            "native_world_motion",
++            guid,
++            vec![json!(opcode), json!(body)],
++        )
++    }
++}
++
++pub fn count(def: &ModuleDef, native: native::Native) -> Result<()> {
++    let mut crowd = Crowd {
++        def,
++        native,
++        now: START,
++    };
++    crowd.send("init", 0, vec![])?;
++    crowd.call("claim_operator", 0, vec![])?;
++    crowd.call("install_guid_range", 0, vec![json!(0)])?;
++    crowd.call("debug_seed_scenario_fixtures", 0, vec![])?;
++    let mut characters = Vec::new();
++    for index in 0..CHARACTERS {
++        characters.push(crowd.enter(index)?);
++    }
++    let entity = crowd.position(characters[0])?;
++    let spawns: Vec<_> = (0..CREATURES)
++        .map(|index| {
++            // Even rings of 20 around the Characters.
++            let (ring, slot) = (index / 20, index % 20);
++            let angle = slot as f32 * std::f32::consts::TAU / 20.;
++            let radius = 10. + 5. * ring as f32;
++            let (x, y) = (
++                entity[0] + radius * angle.cos(),
++                entity[1] + radius * angle.sin(),
++            );
++            json!([0, [CREATURE, [0, x, y, entity[2], angle, 0, 300, null]]])
++        })
++        .collect();
++    crowd.call("operator_apply_spawn_edits", 0, vec![json!(spawns)])?;
++    for _ in 0..WARM {
++        crowd.round()?;
++    }
++    let rows = crowd.native.snapshot()?;
++    let present = query(def, &rows, "game_world_entity", ["entry"])?;
++    let creatures = present
++        .iter()
++        .filter(|[entry]| *entry == u64::from(CREATURE));
++    ensure!(
++        creatures.count() == CREATURES,
++        "the crowd has {} units",
++        present.len()
++    );
++
++    let (mut rounds, mut moves) = (Reads::default(), Reads::default());
++    for _ in 0..COUNTED {
++        let observed = crowd.round()?;
++        rounds.add(&observed, &crowd.native);
++    }
++    for turn in 0..COUNTED {
++        crowd.round()?;
++        for &guid in &characters {
++            let opcode = [MSG_MOVE_HEARTBEAT, MSG_MOVE_START_FORWARD][usize::from(turn == 0)];
++            let at = [
++                entity[0] + turn as f32 * YARDS_PER_ROUND,
++                entity[1],
++                entity[2],
++            ];
++            let observed = crowd.step(guid, opcode, at)?;
++            if turn > 0 {
++                moves.add(&observed, &crowd.native);
++            }
++        }
++    }
++    let there = crowd.position(characters[0])?;
++    ensure!(there[0] > entity[0] + YARDS_PER_ROUND, "no Character moved");
++
++    let limits = serde_json::from_str(&std::fs::read_to_string(LIMITS)?)?;
++    let mut over = Vec::new();
++    rounds.report("creature round", &limits, &mut over);
++    moves.report("move", &limits, &mut over);
++    ensure!(
++        over.is_empty(),
++        "over the limit in {LIMITS}: {}",
++        over.join(", ")
++    );
++    Ok(())
++}
+diff --git a/tests/native-replay/src/mod.rs b/tests/native-replay/src/mod.rs
+index f605c2e87..f23e86336 100644
+--- a/tests/native-replay/src/mod.rs
++++ b/tests/native-replay/src/mod.rs
+@@ -1,5 +1,6 @@
+ mod cases;
+ mod compare;
++mod crowd;
+ mod database;
+ mod faults;
+ mod native;
+@@ -235,6 +236,10 @@ fn compare_rules() -> Result<()> {
+             std::thread::Builder::new()
+                 .stack_size(32 << 20)
+                 .spawn_scoped(scope, || {
++                    if case == "crowd" {
++                        let (wasm, def) = wasm::Wasm::open(&module)?;
++                        return crowd::count(&def, native::Native::open(&host, &wasm.schema)?);
++                    }
+                     let mut pair = Pair::open(&module, &host)?;
+                     pair.native.untold = untold;
+                     if case.ends_with(".jsonl") {
+diff --git a/tests/native-replay/src/native.rs b/tests/native-replay/src/native.rs
+index c38c586d8..da82196bf 100644
+--- a/tests/native-replay/src/native.rs
++++ b/tests/native-replay/src/native.rs
+@@ -65,6 +65,8 @@ pub struct Native {
+     undo: Undo,
+     /// A planted fault: the Host deletes rows of this table and does not tell the rules.
+     pub untold: Option<&'static str>,
++    /// Each lookup of the last call that the Host served: the table, and how many rows.
++    pub host_reads: Vec<(u32, u64)>,
+     tables: Arc<BTreeMap<String, Table>>,
+     // The recording supplies timer calls. Do not race them with wall-clock delivery.
+     _timers: SchedulerStarter,
+@@ -125,6 +127,7 @@ impl Native {
+             trace: source.trace,
+             undo: source.undo,
+             untold: None,
++            host_reads: vec![],
+             tables: Arc::new(tables),
+             _timers: timers,
+             runtime,
+@@ -161,11 +164,11 @@ impl Native {
+             ConnectionId::from_le_byte_array(call.connection.to_le_bytes());
+         let trace = self.trace;
+         let undo = call.undo.then_some(self.undo);
+-        self.runtime.block_on(self.actor.run(move |writer| {
++        let (result, reads) = self.runtime.block_on(self.actor.run(move |writer| {
+             if let Some(undo) = undo {
+                 unsafe { undo() };
+             }
+-            let mut result = Observed::default();
++            let (mut result, mut reads) = (Observed::default(), vec![]);
+             let outcome = writer.call_reducer(params).outcome.into_result();
+             let committed = COMMITTED.take();
+             ensure!(
+@@ -186,14 +189,22 @@ impl Native {
+             for (op, name, value) in bsatn::from_slice::<Vec<(String, String, Vec<u8>)>>(
+                 &bytes.context("missing trace")?,
+             )? {
+-                if op == "id" {
+-                    result.ids.push((name, bsatn::from_slice(&value)?));
+-                } else {
+-                    result.effects.push((op, name, value));
++                match op.as_str() {
++                    "id" => result.ids.push((name, bsatn::from_slice(&value)?)),
++                    "host" => reads.push((bsatn::from_slice(&value)?, 0)),
++                    "host_row" => reads.last_mut().context("a row without a lookup")?.1 += 1,
++                    _ => result.effects.push((op, name, value)),
+                 }
+             }
+-            Ok(result)
+-        }))?
++            anyhow::Ok((result, reads))
++        }))??;
++        self.host_reads = reads;
++        Ok(result)
++    }
++
++    pub fn table_name(&self, id: u32) -> String {
++        let table = self.tables.iter().find(|(_, table)| table.id.0 == id);
++        table.map_or_else(|| id.to_string(), |(name, _)| name.clone())
+     }
+ 
+     pub fn snapshot(&mut self) -> Result<Tables> {
