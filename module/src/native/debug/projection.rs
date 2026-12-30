@@ -194,11 +194,9 @@ fn entity_projection(
     } else {
         Vec::new()
     };
-    let party_log = if entity.is_player() {
-        native::quest::party_log_ids(ctx, guid, viewer)
-    } else {
-        Vec::new()
-    };
+    let party_log = native::quest::PartyLog::of(ctx, &entity)
+        .map(|log| log.visible_to(ctx, viewer).to_vec())
+        .unwrap_or_default();
     if viewer != guid {
         view.npc_flags = native::visibility::visible_services(ctx, &entity, viewer);
         view.dynamic_flags = native::loot::dynamic_flags(ctx, &entity, viewer);

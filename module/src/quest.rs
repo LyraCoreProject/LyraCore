@@ -510,6 +510,10 @@ impl CharacterQuest {
         }
         let slot = set_quest_log_entry(ctx, row.character_guid, row.quest_entry, !row.rewarded);
         let row = ctx.db.game_character_quest().insert(row);
+        crate::pass::with_open(|pass| {
+            pass.missing_quests
+                .remove(&(row.character_guid, row.quest_entry))
+        });
         crate::native::quest::changed(ctx, None, Some(&row), slot, 0, &mut QuestChests::default());
         row
     }
@@ -527,6 +531,10 @@ impl CharacterQuest {
         let table = ctx.db.game_character_quest();
         let old = table.id().find(self.id);
         let row = table.id().update(self);
+        crate::pass::with_open(|pass| {
+            pass.missing_quests
+                .remove(&(row.character_guid, row.quest_entry))
+        });
         crate::native::quest::changed(ctx, old.as_ref(), Some(&row), slot, target_guid, chests);
         if !row.is_active() {
             QuestDelivery::clear(ctx, &row);
@@ -1380,11 +1388,23 @@ pub(crate) fn character_quest_row(
     character_guid: u64,
     quest_entry: u32,
 ) -> Option<CharacterQuest> {
-    ctx.db
-        .game_character_quest()
-        .by_character_quest()
-        .filter((character_guid, quest_entry))
-        .next()
+    let key = (character_guid, quest_entry);
+    let find = || {
+        ctx.db
+            .game_character_quest()
+            .by_character_quest()
+            .filter(key)
+            .next()
+    };
+    if crate::pass::with_open(|pass| pass.missing_quests.contains(&key)) == Some(true) {
+        crate::pass::audit("an absent quest attempt", || true, || find().is_none());
+        return None;
+    }
+    let row = find();
+    if row.is_none() {
+        crate::pass::with_open(|pass| pass.missing_quests.insert(key));
+    }
+    row
 }
 
 pub(crate) fn quest_is_taken(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) -> bool {
@@ -1930,6 +1950,56 @@ fn dependent_breadcrumbs(ctx: &ReducerContext, quest_entry: u32) -> Vec<u32> {
     found
 }
 
+// Imports run outside gameplay passes. History and conditions stay live for each applicant.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct QuestRules {
+    max_level: u32,
+    exclusive_group: i32,
+    prev_chain: Vec<u32>,
+    quest_flags: u32,
+    prerequisites: Vec<lyracore_shared::quest::Prerequisite>,
+    breadcrumb_for: u32,
+    dependent_breadcrumbs: Vec<u32>,
+    auto_complete: bool,
+}
+
+fn quest_rules(ctx: &ReducerContext, entry: u32) -> QuestRules {
+    let load = || {
+        let acceptance = ctx.db.game_quest_acceptance().quest_entry().find(entry);
+        let availability = ctx.db.game_quest_availability().quest_entry().find(entry);
+        let mut imported: Vec<_> = ctx
+            .db
+            .game_quest_prerequisite()
+            .by_quest()
+            .filter(entry)
+            .collect();
+        imported.sort_unstable_by_key(|row| row.id);
+        QuestRules {
+            max_level: availability.as_ref().map_or(0, |row| row.max_level),
+            exclusive_group: availability.as_ref().map_or(0, |row| row.exclusive_group),
+            prev_chain: prev_chain(ctx, entry),
+            quest_flags: quest_flags(ctx, entry),
+            prerequisites: imported
+                .into_iter()
+                .map(|row| lyracore_shared::quest::Prerequisite {
+                    quest_entry: row.prev_quest_entry,
+                    must_be_active: row.must_be_active,
+                })
+                .collect(),
+            breadcrumb_for: acceptance.as_ref().map_or(0, |row| row.breadcrumb_for),
+            dependent_breadcrumbs: dependent_breadcrumbs(ctx, entry),
+            auto_complete: acceptance.is_some_and(|row| row.auto_complete),
+        }
+    };
+    let Some(rules) =
+        crate::pass::with_open(|pass| pass.quest_rules.entry(entry).or_insert_with(load).clone())
+    else {
+        return load();
+    };
+    crate::pass::audit("quest acceptance rules", || rules.clone(), load);
+    rules
+}
+
 fn acceptance_inputs_at<'a>(
     ctx: &'a ReducerContext,
     character_guid: u64,
@@ -1940,50 +2010,33 @@ fn acceptance_inputs_at<'a>(
     use lyracore_shared::quest::{
         AcceptanceRequirements, Prerequisite, ReputationRequirement, SkillRequirement,
     };
-    let acceptance = ctx
-        .db
-        .game_quest_acceptance()
-        .quest_entry()
-        .find(tmpl.entry);
     let reputation = |faction_id, value| {
         (faction_id != 0).then_some(ReputationRequirement { faction_id, value })
     };
-    let availability = ctx
-        .db
-        .game_quest_availability()
-        .quest_entry()
-        .find(tmpl.entry);
-    let mut prerequisites: Vec<_> = (tmpl.prev_quest_id != 0)
-        .then_some(Prerequisite {
-            quest_entry: tmpl.prev_quest_id,
-            must_be_active: false,
-        })
-        .into_iter()
-        .collect();
-    let mut imported: Vec<_> = ctx
-        .db
-        .game_quest_prerequisite()
-        .by_quest()
-        .filter(tmpl.entry)
-        .collect();
-    imported.sort_unstable_by_key(|row| row.id);
-    prerequisites.extend(imported.into_iter().map(|row| Prerequisite {
-        quest_entry: row.prev_quest_entry,
-        must_be_active: row.must_be_active,
-    }));
+    let rules = quest_rules(ctx, tmpl.entry);
+    let mut prerequisites = rules.prerequisites;
+    if tmpl.prev_quest_id != 0 {
+        prerequisites.insert(
+            0,
+            Prerequisite {
+                quest_entry: tmpl.prev_quest_id,
+                must_be_active: false,
+            },
+        );
+    }
     AcceptanceInputs {
         requirements: AcceptanceRequirements {
             quest_entry: tmpl.entry,
             min_level: tmpl.min_level,
-            max_level: availability.as_ref().map_or(0, |row| row.max_level),
+            max_level: rules.max_level,
             quest_level: tmpl.quest_level,
             required_races: tmpl.required_races,
             required_classes: tmpl.required_classes,
             repeatable: tmpl.repeatable,
-            exclusive_group: availability.as_ref().map_or(0, |row| row.exclusive_group),
+            exclusive_group: rules.exclusive_group,
             next_in_chain: tmpl.next_quest_id,
-            prev_chain: prev_chain(ctx, tmpl.entry),
-            quest_flags: quest_flags(ctx, tmpl.entry),
+            prev_chain: rules.prev_chain,
+            quest_flags: rules.quest_flags,
             prerequisites,
             required_skill: (tmpl.required_skill != 0).then_some(SkillRequirement {
                 skill_line: tmpl.required_skill,
@@ -1992,9 +2045,9 @@ fn acceptance_inputs_at<'a>(
             min_reputation: reputation(tmpl.required_min_rep_faction, tmpl.required_min_rep_value),
             max_reputation: reputation(tmpl.required_max_rep_faction, tmpl.required_max_rep_value),
             condition_id: tmpl.condition_id,
-            breadcrumb_for: acceptance.as_ref().map_or(0, |row| row.breadcrumb_for),
-            dependent_breadcrumbs: dependent_breadcrumbs(ctx, tmpl.entry),
-            auto_complete: acceptance.as_ref().is_some_and(|row| row.auto_complete),
+            breadcrumb_for: rules.breadcrumb_for,
+            dependent_breadcrumbs: rules.dependent_breadcrumbs,
+            auto_complete: rules.auto_complete,
             timed: tmpl.limit_time != 0,
         },
         applicant,

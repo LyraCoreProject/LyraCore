@@ -1,7 +1,7 @@
 //! A pass reads each unit's equipped Items and Aura rows once: ADR 0012 §5.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use spacetimedb::{ReducerContext, Timestamp};
@@ -27,6 +27,8 @@ pub(crate) struct Pass {
     opened_at: Timestamp,
     pub(crate) equipped: HashMap<u64, Rc<EquippedSummary>>,
     pub(crate) attacks: HashMap<u64, Option<crate::MeleeAttack>>,
+    pub(crate) missing_quests: HashSet<(u64, u32)>,
+    pub(crate) quest_rules: HashMap<u32, crate::quest::QuestRules>,
 }
 
 #[derive(Default)]
@@ -83,6 +85,8 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                     opened_at: ctx.timestamp,
                     equipped: HashMap::new(),
                     attacks: Default::default(),
+                    missing_quests: Default::default(),
+                    quest_rules: Default::default(),
                 })
             }
         }
