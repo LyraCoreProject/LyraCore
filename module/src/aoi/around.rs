@@ -12,6 +12,8 @@ use crate::compact::scan::{self, Met, Own};
 pub(super) struct Around {
     pub(super) units: Vec<Footprint>,
     pub(super) objects: Vec<Spot>,
+    /// Certainly out of sight, although the viewer can hold their Grants.
+    pub(super) gone: Vec<(u8, u64)>,
     pub(super) own: Own,
 }
 
@@ -31,9 +33,13 @@ pub(super) fn scan(ctx: &ReducerContext, pass: &Pass) -> Around {
     }
 }
 
-/// Whether a scan can leave out what a step settles.
-pub(super) fn may_step(place: (u32, u64)) -> bool {
-    crate::compact::follows() || !held::has_wide_units(place)
+/// Whether a scan can leave out what a step settles since a pass that ended at `clock`.
+pub(super) fn may_step(place: (u32, u64), clock: u32) -> bool {
+    if crate::compact::follows() {
+        scan::knows_since(clock)
+    } else {
+        !held::has_wide_units(place)
+    }
 }
 
 /// See [`scan::tested`].
@@ -115,11 +121,23 @@ impl Pass<'_> {
             own: scan::own(self.viewer.guid).unwrap_or_default(),
             ..Around::default()
         };
-        for met in scan::around(self.place(), units, objects) {
-            if met.body.guid != self.viewer.guid {
+        let found = scan::around(self.place(), units, objects);
+        for met in found.met {
+            if met.body.guid == self.viewer.guid {
+                continue;
+            }
+            if self.view.reads_cell_of(&met.body) {
                 around.add(&met, map);
+            } else {
+                around.gone.push((WORLD_ENTITY, met.body.guid));
             }
         }
+        let gone = found.gone.into_iter();
+        let gone = gone.filter(|(guid, _)| *guid != self.viewer.guid);
+        around.gone.extend(gone.map(|(guid, object)| {
+            let layer = if object { GAME_OBJECT } else { WORLD_ENTITY };
+            (layer, guid)
+        }));
         around
     }
 
@@ -168,6 +186,20 @@ impl Sight {
         let radius = object_range(self.viewer.map_id, 0., true) + self.radius + padding;
         covering_cell_disc(self.eye.x, self.eye.y, radius)
             .flat_map(|(x, low, high)| column_ranges(x, low, high))
+    }
+
+    /// Whether the unit stands in the cells that a full pass reads. A large model can be in range
+    /// beyond them, and only a pass of the unit itself shows it there.
+    fn reads_cell_of(&self, body: &Body) -> bool {
+        if body.is(Body::OBJECT) || body.far_milliyards != 0 {
+            return true;
+        }
+        let sure = object_range(self.viewer.map_id, 0., true) + GRID_CELL_SIZE;
+        within_range(self.eye.x - body.x, self.eye.y - body.y, sure) || {
+            let cell = lyracore_shared::spatial::cell_id_at(body.x, body.y);
+            self.cells(GRID_CELL_SIZE)
+                .any(|cells| cells.contains(&cell))
+        }
     }
 
     /// For a full pass: nothing in range is settled, and nothing out of range has to be asked.

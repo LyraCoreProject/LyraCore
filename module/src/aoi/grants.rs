@@ -237,7 +237,7 @@ impl<K: Copy + Eq + Hash, T: std::fmt::Debug + PartialEq> Index<K, T> {
 }
 
 /// The Grants of each viewer, kept through the writes of [`AoiGrant`]. Any other write to the table,
-/// and a call that fails, moves its revision past the one known here.
+/// and the undo of a write, moves its revision past the one known here.
 #[derive(Default)]
 struct ViewerLists {
     lists: FxHashMap<u64, Rc<List<SubjectKey>>>,

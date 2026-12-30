@@ -422,6 +422,49 @@ fn a_character_that_grows_sees_and_is_seen_from_farther_away() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_that_is_teleported_off_its_leg_leaves_the_sight_of_a_walker() {
+    let world = World::new("aoi-walk-leg-teleport");
+    let viewer = world.viewer("Watcher", 0., 0.);
+    let other = world.viewer("Other", 20., 0.);
+    world.walk(viewer, [1, 0], 0.);
+    // The teleport reads sight while the leg still holds the Character near.
+    world.shard.assert_call(
+        "debug_encounter_move",
+        &[&other.to_string(), "60", "0", "0", "false"],
+    );
+    world.step(other, 175., 0.);
+    world.walk(viewer, [5], 0.);
+    assert!(!world.sees(viewer, other) && !world.sees(other, viewer));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_walker_does_not_find_a_huge_unit_beyond_the_cells_around_it() {
+    const HUGE_DISPLAY: u32 = 5_150_501;
+    let world = World::new("aoi-walk-huge-unit");
+    world.shard.insert_row(
+        "game_display_combat_reach",
+        &[
+            ("display_id", &HUGE_DISPLAY),
+            ("combat_reach", &80.),
+            ("display_scale", &1.),
+            ("bounding_radius", &80.),
+        ],
+    );
+    let giant_beside = world.viewer("Beside", 175., 0.);
+    let giant = world.wolf(giant_beside, "0");
+    world.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET display_id = {HUGE_DISPLAY}, scale_x = 1.0 WHERE guid = {giant}"
+    ));
+    let viewer = world.viewer("Watcher", 0., 0.);
+    for (xs, sees) in [([1, 0], false), ([15, 20], true), ([1, 0], false)] {
+        world.walk(viewer, xs, 0.);
+        assert_eq!(world.sees(viewer, giant), sees, "at {xs:?}");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_unit_with_a_sight_range_of_its_own_enters_and_leaves_at_that_range() {
     let world = World::new("aoi-walk-far-unit");
     let viewer = world.viewer("Watcher", 0., 0.);

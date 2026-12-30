@@ -1262,13 +1262,16 @@ fn refresh_subject(
 
 /// The viewers of a walking Character that its own pass did not settle.
 struct Unsettled {
+    /// In order.
     edge: Vec<u64>,
     /// `None` when every viewer looks from where its last pass left it.
     elsewhere: Option<BTreeSet<u64>>,
 }
 
 impl Unsettled {
-    fn new(ctx: &ReducerContext, edge: Vec<u64>) -> Self {
+    fn new(ctx: &ReducerContext, mut edge: Vec<u64>) -> Self {
+        edge.sort_unstable();
+        edge.dedup();
         let elsewhere = other_eyes(ctx, usize::MAX).unwrap_or_default();
         let settled = grants::settled_viewers() == ctx.db.game_aoi_viewer().count();
         Self {
@@ -1282,7 +1285,7 @@ impl Unsettled {
     }
 
     fn holds(&self, viewer: u64) -> bool {
-        self.edge.contains(&viewer)
+        self.edge.binary_search(&viewer).is_ok()
             || self
                 .elsewhere
                 .as_ref()
@@ -1298,10 +1301,14 @@ impl Unsettled {
             return Box::new(unit_viewers(ctx, entity).filter(move |v| self.holds(v.guid)));
         }
         let viewers = ctx.db.game_aoi_viewer();
+        let (place, cell) = ((entity.map_id, entity.instance_id), entity.cell);
+        let span = unit_span(entity.map_id, entity.visibility_milliyards);
+        let viewers = self
+            .edge
+            .into_iter()
+            .filter_map(move |v| viewers.guid().find(v));
         Box::new(
-            self.edge
-                .into_iter()
-                .filter_map(move |v| viewers.guid().find(v)),
+            viewers.filter(move |v| (v.map_id, v.instance_id) == place && v.in_span(cell, span)),
         )
     }
 }
@@ -1623,7 +1630,7 @@ fn refresh_from(
     let settled = view.settled(ctx, viewer);
     let step = last
         .zip(settled)
-        .filter(|(last, _)| Some(last.eye) == from && around::may_step(place))
+        .filter(|(last, _)| Some(last.eye) == from && around::may_step(place, last.clock))
         .and_then(|(last, now)| Step::new(last, now, viewer.map_id));
     let mut edge = Vec::new();
     crate::creatures::patrol_sleep::wake_in_sight(ctx, viewer.map_id, viewer.instance_id, view.eye);
@@ -1674,6 +1681,12 @@ fn refresh_from(
             .of_footprint(unit, at.is_some())
             .unwrap_or_else(|| crate::pass::unit(ctx, unit.guid).is_some_and(|unit| sees(&unit)));
         seen.set_at(key, at, sees);
+    }
+    for &(layer, guid) in &around.gone {
+        if step.is_some() && layer == WORLD_ENTITY && lyracore_shared::guid::high(guid) == 0 {
+            edge.push(guid);
+        }
+        seen.set((layer, guid), false);
     }
     let corpses = ctx.db.game_corpse();
     let dynamic = ctx.db.game_dynamic_object();

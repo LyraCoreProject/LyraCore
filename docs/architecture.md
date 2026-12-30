@@ -336,6 +336,9 @@ leaves out a pair when all of this holds:
   the same.
 - The unit or object has not changed since that pass, or it had a pass of its own since. That pass
   asked every viewer.
+- It has not left its part of the map since. Some rules move a unit without a pass of its own. A
+  teleport, for example, reads sight before it ends the leg of the Character. The step asks about all
+  that left a block near the viewer, wherever they are now.
 - Both ends of the step are clearly inside the range of sight, or both are clearly outside. The band
   between the range for a new Grant and the range for a held one counts as neither. If the unit walks a
   leg, this holds for the whole leg.
@@ -353,9 +356,18 @@ whose own last pass is not known. This needs a walker whose rows say nothing new
 The scan reads the lanes of [the compact world](#the-compact-world), where each body has the time of its
 last change. Time here is a count of passes. A pass that has asked every viewer clears the time of its
 subject. A viewer keeps the time of its own last pass, so a body with a later time is asked about. The
-viewer forgets that time after a write to its Grants outside a pass, all viewers do after a failed call
-or an edit by SQL, and so does a pass in which another pass ran. The next pass is then a full one. Fixture
-builds compare every pass with a full read (`module/src/aoi/audit.rs`).
+viewer forgets that time after a write to its Grants outside a pass, and after a pass in which another
+pass ran. All viewers forget it after an import, an edit by SQL, and a failed call that wrote a Grant.
+The next pass is then a full one.
+
+A failed call that wrote no Grant leaves the time of its passes. That is safe for two reasons. A viewer
+that the call moved stands elsewhere again, so its next step does not begin where that pass ended. And
+the undo gives a later time to every body that it puts back. Fixture builds compare every pass with a
+full read (`module/src/aoi/audit.rs`).
+
+A large model can be in range although it stands outside the cells that a full pass reads. Only a pass
+of the unit itself shows it there. The scan of the lanes keeps this rule, and a viewer with such a model
+takes no short steps.
 
 WASM has no lanes. It scans the held blocks of units and objects with the same rule, and
 [`aoi/around.rs`](../module/src/aoi/around.rs) is the one place that chooses.
@@ -375,6 +387,8 @@ its leg, and lanes of eight bodies that a scan compares at once. The
   again, and once more after the end of the call, because the call can have failed.
 - **A reader calls `compact::ready` first.** It builds the form from the rows when there is none, and
   reads again what is stale. An import and a write from outside the rules drop the whole form.
+- **A body needs a number.** The lanes have room for 1,048,576 bodies in one Shard. With one more, the
+  rules drop the form until the next import or edit by SQL, and take the way through the rows.
 - **WASM has no such form.** Its tables cannot tell of every write, `ready` returns `false`, and the
   caller takes the way through the rows.
 
@@ -383,8 +397,10 @@ the middle of its leg, together with how far the leg reaches from there. It does
 while it walks. A body that reaches more than 24 yards from its place stands in the wide block of its
 map, and a unit with a sight range of its own in the far block. A scan reads both.
 
-Fixture builds compare each changed body with its rows at the next `ready`, and all of them at every
-200th (`module/src/compact/audit.rs`).
+Fixture builds compare each changed body with its rows at the next `ready`. Nobody tells the rules that a
+call failed, so the first `ready` of a call compares again all that the last call changed. A small Shard is
+compared as a whole then, and one with 51,000 bodies at every 200th call. The same check proves that no
+change of place is hidden from the next pass (`module/src/compact/audit.rs`).
 
 ### The special word
 

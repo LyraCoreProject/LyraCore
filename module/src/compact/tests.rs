@@ -222,8 +222,8 @@ fn edges(from: f32, to: f32) -> lanes::Edges {
 
 fn met(from: f32, to: f32, instance: u64) -> Vec<u64> {
     let edges = edges(from, to);
-    let met = scan::around((0, instance), edges, edges.never_near());
-    let mut guids: Vec<_> = met.iter().map(|met| met.body.guid).collect();
+    let around = scan::around((0, instance), edges, edges.never_near());
+    let mut guids: Vec<_> = around.met.iter().map(|met| met.body.guid).collect();
     guids.sort_unstable();
     guids
 }
@@ -258,6 +258,84 @@ fn a_scan_meets_a_long_leg_and_a_unit_with_its_own_range() {
     WORLD.set(Some(world));
     assert_eq!(met(0., 0.5, 0), [GUID, GUID + 1]);
     assert!(met(-500., -500.5, 0).is_empty());
+}
+
+/// What the first scan after `change` finds of units that stood near the eye before.
+fn found_after(units: &[WorldEntity], change: impl FnOnce(&mut World)) -> (Vec<u64>, Vec<u64>) {
+    let mut world = World::default();
+    for unit in units {
+        world.unit_written(None, Some(unit));
+    }
+    WORLD.set(Some(world));
+    let step = edges(0., 5.);
+    with(change);
+    let around = scan::around((0, 0), step, step.never_near());
+    let met = around.met.iter().map(|met| met.body.guid);
+    (
+        met.collect(),
+        around.gone.iter().map(|gone| gone.0).collect(),
+    )
+}
+
+#[test]
+fn a_scan_meets_a_unit_that_was_near_and_is_now_far_away() {
+    let near = unit(GUID, 0, 20.);
+    let (met, _) = found_after(std::slice::from_ref(&near), |world| {
+        // A teleport writes the unit before it ends the leg.
+        let leg = leg(GUID, 20., 30.);
+        world.leg_written(None, Some(&leg));
+        world.unit_written(Some(&near), Some(&unit(GUID, 0, 175.)));
+        world.leg_written(Some(&leg), None);
+    });
+    assert!(met.contains(&GUID));
+}
+
+#[test]
+fn a_scan_names_a_unit_that_was_near_and_stands_nowhere_on_the_map_now() {
+    // The last one is the viewer, which stays.
+    let near = [0, 1, 2].map(|n| unit(GUID + n, 0, 20.));
+    let (met, gone) = found_after(&near, |world| {
+        world.unit_written(Some(&near[0]), None);
+        world.unit_written(Some(&near[1]), Some(&unit(GUID + 1, 3, 20.)));
+    });
+    assert_eq!((met, gone), (Vec::new(), vec![GUID + 1, GUID]));
+}
+
+#[test]
+fn a_viewer_that_stood_too_long_cannot_leave_anything_out() {
+    let rows = [20., 120.].map(|x| unit(GUID, 0, x));
+    found_after(&rows[..1], |world| {
+        let began = passes::now();
+        world.unit_written(Some(&rows[0]), Some(&rows[1]));
+        for _ in 0..MOST_LEFT / 2 {
+            world.unit_written(Some(&rows[1]), Some(&rows[0]));
+            world.unit_written(Some(&rows[0]), Some(&rows[1]));
+        }
+        assert_eq!(world.left.len(), MOST_LEFT);
+        assert!(world.left_unnamed > began && world.left_unnamed < passes::now());
+    });
+}
+
+#[test]
+fn a_body_whose_rows_cannot_be_read_stays_in_the_list() {
+    let mut world = World::default();
+    world.unit_written(None, Some(&unit(GUID, 0, 0.)));
+    WORLD.set(Some(world));
+    let patched = || read_stale(|_| panic!("a patched rule"));
+    assert!(std::panic::catch_unwind(patched).is_err());
+    let read = Cell::new(0);
+    read_stale(|_| read.set(read.get() + 1));
+    assert_eq!(read.get(), 1);
+}
+
+#[test]
+fn a_body_too_many_makes_the_copy_unfit_and_does_not_panic() {
+    let mut world = World {
+        bodies: vec![Body::new(0); lanes::MOST_BODIES],
+        ..World::default()
+    };
+    world.unit_written(None, Some(&unit(GUID, 0, 0.)));
+    assert!(world.full && world.numbers.is_empty());
 }
 
 #[test]

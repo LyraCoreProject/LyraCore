@@ -1,5 +1,10 @@
 
 // Extra reducers on the generated table handles example.
+#[unsafe(no_mangle)]
+pub extern "C" fn lyracore_forget() {
+    eprintln!("the rules forget");
+}
+
 #[reducer]
 fn native_shard_publish(_: &ReducerContext, _tables: Vec<String>) {}
 

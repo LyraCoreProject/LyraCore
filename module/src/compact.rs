@@ -3,6 +3,7 @@
 //! The rows stay the record. Only the functions that the tables call on a write change this copy.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 
 use rustc_hash::FxHashMap;
 use spacetimedb::{ReducerContext, Table};
@@ -35,6 +36,8 @@ const SPREAD_YD: f32 = 24.;
 const WIDE: u32 = u32::MAX - 1;
 /// The block of the units with a sight range of their own.
 const FAR: u32 = u32::MAX;
+/// A viewer that has not moved for longer asks about all around it.
+const MOST_LEFT: usize = 1024;
 
 struct Place {
     map: u32,
@@ -48,6 +51,17 @@ struct Block {
     at: u32,
     units: Run,
     objects: Run,
+}
+
+/// A body went out of a block, perhaps without a pass that asked its viewers.
+#[derive(Clone, Copy)]
+struct Left {
+    /// As [`passes::tick`] counts.
+    at: u32,
+    place: u32,
+    block: u32,
+    guid: u64,
+    object: bool,
 }
 
 /// Bounding radii by kind of unit, display and scale.
@@ -70,6 +84,12 @@ struct World {
     radii: Radii,
     /// Bodies with [`Body::STALE`].
     stale: Vec<u32>,
+    /// The latest, the oldest first.
+    left: VecDeque<Left>,
+    /// When a body left a block that `left` no longer names.
+    left_unnamed: u32,
+    /// A body found no number, so the copy lacks it.
+    full: bool,
     #[cfg(feature = "conformance_test_fixture")]
     audit: audit::Audit,
 }
@@ -94,6 +114,8 @@ thread_local! {
     static WORLD: RefCell<Option<World>> = const { RefCell::new(None) };
     static NAMED: RefCell<Named> = RefCell::default();
     static WATCHES: Cell<bool> = const { Cell::new(false) };
+    /// The Shard has more bodies than numbers. Every reader reads the rows.
+    static TOO_MANY: Cell<bool> = const { Cell::new(false) };
 }
 
 fn ended_calls() -> u64 {
@@ -105,13 +127,16 @@ fn ended_calls() -> u64 {
 
 /// Whether the tables tell of each write, so that every reader can use the copy.
 pub(crate) fn follows() -> bool {
-    WATCHES.get()
+    WATCHES.get() && !TOO_MANY.get()
 }
 
 /// Makes the copy agree with every row. `false` where the tables cannot tell of a write.
 pub(crate) fn ready(ctx: &ReducerContext) -> bool {
     if passes::start_over_at_the_end() {
         start_over();
+    }
+    if TOO_MANY.get() {
+        return false;
     }
     if WORLD.with_borrow(Option::is_none) {
         if !watch(ctx) {
@@ -121,9 +146,11 @@ pub(crate) fn ready(ctx: &ReducerContext) -> bool {
         WORLD.set(Some(world));
     }
     follow_calls();
-    let stale = with(|world| std::mem::take(&mut world.stale));
-    for number in stale.into_iter().flatten() {
-        read_again(ctx, number);
+    read_stale(|number| read_again(ctx, number));
+    if with(|world| world.full) == Some(true) {
+        crate::aoi::held::forget(ctx);
+        TOO_MANY.set(true);
+        return false;
     }
     #[cfg(feature = "conformance_test_fixture")]
     audit::check(ctx);
@@ -133,7 +160,16 @@ pub(crate) fn ready(ctx: &ReducerContext) -> bool {
 /// For [`crate::outside_writes::lyracore_forget`] and imports: the next reader reads the rows.
 pub(crate) fn start_over() {
     WORLD.take();
+    TOO_MANY.set(false);
     special::start_over();
+}
+
+/// A body stays in the list until it is read, because a patched rule can panic in `read`.
+fn read_stale(read: impl Fn(u32)) {
+    while let Some(number) = with(|world| world.stale.last().copied()).flatten() {
+        read(number);
+        with(|world| world.stale.pop());
+    }
 }
 
 fn with<T>(change: impl FnOnce(&mut World) -> T) -> Option<T> {
@@ -265,8 +301,10 @@ impl World {
             world.leg_written(None, Some(&leg));
         }
         for aura in ctx.db.game_aura().iter().shared() {
-            if aura.veils() {
-                let number = world.number(aura.target_guid);
+            if !aura.veils() {
+                continue;
+            }
+            if let Some(number) = world.number(aura.target_guid) {
                 world.bodies[number as usize].state |= Body::VEILED;
             }
         }
@@ -288,32 +326,45 @@ impl World {
     fn add_unit(&mut self, ctx: &ReducerContext, unit: &WorldEntity) {
         let radius = self.radii.entry(model(unit));
         let radius = *radius.or_insert_with(|| crate::combat::reach::bounding_radius(ctx, unit));
-        let number = self.number(unit.guid);
+        let Some(number) = self.number(unit.guid) else {
+            return;
+        };
         let place = self.place(unit.map_id, unit.instance_id);
         let body = self.bodies[number as usize].with_unit(unit, place);
         self.put(number, Some(Body { radius, ..body }));
     }
 
     fn add_object(&mut self, ctx: &ReducerContext, object: &GameObject) {
-        let number = self.number(object.guid);
+        let Some(number) = self.number(object.guid) else {
+            return;
+        };
         let place = self.place(object.map_id, object.instance_id);
         let body = self.bodies[number as usize].with_object(ctx, object);
         self.put(number, Some(Body { place, ..body }));
     }
 
-    fn number(&mut self, guid: u64) -> u32 {
+    /// `None` when every number is in use. The next reader then gives up the copy.
+    fn number(&mut self, guid: u64) -> Option<u32> {
         if let Some(number) = self.numbers.get(&guid) {
-            return *number;
+            return Some(*number);
         }
         let body = Body::new(guid);
-        let number = self.free_bodies.pop().unwrap_or_else(|| {
-            self.bodies.push(body);
-            self.bodies.len() as u32 - 1
-        });
-        assert!((number as usize) < lanes::MOST_BODIES, "too many bodies");
-        self.bodies[number as usize] = body;
+        let number = match self.free_bodies.pop() {
+            Some(free) => {
+                self.bodies[free as usize] = body;
+                free
+            }
+            None if self.bodies.len() == lanes::MOST_BODIES => {
+                self.full = true;
+                return None;
+            }
+            None => {
+                self.bodies.push(body);
+                self.bodies.len() as u32 - 1
+            }
+        };
         self.numbers.insert(guid, number);
-        number
+        Some(number)
     }
 
     /// Frees the number of a body of which nothing is left.
@@ -349,7 +400,9 @@ impl World {
     }
 
     fn mark(&mut self, guid: u64, kind: u32) {
-        let number = self.number(guid);
+        let Some(number) = self.number(guid) else {
+            return;
+        };
         let body = &mut self.bodies[number as usize];
         body.state |= kind;
         if !body.is(Body::STALE) {
@@ -362,9 +415,13 @@ impl World {
         let Some(row) = after.or(before) else {
             return;
         };
-        let number = self.number(row.guid);
-        let Some(after) = after else {
+        if after.is_none() {
             special::forget(row.guid);
+        }
+        let Some(number) = self.number(row.guid) else {
+            return;
+        };
+        let Some(after) = after else {
             return self.put(number, None);
         };
         let place = self.place(after.map_id, after.instance_id);
@@ -385,7 +442,9 @@ impl World {
         let Some(row) = after.or(before) else {
             return;
         };
-        let number = self.number(row.guid);
+        let Some(number) = self.number(row.guid) else {
+            return;
+        };
         let mut body = self.bodies[number as usize];
         match (after.and_then(Leg::of), body.leg) {
             (None, NONE) => return self.let_go(number),
@@ -508,6 +567,8 @@ impl World {
             if tested && block.place == body.place && there == now {
                 walked = Body::WALKED;
             }
+            #[cfg(feature = "conformance_test_fixture")]
+            self.audit.moved(body.guid);
             if stays {
                 self.bodies[number as usize].state = body.state & !Body::WALKED | walked;
                 self.lanes.set(run, body.slot, now);
@@ -517,6 +578,14 @@ impl World {
         }
         self.bodies[number as usize].state = body.state & !Body::WALKED | walked;
         if body.block != NONE {
+            let block = self.blocks[body.block as usize];
+            self.leave(Left {
+                at: passes::tick(),
+                place: block.place,
+                block: block.at,
+                guid: body.guid,
+                object: objects,
+            });
             let block = &mut self.blocks[body.block as usize];
             let moved = self.lanes.take(block.run_mut(objects), body.slot);
             if block.units.bodies + block.objects.bodies == 0 {
@@ -535,6 +604,14 @@ impl World {
             let body = &mut self.bodies[number as usize];
             (body.block, body.slot) = (block, slot);
         }
+    }
+
+    fn leave(&mut self, left: Left) {
+        if self.left.len() == MOST_LEFT {
+            let unnamed = self.left.pop_front().map(|left| left.at);
+            self.left_unnamed = unnamed.unwrap_or_default();
+        }
+        self.left.push_back(left);
     }
 
     fn block(&mut self, place: u32, at: u32) -> u32 {

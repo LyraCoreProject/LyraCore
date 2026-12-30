@@ -226,6 +226,10 @@ impl Candidate {
         let offset = commit_update(info, FunctionBudget::ZERO, Duration::ZERO, tx);
         // Close the old world on its owner before publishing the new dispatch.
         drop(old.world.take());
+        // The old library stays mapped, so its rules must drop what they hold of the tables.
+        if let Some(forget) = old.image.as_ref().and_then(|image| image.forget) {
+            unsafe { forget() }
+        }
         *writer = self.writer;
         Ok(offset)
     }

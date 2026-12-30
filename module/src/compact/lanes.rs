@@ -35,6 +35,12 @@ impl Word {
         (self.0 >> NUMBER_BITS & ((1 << REACH_BITS) - 1)) as f32 / REACH_SCALE
     }
 
+    /// The same body under the number 0.
+    #[cfg(feature = "conformance_test_fixture")]
+    pub(super) fn unnumbered(self) -> Self {
+        Self(self.0 & !(MOST_BODIES as u32 - 1))
+    }
+
     pub(crate) fn is(self, kind: u32) -> bool {
         self.0 & kind != 0
     }
@@ -154,7 +160,7 @@ impl Lanes {
     /// Returns the slot.
     pub(super) fn push(&mut self, run: &mut Run, stand: Stand) -> u32 {
         if run.bodies as usize == run.lanes as usize * WIDTH {
-            self.grow(run);
+            self.resize(run, (run.lanes * 2).max(1));
         }
         let slot = run.bodies;
         run.bodies += 1;
@@ -175,12 +181,14 @@ impl Lanes {
         run.bodies = last;
         if last == 0 {
             self.release(run);
+        } else if last as usize * 4 <= run.lanes as usize * WIDTH && run.lanes > 1 {
+            self.resize(run, run.lanes / 2);
         }
         moved.map(|stand| stand.word)
     }
 
-    fn grow(&mut self, run: &mut Run) {
-        let lanes = (run.lanes * 2).max(1);
+    /// Moves the bodies to a piece of `lanes` lanes, a power of two. They keep their slots.
+    fn resize(&mut self, run: &mut Run, lanes: u32) {
         let class = lanes.trailing_zeros() as usize;
         if self.free.len() <= class {
             self.free.resize_with(class + 1, Vec::new);
@@ -190,7 +198,7 @@ impl Lanes {
             self.lanes.resize(first + lanes as usize, EMPTY);
             first as u32
         });
-        let old = run.first as usize..(run.first + run.lanes) as usize;
+        let old = run.first as usize..(run.first + run.lanes.min(lanes)) as usize;
         self.lanes.copy_within(old, first as usize);
         let bodies = run.bodies;
         self.release(run);
@@ -297,6 +305,23 @@ mod tests {
             used,
             "an emptied run gives its lanes back"
         );
+    }
+
+    #[test]
+    fn a_crowd_that_passes_leaves_no_lanes_behind() {
+        let mut lanes = Lanes::default();
+        let mut blocks = [Run::default(); 50];
+        for run in &mut blocks {
+            for number in 0..200 {
+                lanes.push(run, stand(number));
+            }
+            while run.bodies > 1 {
+                lanes.take(run, 0);
+            }
+        }
+        // One lane for each block, and once the pieces that the crowd grew through.
+        assert!(lanes.lanes.len() < 50 + 2 * 64);
+        assert!(blocks.iter().all(|run| run.lanes == 1));
     }
 
     #[test]

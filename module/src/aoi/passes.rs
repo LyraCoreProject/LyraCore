@@ -77,7 +77,8 @@ impl Step {
             objects: (last.unmasked.is_some() && last.unmasked == now.unmasked)
                 .then(|| sure(map, object_range, now.radius + OBJECT_RADIUS)),
         };
-        (last.radius == now.radius && step.length() <= LONGEST_YD).then_some(step)
+        let same_body = last.radius == now.radius && now.radius <= WIDE_YD;
+        (same_body && step.length() <= LONGEST_YD).then_some(step)
     }
 
     pub(super) fn length(&self) -> f32 {
@@ -247,6 +248,19 @@ mod tests {
             let step = Step::new(last, now, 0).unwrap();
             assert!(!step.settles_object(&object(0.), CLOCK));
         }
+    }
+
+    #[test]
+    fn a_large_body_takes_no_step() {
+        let step = |radius| {
+            let [last, now] = [0., 5.].map(|x| Settled {
+                radius,
+                ..settled(x)
+            });
+            Step::new(last, now, 0)
+        };
+        assert!(step(WIDE_YD).is_some());
+        assert!(step(WIDE_YD + 1.).is_none());
     }
 
     #[test]

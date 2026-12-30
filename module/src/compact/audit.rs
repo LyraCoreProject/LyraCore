@@ -1,22 +1,59 @@
 //! Fixture builds compare the copy with the rows whenever a reader asks for it.
 
+use std::collections::BTreeSet;
+
 use super::*;
 
-const CALLS_PER_FULL_CHECK: u32 = 200;
+/// A Shard with fewer bodies is compared as a whole after each call.
+const BODIES_PER_CALL: usize = 256;
 
 #[derive(Default)]
 pub(super) struct Audit {
-    touched: Vec<u64>,
-    checks: u32,
+    touched: BTreeSet<u64>,
+    /// Checked since the call began. Nobody tells the rules that a call failed, so the next call
+    /// checks all of these again.
+    in_call: BTreeSet<u64>,
+    call: u64,
+    calls_since_all: usize,
+    /// Where each body stood when the last check looked, and the time then.
+    stood: FxHashMap<u64, (Stood, u32)>,
+    /// Where each body stood when a pass had asked every viewer about it, and its moves since.
+    tested: FxHashMap<u64, (Stood, u32)>,
 }
+
+/// The place, the block, and the stand under the number 0, or nothing.
+type Stood = Option<(u32, u32, [u32; 3], Word)>;
 
 impl Audit {
     pub(super) fn touch(&mut self, guid: u64) {
-        self.touched.push(guid);
+        self.touched.insert(guid);
+    }
+
+    pub(super) fn moved(&mut self, guid: u64) {
+        if let Some((_, moves)) = self.tested.get_mut(&guid) {
+            *moves += 1;
+        }
     }
 
     pub(super) fn start_over(&mut self) {
         *self = Self::default();
+    }
+
+    /// The bodies to check, and whether to check all.
+    fn due(&mut self, bodies: usize) -> (BTreeSet<u64>, bool) {
+        let touched = std::mem::take(&mut self.touched);
+        let mut due = touched.clone();
+        let begins = std::mem::replace(&mut self.call, ended_calls()) != ended_calls();
+        if begins {
+            due.append(&mut self.in_call);
+            self.calls_since_all += 1;
+        }
+        self.in_call.extend(touched);
+        let all = begins && self.calls_since_all > bodies / BODIES_PER_CALL;
+        if all {
+            self.calls_since_all = 0;
+        }
+        (due, all)
     }
 }
 
@@ -41,7 +78,7 @@ impl World {
             assert_eq!(block.place, body.place, "COMPACT AUDIT: map of {guid}");
             let stand = self.lanes.get(*block.run(body.is(Body::OBJECT)), body.slot);
             assert_eq!(stand.word.number(), number, "COMPACT AUDIT: slot of {guid}");
-            let word = Word::new(0, stand.word.reach_yd(), body.kinds());
+            let word = stand.word.unnumbered();
             (block.at, Stand { word, ..stand })
         });
         Some(Known {
@@ -64,13 +101,72 @@ impl World {
         assert_eq!(now, wanted, "COMPACT AUDIT: {guid} against its rows");
     }
 
+    /// Where a body stands, and when that changed.
+    fn stood(&self, guid: u64) -> (Stood, u32) {
+        let body = self.numbers.get(&guid).map(|n| self.bodies[*n as usize]);
+        let stands = body.and_then(|body| Some((body, self.blocks.get(body.block as usize)?)));
+        let Some((body, block)) = stands else {
+            return (None, passes::TESTED);
+        };
+        let run = *block.run(body.is(Body::OBJECT));
+        let stand = self.lanes.get(run, body.slot);
+        let place = [stand.x, stand.y, stand.radius].map(f32::to_bits);
+        let stood = (block.place, block.at, place, stand.word.unnumbered());
+        (Some(stood), self.lanes.changed(run, body.slot))
+    }
+
+    pub(super) fn audit_tested(&mut self, guid: u64) {
+        let (stood, changed) = self.stood(guid);
+        if changed == passes::TESTED {
+            self.audit.tested.insert(guid, (stood, 0));
+        }
+    }
+
+    /// Whether a pass can learn from the lanes that the body changed since the last check.
+    fn assert_clock(&mut self, guid: u64) {
+        let (now, changed) = self.stood(guid);
+        let walked = self.body(guid).is_some_and(|body| body.is(Body::WALKED));
+        let tested = self.audit.tested.get(&guid);
+        if now.is_some() && changed == passes::TESTED {
+            assert_eq!(tested, Some(&(now, 0)), "COMPACT AUDIT: {guid} is untested");
+        }
+        if walked {
+            let sizes = |(_, _, [_, _, radius], word): (u32, u32, [u32; 3], Word)| (radius, word);
+            let (then, moves) = tested.expect("COMPACT AUDIT: a walked body was tested");
+            let same = now.map(sizes) == then.map(sizes) && now.map(|n| n.0) == then.map(|t| t.0);
+            assert!(
+                same && *moves == 1,
+                "COMPACT AUDIT: {guid} did not only walk"
+            );
+        }
+        let before = self.audit.stood.insert(guid, (now, passes::now()));
+        let Some((then, at)) = before.filter(|(then, _)| *then != now) else {
+            return;
+        };
+        let told = changed == passes::TESTED || changed > at;
+        assert!(
+            told || now.is_none(),
+            "COMPACT AUDIT: {guid} hides a change"
+        );
+        let block = |stood: Stood| stood.map(|(place, block, ..)| (place, block));
+        let Some((place, block)) = block(then).filter(|_| block(then) != block(now)) else {
+            return;
+        };
+        let mut left = self.left.iter().rev().take_while(|left| left.at > at);
+        assert!(
+            at < self.left_unnamed
+                || left.any(|left| (left.guid, left.place, left.block) == (guid, place, block)),
+            "COMPACT AUDIT: {guid} left block {block} of place {place} in silence"
+        );
+    }
+
     fn read_one(ctx: &ReducerContext, guid: u64) -> Self {
         let mut world = Self::default();
         if let Some(leg) = CreatureSpline::find(ctx, guid) {
             world.leg_written(None, Some(&leg));
         }
         if crate::spell::auras_on(ctx, guid).any(|aura| aura.veils()) {
-            let number = world.number(guid);
+            let number = world.number(guid).expect("the first number is free");
             world.bodies[number as usize].state |= Body::VEILED;
         }
         if let Some(unit) = ctx.db.game_world_entity().guid().find_shared(guid) {
@@ -109,16 +205,14 @@ impl World {
 }
 
 pub(super) fn check(ctx: &ReducerContext) {
-    let (all, touched) = with(|world| {
-        let audit = &mut world.audit;
-        audit.checks += 1;
-        let all = audit.checks.is_multiple_of(CALLS_PER_FULL_CHECK);
-        (all, std::mem::take(&mut audit.touched))
-    })
-    .unwrap_or_default();
-    for guid in touched {
+    let due = with(|world| world.audit.due(world.numbers.len()));
+    let (due, all) = due.unwrap_or_default();
+    for guid in due {
         let rows = World::read_one(ctx, guid);
-        with(|world| world.assert_same(&rows, guid));
+        with(|world| {
+            world.assert_same(&rows, guid);
+            world.assert_clock(guid);
+        });
     }
     if all {
         let rows = World::read(ctx);
@@ -130,9 +224,10 @@ pub(super) fn check(ctx: &ReducerContext) {
                 rows.numbers.len(),
                 "COMPACT AUDIT: bodies"
             );
-            rows.numbers
-                .keys()
-                .for_each(|guid| world.assert_same(&rows, *guid));
+            for guid in rows.numbers.keys() {
+                world.assert_same(&rows, *guid);
+                world.assert_clock(*guid);
+            }
         });
     }
 }

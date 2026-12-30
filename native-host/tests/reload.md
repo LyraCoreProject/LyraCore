@@ -48,7 +48,8 @@ and calls the live store's silent import to rebuild its indexes. A hand-written 
 A Rust TLS destructor may still need a library after its world closes. The loader retains
 ABI-compatible images, including candidates that later fail validation. Each attempt retains
 one library mapping and its private backing file until the Host exits. The immutable installation
-is separate and reusable.
+is separate and reusable. At the switch the Host calls `lyracore_forget` of the old library, so its
+rules keep no copy of the tables.
 
 ## Single functions
 

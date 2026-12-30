@@ -272,7 +272,9 @@ if __name__ == '__main__':
             host.database = 'generated'
             host.install(builds['handles'], host.database)
             host.call('before_reload')
+            forgot = host.log_text().count('the rules forget')
             switch(host, builds['handles'])
+            assert host.log_text().count('the rules forget') == forgot + 1, 'the old rules keep their memory'
             host.call('after_reload')
             print('native whole reload passed')
         except BaseException:

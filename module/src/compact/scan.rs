@@ -18,9 +18,21 @@ pub(crate) struct Own {
     pub(crate) only_walked: bool,
 }
 
-/// The bodies that a step of an eye does not settle.
-pub(crate) fn around(place: (u32, u64), units: Edges, objects: Edges) -> Vec<Met> {
+#[derive(Default)]
+pub(crate) struct Around {
+    /// The bodies that a step of an eye does not settle.
+    pub(crate) met: Vec<Met>,
+    /// What stood here at the last pass and stands nowhere on this map now. `true` for an object.
+    pub(crate) gone: Vec<(u64, bool)>,
+}
+
+pub(crate) fn around(place: (u32, u64), units: Edges, objects: Edges) -> Around {
     with(|world| world.around(place, units, objects)).unwrap_or_default()
+}
+
+/// Whether the copy can name all that left a block after a pass that ended at `clock`.
+pub(crate) fn knows_since(clock: u32) -> bool {
+    with(|world| world.left_unnamed <= clock).unwrap_or_default()
 }
 
 pub(crate) fn own(guid: u64) -> Option<Own> {
@@ -48,6 +60,8 @@ pub(crate) fn tested(guid: u64, at: u32) {
             passes::tick()
         };
         world.set_changed(guid, changed);
+        #[cfg(feature = "conformance_test_fixture")]
+        world.audit_tested(guid);
     });
 }
 
@@ -67,7 +81,7 @@ pub(crate) fn standing(guid: u64, place: (u32, u64)) -> Option<(f32, f32, f32)> 
 }
 
 impl World {
-    fn body(&self, guid: u64) -> Option<&Body> {
+    pub(super) fn body(&self, guid: u64) -> Option<&Body> {
         let body = &self.bodies[*self.numbers.get(&guid)? as usize];
         body.is(Body::EXISTS).then_some(body)
     }
@@ -84,10 +98,10 @@ impl World {
         }
     }
 
-    fn around(&self, place: (u32, u64), units: Edges, objects: Edges) -> Vec<Met> {
-        let mut met = Vec::new();
+    fn around(&self, place: (u32, u64), units: Edges, objects: Edges) -> Around {
+        let mut around = Around::default();
         let Some(&place) = self.place_at.get(&place) else {
-            return met;
+            return around;
         };
         let mut visit = |at: u32, units: Edges| {
             let Some(block) = self.block_at.get(&(place, at)) else {
@@ -96,23 +110,41 @@ impl World {
             let block = &self.blocks[*block as usize];
             let units = self.lanes.unsettled(block.units, units);
             let objects = self.lanes.unsettled(block.objects, objects);
-            met.extend(units.chain(objects).map(|word| {
-                let body = self.bodies[word.number() as usize];
-                let leg = self.legs.get(body.leg as usize);
-                let leg = leg.map(|leg| (leg.middle.0, leg.middle.1, leg.reach));
-                Met { body, leg }
-            }));
+            let bodies = units.chain(objects).map(|word| word.number() as usize);
+            around.met.extend(bodies.map(|n| self.met(self.bodies[n])));
         };
         let reach = units.far.max(objects.far) + SPREAD_YD;
         let [xs, ys] = [(units.from.0, units.to.0), (units.from.1, units.to.1)]
             .map(|(a, b)| side(a.max(b) + reach)..=side(a.min(b) - reach));
-        for x in xs {
+        for x in xs.clone() {
             for y in ys.clone() {
                 visit(x * BLOCKS_PER_SIDE + y, units);
             }
         }
-        visit(WIDE, units);
+        // A large body can be in range and still stand outside the cells that a pass reads.
+        visit(WIDE, units.never_near());
         visit(FAR, units.never_near());
-        met
+        let here = |block: u32| {
+            block >= WIDE
+                || xs.contains(&(block / BLOCKS_PER_SIDE))
+                    && ys.contains(&(block % BLOCKS_PER_SIDE))
+        };
+        let since = self.left.iter().rev();
+        let since = since.take_while(|left| left.at > units.since);
+        for left in since.filter(|left| left.place == place && here(left.block)) {
+            match self.body(left.guid) {
+                Some(body) if body.place == place && body.block != NONE => {
+                    around.met.push(self.met(*body));
+                }
+                _ => around.gone.push((left.guid, left.object)),
+            }
+        }
+        around
+    }
+
+    fn met(&self, body: Body) -> Met {
+        let leg = self.legs.get(body.leg as usize);
+        let leg = leg.map(|leg| (leg.middle.0, leg.middle.1, leg.reach));
+        Met { body, leg }
     }
 }
