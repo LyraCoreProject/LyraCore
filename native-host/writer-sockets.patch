@@ -33,3 +33,26 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +
      pub fn durable_tx_offset(&self) -> Option<DurableOffset> {
          self.relational_db().durable_tx_offset()
+diff --git a/crates/core/src/startup.rs b/crates/core/src/startup.rs
+--- a/crates/core/src/startup.rs
++++ b/crates/core/src/startup.rs
+@@ -13,4 +13,5 @@
+
+ use crate::config::{ConfigFile, LogConfig};
++use crate::host::native::log_lines::Queued;
+ use crate::util::jobs::JobCores;
+ use crate::util::thread_scheduling::apply_compute_thread_hint;
+@@ -69,5 +70,5 @@
+             tracing_subscriber::fmt::Layer::default()
+                 .with_ansi(false)
+-                .with_writer(roller)
++                .with_writer(Queued::new(roller))
+                 .event_format(format.clone()),
+         )
+@@ -78,5 +79,5 @@
+     let fmt_layer = tracing_subscriber::fmt::Layer::default()
+         .with_ansi(use_ansi)
+-        .with_writer(std::io::stdout)
++        .with_writer(Queued::new(std::io::stdout))
+         .event_format(format);
+

@@ -31,6 +31,14 @@ TAME_BEAST = 50300
 CROWD = 500
 # `FunctionBudget::DEFAULT_BUDGET` in SpacetimeDB.
 FUEL = 120_000_000_000
+PING = 0x1dc
+# More requests than an Account may send at once, see native-host/src/limits.rs. The budget refills meanwhile.
+FLOOD = 5_000
+# Every three Characters of a map, once for each entity on it. For 500 Characters and one entity the writer
+# needs a third of a second.
+EVERY_THREE = ('SELECT COUNT(*) AS n FROM game_world_entity e JOIN game_character a ON e.map_id = a.map_id '
+               'JOIN game_character b ON a.map_id = b.map_id JOIN game_character c ON b.map_id = c.map_id')
+BUSY_SECONDS = 3
 # The rounds of `debug::break_shard_start` for which a slow start lasts: 2 to 5 seconds, and half of the
 # fuel. Another Shard whose Module the Host loads only after this one has to open in that time.
 SLOW_START = 8_000_000_000
@@ -224,8 +232,17 @@ def check_packets_during_a_stop(host, shard, hung):
 
 
 def check_blocked_log(host, shard):
-    """Nobody reads the output of the Host, so its first log line of the stop never returns."""
+    """Nobody reads the output of the Host, so its first log line of the stop never returns. Neither do the
+    lines of a player who enters, reaches a limit and stays while the Shard gets much to do."""
     [[guid]] = host.rows("SELECT guid FROM game_character WHERE name = 'Blitzaa'")
+    player = host.enter_world('Loud', at=(0, 0, 900, 0))
+    make_it_log(host, player)
+    lines = ['Account LOUD reached its request limit']
+    if host.native:
+        lines += ['the writer of the World Shard can run', 'of a core and run on two threads']
+    for line in lines:
+        host.wait_until(lambda: line in host.log_text(), f'the Host did not log: {line}')
+    [[full_health]] = host.rows(f'SELECT health FROM game_world_entity WHERE guid = {player.guid}')
     host.kill()
     log = host.log
     reader, writer = os.pipe()
@@ -243,6 +260,9 @@ def check_blocked_log(host, shard):
                     while True:
                         os.write(filler, bytes(size))
             os.close(filler)
+            player = host.log_in(player.guid)
+            host.call('debug_set_health', [player.guid, 9])
+            make_it_log(host, player)
             elapsed = stop(host, signal.SIGTERM)
     finally:
         host.log = log
@@ -251,8 +271,29 @@ def check_blocked_log(host, shard):
     assert LIMIT_SECONDS <= elapsed < LIMIT_SECONDS + GRACE_SECONDS, elapsed
     saved, after = shard.last_stop(host)
     assert saved[guid][3] == struct.pack('<I', 9) and not after, (saved[guid], after)
+    # Its last save before the stop was at the login. Since then it can have healed a little.
+    assert 9 <= unpacked(saved[player.guid])[3] < full_health, (unpacked(saved[player.guid]), full_health)
     host.restart()
-    assert stored(host, guid) == saved[guid]
+    for each in (guid, player.guid):
+        assert stored(host, each) == saved[each], each
+
+
+def make_it_log(host, player):
+    """The player sends more than the Host takes at once. Then the writer is busy for some seconds, which
+    takes the world sockets away from it. Returns early if the Host does not answer."""
+    for number in range(FLOOD):
+        player.send(PING, struct.pack('<II', number, 0))
+    # The writer has the world sockets now, so the line about the limit comes from there.
+    time.sleep(1)
+
+    def load():
+        until = time.monotonic() + BUSY_SECONDS
+        with suppress(OSError):
+            while time.monotonic() < until:
+                host.rows(EVERY_THREE)
+    thread = threading.Thread(target=load, daemon=True)
+    thread.start()
+    thread.join(timeout=LIMIT_SECONDS)
 
 
 def check_split_realm(host):

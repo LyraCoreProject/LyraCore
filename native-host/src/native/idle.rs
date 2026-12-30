@@ -1,5 +1,6 @@
 //! Other work for the thread of a Shard's writer, for the time in which no call waits.
 
+use super::log_lines;
 use crate::host::wasm_common::module_host_actor::ReducerOp;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -44,9 +45,15 @@ pub(crate) fn drive(mut calls: Pin<&mut dyn Future<Output = ()>>) -> bool {
     };
     let calls = std::pin::pin!(std::future::poll_fn(move |cx| {
         STOPPED.set(Some(Instant::now()));
-        calls.as_mut().poll(cx)
+        log_lines::queue(false);
+        let calls = calls.as_mut().poll(cx);
+        log_lines::queue(true);
+        calls
     }));
+    // The other work logs too, and a log that blocks must not keep the calls waiting.
+    log_lines::queue(true);
     let ended = idle.drive(calls);
+    log_lines::queue(false);
     IDLE.set(None);
     ended
 }

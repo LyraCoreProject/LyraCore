@@ -179,11 +179,11 @@ impl Desk {
 
     /// Once a second: too much for one core or a crowd, or little enough again?
     pub(super) fn weigh(&self, runner: Runner, now: Instant, relays: u64) {
-        let mut state = self.state();
-        if state.claim.is_none() {
+        let mut locked = self.state();
+        if locked.claim.is_none() {
             return;
         }
-        let state = &mut *state;
+        let state = &mut *locked;
         state.load.pause(runner, now);
         let load = &mut state.load;
         let elapsed = now.saturating_duration_since(load.measured).as_micros();
@@ -198,7 +198,10 @@ impl Desk {
             }
             None => load.splits(state.split, percent, relays),
         };
-        if std::mem::replace(&mut state.split, split) != split {
+        let changed = std::mem::replace(&mut state.split, split) != split;
+        // A log can block for ever, and each call needs the lock.
+        drop(locked);
+        if changed {
             log::info!(
                 "calls and world sockets take {percent} % of a core and run on {}, {relays} relays per second",
                 if split { "two threads" } else { "one thread" }
