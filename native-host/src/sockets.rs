@@ -1,9 +1,12 @@
-//! One thread owns the authenticated world sockets and the Shards' Feeds.
+//! One loop owns the authenticated world sockets and the Shards' Feeds. `desk.rs` says who runs it.
 //! Socket readiness comes from epoll. A writer reply can also make a connection ready.
 
+use super::desk::{Desk, Runner};
 use super::{stop, Silence, SILENCE_LIMIT};
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use mio::{unix::SourceFd, Events, Interest, Poll, Token};
+use spacetimedb::host::ModuleHost;
+use spacetimedb_lib::Identity;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::future::Future;
@@ -12,7 +15,7 @@ use std::net::TcpStream;
 use std::os::fd::AsRawFd;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::task::{Context as TaskContext, Poll as Step, Wake, Waker};
 use std::thread::LocalKey;
 use std::time::Duration;
@@ -21,18 +24,28 @@ use tokio::time::Instant;
 
 const NOTICE: Token = Token(0);
 const SCAN: Duration = Duration::from_secs(1);
+/// 0 leaves the loop to its own thread.
+const WRITER_SOCKETS: &str = "LYRACORE_WRITER_SOCKETS";
 const IO_BURST: usize = 128;
 
 thread_local! {
     // The owner polls one connection at a time. A long read must still leave room for a reply.
     static READS_LEFT: Cell<usize> = const { Cell::new(IO_BURST) };
     static WRITES_LEFT: Cell<usize> = const { Cell::new(IO_BURST) };
+    static RELAYS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The Feed queued so many relayed packets in this turn of the loop.
+pub(super) fn count_relays(packets: u64) {
+    RELAYS.set(RELAYS.get() + packets);
 }
 
 #[derive(Clone)]
 pub(super) struct World {
     arrivals: mpsc::Sender<Arrival>,
-    ready: Arc<Ready>,
+    desk: Arc<Desk>,
+    /// The World Shard, if its writer may run the loop.
+    shard: Option<Arc<OnceLock<Identity>>>,
 }
 
 struct Arrival {
@@ -42,32 +55,53 @@ struct Arrival {
 
 impl World {
     pub(super) fn start(stopping: stop::Stopping) -> Result<Self> {
+        let shares = match std::env::var_os(WRITER_SOCKETS) {
+            None => true,
+            Some(value) if value == "1" => true,
+            Some(value) if value == "0" => false,
+            Some(value) => bail!("{WRITER_SOCKETS} is {value:?}, but only 0 and 1 are possible"),
+        };
         let poll = Poll::new()?;
-        let ready = Arc::new(Ready {
-            bell: mio::Waker::new(poll.registry(), NOTICE)?,
-            pending: Mutex::default(),
-        });
+        let desk = Arc::new(Desk::new(mio::Waker::new(poll.registry(), NOTICE)?));
         let (arrivals, incoming) = mpsc::channel();
-        let mut owner = Owner {
+        let owner = Owner {
             poll,
-            ready: ready.clone(),
+            desk: desk.clone(),
             events: Events::with_capacity(512),
             entries: HashMap::new(),
             incoming,
             stopping,
             next: 1,
             turn: Vec::new(),
+            relays: 0,
             scan: Instant::now() + SCAN,
         };
         let runtime = tokio::runtime::Handle::current();
+        let helper = desk.clone();
         std::thread::Builder::new()
             .name("world-sockets".into())
             .spawn(move || {
                 // The existing Host runtime still serves the database, logins and the Shard timers.
                 let _entered = runtime.enter();
-                owner.run();
+                helper.help(owner);
             })?;
-        Ok(Self { arrivals, ready })
+        Ok(Self {
+            arrivals,
+            desk,
+            shard: shares.then(Arc::default),
+        })
+    }
+
+    /// The writer of the first Shard that a player enters gets the loop. That is the World Shard, but on a
+    /// split Realm it is the Realm Shard.
+    pub(super) fn offer(&self, database: Identity, module: &ModuleHost) {
+        let first = self
+            .shard
+            .as_ref()
+            .map(|shard| *shard.get_or_init(|| database));
+        if first == Some(database) {
+            module.share_writer(self.desk.clone());
+        }
     }
 
     pub(super) fn enter<F>(
@@ -106,7 +140,7 @@ impl World {
         self.arrivals
             .send(arrival)
             .map_err(|_| anyhow::anyhow!("world sockets stopped"))?;
-        self.ready.bell.wake()?;
+        self.desk.ring()?;
         Ok(())
     }
 }
@@ -208,19 +242,8 @@ impl AsyncWrite for Socket {
     }
 }
 
-struct Ready {
-    bell: mio::Waker,
-    pending: Mutex<Pending>,
-}
-
-#[derive(Default)]
-struct Pending {
-    sleeping: bool,
-    tokens: Vec<Token>,
-}
-
 struct Signal {
-    ready: Arc<Ready>,
+    desk: Arc<Desk>,
     token: Token,
     queued: AtomicBool,
 }
@@ -234,16 +257,7 @@ impl Wake for Signal {
         if self.queued.swap(true, Ordering::AcqRel) {
             return;
         }
-        let mut pending = self
-            .ready
-            .pending
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        pending.tokens.push(self.token);
-        if std::mem::take(&mut pending.sleeping) {
-            drop(pending);
-            let _ = self.ready.bell.wake();
-        }
+        self.desk.ready(self.token);
     }
 }
 
@@ -253,59 +267,40 @@ struct Entry {
     waker: Waker,
 }
 
-struct Owner {
+pub(super) struct Owner {
     poll: Poll,
     events: Events,
-    ready: Arc<Ready>,
+    desk: Arc<Desk>,
     entries: HashMap<Token, Entry>,
     incoming: mpsc::Receiver<Arrival>,
     stopping: stop::Stopping,
     next: usize,
     turn: Vec<Token>,
+    /// Since the last scan.
+    relays: u64,
     scan: Instant,
 }
 
 impl Owner {
-    fn run(&mut self) {
-        loop {
-            match self.step() {
-                Ok(true) => continue,
-                Ok(false) => return,
-                Err(error) => log::error!("world socket poll failed: {error:#}"),
-            }
+    /// Waits for work and does it. Returns false when no player can come any more.
+    pub(super) fn turn(&mut self, desk: &Desk, runner: Runner) -> bool {
+        self.step(desk, runner).unwrap_or_else(|error| {
+            log::error!("world socket poll failed: {error:#}");
             // After a lost edge we cannot safely resume a stream. Keep the port for new logins.
             self.entries.clear();
             self.turn.clear();
             std::thread::sleep(Duration::from_millis(100));
-        }
+            true
+        })
     }
 
-    fn step(&mut self) -> Result<bool> {
-        let wait = {
-            let mut pending = self
-                .ready
-                .pending
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            pending.sleeping = pending.tokens.is_empty();
-            if pending.sleeping {
-                self.scan.saturating_duration_since(Instant::now())
-            } else {
-                Duration::ZERO
-            }
-        };
-        match self.poll.poll(&mut self.events, Some(wait)) {
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => return Ok(true),
+    fn step(&mut self, desk: &Desk, runner: Runner) -> Result<bool> {
+        let wait = desk.wait(runner, self.scan);
+        let polled = self.poll.poll(&mut self.events, Some(wait));
+        desk.begin(runner, !wait.is_zero(), &mut self.turn);
+        match polled {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => self.events.clear(),
             result => result.context("polling world sockets")?,
-        }
-        {
-            let mut pending = self
-                .ready
-                .pending
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            pending.sleeping = false;
-            std::mem::swap(&mut pending.tokens, &mut self.turn);
         }
         for event in &self.events {
             let token = event.token();
@@ -339,6 +334,7 @@ impl Owner {
         let now = Instant::now();
         if now >= self.scan {
             self.scan = now + SCAN;
+            desk.weigh(runner, now, std::mem::take(&mut self.relays));
             if !*self.stopping.borrow() {
                 self.entries.retain(|token, entry| {
                     let expired = entry
@@ -372,6 +368,7 @@ impl Owner {
             }
             self.entries.remove(&token);
         }
+        self.relays += RELAYS.take();
         Ok(true)
     }
 
@@ -389,7 +386,7 @@ impl Owner {
             )?;
         }
         let signal = Arc::new(Signal {
-            ready: self.ready.clone(),
+            desk: self.desk.clone(),
             token,
             queued: AtomicBool::new(true),
         });
@@ -417,8 +414,10 @@ pub(super) async fn yield_after_burst(count: &mut usize) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
+    use super::super::desk;
     use super::*;
+    use spacetimedb::host::native::idle::Idle;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream as Peer};
     use tokio::sync::{oneshot, watch};
@@ -714,5 +713,330 @@ mod tests {
             .enter(socket, expired, |_, _| std::future::pending())
             .unwrap();
         assert!(timeout(SCAN * 2, peer.read_u8()).await.is_err());
+    }
+
+    type Call = Box<dyn FnOnce() + Send>;
+    pub(in super::super) type Calls = tokio::sync::mpsc::UnboundedSender<Call>;
+
+    /// Stands in for the writer of the World Shard.
+    pub(in super::super) fn writer(world: &World) -> (Calls, std::thread::JoinHandle<()>) {
+        let desk = world.desk.clone();
+        let runtime = tokio::runtime::Handle::current();
+        let (calls, mut queue) = tokio::sync::mpsc::unbounded_channel::<Call>();
+        let thread = std::thread::spawn(move || {
+            let _entered = runtime.enter();
+            let mut work = std::pin::pin!(async {
+                while let Some(call) = queue.recv().await {
+                    call();
+                }
+            });
+            if !Idle::drive(desk, work.as_mut()) {
+                runtime.block_on(work);
+            }
+        });
+        (calls, thread)
+    }
+
+    pub(in super::super) fn change_layout(world: &World) {
+        world.desk.split(desk::chance(2) == 0);
+    }
+
+    /// Each byte is a call for the writer. Its answer goes back to the client.
+    async fn ask(
+        world: &World,
+        listener: &TcpListener,
+        writer: watch::Receiver<Calls>,
+        call: impl Fn(&Desk, u8) + Clone + Send + 'static,
+    ) -> Peer {
+        let (socket, client) = pair(listener).await;
+        let desk = world.desk.clone();
+        world
+            .enter(socket, Silence::Queued, move |mut socket, _| async move {
+                loop {
+                    let byte = socket.read_u8().await?;
+                    let (done, answer) = oneshot::channel();
+                    let (desk, call) = (desk.clone(), call.clone());
+                    let _ = writer.borrow().send(Box::new(move || {
+                        call(&desk, byte);
+                        let _ = done.send(byte);
+                    }));
+                    socket.write_u8(answer.await?).await?;
+                }
+            })
+            .unwrap();
+        client
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn no_wake_is_lost_while_the_loop_changes_hands() {
+        const ROUNDS: usize = 1_500;
+        const SHORT: u8 = 0;
+        const LONG: u8 = 1;
+        const SURPRISE: u8 = 2;
+        fn call(desk: &Desk, byte: u8) {
+            match byte {
+                LONG => {
+                    desk.long_call();
+                    std::thread::sleep(Duration::from_millis(3));
+                }
+                SURPRISE => std::thread::sleep(Duration::from_millis(70)),
+                _ => {}
+            }
+        }
+        for count in [1, 2, 6] {
+            let (_stop, stopping) = watch::channel(false);
+            let world = World::start(stopping).unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let (calls, first) = writer(&world);
+            let mut threads = vec![first];
+            let (publish, current) = watch::channel(calls);
+            let mut clients = Vec::new();
+            for _ in 0..count {
+                clients.push(ask(&world, &listener, current.clone(), call).await);
+            }
+            drop(current);
+            let (mut late, mut slowest) = (0, Duration::ZERO);
+            for _ in 0..ROUNDS {
+                let started = Instant::now();
+                let surprise = desk::chance(150) == 0;
+                let change = desk::chance(count * 2) as usize;
+                let mut sent = Vec::new();
+                for (index, client) in clients.iter_mut().enumerate() {
+                    if index == change {
+                        match desk::chance(6) {
+                            0 => {
+                                let (calls, thread) = writer(&world);
+                                publish.send_replace(calls);
+                                threads.push(thread);
+                            }
+                            chance => world.desk.split(chance % 2 == 0),
+                        }
+                    }
+                    let byte = match desk::chance(10) {
+                        _ if surprise => SURPRISE,
+                        0 => LONG,
+                        _ => SHORT,
+                    };
+                    client.write_u8(byte).await.unwrap();
+                    sent.push(byte);
+                }
+                // A scheduled call does not come from a socket.
+                let (done, scheduled) = oneshot::channel();
+                if desk::chance(3) == 0 {
+                    let call = Box::new(move || done.send(()).unwrap());
+                    assert!(publish.borrow().send(call).is_ok());
+                    scheduled.await.unwrap();
+                }
+                // The round ends in silence, so only the scan can make up for a lost wake.
+                for (client, byte) in clients.iter_mut().zip(sent) {
+                    assert_eq!(client.read_u8().await.unwrap(), byte);
+                }
+                // A replaced writer still has to run the calls that come to it.
+                if desk::chance(10) == 0 {
+                    let (calls, thread) = writer(&world);
+                    let replaced = publish.send_replace(calls);
+                    threads.push(thread);
+                    std::thread::sleep(Duration::from_micros(desk::chance(300)));
+                    let (done, answer) = oneshot::channel();
+                    let call = Box::new(move || done.send(()).unwrap());
+                    assert!(replaced.send(call).is_ok());
+                    answer.await.unwrap();
+                }
+                if !surprise {
+                    late += usize::from(started.elapsed() > Duration::from_millis(40));
+                    slowest = slowest.max(started.elapsed());
+                }
+            }
+            println!("{count} clients: {late} late rounds, the slowest took {slowest:?}");
+            assert!(late < ROUNDS / 300, "{late} late rounds");
+            assert!(
+                slowest < SCAN * 2 / 5,
+                "a round waited for the scan: {slowest:?}"
+            );
+            drop((publish, clients));
+            for thread in threads {
+                thread.join().unwrap();
+            }
+            let mut client = echo(&world, &listener).await;
+            client.write_u8(7).await.unwrap();
+            assert_eq!(client.read_u8().await.unwrap(), 7);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    unsafe extern "C" {
+        safe fn gettid() -> i32;
+        safe fn sched_getcpu() -> i32;
+        safe fn sched_setaffinity(thread: i32, size: usize, processors: &[u64; 16]) -> i32;
+        safe fn sched_setscheduler(thread: i32, policy: i32, priority: &i32) -> i32;
+    }
+
+    /// Until `done` a busy thread is on the one processor of this thread, which gets only what it leaves.
+    #[cfg(target_os = "linux")]
+    fn slow_down(thread: i32, processor: i32, done: Arc<AtomicBool>) {
+        const SCHED_IDLE: i32 = 5;
+        let mut processors = [0; 16];
+        processors[processor as usize / 64] = 1 << (processor % 64);
+        let size = std::mem::size_of_val(&processors);
+        assert_eq!(sched_setaffinity(thread, size, &processors), 0);
+        assert_eq!(sched_setscheduler(thread, SCHED_IDLE, &0), 0);
+        let (busy, begun) = mpsc::channel();
+        std::thread::spawn(move || {
+            busy.send(sched_setaffinity(0, size, &processors)).unwrap();
+            while !done.load(Ordering::Relaxed) {}
+        });
+        assert_eq!(begun.recv().unwrap(), 0);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_call_reaches_the_new_writer_while_the_old_one_is_slow_to_leave() {
+        const ROUNDS: usize = 30;
+        let (mut reached, mut slowest) = (0, Duration::ZERO);
+        for _ in 0..ROUNDS {
+            let (_stop, stopping) = watch::channel(false);
+            let world = World::start(stopping).unwrap();
+            let (old, _old) = writer(&world);
+            // The helper gets the loop for a long call. After it the old writer waits for the loop.
+            let desk = world.desk.clone();
+            let (done, ended) = oneshot::channel();
+            let long = Box::new(move || {
+                desk.long_call();
+                std::thread::sleep(Duration::from_millis(2));
+                done.send((gettid(), sched_getcpu())).unwrap();
+            });
+            assert!(old.send(long).is_ok());
+            let (thread, processor) = ended.await.unwrap();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let left = Arc::new(AtomicBool::new(false));
+            slow_down(thread, processor, left.clone());
+            let started = Instant::now();
+            let (new, _new) = writer(&world);
+            while !world.desk.has_a_slow_writer() && started.elapsed() < Duration::from_millis(20) {
+                std::thread::yield_now();
+            }
+            reached += usize::from(world.desk.has_a_slow_writer());
+            let (done, answer) = oneshot::channel();
+            let started = Instant::now();
+            assert!(new.send(Box::new(move || done.send(()).unwrap())).is_ok());
+            answer.await.unwrap();
+            slowest = slowest.max(started.elapsed());
+            left.store(true, Ordering::Relaxed);
+        }
+        println!("{reached} of {ROUNDS} old writers were slow, the slowest call took {slowest:?}");
+        assert!(
+            reached > 0,
+            "no old writer was slow, so this test shows nothing"
+        );
+        assert!(
+            slowest < SCAN * 2 / 5,
+            "a call waited for the scan: {slowest:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_loop_can_end_on_the_writer_while_a_session_still_calls() {
+        for _ in 0..50 {
+            let (_stop, stopping) = watch::channel(false);
+            let world = World::start(stopping).unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let (calls, thread) = writer(&world);
+            let (publish, current) = watch::channel(calls);
+            let mut client = ask(&world, &listener, current, |_, _| {}).await;
+            // After some short calls the writer has the loop.
+            for _ in 0..20 {
+                client.write_u8(0).await.unwrap();
+                client.read_u8().await.unwrap();
+            }
+            drop((world, publish));
+            let ended = tokio::task::spawn_blocking(|| thread.join());
+            timeout(SCAN * 5, ended).await.unwrap().unwrap().unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn the_other_players_get_answers_while_a_call_takes_long() {
+        for announced in [true, false] {
+            let (_stop, stopping) = watch::channel(false);
+            let world = World::start(stopping).unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let (calls, _thread) = writer(&world);
+            let (_publish, current) = watch::channel(calls);
+            let (begun, mut begins) = tokio::sync::mpsc::unbounded_channel();
+            let (end, ends) = mpsc::channel();
+            let ends = Arc::new(Mutex::new(ends));
+            let call = move |desk: &Desk, takes_long: u8| {
+                if takes_long == 1 {
+                    if announced {
+                        desk.long_call();
+                    }
+                    begun.send(()).unwrap();
+                    ends.lock().unwrap().recv().unwrap();
+                }
+            };
+            let mut waiting = ask(&world, &listener, current, call).await;
+            let mut other = echo(&world, &listener).await;
+            let mut best = Duration::MAX;
+            for _ in 0..5 {
+                // After some short calls the writer has the loop.
+                for _ in 0..20 {
+                    waiting.write_u8(0).await.unwrap();
+                    waiting.read_u8().await.unwrap();
+                }
+                waiting.write_u8(1).await.unwrap();
+                begins.recv().await.unwrap();
+                let started = Instant::now();
+                other.write_u8(7).await.unwrap();
+                let answer = timeout(Duration::from_secs(5), other.read_u8()).await;
+                assert_eq!(answer.expect("no answer").unwrap(), 7);
+                best = best.min(started.elapsed());
+                end.send(()).unwrap();
+                waiting.read_u8().await.unwrap();
+            }
+            println!("announced: {announced}, the other player waited {best:?}");
+            // Nobody expects the other call, so the helper has to find it.
+            let limit = if announced { 40 } else { 500 };
+            assert!(best < Duration::from_millis(limit), "{best:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_long_call_never_starts_with_the_loop_on_the_desk() {
+        const ROUNDS: usize = 1_000;
+        let (_stop, stopping) = watch::channel(false);
+        let world = World::start(stopping).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (calls, _thread) = writer(&world);
+        let mut other = echo(&world, &listener).await;
+        let mut unserved = 0;
+        for _ in 0..ROUNDS {
+            // The helper has the loop, and the writer wants it back when the call comes.
+            world.desk.split(true);
+            other.write_u8(7).await.unwrap();
+            other.read_u8().await.unwrap();
+            world.desk.split(false);
+            assert!(calls.send(Box::new(|| {})).is_ok());
+            other.write_u8(7).await.unwrap();
+            std::thread::sleep(Duration::from_micros(desk::chance(100)));
+            let desk = world.desk.clone();
+            let (begun, begins) = oneshot::channel();
+            let (end, ends) = mpsc::channel();
+            let (done, gave_up) = oneshot::channel();
+            let long = Box::new(move || {
+                desk.long_call();
+                begun.send(()).unwrap();
+                let end = ends.recv_timeout(Duration::from_millis(40));
+                done.send(end.is_err()).unwrap();
+            });
+            assert!(calls.send(long).is_ok());
+            begins.await.unwrap();
+            other.read_u8().await.unwrap();
+            other.write_u8(7).await.unwrap();
+            other.read_u8().await.unwrap();
+            let _ = end.send(());
+            unserved += usize::from(gave_up.await.unwrap());
+        }
+        println!("{unserved} long calls left the other player without a thread");
+        assert!(unserved < ROUNDS / 100, "{unserved}");
     }
 }

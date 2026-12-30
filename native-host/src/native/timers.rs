@@ -92,6 +92,7 @@ impl Instance {
                 abi::OK
             })
         }
+        super::idle::long_call();
         let mut timers = Vec::new();
         let Some(world) = &self.world else {
             return Ok(timers);

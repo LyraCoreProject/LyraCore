@@ -216,6 +216,7 @@ impl Candidate {
             Arc::ptr_eq(&writer.native_info(), &self.old),
             "stale writer generation"
         );
+        super::idle::long_call();
         let old = writer.native_instance();
         let info = self.writer.native_info();
         let next = self.writer.native_instance();

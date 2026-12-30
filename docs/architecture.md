@@ -72,18 +72,28 @@ gameplay errors. A failure rollback returns plain text, and the Host closes the 
 The host extension pins SpacetimeDB in [`prepare-host.py`](../native-host/prepare-host.py), and the
 Module uses the same version. A listener whose address environment variable is absent is off.
 Tokio accepts the connections, serves logon and checks the world proof. One
-[thread](../native-host/src/sockets.rs) then owns all encrypted world sockets and runs each Shard's
+[loop](../native-host/src/sockets.rs) then owns all encrypted world sockets and runs each Shard's
 [Feed](../native-host/src/feed.rs). Linux epoll reports which sockets can make progress. Writer
-replies and commits wake the same thread. In one turn the Feed joins ready output for each viewer
+replies and commits wake the loop. In one turn the Feed joins ready output for each viewer
 in one write. A reply never waits for the next relay pass. A partial write waits for that socket
 alone. The same path serves native and WebAssembly rules.
 
-The thread checks silence and unfinished frames once a second. During a Shard Stop the Host keeps
+[`desk.rs`](../native-host/src/desk.rs) says which thread runs the loop. The writer of the World Shard
+runs it between two calls, so a short request needs no second thread. On a split Realm that is the
+writer of the Realm Shard, where players enter first. The thread `world-sockets` takes the loop for a
+call that will probably be long, and for any other call that has run for 50 to 100 ms. It keeps the
+loop while both together need more than half a core, or while players relay more than 60,000 packets
+per second to each other, as in a dense crowd. There a creature round would wait for the end of a relay
+pass. After five calm seconds the writer takes the loop back. The Host logs each of these changes. A
+log can block, so what the loop logs on the writer goes through a queue, and lines get lost while that
+is full. With `LYRACORE_WRITER_SOCKETS=0` the loop always stays on `world-sockets`.
+
+The loop checks silence and unfinished frames once a second. During a Shard Stop the Host keeps
 the connections open. A player gives others a turn after sixteen frames. Even within a frame,
 each turn allows at most 128 read attempts and 128 write attempts. A reset discards pending input.
-An orderly half-close lets the Host drain it. All players share the same thread up to the listener
+An orderly half-close lets the Host drain it. All players share the same loop up to the listener
 limit in [mod.rs](../native-host/src/mod.rs).
-A Feed error closes its Shard's connections. A panic on the socket thread ends the Host process.
+A Feed error closes its Shard's connections. A panic in the loop ends the Host process.
 
 [`limits.rs`](../native-host/src/limits.rs) holds the limits for one Account and one address. The Host
 checks them before a request reaches the Module. It reads the next packet of a World Session only after it

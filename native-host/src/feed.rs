@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::future::{poll_fn, Future};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
@@ -12,7 +13,7 @@ use spacetimedb_data_structures::map::{HashMap, HashSet};
 use spacetimedb_lib::{bsatn, ConnectionId, Identity, SpacetimeType};
 use tokio::sync::{mpsc::Receiver, watch};
 
-use super::sockets::World;
+use super::sockets::{count_relays, World};
 use super::wire::Line;
 use crate::StandaloneEnv;
 
@@ -413,6 +414,7 @@ impl State {
                 self.newest_motion.insert(mover, index);
             }
         }
+        let mut packets = 0;
         for (index, relay) in relays.iter().enumerate() {
             if relay
                 .packet
@@ -431,9 +433,11 @@ impl State {
                         self.viewers.push(viewer);
                     }
                     client.1.push(index);
+                    packets += 1;
                 }
             }
         }
+        count_relays(packets);
         let mut viewers = std::mem::take(&mut self.viewers);
         let count = viewers.len();
         for viewer in viewers.drain(..) {
@@ -924,6 +928,7 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity, world: World) -> Re
     let mut module_rx = leader.module_watcher().await?;
     let module = module_rx.borrow_and_update().clone();
     let (sender, commits) = live_commits();
+    world.offer(database, &module);
     let order = spacetimedb::util::asyncify(move || module.read_live(&TABLES, sender)).await?;
     let feed = Arc::new(Feed(
         Default::default(),
@@ -938,19 +943,8 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity, world: World) -> Re
             let mut module_rx = module_rx.clone();
             while module_rx.changed().await.is_ok() {}
         };
-        let mut input = std::pin::pin!(read_commits(feed, commits, &module_rx));
-        let mut relays = std::pin::pin!(send_relays(feed.clone()));
-        // Poll both before writing. A ready relay pass takes the commits of this turn along.
-        let deliver = poll_fn(|cx| {
-            let result = input.as_mut().poll(cx);
-            if result.is_pending() && relays.as_mut().poll(cx).is_ready() {
-                return std::task::Poll::Ready(Ok(()));
-            }
-            feed.flush_ready();
-            result
-        });
         tokio::select! {
-            result = deliver => {
+            result = deliver(feed, read_commits(feed, commits, &module_rx)) => {
                 if let Err(error) = result {
                     log::error!("native output: {error:#}");
                 }
@@ -960,6 +954,21 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity, world: World) -> Re
         Ok(())
     })?;
     Ok(feed)
+}
+
+/// Polls both before writing. A ready relay pass takes the commits of this turn along.
+async fn deliver(feed: &Arc<Feed>, commits: impl Future<Output = Result<()>>) -> Result<()> {
+    let mut commits = std::pin::pin!(commits);
+    let mut relays = std::pin::pin!(send_relays(feed.clone()));
+    poll_fn(|cx| {
+        let result = commits.as_mut().poll(cx);
+        if result.is_pending() && relays.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Ok(()));
+        }
+        feed.flush_ready();
+        result
+    })
+    .await
 }
 
 async fn read_commits(
@@ -984,9 +993,16 @@ async fn read_commits(
 
 #[cfg(test)]
 mod tests {
+    use super::super::desk::chance;
+    use super::super::sockets::tests::{change_layout, writer, Calls};
+    use super::super::sockets::Socket;
+    use super::super::Silence;
     use super::*;
     use spacetimedb::host::native::{EncodedRows, LiveRows};
     use std::collections::HashMap;
+    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
+    use wow_srp::vanilla_header::HeaderCrypto;
 
     include!("native_delivery_rows.rs");
 
@@ -1546,15 +1562,11 @@ mod tests {
     }
 
     /// A world socket after its handshake: the Host's half and the client's.
-    async fn line() -> (
-        Line,
-        tokio::net::TcpStream,
-        wow_srp::vanilla_header::HeaderCrypto,
-    ) {
+    async fn line() -> (Line, TcpStream, HeaderCrypto) {
         use wow_srp::vanilla_header::ProofSeed;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let client = tokio::net::TcpStream::connect(address).await.unwrap();
+        let client = TcpStream::connect(address).await.unwrap();
         let socket = super::super::sockets::Socket::new(
             listener.accept().await.unwrap().0.into_std().unwrap(),
         );
@@ -1568,10 +1580,9 @@ mod tests {
     }
 
     async fn read(
-        socket: &mut tokio::net::TcpStream,
-        crypto: &mut wow_srp::vanilla_header::HeaderCrypto,
+        socket: &mut (impl AsyncRead + Unpin),
+        crypto: &mut HeaderCrypto,
     ) -> (u16, Vec<u8>) {
-        use tokio::io::AsyncReadExt;
         let mut header = [0; 4];
         socket.read_exact(&mut header).await.unwrap();
         let header = crypto.decrypt_server_header(header);
@@ -1660,6 +1671,207 @@ mod tests {
             assert_eq!(body[..8], id.to_le_bytes());
         }
         done.await.unwrap();
+    }
+
+    /// A Shard for the tests, with a writer and players that see the characters `1..=WALKERS`.
+    #[derive(Clone)]
+    struct Shard {
+        feed: Arc<Feed>,
+        calls: Calls,
+        commits: tokio::sync::mpsc::UnboundedSender<LiveCommit>,
+        /// How many steps came in on the writer and on the thread `world-sockets`.
+        steps: Arc<[AtomicU64; 2]>,
+    }
+
+    const WALKERS: u64 = 8;
+    const STEP: u16 = 0x0bc;
+
+    impl Shard {
+        /// The writer publishes a commit before the caller hears of it.
+        async fn call(&self, caller: ConnectionId, change: LiveCommit) -> Result<()> {
+            let (feed, commits) = (self.feed.clone(), self.commits.clone());
+            let (done, answer) = tokio::sync::oneshot::channel();
+            let _ = self.calls.send(Box::new(move || {
+                feed.3.publish(Some(caller));
+                let _ = commits.send(change);
+                let _ = done.send(());
+            }));
+            Ok(answer.await?)
+        }
+
+        async fn enter(&self, world: &World, player: u64) -> (TcpStream, HeaderCrypto) {
+            let caller = ConnectionId::from_u128(player.into());
+            let (line, client, crypto) = line().await;
+            let (registration, deliveries) = self.feed.register(caller).unwrap();
+            let permit = MotionPermit {
+                connection_id: caller,
+                character_guid: player,
+            };
+            let permit = rows(Some(bsatn::to_vec(&permit).unwrap()));
+            let mut login = commit(PERMITS, permit, rows(None));
+            for walker in (1..=WALKERS).filter(|walker| *walker != player) {
+                let recipient = Recipient {
+                    connection_id: caller,
+                    layer: WORLD_ENTITY,
+                    entity_guid: walker,
+                };
+                let grant = row(walker, Audience::Grant(recipient), None, Vec::new());
+                login.tables.extend(transaction(grant).tables);
+            }
+            self.call(caller, login).await.unwrap();
+            let shard = self.clone();
+            world
+                .enter(
+                    line.socket.duplicate(),
+                    Silence::Queued,
+                    move |socket, _| shard.serve(socket, line, player, registration, deliveries),
+                )
+                .unwrap();
+            (client, crypto)
+        }
+
+        /// Each byte of the client is a step of `player`, and everybody else sees its number.
+        async fn serve(
+            self,
+            mut socket: Socket,
+            line: Line,
+            player: u64,
+            registration: Registration,
+            mut deliveries: Deliveries,
+        ) -> Result<()> {
+            let caller = registration.connection_id;
+            let input = async {
+                for number in 1u32.. {
+                    socket.read_u8().await?;
+                    let helper = std::thread::current().name() == Some("world-sockets");
+                    self.steps[usize::from(helper)].fetch_add(1, Ordering::Relaxed);
+                    let mut info = [0; 28];
+                    info[4..8].copy_from_slice(&number.to_le_bytes());
+                    // As in a long fall, some steps go through the Module.
+                    if number % 5 != 0 && registration.relay(STEP, &info) {
+                        continue;
+                    }
+                    let to = Audience::Aoi(Aoi {
+                        layer: WORLD_ENTITY,
+                        entity_guid: player,
+                        exclude_connection: Some(caller),
+                    });
+                    let body = [&[1, player as u8][..], &info].concat();
+                    let step = row(100, to, Some(STEP), body);
+                    self.call(caller, transaction(step)).await?;
+                }
+                Ok(())
+            };
+            let mut line = Some(line);
+            let output = async {
+                while let Some(delivery) = deliveries.recv(&mut line).await {
+                    let line = line.as_mut().unwrap();
+                    line.send(delivery.unsent, delivery.packets).await?;
+                }
+                Ok(())
+            };
+            tokio::select! { result = input => result, result = output => result }
+        }
+    }
+
+    /// Reads one step. For each walker the numbers must have neither gaps nor repeats.
+    async fn see_step(
+        socket: &mut (impl AsyncRead + Unpin),
+        crypto: &mut HeaderCrypto,
+        last: &mut HashMap<u8, u32>,
+    ) {
+        let (opcode, body) = read(socket, crypto).await;
+        assert_eq!((opcode, body.len()), (STEP, 30));
+        let number = u32::from_le_bytes(body[6..10].try_into().unwrap());
+        if let Some(previous) = last.insert(body[1], number) {
+            assert_eq!(number, previous + 1, "step of {}", body[1]);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn every_step_arrives_once_and_in_order_while_the_layout_changes() {
+        const STEPS: u32 = 3_000;
+        let (_stop, stopping) = watch::channel(false);
+        let world = World::start(stopping).unwrap();
+        let (calls, _writer) = writer(&world);
+        let (commits, mut committed) = tokio::sync::mpsc::unbounded_channel();
+        let shard = Shard {
+            feed: Default::default(),
+            calls,
+            commits,
+            steps: Default::default(),
+        };
+        let feed = shard.feed.clone();
+        let output = async move {
+            let commits = async {
+                while let Some(commit) = committed.recv().await {
+                    feed.queue_commit(commit)?;
+                }
+                Ok(())
+            };
+            deliver(&feed, commits).await
+        };
+        world.feed(output).unwrap();
+        let mut walkers = Vec::new();
+        for walker in 1..=WALKERS {
+            walkers.push(shard.enter(&world, walker).await);
+        }
+        while shard.feed.0.lock().unwrap().routed < WALKERS {
+            tokio::task::yield_now().await;
+        }
+        let mut walks = tokio::task::JoinSet::new();
+        for (client, mut crypto) in walkers {
+            let (mut input, mut output) = client.into_split();
+            walks.spawn(async move {
+                let walk = async {
+                    for _ in 0..STEPS {
+                        output.write_u8(0).await.unwrap();
+                        if chance(4) == 0 {
+                            tokio::time::sleep(Duration::from_micros(chance(1_000))).await;
+                        }
+                    }
+                };
+                let see = async {
+                    let mut last = HashMap::new();
+                    for _ in 0..u64::from(STEPS) * (WALKERS - 1) {
+                        see_step(&mut input, &mut crypto, &mut last).await;
+                    }
+                    assert!(last.values().all(|last| *last == STEPS), "{last:?}");
+                };
+                tokio::join!(walk, see);
+            });
+        }
+        let walk = async {
+            while let Some(walk) = walks.join_next().await {
+                walk.unwrap();
+            }
+        };
+        let mut visitors = 0;
+        let visit = async {
+            loop {
+                visitors += 1;
+                let (mut client, mut crypto) = shard.enter(&world, 100 + visitors).await;
+                let mut last = HashMap::new();
+                for _ in 0..chance(300) {
+                    see_step(&mut client, &mut crypto, &mut last).await;
+                }
+            }
+        };
+        let change = async {
+            loop {
+                change_layout(&world);
+                tokio::time::sleep(Duration::from_micros(chance(3_000))).await;
+            }
+        };
+        tokio::select! {
+            () = walk => {}
+            () = visit => {}
+            () = change => {}
+            () = tokio::time::sleep(Duration::from_secs(20)) => panic!("some steps never came"),
+        }
+        let steps = [0, 1].map(|thread| shard.steps[thread].load(Ordering::Relaxed));
+        println!("{steps:?} steps on the writer and on world-sockets, {visitors} visitors");
+        assert!(steps.iter().all(|steps| *steps > 1_000), "{steps:?}");
     }
 
     #[tokio::test]
