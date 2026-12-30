@@ -29,15 +29,23 @@ const MAX_ROWS: usize = 262_144;
 /// What one pass sees, against the list that it began with.
 pub(super) struct Seen<'a, T: Keyed> {
     began: &'a List<T>,
-    kept: Vec<bool>,
+    stays: Stays,
     pub(super) new: BTreeSet<T::Key>,
 }
 
+/// By their places in the list.
+enum Stays {
+    /// One entry for each item.
+    Named(Vec<bool>),
+    AllBut(BTreeSet<usize>),
+}
+
 impl<'a, T: Keyed> Seen<'a, T> {
+    /// Only what the pass names stays.
     pub(super) fn nothing(began: &'a List<T>) -> Self {
         Self {
             began,
-            kept: vec![false; began.len()],
+            stays: Stays::Named(vec![false; began.len()]),
             new: BTreeSet::new(),
         }
     }
@@ -45,8 +53,9 @@ impl<'a, T: Keyed> Seen<'a, T> {
     /// Everything stays that the pass does not take back.
     pub(super) fn everything(began: &'a List<T>) -> Self {
         Self {
-            kept: vec![true; began.len()],
-            ..Self::nothing(began)
+            began,
+            stays: Stays::AllBut(BTreeSet::new()),
+            new: BTreeSet::new(),
         }
     }
 
@@ -60,56 +69,63 @@ impl<'a, T: Keyed> Seen<'a, T> {
 
     /// `at` is what `place` returns for the key.
     pub(super) fn set_at(&mut self, key: T::Key, at: Option<usize>, sees: bool) {
-        match at {
-            Some(at) => self.kept[at] = sees,
-            None if sees => {
-                self.new.insert(key);
-            }
-            None => {}
+        match (at, &mut self.stays) {
+            (Some(at), Stays::Named(kept)) => kept[at] = sees,
+            (Some(at), Stays::AllBut(lost)) if sees => drop(lost.remove(&at)),
+            (Some(at), Stays::AllBut(lost)) => drop(lost.insert(at)),
+            (None, _) if sees => drop(self.new.insert(key)),
+            (None, _) => {}
         }
     }
 
-    pub(super) fn gone(&self) -> impl Iterator<Item = &'a T> + use<'_, 'a, T> {
-        let items = self.began.iter().zip(&self.kept);
-        items.filter(|(_, kept)| !**kept).map(|(item, _)| item)
+    pub(super) fn gone(&self) -> Vec<&'a T> {
+        let items: &'a [T] = self.began;
+        match &self.stays {
+            Stays::Named(kept) => {
+                let items = items.iter().zip(kept).filter(|(_, kept)| !**kept);
+                items.map(|(item, _)| item).collect()
+            }
+            Stays::AllBut(lost) => lost.iter().map(|at| &items[*at]).collect(),
+        }
     }
 
     #[cfg(any(test, feature = "conformance_test_fixture"))]
     pub(super) fn all(&self) -> BTreeSet<T::Key> {
-        let items = self.began.iter().zip(&self.kept);
-        let kept = items.filter(|(_, kept)| **kept).map(|(item, _)| item.key());
-        kept.chain(self.new.iter().copied()).collect()
+        let mut all: BTreeSet<_> = self.began.iter().map(T::key).collect();
+        self.gone().into_iter().for_each(|item| {
+            all.remove(&item.key());
+        });
+        all.extend(&self.new);
+        all
     }
 }
 
-impl<'a> Seen<'a, u64> {
-    /// The Grants of some viewers stay whatever the pass finds.
-    pub(super) fn keeping(began: &'a List<u64>, stays: impl Fn(u64) -> bool) -> Self {
-        Self {
-            kept: began.iter().map(|viewer| stays(*viewer)).collect(),
-            ..Self::nothing(began)
+impl Seen<'_, Held> {
+    /// Of this layer, only the Grants stay that the pass names from here on.
+    pub(super) fn lose_layer(&mut self, layer: u8) {
+        let of = |to| self.began.partition_point(|held| held.layer < to);
+        let [first, end] = [layer, layer + 1].map(of);
+        match &mut self.stays {
+            Stays::Named(kept) => kept[first..end].fill(false),
+            Stays::AllBut(lost) => lost.extend(first..end),
         }
-    }
-}
-
-impl<'a> Seen<'a, Held> {
-    /// Every Grant of a unit or a GameObject stays that the pass does not take back.
-    pub(super) fn units_and_objects_of(began: &'a List<Held>) -> Self {
-        let stay = began.partition_point(|held| held.layer <= GAME_OBJECT);
-        let mut seen = Self::nothing(began);
-        seen.kept[..stay].fill(true);
-        seen
     }
 
     /// The Grants to end and the keys to grant.
-    pub(super) fn ends(self, viewer: u64) -> (Vec<AoiGrant>, BTreeSet<(u8, u64)>) {
-        let gone = self.gone().map(|held| held.row(viewer)).collect();
+    pub(super) fn ends(self, viewer: u64) -> (Vec<AoiGrant>, BTreeSet<Subject>) {
+        let gone = self.gone().iter().map(|held| held.row(viewer)).collect();
         (gone, self.new)
     }
 
     pub(super) fn keep_elevators(&mut self) {
-        for (held, kept) in self.began.iter().zip(&mut self.kept) {
-            *kept = *kept || held.elevator;
+        let items = self.began.iter();
+        match &mut self.stays {
+            Stays::Named(kept) => {
+                for (held, kept) in items.zip(kept) {
+                    *kept = *kept || held.elevator;
+                }
+            }
+            Stays::AllBut(lost) => lost.retain(|at| !self.began[*at].elevator),
         }
     }
 }

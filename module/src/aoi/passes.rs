@@ -50,6 +50,8 @@ pub(super) struct Settled {
     pub(super) clock: u32,
     /// The revision of the world masks while there are none.
     pub(super) unmasked: Option<u64>,
+    /// The revision of the Transports of each map.
+    pub(super) transports: Option<u64>,
 }
 
 /// The way of a viewer since the pass that settled its Grants.
@@ -57,6 +59,7 @@ pub(super) struct Step {
     last: Settled,
     eye: (f32, f32),
     map: u32,
+    keeps_transports: bool,
     /// Nearer than the first distance a pair holds a Grant, and beyond the second it holds none.
     units: [f32; 2],
     objects: Option<[f32; 2]>,
@@ -73,6 +76,7 @@ impl Step {
             last,
             eye: now.eye,
             map,
+            keeps_transports: last.transports.is_some() && last.transports == now.transports,
             units: sure(map, |map, _, held| creature_range(map, 0, held), now.radius),
             objects: (last.unmasked.is_some() && last.unmasked == now.unmasked)
                 .then(|| sure(map, object_range, now.radius + OBJECT_RADIUS)),
@@ -84,6 +88,11 @@ impl Step {
     pub(super) fn length(&self) -> f32 {
         let (from, to) = (self.last.eye, self.eye);
         (to.0 - from.0).hypot(to.1 - from.1)
+    }
+
+    /// Whether the last pass saw the same Transports.
+    pub(super) fn keeps_transports(&self) -> bool {
+        self.keeps_transports
     }
 
     /// For the units and for the objects in the lanes of the compact world.
@@ -156,6 +165,7 @@ mod tests {
             radius: RADIUS,
             clock: CLOCK,
             unmasked: Some(3),
+            transports: Some(4),
         }
     }
 
@@ -261,6 +271,28 @@ mod tests {
         };
         assert!(step(WIDE_YD).is_some());
         assert!(step(WIDE_YD + 1.).is_none());
+    }
+
+    #[test]
+    fn a_step_keeps_the_transports_until_one_of_them_changes() {
+        let keeps = |before, after| {
+            let [last, now] = [before, after].map(|transports| Settled {
+                transports,
+                ..settled(0.)
+            });
+            Step::new(last, now, 0).unwrap().keeps_transports()
+        };
+        assert!(keeps(Some(4), Some(4)));
+        assert!(!keeps(Some(4), Some(5)));
+        assert!(!keeps(None, None));
+    }
+
+    #[test]
+    fn a_scan_that_only_names_what_is_gone_is_not_empty() {
+        let mut around = crate::aoi::around::Around::default();
+        assert!(around.is_empty());
+        around.gone.push((crate::aoi::CORPSE, 7));
+        assert!(!around.is_empty());
     }
 
     #[test]

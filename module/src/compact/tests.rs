@@ -14,41 +14,18 @@ fn unit(guid: u64, instance: u64, x: f32) -> WorldEntity {
 
 fn leg(guid: u64, from: f32, to: f32) -> CreatureSpline {
     CreatureSpline {
-        guid,
-        start_micros: 0,
         dur_ms: 1_000,
         sx: from,
-        sy: 0.,
-        sz: 0.,
         dx: to,
-        dy: 0.,
-        dz: 0.,
-        map_id: 0,
-        instance_id: 0,
-        grid_x: 0,
-        grid_y: 0,
-        spline_id: 1,
-        run: false,
-        cell: 0,
-        facing: false,
-        facing_angle: 0.,
-        path: None,
-        back_off_from: 0,
-        inform_point: None,
-        flying: false,
-        ignore_ground: false,
-        scripted_point: false,
-        charge_victim: 0,
-        walk_speed: 0.,
+        ..CreatureSpline::blank(guid)
     }
 }
 
 fn stand(world: &World, guid: u64) -> Option<(u32, Stand)> {
     let body = world.bodies[*world.numbers.get(&guid)? as usize];
-    let block = world.blocks.get(body.block as usize)?;
-    let stand = world.lanes.get(*block.run(false), body.slot);
+    let stand = world.lanes.get(world.run(body.place, &body)?, body.slot);
     assert_eq!(stand.word.number(), world.numbers[&guid]);
-    Some((block.at, stand))
+    Some((body.block, stand))
 }
 
 /// As after a reader has read the other rows of each unit.
@@ -60,7 +37,7 @@ fn settled(world: &mut World) {
 }
 
 fn assert_empty(world: &World) {
-    assert!(world.numbers.is_empty() && world.place_at.is_empty() && world.block_at.is_empty());
+    assert!(world.numbers.is_empty() && world.place_at.is_empty());
 }
 
 #[test]
@@ -182,6 +159,43 @@ fn a_guid_that_comes_back_is_read_again() {
 }
 
 #[test]
+fn a_straight_leg_takes_its_unit_where_the_rows_say() {
+    let row = unit(GUID, 0, 40.);
+    let bent = CreatureSpline {
+        path: Some(crate::creatures::tick::CreaturePath {
+            points: vec![crate::creatures::tick::CreaturePathPoint {
+                x: 50.,
+                y: 9.,
+                z: 0.,
+            }],
+            navigation: crate::nav::NavigationInputs {
+                imported_revision: None,
+                navigation_enabled: false,
+                collision_enabled: false,
+                coverage_enabled: false,
+                static_generation: None,
+                coverage_generation: None,
+            },
+        }),
+        ..leg(GUID, 40., 60.3)
+    };
+    let at = |row: &WorldEntity, leg: &CreatureSpline, now_micros| {
+        let mut world = World::default();
+        world.unit_written(None, Some(row));
+        world.leg_written(None, Some(leg));
+        let body = world.bodies[world.numbers[&GUID] as usize];
+        world.legs[body.leg as usize].at(&body, now_micros)
+    };
+    let straight = leg(GUID, 40., 60.3);
+    for now_micros in [0, 1, 333_333, 999_999, 1_000_000, 7_000_000] {
+        let live = crate::world::position_on_leg(&row, Some(&straight), now_micros);
+        assert_eq!(at(&row, &straight, now_micros), Some((live.x, live.y)));
+        assert_eq!(at(&row, &bent, now_micros), None);
+        assert_eq!(at(&unit(GUID, 3, 40.), &straight, now_micros), None);
+    }
+}
+
+#[test]
 fn only_its_leg_is_left_of_a_unit_that_is_gone() {
     let mut world = World::default();
     let row = unit(GUID, 0, 10.);
@@ -224,8 +238,8 @@ fn edges(from: f32, to: f32) -> lanes::Edges {
 
 fn met(from: f32, to: f32, instance: u64) -> Vec<u64> {
     let edges = edges(from, to);
-    let around = scan::around((0, instance), edges, edges.never_near());
-    let mut guids: Vec<_> = around.met.iter().map(|met| met.body.guid).collect();
+    let mut guids = Vec::new();
+    scan::around((0, instance), edges, edges, |body, _| guids.push(body.guid));
     guids.sort_unstable();
     guids
 }
@@ -271,12 +285,36 @@ fn found_after(units: &[WorldEntity], change: impl FnOnce(&mut World)) -> (Vec<u
     WORLD.set(Some(world));
     let step = edges(0., 5.);
     with(change);
-    let around = scan::around((0, 0), step, step.never_near());
-    let met = around.met.iter().map(|met| met.body.guid);
-    (
-        met.collect(),
-        around.gone.iter().map(|gone| gone.0).collect(),
-    )
+    let mut met = Vec::new();
+    let gone = scan::around((0, 0), step, step.never_near(), |body, _| {
+        met.push(body.guid)
+    });
+    (met, gone.into_iter().map(|(_, guid)| guid).collect())
+}
+
+#[test]
+fn a_block_knows_the_sides_it_was_made_of() {
+    for sides in [(0, 0), (7, 8), (8, 7), (170, 171), (343, 343)] {
+        assert_eq!(sides_of(block_of(sides.0, sides.1)), sides);
+    }
+}
+
+#[test]
+fn a_scan_names_a_corpse_that_is_gone_by_its_own_layer() {
+    let mut world = World::default();
+    for guid in [GUID, GUID + 1] {
+        world.add_thing(guid, (0, 0), |body| Body {
+            x: 20.,
+            state: Body::EXISTS | Body::OBJECT | Body::CORPSE,
+            ..body
+        });
+    }
+    let number = world.numbers[&GUID];
+    WORLD.set(Some(world));
+    let step = edges(0., 5.);
+    with(|world| world.put(number, None));
+    let gone = scan::around((0, 0), step, step, |_, _| {});
+    assert_eq!(gone, [(crate::aoi::CORPSE, GUID)]);
 }
 
 #[test]
@@ -318,9 +356,11 @@ fn a_body_whose_own_pass_asked_every_viewer_is_not_met_again() {
         }
     });
     let met = || {
-        let around = scan::around((0, 0), step, step.never_near());
-        let guids = around.met.iter().map(|met| met.body.guid);
-        guids.collect::<BTreeSet<_>>()
+        let mut met = BTreeSet::new();
+        scan::around((0, 0), step, step.never_near(), |body, _| {
+            met.insert(body.guid);
+        });
+        met
     };
     assert_eq!(met(), BTreeSet::from([GUID, GUID + 1]));
     // The first one is not the last in the list.
@@ -342,8 +382,11 @@ fn a_body_that_moved_during_its_own_pass_is_met_again() {
     let began = passes::now();
     with(|world| world.unit_written(Some(&near), Some(&far)));
     scan::tested(GUID, began);
-    let met = scan::around((0, 0), step, step.never_near()).met;
-    assert_eq!(met.first().map(|met| met.body.guid), Some(GUID));
+    let mut met = Vec::new();
+    scan::around((0, 0), step, step.never_near(), |body, _| {
+        met.push(body.guid)
+    });
+    assert_eq!(met, [GUID]);
 }
 
 #[test]
@@ -384,6 +427,31 @@ fn a_body_too_many_makes_the_copy_unfit_and_does_not_panic() {
 }
 
 #[test]
+fn a_scan_meets_a_thing_by_its_own_range() {
+    let mut world = World::default();
+    let object = |body| Body {
+        x: 300.,
+        own_sight_yd: 250.,
+        state: Body::EXISTS | Body::OBJECT,
+        ..body
+    };
+    world.add_thing(GUID, (0, 0), object);
+    world.add_thing(GUID + 1, (0, 0), |body| Body {
+        own_sight_yd: 40.,
+        ..object(body)
+    });
+    WORLD.set(Some(world));
+    assert!(met(40., 45., 0).is_empty(), "beyond it at both ends");
+    assert_eq!(met(45., 55., 0), [GUID]);
+    assert!(met(60., 70., 0).is_empty(), "within it at both ends");
+    assert_eq!(
+        met(195., 205., 0),
+        [GUID + 1],
+        "the range of the map is wider"
+    );
+}
+
+#[test]
 fn a_body_only_walked_when_nothing_but_its_place_changed_since_the_last_pass() {
     let rows = [0., 5., 10.].map(|x| unit(GUID, 0, x));
     let only_walked = || scan::own(GUID).unwrap().only_walked;
@@ -419,8 +487,8 @@ fn a_pass_tests_a_body_only_as_the_rows_were_when_it_began() {
     let changed = || {
         with(|world| {
             let body = world.bodies[world.numbers[&GUID] as usize];
-            let block = world.blocks[body.block as usize];
-            world.lanes.changed(*block.run(false), body.slot)
+            let run = world.run(body.place, &body).unwrap();
+            world.lanes.changed(run, body.slot)
         })
         .unwrap()
     };

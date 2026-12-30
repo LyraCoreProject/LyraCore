@@ -513,6 +513,10 @@ pub fn build_sheet_change_values(
     new: &SheetStatsValues,
     ammo_entry: Option<u32>,
 ) -> Option<(u16, Vec<u8>)> {
+    // Each move of a Character comes here, and it changes no sheet.
+    if old == new && ammo_entry.is_none() {
+        return None;
+    }
     let changed = sheet_change_fields(old, new, ammo_entry);
     (!changed.is_empty()).then(|| build_values_update_raw(guid, &changed))
 }

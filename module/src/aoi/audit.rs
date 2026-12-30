@@ -189,7 +189,7 @@ pub(super) fn viewer(
             }
         }
     }
-    for row in map_sight(ctx, map) {
+    for row in ctx.db.game_gameobject_sight().by_map().filter(map) {
         let Some(object) = row.object(ctx, instance) else {
             continue;
         };

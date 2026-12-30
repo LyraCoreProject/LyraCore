@@ -1,9 +1,11 @@
 //! A leg in one cache line.
 
+use super::body::{Body, NONE};
+use crate::creatures::spline_t;
 use crate::CreatureSpline;
 
 #[repr(C, align(64))]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Leg {
     pub(crate) start_micros: u64,
     pub(crate) duration_ms: u32,
@@ -15,6 +17,8 @@ pub(crate) struct Leg {
     pub(crate) reach: f32,
     pub(crate) facing: f32,
     pub(crate) kinds: u32,
+    /// The map and the Instance of its row. The leg does not move a unit that is elsewhere.
+    pub(super) place: u32,
 }
 
 impl Leg {
@@ -55,6 +59,22 @@ impl Leg {
                 | kind(row.run, Self::RUNS)
                 | kind(row.flying, Self::FLIES)
                 | kind(row.facing, Self::FACES),
+            place: NONE,
         })
+    }
+
+    /// Where the leg has taken its unit. `None` when only the rows can tell.
+    pub(crate) fn at(&self, unit: &Body, now_micros: u64) -> Option<(f32, f32)> {
+        if self.kinds & Self::BENDS != 0 || self.place != unit.place {
+            return None;
+        }
+        let t = spline_t(now_micros, self.start_micros, self.duration_ms);
+        let [from, to] = [self.from, self.to];
+        let [x, y, z] = if t >= 1. {
+            to
+        } else {
+            std::array::from_fn(|at| from[at] + (to[at] - from[at]) * t)
+        };
+        (x.is_finite() && y.is_finite() && z.is_finite()).then_some((x, y))
     }
 }

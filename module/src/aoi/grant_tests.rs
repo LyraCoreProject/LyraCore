@@ -98,6 +98,7 @@ fn a_foreign_change_of_a_grant_ends_what_earlier_passes_settled() {
         radius: 0.4,
         clock: 1,
         unmasked: None,
+        transports: None,
     };
     let mut passes = Passes::default();
     passes.settle(Some(4), 1, settled);
@@ -229,7 +230,7 @@ fn leaving_the_cell_keeps_the_elevator_but_loses_the_chest() {
     let mut seen = Seen::nothing(&objects);
     seen.keep_elevators();
     assert_eq!(seen.all(), BTreeSet::from([(GAME_OBJECT, 2)]));
-    assert_eq!(seen.gone().collect::<Vec<_>>(), [&Held::new(&chest)]);
+    assert_eq!(seen.gone(), [&Held::new(&chest)]);
     assert!(seen.new.is_empty());
 }
 
@@ -241,30 +242,48 @@ fn a_pass_names_what_is_new_and_what_is_gone() {
     for viewer in [3, 3, 8, 7, 8] {
         seen.add(viewer);
     }
-    assert_eq!(seen.gone().collect::<Vec<_>>(), [&5, &9]);
+    assert_eq!(seen.gone(), [&5, &9]);
     assert_eq!(seen.all(), BTreeSet::from([3, 7, 8]));
     assert_eq!(seen.new, BTreeSet::from([7, 8]));
 }
 
 #[test]
-fn a_step_keeps_units_and_objects_and_asks_about_the_rest() {
+fn a_step_keeps_what_it_does_not_take_back() {
     let of = |(layer, subject)| {
         Held::new(&AoiGrant {
             layer,
+            elevator: subject == 4,
             ..grant(1, subject)
         })
     };
-    let layers = [
+    let list = [
         (WORLD_ENTITY, 2),
         (GAME_OBJECT, 3),
-        (CORPSE, 4),
-        (DYNAMIC_OBJECT, 5),
+        (GAME_OBJECT, 4),
+        (TRANSPORT, 5),
+        (TRANSPORT, 6),
     ];
-    let list = layers.map(of).into_iter().collect();
-    let mut seen = Seen::units_and_objects_of(&list);
-    let gone = |seen: &Seen<Held>| seen.gone().map(|held| held.guid).collect::<Vec<_>>();
-    assert_eq!(gone(&seen), [4, 5]);
+    let list = list.map(of).into_iter().collect();
+    let mut seen = Seen::everything(&list);
+    let gone = |seen: &Seen<Held>| Vec::from_iter(seen.gone().iter().map(|held| held.guid));
+    assert!(gone(&seen).is_empty());
+    seen.set((GAME_OBJECT, 4), false);
     seen.set((GAME_OBJECT, 3), false);
-    seen.set((CORPSE, 4), true);
+    assert_eq!(gone(&seen), [3, 4]);
+    seen.keep_elevators();
+    assert_eq!(gone(&seen), [3]);
+    seen.lose_layer(TRANSPORT);
+    seen.add((TRANSPORT, 6));
     assert_eq!(gone(&seen), [3, 5]);
+}
+
+#[test]
+fn a_viewer_at_the_edge_of_sight_loses_a_walker_until_it_is_asked() {
+    let list = [2, 3, 4].into_iter().collect();
+    let unsettled = crate::aoi::Unsettled {
+        edge: vec![3, 9],
+        elsewhere: false,
+    };
+    let seen = unsettled.open(&ReducerContext::__dummy(), &list);
+    assert_eq!(seen.gone(), [&3]);
 }
