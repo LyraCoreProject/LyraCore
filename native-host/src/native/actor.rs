@@ -292,8 +292,8 @@ impl Instance {
         if dispatch.is_some_and(|take| unsafe { take(false, None) })
             && callbacks.failure != Some(abi::PANIC)
         {
-            // The undo puts the rows back. What the rules hold can be half done.
-            self.stale = Some("failed_call");
+            // The rules can hold what the call left half done.
+            self.stale = Some("patch_panic");
             return Ok(Err(ExecutionError::User(
                 "development patch panicked".into(),
             )));

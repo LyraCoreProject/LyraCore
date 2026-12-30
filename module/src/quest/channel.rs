@@ -10,7 +10,7 @@ use spacetimedb::Timestamp;
 )]
 pub struct QuestChannel {
     #[primary_key]
-    caster: u64,
+    pub(crate) caster: u64,
     spell: u32,
     ends_at: Timestamp,
     targets: Vec<u64>,

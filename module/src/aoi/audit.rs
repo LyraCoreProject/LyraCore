@@ -4,10 +4,11 @@ use std::collections::BTreeSet;
 
 use lyracore_shared::constants::creature_traits::FRIENDLY_ONLY;
 use lyracore_shared::constants::player_flags::GHOST;
-use lyracore_shared::spatial::{covering_cell_box, grid_cell_id, GRID_CELL_SIZE};
+use lyracore_shared::spatial::GRID_CELL_SIZE;
 use spacetimedb::ReducerContext;
 
 use super::*;
+use crate::gameobject::game_gameobject_template;
 
 fn full_sight(ctx: &ReducerContext, sight: &Sight, entity: &WorldEntity, held: bool) -> bool {
     let viewer = &sight.viewer;
@@ -109,12 +110,10 @@ pub(super) fn viewer(
     existing: &grants::List<(u8, u64)>,
     wanted: &BTreeSet<(u8, u64)>,
 ) {
+    let (map, instance) = (viewer.map_id, viewer.instance_id);
     let cells = |padding: f32| {
-        let radius = object_range(viewer.map_id, 0., true) + view.radius + padding;
-        let (x0, x1, y0, y1) = covering_cell_box(view.eye.x, view.eye.y, radius);
-        (x0..=x1).flat_map(move |x| {
-            (y0..=y1).map(move |y| (viewer.map_id, viewer.instance_id, grid_cell_id(x, y)))
-        })
+        let cells = view.cells(padding);
+        cells.map(|cells| (map, instance, cells))
     };
     let entities = ctx.db.game_world_entity();
     let near = cells(GRID_CELL_SIZE)
@@ -136,24 +135,24 @@ pub(super) fn viewer(
         .collect();
     full.insert((WORLD_ENTITY, viewer.guid));
     for key in cells(OBJECT_RADIUS) {
-        for object in ctx.db.game_gameobject().by_cell().filter(key) {
+        for object in ctx.db.game_gameobject().by_cell().filter(key.clone()) {
             if sight(ctx, &object).is_none()
                 && view.in_object_range(object.x, object.y, 0., || {
                     view.holds(ctx, GAME_OBJECT, object.guid)
                 })
-                && ViewerWorld::new(viewer.guid).sees(ctx, &(&object).into())
+                && ViewerWorld::new(viewer.guid).sees(ctx, &objects::Spot::of(ctx, &object))
             {
                 full.insert((GAME_OBJECT, object.guid));
             }
         }
-        for corpse in ctx.db.game_corpse().by_cell().filter(key) {
+        for corpse in ctx.db.game_corpse().by_cell().filter(key.clone()) {
             if view.in_object_range(corpse.x, corpse.y, 0., || {
                 view.holds(ctx, CORPSE, corpse.guid)
             }) {
                 full.insert((CORPSE, corpse.guid));
             }
         }
-        for object in ctx.db.game_dynamic_object().by_cell().filter(key) {
+        for object in ctx.db.game_dynamic_object().by_cell().filter(key.clone()) {
             if view.in_object_range(object.x, object.y, 0., || {
                 view.holds(ctx, DYNAMIC_OBJECT, object.guid)
             }) {
@@ -161,21 +160,29 @@ pub(super) fn viewer(
             }
         }
     }
-    // Long-sighted objects, elevators and Transports keep their one derivation.
-    let compared = |&&(layer, guid): &&(u8, u64)| match layer {
-        TRANSPORT => false,
-        GAME_OBJECT => ctx
-            .db
-            .game_gameobject()
-            .guid()
-            .find(guid)
-            .is_some_and(|go| {
-                sight(ctx, &go).is_none()
-                    && !crate::gameobject::script::is_elevator(ctx, go.template_entry)
-            }),
-        _ => true,
-    };
-    let wanted: BTreeSet<_> = wanted.iter().filter(compared).copied().collect();
-    let full: BTreeSet<_> = full.iter().filter(compared).copied().collect();
-    assert_eq!(wanted, full, "AOI AUDIT: grants of viewer {}", viewer.guid);
+    for row in map_sight(ctx, map) {
+        let Some(object) = row.object(ctx, instance) else {
+            continue;
+        };
+        let key = (GAME_OBJECT, object.guid);
+        if view.object(ctx, &object, row.distance_yd, || existing.holds(key)) {
+            full.insert(key);
+        }
+    }
+    for template in ctx
+        .db
+        .game_gameobject_template()
+        .by_type()
+        .filter(lyracore_shared::constants::go_type::ELEVATOR)
+    {
+        let copies = ctx.db.game_gameobject().by_template_scope();
+        for object in copies.filter((template.entry, map, instance)) {
+            if view.world.sees(ctx, &objects::Spot::of(ctx, &object)) {
+                full.insert((GAME_OBJECT, object.guid));
+            }
+        }
+    }
+    let transports = crate::transport::visible_on(ctx, map, instance);
+    full.extend(transports.iter().map(|guid| (TRANSPORT, *guid)));
+    assert_eq!(*wanted, full, "AOI AUDIT: grants of viewer {}", viewer.guid);
 }

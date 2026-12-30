@@ -28,6 +28,14 @@ impl MovementSpell {
         }
     }
 
+    /// Whether an Aura of the Spell can end on a move, by where the Character is after it.
+    pub(super) fn answers_moves(&self) -> bool {
+        use lyracore_shared::spell_custom::{BREAK_IN_WATER, BREAK_ON_LAND};
+        self.outdoors_only
+            || self.breaks_on_move
+            || self.custom_flags & (BREAK_IN_WATER | BREAK_ON_LAND) != 0
+    }
+
     pub(crate) fn get(ctx: &ReducerContext, id: u32) -> Self {
         let read = || ctx.db.game_spell().spell_id().find(id);
         let flags = HELD.with_borrow_mut(|held| {
@@ -54,6 +62,7 @@ thread_local! {
 /// Every update or delete of a `game_spell` row in the Module calls this.
 pub(crate) fn forget(ctx: &ReducerContext) {
     HELD.with_borrow_mut(|held| held.forget(ctx.timestamp));
+    crate::compact::special::start_over();
 }
 
 pub(crate) fn start_over() {

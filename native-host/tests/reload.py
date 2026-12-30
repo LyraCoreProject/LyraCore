@@ -30,8 +30,12 @@ def images(bindings, target, root):
         subprocess.run(['git', 'apply', HERE / (name + '.patch')], cwd=sample, check=True,
                        env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(root)))
     shutil.copyfile(HERE / 'query.rs', sample / 'src/query.rs')
-    with (sample / 'examples/handles.rs').open('a') as handles:
-        handles.write((HERE / 'reload.rs').read_text())
+    handles = sample / 'examples/handles.rs'
+    forget = 'REMEMBERED.set(false);\n'
+    rules = handles.read_text()
+    assert forget in rules
+    rules = rules.replace(forget, forget + '    eprintln!("the rules forget");\n', 1)
+    handles.write_text(rules + (HERE / 'reload.rs').read_text())
     manifest = sample / 'Cargo.toml'
     manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"')
                         + '\n[features]\nmore = []\n')
@@ -276,8 +280,10 @@ if __name__ == '__main__':
             host.database = 'generated'
             host.install(builds['handles'], host.database)
             host.call('before_reload')
+            forgot = host.log_text().count('the rules forget')
             refused(lambda: switch(host, builds['fewer']), 'cannot remove tables, only a publish can: more')
             switch(host, builds['handles'])
+            assert host.log_text().count('the rules forget') == forgot + 1, 'the old rules keep their memory'
             host.call('after_reload')
             print('native whole reload passed')
         except BaseException:

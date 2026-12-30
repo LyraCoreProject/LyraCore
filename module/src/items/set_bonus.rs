@@ -43,17 +43,25 @@ pub(crate) fn worn_set_spells(ctx: &ReducerContext, guid: u64) -> BTreeSet<u32> 
     qualifying_sets(ctx, guid).into_keys().collect()
 }
 
+pub(crate) fn wears_any_set(ctx: &ReducerContext, guid: u64, sets: &[u32]) -> bool {
+    !sets.is_empty() && worn(ctx, guid).any(|item| sets.contains(&item_set_of(ctx, item.entry)))
+}
+
+fn worn(ctx: &ReducerContext, guid: u64) -> impl Iterator<Item = ItemInstance> + '_ {
+    super::items_in_slots(ctx, guid, 0..=super::equip::LAST_EQUIPPED_SLOT)
+}
+
 fn qualifying_sets(ctx: &ReducerContext, guid: u64) -> BTreeMap<u32, BTreeSet<u32>> {
-    let mut worn = BTreeMap::<u32, u8>::new();
-    for item in super::items_in_slots(ctx, guid, 0..=super::equip::LAST_EQUIPPED_SLOT) {
+    let mut counts = BTreeMap::<u32, u8>::new();
+    for item in worn(ctx, guid) {
         let set_id = item_set_of(ctx, item.entry);
         if set_id != 0 {
-            let count = worn.entry(set_id).or_default();
+            let count = counts.entry(set_id).or_default();
             *count = count.saturating_add(1);
         }
     }
     let mut desired = BTreeMap::new();
-    for (set_id, count) in worn {
+    for (set_id, count) in counts {
         let bonuses = ctx.db.game_item_set_bonus().by_set().filter(set_id);
         add_set_bonuses(&mut desired, count, bonuses, |bonus| {
             skilled(ctx, guid, bonus)

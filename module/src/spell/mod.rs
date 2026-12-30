@@ -98,6 +98,7 @@ pub(crate) use control::{
     blocks_creature_assistance, breaks_on_damage, breaks_on_shapeshift,
     cannot_react_or_lost_control, holds_stun_aura, is_taunt_aura, reveal_flag_user,
 };
+pub(crate) use control::{game_channel_delay, game_triggered_channel};
 pub(crate) use control::{hidden_by_auras, hidden_without_detection};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
 pub(crate) use dispel::{check_dispel_target, dispel_target};

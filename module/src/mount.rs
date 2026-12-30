@@ -1,8 +1,9 @@
 use std::cell::RefCell;
+use std::rc::Rc;
 
-use rustc_hash::FxHashMap;
 use spacetimedb::{table, ReducerContext, Table};
 
+use crate::compact::special;
 use crate::game_aura;
 use crate::game_creature_template;
 use crate::game_player_spell;
@@ -266,51 +267,49 @@ pub(crate) fn check_area_auras(
     }
 }
 
-thread_local! {
-    static KNOW_PASSIVE: RefCell<Derived<FxHashMap<u64, bool>>> = RefCell::default();
+/// Whether the Character knows a passive Spell that only works outdoors.
+pub(crate) fn knows_outdoor_passive(ctx: &ReducerContext, guid: u64) -> bool {
+    let mut known = ctx.db.game_player_spell().by_character().filter(guid);
+    known.any(|row| MovementSpell::get(ctx, row.spell_id).outdoor_passive)
 }
 
-fn knows_outdoor_passive(ctx: &ReducerContext, guid: u64) -> bool {
-    let spells = ctx.db.game_player_spell();
-    let load = || {
-        let mut known = spells.by_character().filter(guid);
-        known.any(|row| MovementSpell::get(ctx, row.spell_id).outdoor_passive)
-    };
-    let revision = [spells.revision(), ctx.db.game_spell().revision()];
-    let knows = KNOW_PASSIVE.with_borrow_mut(|held| {
-        let held = held.at(revision.into_iter().sum());
-        *held.entry(guid).or_insert_with(load)
-    });
-    crate::pass::audit("known outdoor passives", || knows, load);
-    knows
-}
-
-/// Whether any Item set gives a passive of this kind.
-fn sets_give_outdoor_passives(ctx: &ReducerContext) -> bool {
+/// The Item sets that can give a passive of this kind. `None` where a held list can be stale.
+fn outdoor_sets(ctx: &ReducerContext) -> Option<Rc<[u32]>> {
     thread_local! {
-        static GIVE: RefCell<Derived<Option<bool>>> = RefCell::default();
+        static SETS: RefCell<Derived<Option<Rc<[u32]>>>> = RefCell::default();
     }
     let bonuses = ctx.db.game_item_set_bonus();
     let revision = [bonuses.revision(), ctx.db.game_spell().revision()];
-    let revision: Option<u64> = revision.into_iter().sum();
-    if revision.is_none() {
-        return true;
-    }
-    let load = || {
-        let mut spells = bonuses.iter().map(|bonus| bonus.spell_id);
-        spells.any(|id| MovementSpell::get(ctx, id).outdoor_passive)
+    let revision: u64 = revision.into_iter().sum::<Option<u64>>()?;
+    let load = || -> Rc<[u32]> {
+        let outdoor = |id| MovementSpell::get(ctx, id).outdoor_passive;
+        let gives = bonuses.iter().filter(|bonus| outdoor(bonus.spell_id));
+        gives.map(|bonus| bonus.set_id).collect()
     };
-    let give = GIVE.with_borrow_mut(|held| *held.at(revision).get_or_insert_with(load));
-    crate::pass::audit("outdoor passives of sets", || give, load);
-    give
+    let held = |held: &mut Derived<Option<Rc<[u32]>>>| {
+        let sets = held.at(Some(revision)).get_or_insert_with(load);
+        sets.clone()
+    };
+    let sets = SETS.with_borrow_mut(held);
+    crate::pass::audit("sets with outdoor passives", || sets.clone(), load);
+    Some(sets)
+}
+
+pub(crate) fn may_wear_outdoor_set(ctx: &ReducerContext, guid: u64) -> bool {
+    outdoor_sets(ctx).is_none_or(|sets| crate::items::wears_any_set(ctx, guid, &sets))
 }
 
 fn restore_outdoor_passives(ctx: &ReducerContext, unit: &WorldEntity) {
     let guid = unit.guid;
-    let known = knows_outdoor_passive(ctx, guid)
-        .then(|| ctx.db.game_player_spell().by_character().filter(guid));
+    let known = special::ask(ctx, guid, special::OUTDOOR_SPELL, || {
+        knows_outdoor_passive(ctx, guid)
+    });
+    let known = known.then(|| ctx.db.game_player_spell().by_character().filter(guid));
     let known = known.into_iter().flatten().map(|row| row.spell_id);
-    let sets = sets_give_outdoor_passives(ctx).then(|| crate::items::worn_set_spells(ctx, guid));
+    let sets = special::ask(ctx, guid, special::OUTDOOR_SET, || {
+        may_wear_outdoor_set(ctx, guid)
+    });
+    let sets = sets.then(|| crate::items::worn_set_spells(ctx, guid));
     for id in known.chain(sets.into_iter().flatten()) {
         if !MovementSpell::get(ctx, id).outdoor_passive || crate::spell::has_aura(ctx, guid, id) {
             continue;
