@@ -1,7 +1,7 @@
 //! A pass reads each unit's equipped Items and Aura rows once: ADR 0012 §5.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use spacetimedb::{ReducerContext, Timestamp};
