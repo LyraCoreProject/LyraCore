@@ -1,8 +1,5 @@
 //! What a move has to ask besides its own unit: docs/architecture.md#the-special-word.
 
-#[cfg(feature = "conformance_test_fixture")]
-mod probe;
-
 use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
@@ -78,7 +75,7 @@ struct Entry {
     holds: fn(&ReducerContext, u64) -> bool,
     /// Writes a row about a Character, to prove that `watch` tells of it.
     #[cfg(feature = "conformance_test_fixture")]
-    probe: fn(&mut probe::Probe),
+    probe: fn(&mut super::probe::Probe),
 }
 
 /// The rows are gone at the end of the call, so nothing else has to hear of them.
@@ -379,6 +376,22 @@ pub(super) fn forget(guid: u64) {
 
 pub(crate) fn start_over() {
     WORDS.take();
+}
+
+/// Fails with the writes that made no bit of a Character unsure.
+#[cfg(feature = "conformance_test_fixture")]
+#[spacetimedb::reducer]
+pub fn debug_probe_special_word(ctx: &ReducerContext) -> Result<(), String> {
+    crate::helpers::require_operator(ctx)?;
+    if !super::ready(ctx) {
+        return Err("the special word is not in use".into());
+    }
+    let silent = TABLES.iter().flat_map(|table| {
+        let ask = |guid| _ = may_have(ctx, guid, u32::MAX);
+        let unsure = |guid| WORDS.with_borrow(|words| words[&guid].unsure & table.bit != 0);
+        super::probe::run(ctx, table.probe, ask, unsure)
+    });
+    super::probe::verdict(silent.collect())
 }
 
 #[cfg(test)]

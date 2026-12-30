@@ -1,7 +1,7 @@
 //! Eastern Plaguelands, OutdoorPvPEP and OPvPCapturePoint::Update.
 mod services;
 
-pub(crate) use services::{art as banner_art, eastwall_squad};
+pub(crate) use services::{art as banner_art, eastwall_squad, game_plaguelands_banner};
 
 use lyracore_shared::{
     faction::{team_for_race, TEAM_HORDE},

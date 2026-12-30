@@ -146,10 +146,7 @@ pub struct DefenceView {
     pub magic_resistances: [u32; 6],
 }
 
-fn create_spline(entity: &EntityView) -> Result<Option<SplineBlock>> {
-    let Some(spline) = &entity.spline else {
-        return Ok(None);
-    };
+pub(super) fn spline_block(spline: &CreateSpline) -> Result<SplineBlock> {
     anyhow::ensure!(
         spline.nodes.len() >= 4
             && spline
@@ -170,14 +167,14 @@ fn create_spline(entity: &EntityView) -> Result<Option<SplineBlock>> {
             node.z += if index & 1 == 0 { 0.02 } else { 0.01 };
         }
     }
-    Ok(Some(SplineBlock {
+    Ok(SplineBlock {
         leg: spline.leg,
         time_passed_ms: spline.time_passed_ms,
         duration_ms: spline.duration_ms,
         id: spline.id,
         nodes,
         final_node: *spline.nodes.last().expect("validated spline has nodes"),
-    }))
+    })
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -387,7 +384,7 @@ fn build_unit_create_object(
     }
     update_mask::write_auras(&mut fields, &entity.auras);
 
-    let spline = create_spline(entity)?;
+    let spline = entity.spline.as_ref().map(spline_block).transpose()?;
     let spline_flag = if spline.is_some() {
         MOVEFLAG_SPLINE_ENABLED
     } else {
@@ -395,11 +392,7 @@ fn build_unit_create_object(
     };
     let movement = CreateMovement::living(
         is_self,
-        entity.movement_flags
-            & (super::movement_info::SIMPLE_MOVE_MASK
-                | lyracore_shared::movement_flags::FLYING
-                | lyracore_shared::movement_flags::MOVED)
-            | spline_flag,
+        entity.movement_flags & super::update_object::CREATE_MOVE_MASK | spline_flag,
         entity.last_move_ms,
         Vector3d {
             x: entity.x,
