@@ -1,5 +1,6 @@
 """Converts a Realm that runs a WASM Module to native rules, refuses what does not fit and survives kills."""
 from collections import Counter
+import fcntl
 import os
 from pathlib import Path
 import random
@@ -9,6 +10,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 
 from life import HERE, SUFFIX, Shard, refused, stage
@@ -162,25 +164,44 @@ def recovered(realm):
     return done
 
 
+def kill_after(realm, said, line):
+    """Kills the command when it has said this line of `said`. Its output is a pipe without room for the next line,
+    so the command cannot go on before the kill."""
+    reader, writer = os.pipe()
+    size = fcntl.fcntl(writer, fcntl.F_SETPIPE_SZ, 4096)
+    os.write(writer, bytes(size - said.index(line) - len(line)))
+    process = subprocess.Popen(**dict(realm.command(), stdout=writer))
+    realm.wait_until(lambda: int.from_bytes(fcntl.ioctl(reader, termios.FIONREAD, bytes(4)), sys.byteorder) == size,
+                     f'the command did not say {line!r}', timeout=60)
+    process.kill()
+    process.wait()
+    os.close(reader)
+    os.close(writer)
+
+
 def kills(realm):
     realm.restore()
     began = time.monotonic()
-    realm.convert()
+    said = realm.convert()
     seconds = time.monotonic() - began
+    last = ['south: trying the new rules\n', 'north: has the new rules\n', 'south: has the new rules\n']
+    for shards, line in enumerate(last):
+        realm.restore()
+        kill_after(realm, said, line)
+        assert recovered(realm) == shards, line
     outcomes = Counter()
     for number in range(KILLS):
         realm.restore()
         process = subprocess.Popen(**realm.command())
         # Every third kill comes at any time, the others where a Shard or the control database is written.
         line = [None, ': saving\n', ': has the new rules\n'][number % 3]
-        while line and not process.stdout.readline().endswith(line):
-            assert process.poll() is None
+        while line and not (heard := process.stdout.readline()).endswith(line):
+            assert heard, process.wait()
         time.sleep(random.uniform(0, 0.1 if line else seconds))
         process.kill()
         process.communicate()
         outcomes[recovered(realm)] += 1
-    print(f'{KILLS} kills left this number of new Shards: {dict(outcomes)}')
-    assert outcomes.keys() == {0, 1, 2}, outcomes
+    print(f'{KILLS} kills by chance left this number of new Shards: {dict(outcomes)}')
 
 
 def torn_writes(realm):
