@@ -44,6 +44,8 @@ class Realm(Shard):
         super().__init__(binary, root)
         self.images = images
         self.saved = root / 'saved'
+        self.interrupted = root.parent / 'interrupted-control-db'
+        shutil.rmtree(self.interrupted, ignore_errors=True)
         self.native_env = self.env
         self.env = {}
         self.start()
@@ -155,12 +157,15 @@ def conversion(realm):
 
 def recovered(realm):
     """How many Shards have the new rules after an interruption. The next run converts the others."""
+    # CI uploads this copy if the recovery fails.
+    shutil.copytree(realm.data / 'control-db', realm.interrupted)
     done = realm.convert('--check').count('already has the new rules')
     if not done:
         realm.require(native=False)
         realm.restore()
     realm.convert()
     realm.require(native=True)
+    shutil.rmtree(realm.interrupted)
     return done
 
 
@@ -230,6 +235,34 @@ def torn_writes(realm):
         realm.restore()
         refused(realm.convert, 'go back to your copy of the data directory')
     saved.write_bytes(old)
+
+
+def unfinished_snapshots(realm):
+    """A kill or a power cut can leave a snapshot of the control database empty, half written or full of zeros."""
+    # The first start of a Realm writes no snapshot, so the unfinished one can be the only one.
+    realm.restore()
+    realm.convert('--check')
+    opened = realm.saved.with_name('opened')
+    shutil.copytree(realm.data, opened)
+    assert not list((realm.saved / 'control-db').glob('snap.*'))
+    [last] = (opened / 'control-db').glob('snap.*')
+    whole = last.read_bytes()
+    name = f'snap.{int(last.suffix[1:], 16) + 1:016X}.generating'
+    line = f'removed {name}, an unfinished snapshot'
+
+    def plant(saved, content):
+        realm.restore(saved)
+        (realm.data / 'control-db' / name).write_bytes(content)
+
+    contents = [b'', whole[:len(whole) // 2], bytes(len(whole))]
+    cases = [(saved, content) for saved in [realm.saved, opened] for content in contents]
+    for number, case in enumerate(cases, 1):
+        plant(*case)
+        said = realm.convert('--check')
+        assert said.count('takes the new rules') == 2 and said.count(line) == 1, said
+        plant(*case)
+        realm.require(native=False)
+        assert realm.log_text().count(line) == number
 
 
 def commits(log):
@@ -330,7 +363,7 @@ if __name__ == '__main__':
         found = dict(images(Path(sys.argv[1]).resolve(), target, root))
         realm = Realm(target / 'debug/spacetimedb-standalone', root, found)
         try:
-            checks = [refusals, conversion, kills, torn_writes, damaged_logs, failed_save]
+            checks = [refusals, conversion, unfinished_snapshots, kills, torn_writes, damaged_logs, failed_save]
             if 'LYRACORE_SMALL_DISK' in os.environ:
                 checks.append(small_disk)
             for check in checks:
