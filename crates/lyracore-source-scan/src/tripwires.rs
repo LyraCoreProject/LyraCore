@@ -1277,6 +1277,28 @@ mod equipped_summary_tripwire {
         }
     }
 
+    /// One file knows how the Grants are kept, so a change of their home needs no new readers.
+    #[test]
+    fn rules_ask_the_sight_code_and_not_the_table_who_sees_whom() {
+        let reads = |source: &str| {
+            crate::test_scan::raw_table_reads(source, &["game_aoi_grant"], |_, _| true).len()
+        };
+        let root = crate::test_scan::repo_root();
+        let mut readers = Vec::new();
+        for file in super::character_owned_tripwire::scanned_files() {
+            let source = std::fs::read_to_string(&file).expect("readable Module source");
+            if reads(&source) != 0 {
+                readers.push(file.strip_prefix(&root).unwrap_or(&file).to_path_buf());
+            }
+        }
+        assert_eq!(
+            readers,
+            [std::path::Path::new("module/src/aoi/grants.rs")],
+            "use the functions that `aoi` exports"
+        );
+        assert_eq!(reads("fn f() { ctx.db.game_aoi_grant().count(); }"), 1);
+    }
+
     #[test]
     fn writes_drop_the_held_grants_and_cameras() {
         // `AoiGrant::write` runs the write that it gets, then calls `changed`.
@@ -1300,7 +1322,7 @@ mod equipped_summary_tripwire {
             let lines = silent(&source, table);
             assert!(lines.is_empty(), "{file}:{lines:?} writes {table} silently");
         }
-        assert!(source.contains("grant.changed(ctx.timestamp)"));
+        assert!(source.contains("self.changed(ctx.timestamp);"));
         assert_eq!(
             silent(&source.replace(WRITE, "run("), "game_aoi_grant").len(),
             3

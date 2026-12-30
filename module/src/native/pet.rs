@@ -16,7 +16,7 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 use super::{game_native_player, NativeAoi, Rollback};
 use crate::spell::charm::Charm;
 use crate::{
-    aoi::{game_aoi_grant, WORLD_ENTITY},
+    aoi::{holds_grant, WORLD_ENTITY},
     creatures::PetRenameRefusal,
     game_class_level_stats, game_spell, game_world_entity,
 };
@@ -259,12 +259,8 @@ pub(crate) fn turned_for_autocast(
         .into_iter()
         .filter_map(|viewer| {
             let session = super::world_session(ctx, viewer)?;
-            ctx.db
-                .game_aoi_grant()
-                .by_viewer()
-                .filter((viewer, WORLD_ENTITY, pet.guid))
-                .next()?;
-            Some((viewer, session.connection_id))
+            holds_grant(ctx, viewer, WORLD_ENTITY, pet.guid)
+                .then_some((viewer, session.connection_id))
         });
     if let Err(error) = super::visibility::send_turn_creates(ctx, pet, recipients) {
         spacetimedb::log::error!("pet {} turn CREATE: {error}", pet.guid);
@@ -420,12 +416,7 @@ pub(super) fn info(
 /// Whether the pet's owner has a World Session that was sent the pet.
 fn owner_sees(ctx: &ReducerContext, pet: &crate::WorldEntity) -> bool {
     ctx.db.game_native_player().count() != 0
-        && ctx
-            .db
-            .game_aoi_grant()
-            .by_viewer()
-            .filter(pet.owner_guid)
-            .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == pet.guid)
+        && holds_grant(ctx, pet.owner_guid, WORLD_ENTITY, pet.guid)
 }
 
 /// Sends the owner its pet's bar again after the bar or the pet's spells changed.
@@ -911,12 +902,7 @@ impl PetReplay {
 pub(super) fn owner_link(ctx: &ReducerContext, owner: u64) -> Option<(u16, Vec<u8>)> {
     let unit = crate::creatures::pet::controlled(ctx, owner)?;
     let replay = replay_of(ctx, &unit).filter(|replay| replay.owner == owner)?;
-    ctx.db
-        .game_aoi_grant()
-        .by_viewer()
-        .filter(owner)
-        .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == unit.guid)
-        .then(|| replay.owner_values(ctx))
+    holds_grant(ctx, owner, WORLD_ENTITY, unit.guid).then(|| replay.owner_values(ctx))
 }
 
 pub(super) fn removed(ctx: &ReducerContext, connection: ConnectionId, viewer: u64, guid: u64) {
@@ -972,14 +958,7 @@ pub(crate) fn changed(
         return;
     }
     let owner = super::world_session(ctx, row.owner_guid);
-    if owner.is_some()
-        && ctx
-            .db
-            .game_aoi_grant()
-            .by_viewer()
-            .filter(row.owner_guid)
-            .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == row.live_pet_guid)
-    {
+    if owner.is_some() && holds_grant(ctx, row.owner_guid, WORLD_ENTITY, row.live_pet_guid) {
         if let Some((opcode, body)) = changed_values(previous, row, true) {
             super::send_raw_to_character(ctx, row.owner_guid, opcode, body);
         }

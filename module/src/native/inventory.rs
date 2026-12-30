@@ -391,19 +391,16 @@ fn relay_loading_equipment(
     old: Option<&ItemInstance>,
     new: Option<&ItemInstance>,
 ) {
-    use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
+    use crate::aoi::{viewers, WORLD_ENTITY};
     let visible = |item: &ItemInstance| {
         item.bank_position == 0 && codec::visible_item_field(item.slot).is_some()
     };
     let before = old.filter(|item| visible(item)).map(|item| item.slot);
     let after = new.filter(|item| visible(item)).map(|item| item.slot);
     if (before.is_none() && after.is_none())
-        || !ctx
-            .db
-            .game_aoi_grant()
-            .by_subject()
-            .filter((WORLD_ENTITY, owner))
-            .any(|grant| grant.viewer_guid != owner)
+        || !viewers(ctx, WORLD_ENTITY, owner)
+            .iter()
+            .any(|viewer| *viewer != owner)
     {
         return;
     }

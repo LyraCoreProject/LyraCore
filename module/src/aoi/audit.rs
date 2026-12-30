@@ -153,7 +153,7 @@ pub(super) fn viewer(
     ctx: &ReducerContext,
     viewer: &AoiViewer,
     view: &Sight,
-    existing: &grants::List<(u8, u64)>,
+    existing: &sight::List<sight::Held>,
     wanted: &BTreeSet<(u8, u64)>,
 ) {
     let (map, instance) = (viewer.map_id, viewer.instance_id);

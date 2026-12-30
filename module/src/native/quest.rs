@@ -2,7 +2,7 @@ use super::owner::{collect_packets, queue_fields, Action};
 pub(crate) mod remote;
 use super::locale;
 use crate::actor::{ActionRefusal, ActionRefusalKind};
-use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
+use crate::aoi::{holds_grant, WORLD_ENTITY};
 use crate::open_scopes::OPEN;
 use crate::quest::*;
 use crate::{game_creature_template, game_item_template, game_world_entity};
@@ -1302,13 +1302,7 @@ fn log_ids(ctx: &ReducerContext, guid: u64) -> Vec<(u16, u32)> {
 /// Sends `viewer` quest ids of `owner`'s log, the only part of it vmangos shows the Group
 /// (`UF_FLAG_GROUP_ONLY`), while `viewer` has `owner` in view.
 fn send_log_ids(ctx: &ReducerContext, owner: u64, viewer: u64, ids: &[(u16, u32)]) {
-    let in_view = ctx
-        .db
-        .game_aoi_grant()
-        .by_viewer()
-        .filter((viewer, WORLD_ENTITY, owner))
-        .next()
-        .is_some();
+    let in_view = holds_grant(ctx, viewer, WORLD_ENTITY, owner);
     if !in_view || super::is_world_porting(ctx, viewer) {
         return;
     }

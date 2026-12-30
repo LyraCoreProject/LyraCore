@@ -810,14 +810,11 @@ pub(super) fn group_event(
 
 /// Group membership changes the viewer's tap rights even if the creature itself never changes.
 pub(super) fn refresh_taps(ctx: &ReducerContext, viewer: u64, connection: ConnectionId) {
-    use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
+    use crate::aoi::{grants_of, WORLD_ENTITY};
     use crate::loot::tag::game_creature_loot_tag_group;
-    for grant in ctx
-        .db
-        .game_aoi_grant()
-        .by_viewer()
-        .filter((viewer, WORLD_ENTITY))
-        .filter(|grant| guid::is_creature(grant.entity_guid))
+    for grant in grants_of(ctx, viewer)
+        .iter()
+        .filter(|grant| grant.layer == WORLD_ENTITY && guid::is_creature(grant.entity_guid))
     {
         if ctx
             .db

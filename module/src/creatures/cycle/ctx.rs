@@ -2084,7 +2084,7 @@ impl IdleSink for CtxWorld<'_> {
         true
     }
     fn wander_between_senses(&self, guid: u64) -> bool {
-        use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
+        use crate::aoi::WORLD_ENTITY;
         use crate::creatures::patrol::game_creature_patrol;
         // Keep the initial spawn delay even before the first viewer arrives.
         // Only observed walks need the short pause between successive steps.
@@ -2094,14 +2094,7 @@ impl IdleSink for CtxWorld<'_> {
             .creature_guid()
             .find(guid)
             .is_none()
-            || self
-                .ctx
-                .db
-                .game_aoi_grant()
-                .by_subject()
-                .filter((WORLD_ENTITY, guid))
-                .next()
-                .is_some()
+            || crate::aoi::is_seen(self.ctx, WORLD_ENTITY, guid)
     }
     fn patrol_progress(&self, guid: u64) -> PatrolProgress {
         crate::creatures::patrol::progress(self.ctx, guid)

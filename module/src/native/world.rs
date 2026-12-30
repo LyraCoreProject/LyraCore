@@ -2,7 +2,7 @@ use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::opcodes::{ClientOpcodeMessage, ServerOpcodeMessage};
 use spacetimedb::{reducer, table, ConnectionId, ReducerContext, Table};
 
-use crate::aoi::{game_aoi_grant, AoiGrant, GAME_OBJECT, TRANSPORT};
+use crate::aoi::{grants_of, AoiGrant, GAME_OBJECT, TRANSPORT};
 use crate::character::{game_character_login_redirect, CharacterDeparture, LoginRedirect};
 use crate::game_world_entity;
 
@@ -441,7 +441,7 @@ struct EntryGrants {
     local: Vec<AoiGrant>,
 }
 
-fn entry_grants(grants: impl Iterator<Item = AoiGrant>, riding: Option<(u8, u64)>) -> EntryGrants {
+fn entry_grants(grants: Vec<AoiGrant>, riding: Option<(u8, u64)>) -> EntryGrants {
     let mut entry = EntryGrants::default();
     for grant in grants {
         if grant.layer != TRANSPORT && !grant.elevator {
@@ -592,7 +592,7 @@ pub(super) fn enter_character(
         transports,
         carrier,
         local,
-    } = entry_grants(ctx.db.game_aoi_grant().by_viewer().filter(guid), riding);
+    } = entry_grants(grants_of(ctx, guid), riding);
     for grant in transports {
         super::visibility::create(ctx, connection.connection_id, &grant, false, Some(entry));
     }
@@ -1598,7 +1598,7 @@ mod tests {
             (Some((GAME_OBJECT, 3)), vec![2, 4], Some(3)),
             (Some((TRANSPORT, 9)), vec![2, 3, 4], None),
         ] {
-            let entry = entry_grants(grants(), riding);
+            let entry = entry_grants(grants().collect(), riding);
             assert_eq!(
                 entry
                     .transports

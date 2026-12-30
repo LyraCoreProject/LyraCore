@@ -787,18 +787,12 @@ pub(crate) fn refresh_player_flags(ctx: &ReducerContext, guid: u64) {
 }
 
 fn send_player_flags(ctx: &ReducerContext, unit: &WorldEntity, changed: bool, bytes: Option<u32>) {
-    use crate::aoi::game_aoi_grant;
+    use crate::aoi::viewers;
     let flags = changed.then(|| super::view::player_flags(ctx, unit));
     if let Some(value) = flags {
         let visible = super::view::VisiblePlayerFlags::of(ctx, unit, value);
         if !visible.raid_mates.is_empty() {
-            for grant in ctx
-                .db
-                .game_aoi_grant()
-                .by_subject()
-                .filter((WORLD_ENTITY, unit.guid))
-            {
-                let viewer = grant.viewer_guid;
+            for &viewer in viewers(ctx, WORLD_ENTITY, unit.guid).iter() {
                 if !super::is_world_porting(ctx, viewer) {
                     let (opcode, body) = codec::build_player_flags_values(
                         unit.guid,
@@ -1090,14 +1084,8 @@ fn send_update(
 ) {
     match update {
         Update::Services => {
-            use crate::aoi::game_aoi_grant;
-            for grant in ctx
-                .db
-                .game_aoi_grant()
-                .by_subject()
-                .filter((WORLD_ENTITY, new.guid))
-            {
-                let viewer = grant.viewer_guid;
+            use crate::aoi::viewers;
+            for &viewer in viewers(ctx, WORLD_ENTITY, new.guid).iter() {
                 if !super::is_world_porting(ctx, viewer) {
                     let (opcode, body) = template_packet(new, visible_services(ctx, new, viewer));
                     super::send_raw_to_character(ctx, viewer, opcode, body);
@@ -1173,25 +1161,20 @@ fn send_update(
 }
 
 pub(crate) fn loot_flags(ctx: &ReducerContext, entity: &WorldEntity) {
-    use crate::aoi::game_aoi_grant;
+    use crate::aoi::viewers;
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
     let _recipients = super::hold_recipients();
     let _reads = crate::pass::hold_reads();
     let mut dynamic_flags = None;
-    for grant in ctx
-        .db
-        .game_aoi_grant()
-        .by_subject()
-        .filter((WORLD_ENTITY, entity.guid))
-    {
-        if super::has_world_session(ctx, grant.viewer_guid) {
+    for &viewer in viewers(ctx, WORLD_ENTITY, entity.guid).iter() {
+        if super::has_world_session(ctx, viewer) {
             let flags = dynamic_flags
                 .get_or_insert_with(|| super::loot::DynamicFlags::of(ctx, entity))
-                .to(ctx, grant.viewer_guid);
+                .to(ctx, viewer);
             let (opcode, body) = codec::build_dynamic_flags_values(entity.guid, flags);
-            super::send_raw_to_character(ctx, grant.viewer_guid, opcode, body);
+            super::send_raw_to_character(ctx, viewer, opcode, body);
         }
     }
 }
