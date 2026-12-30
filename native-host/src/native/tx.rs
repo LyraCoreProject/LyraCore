@@ -183,18 +183,21 @@ impl Staging<'_> {
         let id = TableId(changed.table);
         let table = self.tables.live(id)?;
         let schema = &table.schema;
-        self.reports.push(LiveReport {
-            table: TableReport {
-                table_id: id,
-                table_name: schema.table_name.clone(),
-                row_count: changed.rows,
-                bytes: changed.rows as usize * table.row_size,
-                num_indices: schema.indexes.len(),
-                inserted: changed.added,
-                deleted: changed.removed,
-            },
-            written: changed.added as usize * table.row_size,
-        });
+        // A home does not count its rows.
+        if changed.added + changed.removed > 0 {
+            self.reports.push(LiveReport {
+                table: TableReport {
+                    table_id: id,
+                    table_name: schema.table_name.clone(),
+                    row_count: changed.rows,
+                    bytes: changed.rows as usize * table.row_size,
+                    num_indices: schema.indexes.len(),
+                    inserted: changed.added,
+                    deleted: changed.removed,
+                },
+                written: changed.added as usize * table.row_size,
+            });
+        }
         let decoded = schema.schedule.is_some()
             || self.env.replica_ctx.subscriptions.queries_read_table(id);
         let read = decoded || self.env.replica_ctx.subscriptions.reads_table(id);
@@ -310,6 +313,8 @@ impl Instance {
         self.fenced = status == abi::PANIC || stage.failure == Some(abi::PANIC);
         let status = stage.failure.unwrap_or(status);
         ensure!(status == abi::OK, "live prepare failed ({status})");
+        // A home that a rule asked for a change may have changed no row.
+        stage.rows.retain(|delta| !delta.is_empty());
         let mut changes = TxData::default();
         for delta in &mut stage.rows {
             if let Some([inserts, deletes]) = delta.decoded.take() {

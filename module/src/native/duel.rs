@@ -13,7 +13,7 @@ use lyracore_protocol::{
 use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::Unhandled;
-use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
+use crate::aoi::{viewers, WORLD_ENTITY};
 use crate::{duel::DuelEvent, game_world_entity, gameobject::game_gameobject_template};
 
 pub(super) fn receive(
@@ -47,16 +47,11 @@ pub(crate) fn event(ctx: &ReducerContext, row: &DuelEvent, duel: &crate::duel::D
     };
     let packet = super::bounded(ServerOpcodeMessage::SMSG_DUEL_WINNER(Box::new(winner)));
     // DuelComplete broadcasts from the loser. Participants already receive their own copy.
-    for grant in ctx
-        .db
-        .game_aoi_grant()
-        .by_subject()
-        .filter((WORLD_ENTITY, row.loser_guid))
-    {
-        if grant.viewer_guid == row.initiator_guid || grant.viewer_guid == row.challenged_guid {
+    for &viewer in viewers(ctx, WORLD_ENTITY, row.loser_guid).iter() {
+        if viewer == row.initiator_guid || viewer == row.challenged_guid {
             continue;
         }
-        super::send_raw_to_character(ctx, grant.viewer_guid, packet.opcode, packet.body.clone());
+        super::send_raw_to_character(ctx, viewer, packet.opcode, packet.body.clone());
     }
 }
 

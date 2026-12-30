@@ -1,4 +1,4 @@
-use crate::aoi::game_aoi_grant;
+use crate::aoi::grants_of;
 use crate::game_item_instance;
 use crate::native::{self, game_native_player, game_native_world_connection};
 use crate::{game_aura, game_corpse, game_dynamic_object, game_gameobject, game_world_entity};
@@ -404,11 +404,8 @@ pub fn debug_native_project(
         .iter()
         .map(|row| native::economy::buyback_item(ctx, row))
         .collect::<Vec<_>>();
-    let guids = ctx
-        .db
-        .game_aoi_grant()
-        .by_viewer()
-        .filter(viewer)
+    let guids = grants_of(ctx, viewer)
+        .into_iter()
         .map(|grant| grant.entity_guid)
         .chain(
             ctx.db
@@ -440,11 +437,8 @@ pub fn debug_native_project(
         }
     }
     for guid in guids {
-        let grant = ctx
-            .db
-            .game_aoi_grant()
-            .by_viewer()
-            .filter(viewer)
+        let grant = grants_of(ctx, viewer)
+            .into_iter()
             .find(|grant| grant.entity_guid == guid);
         let mut client_guid = guid;
         let (body_hex, extra_hex, object_type, owner_guid) = if let Some(grant) = grant {

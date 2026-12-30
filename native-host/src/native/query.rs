@@ -54,6 +54,9 @@ impl<'a> Live<'a> {
         if status == abi::UNIQUE {
             bail!("Unique constraint violation on live table");
         }
+        if status == abi::OVERFLOW {
+            bail!("An id of this row does not fit its live table");
+        }
         ensure!(status == abi::OK, "live table operation failed ({status})");
         Ok(())
     }

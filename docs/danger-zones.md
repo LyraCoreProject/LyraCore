@@ -261,6 +261,13 @@ fails with the same error. Open the Realm with the right Host, whose Shard Start
 A publish does not run the Shard Start. After one that adds a Volatile Table that the Shard Start
 fills, restart the Host before you call `debug_repair_after_publish`.
 
+With native rules, a Volatile Table can keep its facts in a type of the rules, its `Home`:
+`#[table(…, home = T)]`. Rules use `home()` and `home_mut()`. `count()` and `clear()` also work. Do not use
+the other handles for rows, nor `on_write`: they panic. SQL, a new subscription and a whole reload still see
+rows. Each of them makes every row of the table. After that, a commit tells a subscription only what
+changed. A join is dearer: it makes every row again for each row of the other table, also at a commit. The
+Host shows no row count for such a table.
+
 ### Restoring a Shard of a split Realm
 
 Restoring any Shard of a split Realm from a backup breaks its delivery streams to and from every

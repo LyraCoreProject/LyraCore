@@ -387,6 +387,31 @@ takes no short steps.
 WASM has no lanes. It scans the held blocks of units and objects with the same rule, and
 [`aoi/around.rs`](../module/src/aoi/around.rs) is the one place that chooses.
 
+### The sight lists
+
+A Grant records what the client of a viewer was told, so it cannot be worked out from positions: a unit
+in view stays in view a yard longer, and a stealthed unit stays in view once it was found. A lost Grant
+would send a CREATE twice or never send the DESTROY.
+
+On the Native Host [`aoi/lists.rs`](../module/src/aoi/lists.rs) is the only home of the Grants. Each
+viewer has a list of its Grants in the order of layer and GUID, and each subject has a list of its
+viewers in GUID order. `game_aoi_grant` has no rows of its own there. The Host builds them from the lists
+for SQL and for a whole reload. WASM keeps the table, and [`aoi/rows.rs`](../module/src/aoi/rows.rs)
+reads the same lists from it.
+
+- **Undo.** Each write puts the Grant that stood there before into a journal first. A failed call puts
+  them back in reverse order. The lists are sorted, so they also get their old order back.
+- **Readers.** A reader shares a list, and a write then changes a copy. A pass can therefore revoke
+  Grants while it walks the list that it began with.
+- **Reload.** Patched functions keep the lists. A whole reload carries every Grant over as a row.
+- **Ids.** The rules take the id of a new Grant from the sequence of the table, as SQL does. They never
+  give an id that a row from SQL or from a reload has brought. A list keeps five bytes of an id, and a
+  row with a longer one is refused.
+- **Pairs.** A viewer has one Grant of a subject. The lists refuse a second one, which SQL could write
+  on WASM.
+- **Rules** ask the functions of `aoi` and never the table, which gives them no rows there. The
+  tripwire `rules_ask_the_sight_code_and_not_the_table_who_sees_whom` checks this.
+
 ### The compact world
 
 A row of a unit has 640 bytes, and the rows that one scan needs lie all over the memory. On the Native

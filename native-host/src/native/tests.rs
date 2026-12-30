@@ -90,6 +90,11 @@ impl Shard {
         Self::open(TestDB::in_memory()?.db, true)
     }
 
+    /// With rules that keep the facts of `volatile_fact` in a `Home`.
+    fn with_home() -> Result<Self> {
+        Self::with_image(TestDB::in_memory()?.db, true, image("examples/home")?)
+    }
+
     fn call(&self, name: &str, value: Option<u32>) -> Result<()> {
         let args = value.map_or(FunctionArgs::Nullary, |n| {
             FunctionArgs::Bsatn(n.to_le_bytes().to_vec().into())
@@ -371,7 +376,7 @@ fn rejects_wrong_version_before_reading_the_table() {
     let err = image("examples/wrong_version").err().unwrap();
     assert!(
         err.to_string()
-            .contains("incompatible native rules ABI 3, this Host needs 2"),
+            .contains("incompatible native rules ABI 4, this Host needs 3"),
         "{err}"
     );
 }
@@ -403,6 +408,7 @@ fn generated_table_handles_use_both_stores() -> Result<()> {
     Ok(())
 }
 
+mod home;
 mod names;
 mod query;
 mod subscription;

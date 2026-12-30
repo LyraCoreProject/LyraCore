@@ -1012,7 +1012,8 @@ mod native_delivery_write_discipline {
             let source = std::fs::read_to_string(&file).expect("readable Module source");
             for (line, table) in raw_writes(&source) {
                 let owner = match table {
-                    "game_aoi_grant" | "game_aoi_viewer" => "module/src/aoi/grants.rs",
+                    "game_aoi_grant" => "module/src/aoi/rows.rs",
+                    "game_aoi_viewer" => "module/src/aoi/grants.rs",
                     "game_creature_spline" => "module/src/creatures/tick/mod.rs",
                     "game_gameobject" => "module/src/gameobject.rs",
                     "game_dynamic_object" => "module/src/spell/tables.rs",
@@ -1277,34 +1278,39 @@ mod equipped_summary_tripwire {
         }
     }
 
+    /// The Native Host and WASM each have one file that knows how the Grants are kept.
     #[test]
-    fn writes_drop_the_held_grants_and_cameras() {
-        // `AoiGrant::write` runs the write that it gets, then calls `changed`.
-        const WRITE: &str = "self.write(ctx,";
+    fn rules_ask_the_sight_code_and_not_the_table_who_sees_whom() {
+        let reads = |source: &str| {
+            crate::test_scan::raw_table_reads(source, &["game_aoi_grant"], |_, _| true).len()
+        };
+        let root = crate::test_scan::repo_root();
+        let mut readers = Vec::new();
+        for file in super::character_owned_tripwire::scanned_files() {
+            let source = std::fs::read_to_string(&file).expect("readable Module source");
+            if reads(&source) != 0 {
+                readers.push(file.strip_prefix(&root).unwrap_or(&file).to_path_buf());
+            }
+        }
+        assert_eq!(
+            readers,
+            ["module/src/aoi/lists.rs", "module/src/aoi/rows.rs"].map(std::path::Path::new),
+            "use the functions that `aoi` exports"
+        );
+        assert_eq!(reads("fn f() { ctx.db.game_aoi_grant().count(); }"), 1);
+    }
+
+    #[test]
+    fn writes_drop_the_held_cameras() {
         let file = "module/src/aoi/grants.rs";
         let source = std::fs::read_to_string(crate::test_scan::repo_root().join(file)).unwrap();
-        let silent = |source: &str, table| {
-            let code = crate::source_scan::code_only(source);
-            let lines: Vec<&str> = code.lines().collect();
-            let mut silent = writes_without(&[".changed("], source, table);
-            silent.retain(|&line| {
-                !lines[..line]
-                    .iter()
-                    .rev()
-                    .take_while(|line| !line.contains("fn "))
-                    .any(|line| line.contains(WRITE))
-            });
-            silent
-        };
-        for table in ["game_aoi_grant", "game_aoi_viewer"] {
-            let lines = silent(&source, table);
-            assert!(lines.is_empty(), "{file}:{lines:?} writes {table} silently");
-        }
-        assert!(source.contains("grant.changed(ctx.timestamp)"));
-        assert_eq!(
-            silent(&source.replace(WRITE, "run("), "game_aoi_grant").len(),
-            3
+        let silent = |source: &str| writes_without(&[".changed("], source, "game_aoi_viewer");
+        let lines = silent(&source);
+        assert!(
+            lines.is_empty(),
+            "{file}:{lines:?} writes a viewer silently"
         );
+        assert_eq!(silent(&source.replace(".changed(", ".kept(")).len(), 3);
     }
 
     #[test]

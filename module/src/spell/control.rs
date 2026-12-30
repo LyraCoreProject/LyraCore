@@ -1237,7 +1237,7 @@ pub(crate) fn hidden_without_detection(
     caster: &crate::WorldEntity,
     target: &crate::WorldEntity,
 ) -> bool {
-    use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
+    use crate::aoi::{holds_grant, WORLD_ENTITY};
     if !caster.is_player() && (caster.dead || target.dead) {
         // A dead creature's missile still reaches a living Character.
         return !target.is_player() || target.dead;
@@ -1253,14 +1253,7 @@ pub(crate) fn hidden_without_detection(
         return true;
     }
     hidden_by_auras(ctx, caster, target, || {
-        caster.is_player()
-            && ctx
-                .db
-                .game_aoi_grant()
-                .by_viewer()
-                .filter((caster.guid, WORLD_ENTITY, target.guid))
-                .next()
-                .is_some()
+        caster.is_player() && holds_grant(ctx, caster.guid, WORLD_ENTITY, target.guid)
     })
 }
 

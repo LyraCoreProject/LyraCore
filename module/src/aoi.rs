@@ -32,14 +32,21 @@ mod audit;
 #[path = "aoi/grants.rs"]
 mod grants;
 use grants::Seen;
-pub(crate) use grants::{populating, sees_unit, Index};
+pub(crate) use grants::{
+    grant_of, grants_of, grants_on, holds_grant, is_seen, populating, sees_unit, viewers, Index,
+};
 mod around;
 use around::Around;
 mod blocks;
 #[path = "aoi/held.rs"]
 pub(crate) mod held;
+#[cfg(not(target_arch = "wasm32"))]
+mod lists;
 pub(crate) mod objects;
 pub(crate) mod passes;
+#[cfg(target_arch = "wasm32")]
+mod rows;
+mod sight;
 use passes::{Settled, Step};
 
 pub(crate) const WORLD_ENTITY: u8 = 0;
@@ -50,10 +57,12 @@ pub(crate) const TRANSPORT: u8 = 4;
 // Include the flight grey distance and viewer cell jitter.
 const KEEP_HALF_SPAN: i32 = BOX_HALF_SPAN + 1;
 
+/// The client of the viewer was told of the subject. A pair has one Grant, and the Native Host refuses a second.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[table(
     accessor = game_aoi_grant,
     name = "volatile_game_aoi_grant",
+    home = lists::Lists,
     index(accessor = by_viewer, btree(columns = [viewer_guid, layer, entity_guid])),
     index(accessor = by_subject, btree(columns = [layer, entity_guid]))
 )]
@@ -590,11 +599,7 @@ fn player_radii(ctx: &ReducerContext, a: &WorldEntity, b: &WorldEntity) -> f32 {
 }
 
 fn player_grant(ctx: &ReducerContext, viewer: u64, subject: u64) -> Option<AoiGrant> {
-    ctx.db
-        .game_aoi_grant()
-        .by_viewer()
-        .filter((viewer, WORLD_ENTITY, subject))
-        .next()
+    grant_of(ctx, viewer, WORLD_ENTITY, subject)
 }
 
 pub(crate) struct FlightSight {
@@ -783,10 +788,10 @@ fn map_sight(ctx: &ReducerContext, map: u32) -> Vec<GameObjectSight> {
         .collect()
 }
 
-/// The same index order used for Grant removals and direct health packets.
+/// The same order used for Grant removals and direct health packets.
 pub(crate) fn unit_viewers_in_order(ctx: &ReducerContext, guid: u64) -> impl Iterator<Item = u64> {
-    let viewers = grants::by_subject(ctx, WORLD_ENTITY, guid);
-    (0..viewers.rows.len()).map(move |i| viewers.rows[i].viewer_guid)
+    let viewers = viewers(ctx, WORLD_ENTITY, guid);
+    (0..viewers.len()).map(move |i| viewers[i])
 }
 
 fn sight_span(map: u32) -> i32 {
@@ -1212,14 +1217,14 @@ fn refresh_subject(
         return around::tested(ctx, guid, at);
     }
     let subject = Subject::of(&entity);
-    let existing = grants::by_subject(ctx, WORLD_ENTITY, guid);
+    let existing = viewers(ctx, WORLD_ENTITY, guid);
     let clear = ClearSight::of(&subject);
     let mut seen = match &unsettled {
         None => Seen::nothing(&existing),
         Some(some) => Seen::keeping(&existing, |viewer| !some.holds(ctx, viewer)),
     };
     let ask = |viewer: AoiViewer| {
-        let at = existing.find(viewer.guid);
+        let at = existing.place(viewer.guid);
         let sees = clear
             .sees(ctx, &viewer)
             .unwrap_or_else(|| match &mut party {
@@ -1446,12 +1451,7 @@ impl Sight {
     }
 
     fn holds(&self, ctx: &ReducerContext, layer: u8, guid: u64) -> bool {
-        ctx.db
-            .game_aoi_grant()
-            .by_viewer()
-            .filter((self.viewer.guid, layer, guid))
-            .next()
-            .is_some()
+        holds_grant(ctx, self.viewer.guid, layer, guid)
     }
 }
 
@@ -1602,7 +1602,7 @@ pub(crate) fn leg_crosses_sight(ctx: &ReducerContext, entity: &WorldEntity) -> b
         return false;
     }
     let subject = Subject::of(entity);
-    let holders = grants::by_subject(ctx, WORLD_ENTITY, entity.guid);
+    let holders = grants::viewers(ctx, WORLD_ENTITY, entity.guid);
     let clear = ClearSight::of(&subject);
     let crosses = viewers.any(|viewer| {
         let held = holders.holds(viewer.guid);
@@ -1654,7 +1654,7 @@ fn refresh_from(
         .and_then(|(last, now)| Step::new(last, now, viewer.map_id));
     let mut edge = Vec::new();
     crate::creatures::patrol_sleep::wake_in_sight(ctx, viewer.map_id, viewer.instance_id, view.eye);
-    let existing = grants::by_viewer(ctx, viewer.guid);
+    let existing = grants::held_by(ctx, viewer.guid);
     let mut seen = if step.is_some() {
         Seen::units_and_objects_of(&existing)
     } else {
@@ -1696,7 +1696,7 @@ fn refresh_from(
             continue;
         }
         let key = (WORLD_ENTITY, unit.guid);
-        let at = existing.find(key);
+        let at = existing.place(key);
         let sees = view
             .of_footprint(unit, at.is_some())
             .unwrap_or_else(|| crate::pass::unit(ctx, unit.guid).is_some_and(|unit| sees(&unit)));
@@ -1726,7 +1726,7 @@ fn refresh_from(
             continue;
         }
         let key = (GAME_OBJECT, object.guid);
-        let at = existing.find(key);
+        let at = existing.place(key);
         let in_range = near(at.is_some());
         if !in_range && at.is_none() {
             continue;
@@ -1815,7 +1815,7 @@ fn refresh_from(
     #[cfg(feature = "conformance_test_fixture")]
     audit::viewer(ctx, viewer, &view, &existing, &seen.all());
     let clock = passes::now();
-    let (gone, new) = seen.ends();
+    let (gone, new) = seen.ends(viewer.guid);
     // The writes then change the held list in place.
     drop(existing);
     write_grants(ctx, viewer.guid, &gone, new);
@@ -1837,7 +1837,7 @@ fn refresh_facing(ctx: &ReducerContext, viewer: &AoiViewer) {
     if (eye.x, eye.y, eye.z) != (body.x, body.y, body.z) {
         return refresh_viewer(ctx, viewer);
     }
-    let existing = grants::by_viewer(ctx, viewer.guid);
+    let existing = grants::held_by(ctx, viewer.guid);
     let mut seen = Seen::everything(&existing);
     let units = ctx.db.game_world_entity();
     for guid in around::maybe_veiled(ctx, viewer, &view, DETECTION_YD) {
@@ -1849,14 +1849,10 @@ fn refresh_facing(ctx: &ReducerContext, viewer: &AoiViewer) {
             continue;
         }
         let key = (WORLD_ENTITY, guid);
-        let at = existing.find(key);
-        if view.sees(ctx, &subject, at.is_some(), None) {
-            seen.add_at(key, at);
-        } else if let Some(at) = at {
-            seen.drop_at(at);
-        }
+        let at = existing.place(key);
+        seen.set_at(key, at, view.sees(ctx, &subject, at.is_some(), None));
     }
-    let (gone, new) = seen.ends();
+    let (gone, new) = seen.ends(viewer.guid);
     // The writes then change the held list in place.
     drop(existing);
     write_grants(ctx, viewer.guid, &gone, new);
@@ -1890,7 +1886,7 @@ fn replace_subject(
     wanted: BTreeSet<u64>,
     newly_added: bool,
 ) {
-    let existing = grants::by_subject(ctx, layer, entity_guid);
+    let existing = viewers(ctx, layer, entity_guid);
     let mut seen = Seen::nothing(&existing);
     wanted.into_iter().for_each(|viewer| seen.add(viewer));
     settle_subject(ctx, layer, entity_guid, seen, newly_added);
@@ -1903,8 +1899,10 @@ fn settle_subject(
     seen: Seen<u64>,
     newly_added: bool,
 ) {
-    for grant in seen.gone() {
-        revoke(ctx, grant);
+    for viewer in seen.gone() {
+        if let Some(grant) = grant_of(ctx, *viewer, layer, entity_guid) {
+            revoke(ctx, &grant);
+        }
     }
     if seen.new.is_empty() {
         return;
@@ -1961,21 +1959,17 @@ pub(crate) fn remove_subject(ctx: &ReducerContext, layer: u8, guid: u64) {
     if layer == WORLD_ENTITY {
         around::untested(guid);
     }
-    for grant in &grants::by_subject(ctx, layer, guid).rows {
+    for grant in grants_on(ctx, layer, guid) {
         if layer == GAME_OBJECT {
             grants::unsettle(grant.viewer_guid);
         }
-        revoke(ctx, grant);
+        revoke(ctx, &grant);
     }
 }
 
 fn remove_viewer_grants(ctx: &ReducerContext, guid: u64) {
     grants::unsettle(guid);
-    let grants = ctx.db.game_aoi_grant();
-    let mut rows: Vec<_> = grants.by_viewer().filter(guid).collect();
-    // In WASM, a range starts with the rows of this call. In native rules it does not.
-    rows.sort_unstable_by_key(|grant| (grant.layer, grant.entity_guid));
-    for grant in rows {
+    for grant in grants_of(ctx, guid) {
         revoke(ctx, &grant);
     }
 }

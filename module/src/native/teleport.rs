@@ -122,14 +122,14 @@ pub(crate) struct DepartureView {
 }
 
 pub(crate) fn begin(ctx: &ReducerContext, guid: u64, cross_map: bool) -> DepartureView {
-    use crate::aoi::{game_aoi_grant, TRANSPORT};
+    use crate::aoi::{grants_of, TRANSPORT};
     let counter = begin_move(ctx, guid, cross_map, |counter| NativeTeleport::Near {
         counter,
     });
     // WorldEntity::delete drops the viewer's grants before NEW_WORLD.
     let mut transports = Vec::new();
     if cross_map && counter.is_some() {
-        for grant in ctx.db.game_aoi_grant().by_viewer().filter(guid) {
+        for grant in grants_of(ctx, guid) {
             if grant.layer == TRANSPORT || grant.elevator {
                 transports.push(super::object::client_id(ctx, grant.entity_guid));
             }

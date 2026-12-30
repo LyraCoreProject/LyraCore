@@ -108,14 +108,14 @@ pub(crate) struct QuestChests {
 impl QuestChests {
     pub(crate) fn refresh(&mut self, ctx: &ReducerContext, viewer: u64) {
         use crate::{
-            aoi::{game_aoi_grant, GAME_OBJECT},
+            aoi::{grants_of, GAME_OBJECT},
             game_gameobject,
         };
         if !super::has_world_session(ctx, viewer) {
             return;
         }
-        let grants = ctx.db.game_aoi_grant();
-        for grant in grants.by_viewer().filter((viewer, GAME_OBJECT)) {
+        let grants = grants_of(ctx, viewer);
+        for grant in grants.iter().filter(|grant| grant.layer == GAME_OBJECT) {
             let Some(previous) = grant.chest_active else {
                 continue;
             };
@@ -145,14 +145,9 @@ impl QuestChests {
 // GameObject::Update forces GAMEOBJECT_DYN_FLAGS at both restock boundaries,
 // even if the viewer's activation bit has not changed.
 pub(crate) fn restock_changed(ctx: &ReducerContext, object: &GameObject) {
-    use crate::aoi::{game_aoi_grant, GAME_OBJECT};
+    use crate::aoi::{grants_on, GAME_OBJECT};
     let client = crate::gameobject::script::client_id(ctx, object);
-    for grant in ctx
-        .db
-        .game_aoi_grant()
-        .by_subject()
-        .filter((GAME_OBJECT, object.guid))
-    {
+    for grant in grants_on(ctx, GAME_OBJECT, object.guid) {
         let (opcode, body) = codec::build_gameobject_activation_values(
             client,
             object.animation_progress,
@@ -413,13 +408,8 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
             _ => {}
         }
     }
-    use crate::aoi::{game_aoi_grant, GAME_OBJECT};
-    for grant in ctx
-        .db
-        .game_aoi_grant()
-        .by_subject()
-        .filter((GAME_OBJECT, object.guid))
-    {
+    use crate::aoi::{grants_on, GAME_OBJECT};
+    for grant in grants_on(ctx, GAME_OBJECT, object.guid) {
         let (opcode, body) =
             codec::build_gameobject_viewer_values(&view, grant.chest_active.unwrap_or(false));
         super::send_raw_to_character(ctx, grant.viewer_guid, opcode, body);
@@ -445,15 +435,10 @@ pub(crate) fn flush_activations(
     activations: Vec<Activation>,
     owners: std::collections::BTreeMap<u64, codec::update_mask::UpdateMaskValues>,
 ) {
-    use crate::aoi::{game_aoi_grant, GAME_OBJECT};
+    use crate::aoi::{grants_on, GAME_OBJECT};
     let mut updates = std::collections::BTreeMap::<u64, codec::UpdateObject>::new();
     for activation in activations {
-        for grant in ctx
-            .db
-            .game_aoi_grant()
-            .by_subject()
-            .filter((GAME_OBJECT, activation.guid))
-        {
+        for grant in grants_on(ctx, GAME_OBJECT, activation.guid) {
             let fields = codec::gameobject_state_fields(
                 &activation.previous,
                 &activation.view,

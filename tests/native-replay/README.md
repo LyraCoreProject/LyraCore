@@ -64,12 +64,16 @@ identifies the case and call, then the affected effect, table and column or conn
 
 ## Ordering
 
-There is one exception. Native rules keep the rows of a live table in an order of their own. So the
-checker sorts the rows that a commit changed there, and the rows of a snapshot. Event tables have no
-exception. The checker preserves the order of fixture scans, hash iteration, writes, events, packets,
-IDs and draws. The Host's Router orders packets by ID for each connection. We compare the original
-packet rows too. Table names and independent connections are map keys. Choosing the next synthetic
-timer happens before recording its input.
+There are two exceptions. Native rules keep the rows of a live table in an order of their own. So the
+checker sorts the rows that a commit changed there, and the rows of a snapshot. This does not hold for
+event tables. Native rules also keep the Grants of `game_aoi_grant` in
+[sorted lists](../../docs/architecture.md#the-sight-lists) and write no rows. So the checker leaves out
+the writes to this table. It compares the ids that the rules take for it, and all its rows after each commit.
+
+The checker preserves the order of fixture scans, hash iteration, writes, events, packets, IDs and
+draws. The Host's Router orders packets by ID for each connection. We compare the original packet rows
+too. Table names and independent connections are map keys. Choosing the next synthetic timer happens
+before recording its input.
 
 ## Host interface
 

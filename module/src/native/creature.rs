@@ -7,7 +7,7 @@ use spacetimedb::{ReducerContext, Table};
 
 use super::game_native_player;
 use crate::{
-    aoi::{game_aoi_grant, WORLD_ENTITY},
+    aoi::{is_seen, WORLD_ENTITY},
     game_encounter_equip, game_item_template, game_world_entity, CreatureSpline,
 };
 
@@ -205,13 +205,7 @@ fn current(ctx: &ReducerContext, row: &CreatureSpline) -> bool {
 pub(crate) fn spline_changed(ctx: &ReducerContext, row: &CreatureSpline) {
     if ctx.db.game_native_player().count() == 0
         || !current(ctx, row)
-        || ctx
-            .db
-            .game_aoi_grant()
-            .by_subject()
-            .filter((WORLD_ENTITY, row.guid))
-            .next()
-            .is_none()
+        || !is_seen(ctx, WORLD_ENTITY, row.guid)
     {
         return;
     }

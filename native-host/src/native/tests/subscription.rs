@@ -130,8 +130,12 @@ fn initial(rows: v2::QueryRows, table: &str, value: u32) {
 #[test]
 #[ignore = "requires native-module cdylib"]
 fn subscriptions_follow_sql_and_reducer_commits() -> Result<()> {
-    for table in ["volatile_live", "saved"] {
-        let shard = Shard::new()?;
+    for (table, open) in [
+        ("volatile_live", Shard::new as fn() -> _),
+        ("saved", Shard::new),
+        ("volatile_fact", Shard::with_home),
+    ] {
+        let shard = open()?;
         shard.call("put", Some(11))?;
         let mut reader = Reader::new(&shard);
         initial(
@@ -164,8 +168,13 @@ fn subscriptions_follow_sql_and_reducer_commits() -> Result<()> {
 #[test]
 #[ignore = "requires native-module cdylib"]
 fn mixed_join_reads_both_bases_and_both_deltas() -> Result<()> {
-    for (table, other) in [("saved", "volatile_live"), ("volatile_live", "saved")] {
-        let shard = Shard::new()?;
+    for (table, other, open) in [
+        ("saved", "volatile_live", Shard::new as fn() -> _),
+        ("volatile_live", "saved", Shard::new),
+        ("saved", "volatile_fact", Shard::with_home),
+        ("volatile_fact", "saved", Shard::with_home),
+    ] {
+        let shard = open()?;
         shard.call("put", Some(11))?;
         let mut reader = Reader::new(&shard);
         let sql =
@@ -180,6 +189,37 @@ fn mixed_join_reads_both_bases_and_both_deltas() -> Result<()> {
         assert!(shard.call("fail", None).is_err());
         shard.no_event(&mut reader.rx);
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires home cdylib"]
+fn a_reader_hears_what_a_home_cleared_and_nothing_after_a_panic_in_it() -> Result<()> {
+    let table = "volatile_fact";
+    let shard = Shard::with_home()?;
+    shard.call("put", Some(11))?;
+    let mut reader = Reader::new(&shard);
+    initial(reader.subscribe("SELECT * FROM volatile_fact")?, table, 11);
+    shard.call("clear", None)?;
+    reader.change(table, Some(11), None)?;
+    shard.call("put", Some(12))?;
+    reader.change(table, None, Some(12))?;
+    // The home panics when it tells about this value.
+    assert!(shard.call("put", Some(13)).is_err());
+    assert_eq!(shard.engine_rows("saved"), [encoded(12)]);
+    assert!(shard.call("put", Some(12)).is_err());
+    shard.no_event(&mut reader.rx);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires home cdylib"]
+fn sql_that_makes_a_home_panic_ends_the_writer() -> Result<()> {
+    let shard = Shard::with_home()?;
+    // The home panics when it shows this value as a row.
+    shard.call("put", Some(14))?;
+    assert!(shard.sql("SELECT * FROM volatile_fact").is_err());
+    assert!(shard.call("put", Some(14)).is_err());
     Ok(())
 }
 

@@ -60,6 +60,10 @@ impl LiveDelta {
             decoded: decoded.then(Default::default),
         }
     }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.added.ends.is_empty() && self.removed.ends.is_empty()
+    }
 }
 
 /// A commit's changes of the tables that a reader chose.

@@ -30,13 +30,9 @@ pub(super) struct PassengerMovement {
 
 impl PassengerMovement {
     pub(super) fn visible_to(&self, ctx: &ReducerContext, viewer: u64) -> bool {
-        use crate::aoi::{game_aoi_grant, GAME_OBJECT};
+        use crate::aoi::{grant_of, GAME_OBJECT};
         self.elevator.is_none_or(|id| {
-            ctx.db
-                .game_aoi_grant()
-                .by_viewer()
-                .filter((viewer, GAME_OBJECT, id))
-                .any(|grant| grant.elevator)
+            grant_of(ctx, viewer, GAME_OBJECT, id).is_some_and(|grant| grant.elevator)
         })
     }
 }
@@ -85,19 +81,12 @@ pub(super) fn passenger_movement(ctx: &ReducerContext, entity: &WorldEntity) -> 
 
 /// Refresh only the rider's client. The AOI grant remains in force throughout.
 pub(super) fn refresh(ctx: &ReducerContext, viewer: u64, mover: u64) {
-    use crate::aoi::game_aoi_grant;
+    use crate::aoi::{holds_grant, TRANSPORT};
     let Some(passenger) = crate::transport::passenger(ctx, mover) else {
         return;
     };
     let carrier = crate::transport::guid(passenger.transport_entry);
-    if ctx
-        .db
-        .game_aoi_grant()
-        .by_viewer()
-        .filter((viewer, crate::aoi::TRANSPORT, carrier))
-        .next()
-        .is_some()
-    {
+    if holds_grant(ctx, viewer, TRANSPORT, carrier) {
         let Ok(mut ship) = create(ctx, carrier) else {
             // The carrier disappeared since boarding. Retire only existing grants.
             spacetimedb::log::warn!(

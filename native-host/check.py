@@ -1855,6 +1855,26 @@ def check_world_objects(host):
     assert toggled_values and toggled_values[14] == 0 and door not in creates(toggled)
     assert host.rows(f'SELECT id FROM game_aoi_grant WHERE viewer_guid = {outside_guid} AND layer = 1 AND entity_guid = {door_spawn}') == [[grant]]
     assert not values(first.collect() + second.collect(), door)
+    # An edit by SQL and the rules share one sequence, and no two Grants get the same id.
+    door_grant = f'viewer_guid = {outside_guid} AND layer = 1 AND entity_guid = {door_spawn}'
+    host.sql(f'UPDATE game_aoi_grant SET id = 0 WHERE {door_grant}')
+    [[numbered]] = host.rows(f'SELECT id FROM game_aoi_grant WHERE {door_grant}')
+    assert numbered > grant
+    host.sql(f'UPDATE game_aoi_grant SET id = {numbered + 2} WHERE {door_grant}')
+    seen = [spawn(host, outside_guid, 51004, 2) for _ in range(3)]
+    ids = [grant_id for [grant_id] in host.rows('SELECT id FROM game_aoi_grant')]
+    assert len(set(ids)) == len(ids) and numbered + 2 in ids and max(ids) > numbered + 2, (numbered, ids)
+    for change, refusal in ((f'id = {1 << 40}', 'does not fit'), (f'layer = 0, entity_guid = {seen[0]}', 'Unique')):
+        try:
+            host.sql(f'UPDATE game_aoi_grant SET {change} WHERE {door_grant}')
+        except RuntimeError as error:
+            assert refusal in str(error), error
+        else:
+            raise AssertionError(f'the Host took a Grant with {change}')
+    assert host.rows(f'SELECT id FROM game_aoi_grant WHERE {door_grant}') == [[numbered + 2]]
+    for creature_guid in seen:
+        host.call('debug_force_despawn', [creature_guid])
+    outside.collect()
     host.sql(f'UPDATE game_gameobject SET rotation_0 = 0.5, rotation_1 = 0.5, rotation_2 = 0.5, rotation_3 = 0.5 WHERE guid = {door_spawn}')
     outside.send(0xb1, struct.pack('<Q', door))
     # A second click cannot toggle an active door. Reset it before the encounter opens it.
