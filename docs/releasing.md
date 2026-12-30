@@ -26,31 +26,36 @@ archive digests in `SHASUMS256.txt` beside each release.
 
 ## Native rules
 
-The compiler makes faster rules when it knows which code runs often. This script measures that and uses it:
+The compiler makes faster rules when it knows which code runs often. `--tuned` measures that and uses it:
 
 ```sh
 rustup component add llvm-tools
-scripts/build-release-rules.py OUT --host path/to/spacetimedb-standalone
+./lyracore build --version 0.1.0 --tuned
 ```
+
+The CLI builds the Native Host first. Then it runs
+[`scripts/build-release-rules.py`](../scripts/build-release-rules.py):
 
 1. It builds the rules with counters.
 2. It starts the Host on loopback with these rules and plays
    [`release_load.py`](../native-host/release_load.py) to them: 40 players that run, fight and cast, and 800
    creatures that wander and fight on invented ground. Then five players run through a dungeon with 500
    creatures that attack them and follow AI rules. No world data is needed.
-3. It merges the counts into `OUT/rules.profdata`.
-4. It builds the library again with that profile, into `OUT`.
+3. It merges the counts into `target/release-rules/rules.profdata`.
+4. It builds the library again with that profile. This library goes into the archive.
 
-The script needs about 19 GB of memory and swap together. On a GitHub runner it takes 30 to 36 minutes, half
-of them for the counters and the recording. The compiler gives less effort to code that the load does not reach.
-When a new kind of work becomes frequent on a Realm, add it to the load.
+If a step fails, the build of the Release fails. It never ships rules without the profile in their place.
+
+On a GitHub runner with 16 GB of memory and 10 GB more swap, the script takes 10 minutes, and 15 on a slow one.
+A build of the same rules without a profile takes 6 on the fast one. The compiler gives less effort to code that
+the load does not reach. When a new kind of work becomes frequent on a Realm, add it to the load.
 
 Each build of a Release records a new profile, so the profile always fits the code. Two recordings count
-slightly different numbers, so two builds of one commit are not equal byte for byte. Keep `rules.profdata`
-with the Release: it shows what the build used, and it holds only function names and counts.
+slightly different numbers, so two builds of one commit are not equal byte for byte. The workflow keeps the
+profile as the artifact `rules-profile`. It holds only function names and counts.
 
-No other build uses a profile. `dev watch` compiles with the `dev-reload` profile of `Cargo.toml` and stays
-as fast as before.
+No other build uses a profile, also not the Release build of a pull request. `dev watch` compiles with the
+`dev-reload` profile of `Cargo.toml` and stays as fast as before.
 
 ## The Official Release
 
@@ -60,7 +65,8 @@ manual run with a version, and on a pull request that changes the workflow or th
 
 1. `meld` builds the World Editor from the commit in `.lyracore-editor-rev`, on Ubuntu 22.04.
 2. `build` runs `./lyracore build --editor` on a clean checkout on Ubuntu 22.04, so the Release runs
-   on glibc 2.35 and later.
+   on glibc 2.35 and later. For a tag and a manual run it adds [`--tuned`](#native-rules), and the jobs
+   below check that same archive.
 3. `editor` checks the World Editor against the Native Host, Module and importer in the archive.
 4. `clean-machine` takes the archive to a runner with Rust and Go removed and no SpacetimeDB or Bun.
    It checks the digest, makes a project folder, runs `start` and `account create`, checks that the

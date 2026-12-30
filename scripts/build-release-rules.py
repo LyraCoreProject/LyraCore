@@ -82,7 +82,9 @@ def main():
     play(args.host.resolve(), library)
     combine(merge, counts.glob('*.profraw'), profile)
     shutil.rmtree(counting)
-    shutil.copyfile(build(platform, ROOT / 'target/release-rules/final', f'-Cprofile-use={profile}'), output / LIBRARY)
+    final = ROOT / 'target/release-rules/final'
+    shutil.copyfile(build(platform, final, f'-Cprofile-use={profile}'), output / LIBRARY)
+    shutil.rmtree(final)  # Useless for the next build, which has another profile.
 
 
 if __name__ == '__main__':
