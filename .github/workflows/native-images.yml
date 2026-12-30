@@ -184,7 +184,8 @@ jobs:
           path: .ci-images
           persist-credentials: false
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component llvm-tools
-      - run: git apply .ci-images/overlays/release-rules.patch
+      # Newer commits have the script themselves.
+      - run: test -e scripts/build-release-rules.py || git apply .ci-images/overlays/release-rules.patch
       - if: inputs.build == 'record'
         name: Record with images of earlier runs
         env:
