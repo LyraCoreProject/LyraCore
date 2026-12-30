@@ -9,7 +9,6 @@ use std::future::Future;
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::os::fd::AsRawFd;
-use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -251,11 +250,10 @@ struct Owner {
 impl Owner {
     fn run(&mut self) {
         loop {
-            match catch_unwind(AssertUnwindSafe(|| self.step())) {
-                Ok(Ok(true)) => continue,
-                Ok(Ok(false)) => return,
-                Ok(Err(error)) => log::error!("world socket poll failed: {error:#}"),
-                Err(_) => log::error!("world socket loop panicked"),
+            match self.step() {
+                Ok(true) => continue,
+                Ok(false) => return,
+                Err(error) => log::error!("world socket poll failed: {error:#}"),
             }
             // After a lost edge we cannot safely resume a stream. Keep the port for new logins.
             self.entries.clear();
@@ -335,13 +333,10 @@ impl Owner {
             };
             entry.signal.queued.swap(false, Ordering::AcqRel);
             let mut cx = TaskContext::from_waker(&entry.waker);
-            match catch_unwind(AssertUnwindSafe(|| {
-                entry.arrival.work.as_mut().poll(&mut cx)
-            })) {
-                Ok(Step::Pending) => continue,
-                Ok(Step::Ready(Ok(()))) => {}
-                Ok(Step::Ready(Err(error))) => log::debug!("native world transport: {error:#}"),
-                Err(_) => log::error!("one world connection or Feed panicked"),
+            match entry.arrival.work.as_mut().poll(&mut cx) {
+                Step::Pending => continue,
+                Step::Ready(Ok(())) => {}
+                Step::Ready(Err(error)) => log::debug!("native world transport: {error:#}"),
             }
             self.entries.remove(&token);
         }
@@ -641,40 +636,5 @@ mod tests {
             .enter(socket, expired, |_, _| std::future::pending())
             .unwrap();
         assert!(timeout(SCAN * 2, peer.read_u8()).await.is_err());
-    }
-
-    #[tokio::test]
-    async fn a_panicking_connection_leaves_its_neighbour_alive_and_the_loop_can_restart() {
-        let (_stop, stopping) = watch::channel(false);
-        let world = World::start(stopping).unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let mut good = echo(&world, &listener).await;
-        let (socket, mut bad) = pair(&listener).await;
-        world
-            .enter(socket, Silence::Queued, |_, _| async move {
-                panic!("fault in one player")
-            })
-            .unwrap();
-        assert!(timeout(SCAN * 3, bad.read_u8()).await.unwrap().is_err());
-        good.write_u8(5).await.unwrap();
-        assert_eq!(timeout(SCAN * 3, good.read_u8()).await.unwrap().unwrap(), 5);
-        let (socket, mut broken) = pair(&listener).await;
-        world
-            .enter(socket, Silence::Queued, |_, clock| async move {
-                // Poison the silence clock so the next scan unwinds outside the player.
-                let _ = catch_unwind(|| {
-                    let _guard = clock.0.lock().unwrap();
-                    panic!("fault in the clock");
-                });
-                std::future::pending().await
-            })
-            .unwrap();
-        assert!(timeout(SCAN * 3, broken.read_u8()).await.unwrap().is_err());
-        let mut later = echo(&world, &listener).await;
-        later.write_u8(6).await.unwrap();
-        assert_eq!(
-            timeout(SCAN * 3, later.read_u8()).await.unwrap().unwrap(),
-            6
-        );
     }
 }

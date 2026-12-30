@@ -81,8 +81,7 @@ alone. The same path serves native and WebAssembly rules.
 The thread checks silence and unfinished frames once a second. During a Shard Stop the Host keeps
 the connections open. A player that can serve sixteen frames without waiting gives the others a
 turn. All players share the same thread up to the listener limit in [mod.rs](../native-host/src/mod.rs).
-A panic while serving a player closes that connection. A failed Feed closes its Shard's connections.
-If the loop itself panics, the thread drops all streams and resumes with new connections.
+A Feed error closes its Shard's connections. A panic on the socket thread ends the Host process.
 
 [`limits.rs`](../native-host/src/limits.rs) holds the limits for one Account and one address. The Host
 checks them before a request reaches the Module. It reads the next packet of a World Session only after it
