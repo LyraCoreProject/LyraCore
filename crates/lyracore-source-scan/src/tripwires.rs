@@ -4931,8 +4931,8 @@ mod creature_script_tripwire {
         "creatures::pet",
         "creatures::pet_care", "creatures::pet_power", "creatures::pet_progression",
         "creatures::pet_spell", "creatures::pet_stats", "creatures::pet_training",
-        "creatures::population", "creatures::presentation", "creatures::rest", "creatures::spawn",
-        "creatures::spell_list", "creatures::stable", "creatures::tick", "creatures::totem",
+        "creatures::population", "creatures::presentation", "creatures::quiet", "creatures::rest",
+        "creatures::spawn", "creatures::spell_list", "creatures::stable", "creatures::tick", "creatures::totem",
         "encounter::conditions", "encounter::script",
     ];
 

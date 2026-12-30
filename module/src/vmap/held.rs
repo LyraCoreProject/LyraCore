@@ -13,8 +13,14 @@ use crate::outside_writes::Derived;
 /// Cells that no ray used for a while leave the memory, so it can hold twice this much.
 const RECENT_BYTES: usize = 32 * 1024 * 1024;
 
+/// Sight rays to hold, at about 50 bytes each. One more empties the list.
+const SIGHTS: usize = 8 * 1024;
+
 /// The generation and the cell key.
 type CellId = (u64, u64);
+
+/// The map and the bits of both ends.
+type Segment = (u32, [u32; 3], [u32; 3]);
 
 pub(super) struct Cell {
     id: CellId,
@@ -32,6 +38,7 @@ struct Geometry {
     recent: FxHashMap<CellId, Rc<Cell>>,
     earlier: FxHashMap<CellId, Rc<Cell>>,
     recent_bytes: usize,
+    sights: FxHashMap<Segment, Option<[f32; 3]>>,
 }
 
 thread_local! {
@@ -58,6 +65,29 @@ pub(super) fn active_generation(ctx: &ReducerContext, map_id: u32) -> Option<u64
     let id = geometry(ctx, |held| *held.active.entry(map_id).or_insert_with(load));
     crate::pass::audit("active vmap generation", || id, load);
     id
+}
+
+/// What a sight ray hits. Units that stand still look at each other along the same ray in each round.
+pub(super) fn sight(
+    ctx: &ReducerContext,
+    map_id: u32,
+    a: [f32; 3],
+    b: [f32; 3],
+) -> Option<[f32; 3]> {
+    let segment = (map_id, a.map(f32::to_bits), b.map(f32::to_bits));
+    let load = || cast_ray(&mut fetcher(ctx, map_id), a, b, RayFlavor::Los);
+    let held = geometry(ctx, |held| held.sights.get(&segment).copied());
+    let hit = held.unwrap_or_else(load);
+    if held.is_none() {
+        geometry(ctx, |held| {
+            if held.sights.len() == SIGHTS {
+                held.sights.clear();
+            }
+            held.sights.insert(segment, hit);
+        });
+    }
+    crate::pass::audit("a sight ray", || hit, load);
+    hit
 }
 
 pub(super) fn cell(ctx: &ReducerContext, generation_id: u64, key: u64) -> Rc<Cell> {

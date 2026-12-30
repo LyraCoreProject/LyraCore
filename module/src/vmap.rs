@@ -1135,6 +1135,8 @@ fn ray(
 ) -> Option<[f32; 3]> {
     let static_hit = if a[..2] == b[..2] {
         cast_ray(&mut vertical_fetcher(ctx, map_id, a[0], a[1]), a, b, flavor)
+    } else if flavor == RayFlavor::Los {
+        held::sight(ctx, map_id, a, b)
     } else {
         cast_ray(&mut fetcher(ctx, map_id), a, b, flavor)
     };

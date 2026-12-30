@@ -30,6 +30,7 @@ const IMAGE: Image = Image {
     import: None,
     forget: None,
     outside_write: Some(name),
+    limit_drops: None,
     rules: &RULES,
 };
 

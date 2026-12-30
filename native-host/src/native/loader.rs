@@ -15,6 +15,8 @@ pub struct Image {
     pub(super) import: Option<Import>,
     pub(super) forget: Option<unsafe extern "C" fn()>,
     pub(super) outside_write: Option<OutsideWrite>,
+    /// How many tables the rules dropped because they held too much, since the last question.
+    pub(super) limit_drops: Option<unsafe extern "C" fn() -> u64>,
     pub(super) rules: &'static abi::Rules,
 }
 
@@ -43,12 +45,17 @@ impl Image {
         let outside_write = unsafe { library.get::<OutsideWrite>(b"lyracore_outside_write_v1") }
             .ok()
             .map(|f| *f);
+        let limit_drops =
+            unsafe { library.get::<unsafe extern "C" fn() -> u64>(b"lyracore_limit_drops_v1") }
+                .ok()
+                .map(|f| *f);
         // TLS destructors can outlive the last actor. Keep accepted images mapped.
         std::mem::forget(library);
         Ok(Self {
             import,
             forget,
             outside_write,
+            limit_drops,
             rules: unsafe { &*ptr.cast() },
         })
     }
