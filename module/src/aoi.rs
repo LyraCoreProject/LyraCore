@@ -1625,6 +1625,8 @@ fn refresh_from(
     mut party: Option<&mut PartySight>,
 ) -> Option<Vec<u64>> {
     let view = Sight::new(ctx, viewer)?;
+    // The clock of the passes can start again here, so not between the two ends of a step.
+    crate::compact::ready(ctx);
     let last = grants::take_settled(ctx, viewer.guid);
     let place = (viewer.map_id, viewer.instance_id);
     let settled = view.settled(ctx, viewer);

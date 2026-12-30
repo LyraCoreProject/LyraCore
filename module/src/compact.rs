@@ -11,7 +11,7 @@ use spacetimedb::{ReducerContext, Table};
 use crate::aoi::{creature_range, passes};
 use crate::creatures::tick::{game_creature_spline, CreatureSpline};
 use crate::gameobject::{game_gameobject, GameObject};
-use crate::outside_writes::Watched;
+use crate::outside_writes::{ended_calls, Watched};
 use crate::spell::tables::{game_aura, Aura};
 use crate::{game_world_entity, WorldEntity};
 
@@ -111,30 +111,20 @@ thread_local! {
     static TOO_MANY: Cell<bool> = const { Cell::new(false) };
 }
 
-fn ended_calls() -> u64 {
-    #[cfg(not(target_arch = "wasm32"))]
-    return spacetimedb::native::ended_calls();
-    #[cfg(target_arch = "wasm32")]
-    0
-}
-
-/// Whether the tables tell of each write, so that every reader can use the copy.
+/// Whether the tables told of each write of this call, so that every reader can use the copy.
 pub(crate) fn follows() -> bool {
     WATCHED.with(Watched::holds) && !TOO_MANY.get()
 }
 
-/// Makes the copy agree with every row. `false` where the tables cannot tell of a write.
+/// Makes the copy agree with every row. `false` where the tables did not tell of each write.
 pub(crate) fn ready(ctx: &ReducerContext) -> bool {
     if passes::start_over_at_the_end() {
         start_over();
     }
-    if !WATCHED.with(Watched::holds) {
-        if !watch(ctx) {
-            return false;
-        }
+    if WATCHED.with(|watched| watched.register(|| watch(ctx))) {
         start_over();
     }
-    if TOO_MANY.get() {
+    if !follows() {
         return false;
     }
     if WORLD.with_borrow(Option::is_none) {
@@ -173,7 +163,7 @@ fn with<T>(change: impl FnOnce(&mut World) -> T) -> Option<T> {
 
 fn watch(ctx: &ReducerContext) -> bool {
     let db = &ctx.db;
-    let watches = db.game_world_entity().on_write(unit_written)
+    db.game_world_entity().on_write(unit_written)
         && db.game_creature_spline().on_write(leg_written)
         && db.game_gameobject().on_write(|before, after| {
             let guid = |object: &GameObject| object.guid;
@@ -183,11 +173,7 @@ fn watch(ctx: &ReducerContext) -> bool {
             let unit = |aura: &Aura| aura.target_guid;
             saved_row_written(before.map(unit), after.map(unit), 0);
         })
-        && special::watch(ctx);
-    if watches {
-        WATCHED.with(Watched::set);
-    }
-    watches
+        && special::watch(ctx)
 }
 
 fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
@@ -198,8 +184,8 @@ fn leg_written(before: Option<&CreatureSpline>, after: Option<&CreatureSpline>) 
     with(|world| world.leg_written(before, after));
 }
 
-/// The body is read again, and once more when the call is undone. Only an undo names no row here: the
-/// Host itself writes only timers and messages.
+/// The body is read again, and once more when the call is undone. An undo names no row. `clear` names
+/// none either, so no rule can use it on these tables.
 fn saved_row_written(before: Option<u64>, after: Option<u64>, kind: u32) {
     let call = ended_calls();
     let mark = |guid, kind| with(|world| world.mark(guid, kind));
@@ -267,7 +253,11 @@ fn side(v: f32) -> u32 {
 
 impl World {
     fn read(ctx: &ReducerContext) -> Self {
-        let mut world = Self::default();
+        let mut world = Self {
+            // A pass that ended before knows nothing of what left a block.
+            left_unnamed: passes::tick(),
+            ..Self::default()
+        };
         for leg in ctx.db.game_creature_spline().iter().shared() {
             world.leg_written(None, Some(&leg));
         }

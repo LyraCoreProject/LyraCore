@@ -242,6 +242,34 @@ fn a_failed_call_leaves_no_trace_in_the_next_step() {
     assert!(world.sees(viewer, other) && world.sees(other, viewer));
 }
 
+/// The rules can write in this call before their tables have watchers again.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_failed_first_call_after_an_edit_leaves_a_unit_hidden() {
+    let world = World::new("aoi-walk-failed-first-call");
+    let viewer = world.viewer("Watcher", 0., 0.);
+    let wolf = world.wolf(viewer, "40");
+    let bystander = world.viewer("Bystander", 60., 0.);
+    // The ghost Aura is a copy of one that hides.
+    world.cast(bystander, STEALTH);
+    let [camera, hidden] = [bystander, wolf].map(|guid| guid.to_string());
+    // The last call that wrote an Aura is not about the wolf.
+    for unit in [&hidden, &camera] {
+        let args = [&camera, unit, "veil", "false", "false"];
+        world.shard.assert_call("debug_write_between_scans", &args);
+    }
+    world.walk(viewer, [1, 0], 0.);
+    assert!(!world.sees(viewer, wolf));
+    world.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = 1 WHERE guid = {viewer}"
+    ));
+    let args = [&camera, &hidden, "unveil", "false", "true"];
+    let output = world.shard.call("debug_write_between_scans", &args);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("failed as asked"));
+    world.walk(viewer, [1, 0], 0.);
+    assert!(!world.sees(viewer, wolf));
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_walker_asks_again_about_a_unit_that_lost_what_hid_it() {

@@ -359,6 +359,10 @@ leaves out a pair when all of this holds:
 The full pass would find the same answer for such a pair as the pass before it, so its Grant, or the
 lack of one, stays.
 
+So a step repairs nothing. If a fault elsewhere leaves a wrong Grant, the Grant stays until one of the
+two bodies changes or the viewer has a full pass, for example after a teleport. A full pass at each move
+repaired such a Grant one step later.
+
 The scan of the viewer also tells who can see the walker. Sight between two Characters has the same
 range in both directions, so a Character whose pair is left out keeps its Grant of the walker too. The
 pass of the walker then asks only the viewers near the edge, those that look from elsewhere, and those
@@ -392,13 +396,16 @@ its leg, and lanes of eight bodies that a scan compares at once. The
 
 - **The rows stay the record.** Each rule writes rows as before. Nothing but the functions that
   `Table::on_write` calls changes the compact form, so no rule has to name what it changed. An undone
-  write comes to them as one more write, back to the old row.
+  write to a Volatile Table comes to them as one more write, back to the old row.
 - **A saved table names no row when a call is undone.** `game_aura` and `game_gameobject` are saved
   tables. A write to them marks the body, and the next reader reads its rows again. The copy keeps the
   bodies that a call marked so, and marks them once more when that call is undone.
 - **A reader calls `compact::ready` first.** It builds the form from the rows when there is none, and
   reads again what is stale. An import and a write from outside the rules drop the whole form. So does a
   patch of the rules, because the tables drop the watchers of the old code then.
+- **The form is used from the next call on.** A patch and a write from outside drop the functions, and
+  `ready` registers them again. That call can have written before, and nobody would name those rows if it
+  fails. So it takes the way through the rows to its end.
 - **A body needs a number.** The lanes have room for 1,048,576 bodies in one Shard. With one more, the
   rules drop the form until the next import or edit by SQL, and take the way through the rows.
 - **WASM has no such form.** Its tables cannot tell of every write, `ready` returns `false`, and the

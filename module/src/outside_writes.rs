@@ -29,24 +29,58 @@ pub extern "C" fn lyracore_forget() {
     crate::spell::movement::start_over();
 }
 
-/// Whether the tables have the watchers of one memory. A patch and a write from outside drop them all.
+/// The watchers of one memory on its tables. A patch and a write from outside drop them all.
 #[derive(Default)]
-pub(crate) struct Watched(Cell<u64>);
+pub(crate) struct Watched {
+    /// As [`watchers`] counts, when they were registered.
+    number: Cell<u64>,
+    /// As [`ended_calls`] counts, in the call that registered them.
+    call: Cell<u64>,
+}
 
 impl Watched {
-    /// Never in WASM, whose tables cannot tell of every write.
+    /// Whether they heard every write of this call. Never in WASM, whose tables cannot tell of each.
     pub(crate) fn holds(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        return self.0.get() == spacetimedb::native::watchers();
-        #[cfg(target_arch = "wasm32")]
-        false
+        self.registered() && self.call.get() != ended_calls()
     }
 
-    /// The tables have the watchers now. What they missed must be dropped.
-    pub(crate) fn set(&self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        self.0.set(spacetimedb::native::watchers());
+    /// Runs `watch` when the tables lack the watchers, and says whether it did. What they missed must
+    /// be dropped. This call can have written before, so they hold from the next one on.
+    pub(crate) fn register(&self, watch: impl FnOnce() -> bool) -> bool {
+        let new = !self.registered() && watch();
+        if new {
+            self.number.set(watchers());
+            self.call.set(ended_calls());
+        }
+        new
     }
+
+    /// As after a call that registered them.
+    #[cfg(test)]
+    pub(crate) fn hold(&self) {
+        self.number.set(watchers());
+        self.call.set(u64::MAX);
+    }
+
+    fn registered(&self) -> bool {
+        self.number.get() == watchers()
+    }
+}
+
+/// Another number after a patch and a write from outside, and never 0.
+fn watchers() -> u64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    return spacetimedb::native::watchers();
+    #[cfg(target_arch = "wasm32")]
+    1
+}
+
+/// Grows at the end of each call, also of a failed one.
+pub(crate) fn ended_calls() -> u64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    return spacetimedb::native::ended_calls();
+    #[cfg(target_arch = "wasm32")]
+    0
 }
 
 /// Something read from tables that only imports and edits of content write. Each of those writers in
@@ -120,10 +154,24 @@ mod tests {
     fn a_memory_learns_that_the_tables_dropped_its_watchers() {
         let watched = Watched::default();
         assert!(!watched.holds());
-        watched.set();
-        assert!(watched.holds());
+        watched.hold();
+        assert!(watched.holds() && !watched.register(|| unreachable!()));
         spacetimedb::native::drop_watchers();
-        assert!(!watched.holds());
+        assert!(!watched.holds() && watched.register(|| true));
+    }
+
+    #[test]
+    fn a_call_that_registers_watchers_can_have_written_before_them() {
+        let watched = Watched::default();
+        assert!(watched.register(|| true));
+        assert!(!watched.holds() && !watched.register(|| unreachable!()));
+    }
+
+    #[test]
+    fn a_table_that_cannot_tell_gets_no_watchers() {
+        let watched = Watched::default();
+        assert!(!watched.register(|| false));
+        assert!(!watched.holds() && watched.register(|| true));
     }
 
     #[test]
