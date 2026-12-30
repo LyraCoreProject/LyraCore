@@ -23,6 +23,7 @@ use std::ops::Range;
 use rustc_hash::{FxHashMap, FxHashSet};
 use spacetimedb::{ReducerContext, Table};
 
+use super::cycle::Home;
 use super::tick::cadence::{TickSlice, TICK_SLICES};
 use super::tick::{merged, CreatureSpline};
 use crate::outside_writes::Watched;
@@ -76,6 +77,8 @@ struct Beast {
     quiet_ms: [Range<u64>; 3],
     /// Its note for [`Pass::Idle`] is one of [`note_wait`]. True also if a viewer ends the wait.
     waits: Option<bool>,
+    /// The answer of [`haunt`], if it is known.
+    haunt: Option<Option<Home>>,
 }
 
 #[derive(Default)]
@@ -190,15 +193,29 @@ impl Herd {
         Some(&self.slices[slice_of(guid)][place as usize])
     }
 
+    fn beast_mut(&mut self, guid: u64) -> Option<&mut Beast> {
+        let &place = self.places.get(&guid)?;
+        Some(&mut self.slices[slice_of(guid)][place as usize])
+    }
+
     fn end_notes(&mut self, guid: u64) {
+        if let Some(beast) = self.beast_mut(guid) {
+            beast.haunt = None;
+        }
         self.end_notes_if(guid, |_, _| true);
     }
 
+    /// Whether a creature at this place is where its notes expect it.
+    fn is_at_home(&self, guid: u64, x: f32, y: f32) -> bool {
+        let haunt = self.beast(guid).and_then(|beast| beast.haunt?);
+        haunt.is_some_and(|home| home.keeps(x, y))
+    }
+
     fn end_notes_if(&mut self, guid: u64, ends: impl Fn(Pass, &Range<u64>) -> bool) {
-        let Some(&place) = self.places.get(&guid) else {
+        let Some(beast) = self.beast_mut(guid) else {
             return;
         };
-        let notes = &mut self.slices[slice_of(guid)][place as usize].quiet_ms;
+        let notes = &mut beast.quiet_ms;
         let quiet_ms = [Pass::Patrol, Pass::Idle, Pass::EventAi].map(|pass| {
             let note = &mut notes[pass as usize];
             if ends(pass, note) {
@@ -420,10 +437,28 @@ pub(crate) fn gather(
 
 fn with_beast(guid: u64, change: impl FnOnce(&mut Beast)) {
     HERD.with_borrow_mut(|herd| {
-        if let Some(&place) = herd.places.get(&guid) {
-            change(&mut herd.slices[slice_of(guid)][place as usize]);
+        if let Some(beast) = herd.beast_mut(guid) {
+            change(beast);
         }
     });
+}
+
+/// The home of a creature that only stays or wanders there: no route, leader, script or deck moves it.
+/// No write of its own legs ends this answer. The note of a wait outlasts a landing at home, but no
+/// new leg.
+pub(crate) fn haunt(guid: u64, read: impl Fn() -> Option<Home>) -> Option<Home> {
+    if let Some(haunt) = HERD.with_borrow(|herd| herd.beast(guid).and_then(|b| b.haunt)) {
+        crate::pass::audit("the haunt of a creature", || haunt, read);
+        return haunt;
+    }
+    let haunt = read();
+    with_beast(guid, |beast| beast.haunt = Some(haunt));
+    haunt
+}
+
+/// A deck moves its passenger without a write.
+pub(crate) fn is_aboard(unit: &WorldEntity) -> bool {
+    unit.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
 }
 
 pub(crate) fn note(guid: u64, pass: Pass, quiet_ms: Range<u64>) {
@@ -480,7 +515,7 @@ pub(crate) fn check_skipped<T>(what: &str, work: impl FnOnce() -> T) {
         let writes = spacetimedb::native::writes() - before;
         if writes != 0 {
             spacetimedb::trap(&format!(
-                "{what}: a creature with a note had {writes} rows to write"
+                "{what}: work that was skipped had {writes} rows to write"
             ));
         }
     }
@@ -533,7 +568,7 @@ fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
         return;
     }
     let is = |unit: &WorldEntity| {
-        let at = (unit.map_id, unit.instance_id);
+        let at = (unit.map_id, unit.instance_id, is_aboard(unit));
         (unit.entry, at, unit.owner_guid, unit.dead, unit.health > 0)
     };
     let same = before.map(is) == after.map(is);
@@ -541,9 +576,14 @@ fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
     let (was, kind) = (before.map(Kind::from), after.map(Kind::from));
     HERD.with_borrow_mut(|herd| {
         herd.standing.remove(&unit.guid);
+        if !same {
+            herd.end_notes(unit.guid);
+        }
+        // The rest of its leg stays at home too, or it had no note.
+        let at = crate::world::Position::stored(unit);
+        let strolls = same_leg && herd.is_at_home(unit.guid, at.x, at.y);
         herd.end_notes_if(unit.guid, |pass, quiet_ms| match pass {
-            _ if !same => true,
-            Pass::Idle => true,
+            Pass::Idle => !strolls,
             // Without a route, a leg does not matter to it.
             Pass::Patrol => !same_leg && quiet_ms.end != UNTIL_CHANGED,
             Pass::EventAi => false,
@@ -569,8 +609,9 @@ fn leg_written(before: Option<&CreatureSpline>, after: Option<&CreatureSpline>) 
     };
     HERD.with_borrow_mut(|herd| {
         herd.standing.remove(&leg.guid);
-        // The other passes follow from `leg_ends_ms` of the unit.
-        herd.end_notes_if(leg.guid, |pass, _| pass == Pass::Idle);
+        // The other passes follow from `leg_ends_ms` of the unit. A note at home knew where this ends.
+        let landed = after.is_none() && herd.is_at_home(leg.guid, leg.dx, leg.dy);
+        herd.end_notes_if(leg.guid, |pass, _| pass == Pass::Idle && !landed);
         if after.is_some() {
             herd.sets_off(leg.guid);
         }
@@ -734,6 +775,48 @@ mod tests {
     }
 
     #[test]
+    fn a_creature_that_wanders_at_home_is_not_asked_again_when_it_lands() {
+        HERD.with_borrow_mut(|herd| {
+            herd.take_boxes(vec![AROUND]);
+            herd.settle(7, at(AT));
+        });
+        let home = Home::fixed(crate::creatures::cycle::Point {
+            x: 0.,
+            y: 0.,
+            z: 0.,
+        });
+        let mut unit = WorldEntity::blank(7, 0, 0, [0.; 4]);
+        unit.health = 1;
+        let writes = |home: Option<Home>, change: fn(&mut WorldEntity)| {
+            let mut after = unit.clone();
+            change(&mut after);
+            HERD.with_borrow_mut(|herd| herd.end_notes(7));
+            assert_eq!(haunt(7, || home), home);
+            note(7, Pass::Idle, 100..200);
+            unit_written(Some(&unit), Some(&after));
+            assert!(!has_nothing_to_do(7, Pass::Idle, 200), "its stay is over");
+            let known = HERD.with_borrow(|herd| herd.beast(7).unwrap().haunt);
+            let known = known.flatten().is_some();
+            (has_nothing_to_do(7, Pass::Idle, 199), known)
+        };
+        let lands: fn(&mut WorldEntity) = |unit| (unit.x, unit.cell) = (3., 1);
+        assert_eq!(writes(Some(home), lands), (true, true));
+        assert_eq!(writes(None, lands), (false, false));
+        assert_eq!(writes(Some(home), |unit| unit.x = 5_000.), (false, true));
+        assert_eq!(
+            writes(Some(home), |unit| unit.leg_ends_ms = 9),
+            (false, true)
+        );
+        for ends in [
+            (|unit| unit.dead = true) as fn(&mut WorldEntity),
+            |unit| unit.owner_guid = 5,
+            |unit| unit.movement_flags = lyracore_shared::movement_flags::ON_TRANSPORT,
+        ] {
+            assert_eq!(writes(Some(home), ends), (false, false));
+        }
+    }
+
+    #[test]
     fn a_standing_member_waits_for_the_next_leg_or_the_end_of_its_leader() {
         HERD.with_borrow_mut(|herd| {
             herd.take_boxes(vec![AROUND]);
@@ -788,6 +871,32 @@ mod tests {
             awake.due(Pass::Idle, 150);
             assert!(HERD.with_borrow(|herd| herd.woken.is_empty()));
         }
+    }
+
+    #[test]
+    fn a_leader_that_sets_off_gives_each_later_member_one_turn_in_the_same_pass() {
+        HERD.with_borrow_mut(|herd| {
+            herd.take_boxes(vec![AROUND]);
+            for guid in [3, 7, 11] {
+                herd.settle(guid, at(AT));
+            }
+        });
+        let slice = Awake::Slice(slice_of(7));
+        let rests = || [3, 11].map(|guid| has_nothing_to_do(guid, Pass::Idle, 150));
+        for guid in [3, 11] {
+            note_behind(guid, 7, 100);
+        }
+        slice.due(Pass::Idle, 150);
+        HERD.with_borrow_mut(|herd| herd.sets_off(7));
+        assert_eq!(slice.woken(Pass::Idle, 150, 7), [11]);
+        assert!(slice.woken(Pass::Idle, 150, 11).is_empty());
+        assert_eq!(rests(), [false; 2], "3 has its turn in the next pass");
+
+        for guid in [3, 11] {
+            note_behind(guid, 7, 100);
+        }
+        unit_written(None, None);
+        assert_eq!(rests(), [false; 2], "the call was undone");
     }
 
     #[test]

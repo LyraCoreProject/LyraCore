@@ -18,6 +18,7 @@ use crate::{
 use spacetimedb::{table, ReducerContext, SpacetimeType, Table};
 
 pub(crate) mod victor;
+pub(super) use victor::game_blackwing_victor;
 
 const MAP: u32 = 469;
 const TECH: u32 = 13996;

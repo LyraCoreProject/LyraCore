@@ -3691,6 +3691,7 @@ mod stored_position_tripwire {
         ("module/src/creatures/aq_actors.rs", 1, "the encounter restores the spawn facing after combat"),
         ("module/src/creatures/cycle/ctx/instance_target.rs", 1, "the guardian slot belongs to the room of its spawn"),
         ("module/src/creatures/cycle/ctx.rs", 6, "player extrapolation, grid origins, missing tangents, stationary peers and stale navigation use the recorded pose"),
+        ("module/src/creatures/herd.rs", 1, "a written row carries the stored position, and only that tells whether it is still at home"),
         ("module/src/creatures/leg.rs", 1, "the leg writer moves its mover's stored position to where each leg starts"),
         ("module/src/creatures/patrol_sleep.rs", 2, "a sleeping patrol without a timetable stands where it fell asleep"),
         ("module/src/creatures/spawn.rs", 1, "a spawn places the row it inserts"),
@@ -4938,7 +4939,11 @@ mod creature_script_tripwire {
     /// The scripts that each file of shared code names, one on each line. #1982 empties these.
     #[rustfmt::skip]
     const NAMED_SCRIPTS: &[(&str, &str, &[&str])] = &[
-        ("creatures::tick", "the start of a tick updates each script in turn", &[
+        ("creatures::tick", "the tick runs the fishing contest and a ritual of Dire Maul", &[
+            "creatures::riggle",
+            "encounter::dungeons",
+        ]),
+        ("creatures::tick::scripts", "the start of a tick updates each script in turn", &[
             "creatures::affray",
             "creatures::alterac_command",
             "creatures::alterac_troops",
@@ -4980,7 +4985,6 @@ mod creature_script_tripwire {
             "creatures::redpath",
             "creatures::regional_ai",
             "creatures::renataki",
-            "creatures::riggle",
             "creatures::ruins",
             "creatures::scarlet_trainees",
             "creatures::shahram",
