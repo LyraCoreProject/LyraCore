@@ -312,7 +312,9 @@ impl MagmaState {
 
 fn tick_magma(ctx: &ReducerContext, now: Timestamp) {
     let states = ctx.db.game_magma_state();
-    for mut state in states.iter().collect::<Vec<_>>() {
+    let mut active: Vec<_> = states.iter().collect();
+    active.sort_unstable_by_key(|state| state.entity_guid);
+    for mut state in active {
         let guid = state.entity_guid;
         let Some(unit) = ctx
             .db
@@ -479,7 +481,8 @@ pub fn tick_breath(ctx: &ReducerContext, _schedule: BreathSchedule) {
     let now = crate::time::now(ctx);
     let states = ctx.db.game_breath_state();
     tick_magma(ctx, now);
-    let active: Vec<BreathState> = states.iter().collect();
+    let mut active: Vec<BreathState> = states.iter().collect();
+    active.sort_unstable_by_key(|state| state.entity_guid);
     for mut state in active {
         let entity_guid = state.entity_guid;
         let Some(entity) = ctx.db.game_world_entity().guid().find(entity_guid) else {

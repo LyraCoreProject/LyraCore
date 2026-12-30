@@ -274,6 +274,7 @@ fn spawn_target(ctx: &ReducerContext, leader: &WorldEntity) -> Option<WorldEntit
             targets.push(std::rc::Rc::unwrap_or_clone(unit));
         }
     }
+    targets.sort_unstable_by_key(|unit| unit.guid);
     (!targets.is_empty()).then(|| targets.swap_remove(ctx.rng().gen_range(0..targets.len())))
 }
 

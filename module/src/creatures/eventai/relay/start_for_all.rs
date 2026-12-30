@@ -209,10 +209,7 @@ fn area_sources(
     radius: f32,
     area: Vec<(u64, f32, f32, bool, bool)>,
 ) -> impl Iterator<Item = u64> {
-    super::super::friendly::ordered_visitors(x, y, radius, area, |&(_, x, y, world, player)| {
-        (x, y, world, player)
-    })
-    .map(|row| row.0)
+    super::super::friendly::ordered_visitors(x, y, radius, area, |&source| source).map(|row| row.0)
 }
 
 fn group_sources(ctx: &ReducerContext, actor: u64, scope: (u32, u64)) -> Result<Vec<u64>, String> {
@@ -282,6 +279,20 @@ mod tests {
             area_sources(1., 1., 25., objects).collect::<Vec<_>>(),
             [92, 91, 10]
         );
+    }
+
+    #[test]
+    fn the_newest_spawn_of_a_cell_comes_first_in_any_row_order() {
+        use lyracore_shared::guid::creature;
+        // The entry leads the guid, so the older spawn has the higher guid here.
+        let older = (creature(900, 11), 2., 1., false, false);
+        let newer = (creature(100, 12), 3., 2., false, false);
+        for rows in [[older, newer], [newer, older]] {
+            assert_eq!(
+                area_sources(1., 1., 25., rows.to_vec()).collect::<Vec<_>>(),
+                [newer.0, older.0]
+            );
+        }
     }
 
     #[test]

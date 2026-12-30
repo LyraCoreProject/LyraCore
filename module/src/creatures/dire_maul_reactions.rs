@@ -443,7 +443,7 @@ pub(crate) fn free_knot(ctx: &ReducerContext, guid: u64) -> bool {
             });
             (d < (20.0 + bounding_radius(ctx, &unit) + 0.388_888_9).powi(2)).then_some((d, go))
         })
-        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)))
     {
         let _ = crate::gameobject::remove_from_script(ctx, &go);
     }

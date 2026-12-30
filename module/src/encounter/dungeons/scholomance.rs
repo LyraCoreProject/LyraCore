@@ -384,7 +384,8 @@ pub(crate) fn darkreaver(ctx: &ReducerContext, instance: u64, state: u8) {
         .game_world_entity()
         .by_cell()
         .filter((MAP, instance))
-        .find(|u| u.is_player())
+        .filter(WorldEntity::is_player)
+        .min_by_key(|u| u.guid)
     {
         restore(ctx, &player);
     }

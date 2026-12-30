@@ -622,7 +622,7 @@ fn keeper_combat(ctx: &ReducerContext, keeper: &WorldEntity, row: &mut RemulosEs
                             Relation::SelfUnit | Relation::Friendly
                         )
                 })
-                .max_by_key(|u| u.max_health - u.health);
+                .max_by_key(|u| (u.max_health - u.health, std::cmp::Reverse(u.guid)));
         if let Some(unit) = injured {
             cast(
                 ctx,
@@ -634,13 +634,14 @@ fn keeper_combat(ctx: &ReducerContext, keeper: &WorldEntity, row: &mut RemulosEs
         row.heal_ms = 10000;
     }
     if row.starfire_ms == 0 {
-        let targets: Vec<_> = ctx
+        let mut targets: Vec<_> = ctx
             .db
             .game_threat()
             .by_creature()
             .filter(&row.actor)
             .map(|t| t.source_guid)
             .collect();
+        targets.sort_unstable();
         if !targets.is_empty()
             && cast(
                 ctx,

@@ -71,7 +71,8 @@ pub(crate) fn accept(ctx: &ReducerContext, guid: u64, player: u64, quest: u32) {
     let bomb = entities
         .by_entry()
         .filter(BOMB)
-        .find(|u| !u.dead && crate::helpers::in_same_partition(u, MAP, unit.instance_id));
+        .filter(|u| !u.dead && crate::helpers::in_same_partition(u, MAP, unit.instance_id))
+        .min_by_key(|u| u.guid);
     dialogue::say_by_guid(ctx, guid, 3881);
     let _ = apply_relay_stand_state(ctx, guid, 0);
     let _ = apply_relay_unit_flags(ctx, guid, IMMUNE_TO_NPC, RelayFlagOperation::Remove);

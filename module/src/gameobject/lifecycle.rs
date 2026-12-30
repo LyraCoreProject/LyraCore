@@ -244,14 +244,16 @@ fn pulse(ctx: &ReducerContext, object: GameObject) {
     };
     // Environmental traps have no unit owner. Cast on each nearby player or pet
     // with the device as the origin, preserving Suppression Aura's stealth check.
-    for unit in crate::helpers::area_candidates(
+    let mut units = crate::helpers::area_candidates(
         ctx,
         object.map_id,
         object.instance_id,
         object.x,
         object.y,
         radius,
-    ) {
+    );
+    units.sort_unstable_by_key(|unit| unit.guid);
+    for unit in units {
         if !unit.dead
             && (unit.is_player() || unit.has_character_owner())
             && center.dist_sq(&crate::world::position(ctx, &unit)) <= radius * radius

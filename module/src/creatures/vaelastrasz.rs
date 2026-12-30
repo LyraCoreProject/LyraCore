@@ -101,7 +101,7 @@ fn self_cast(ctx: &ReducerContext, guid: u64, level: u8) {
 
 fn draw_caster(ctx: &ReducerContext, guid: u64, instance: u64) {
     let units = ctx.db.game_world_entity();
-    let candidates: Vec<_> = ctx
+    let mut candidates: Vec<_> = ctx
         .db
         .game_threat()
         .by_creature()
@@ -114,6 +114,7 @@ fn draw_caster(ctx: &ReducerContext, guid: u64, instance: u64) {
         })
         .map(|unit| (unit.guid, unit.level as u8))
         .collect();
+    candidates.sort_unstable();
     if let Some(&(target, level)) = candidates.choose(&mut ctx.rng()) {
         self_cast(ctx, target, level);
     }

@@ -377,7 +377,7 @@ fn dialogue_step(ctx: &ReducerContext, domo: &WorldEntity, step: u8) {
             .filter(|unit| !unit.dead && unit.map_id == MAP && unit.instance_id == domo.instance_id)
             .map(|unit| (crate::world::distance_sq(ctx, domo, &unit), unit))
             .filter(|(distance, _)| *distance < 100.0 * 100.0)
-            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)))
             .map(|(_, unit)| unit)
     };
     match step {

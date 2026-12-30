@@ -84,7 +84,7 @@ pub(super) fn wild_magic(ctx: &ReducerContext, mage: &WorldEntity) {
         return;
     }
     let radius = 60.0 + bounding_radius(ctx, mage);
-    let targets: Vec<_> = ctx
+    let mut targets: Vec<_> = ctx
         .db
         .game_world_entity()
         .by_cell()
@@ -98,6 +98,7 @@ pub(super) fn wild_magic(ctx: &ReducerContext, mage: &WorldEntity) {
     if targets.is_empty() {
         return;
     }
+    targets.sort_unstable();
     let target = targets[ctx.rng().gen_range(0..targets.len())];
     super::interrupt_non_melee_spells(ctx, mage.guid, 0);
     let request = CastRequest::new(mage.guid, 23603, mage.level as u8, target);

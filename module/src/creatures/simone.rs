@@ -214,7 +214,7 @@ fn reveal(ctx: &ReducerContext, npc: &WorldEntity) {
             (distance, u)
         })
         .filter(|(distance, _)| *distance < 100.)
-        .min_by(|a, b| a.0.total_cmp(&b.0));
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)));
     let _ = schedule_despawn(ctx, npc.guid, 0, REVEALED_SECS);
     if let Some((_, pet)) = precious {
         link(ctx, npc, demon, &pet);

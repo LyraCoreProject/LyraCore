@@ -79,13 +79,15 @@ pub(super) fn begin(ctx: &ReducerContext, kindal: &WorldEntity) {
     let _ =
         crate::gameobject::reset_from_relay_in(ctx, (kindal.map_id, kindal.instance_id), gate.guid);
     let life = super::current_life_seq(ctx, kindal.guid);
-    for sprite in ctx
+    let mut sprites: Vec<_> = ctx
         .db
         .game_world_entity()
         .by_entry()
         .filter(7997u32)
         .filter(|u| !u.dead && in_same_partition(u, kindal.map_id, kindal.instance_id))
-    {
+        .collect();
+    sprites.sort_unstable_by_key(|u| u.guid);
+    for sprite in sprites {
         let p = world::position(ctx, &sprite);
         if (p.x - gate.x).powi(2) + (p.y - gate.y).powi(2) + (p.z - gate.z).powi(2) > 1600. {
             continue;

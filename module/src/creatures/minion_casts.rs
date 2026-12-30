@@ -341,7 +341,11 @@ fn nearest_primal(ctx: &ReducerContext, unit: &WorldEntity, range: f32) -> Optio
                     range,
                 )
         })
-        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .min_by(|a, b| {
+            distance(a)
+                .total_cmp(&distance(b))
+                .then(a.guid.cmp(&b.guid))
+        })
 }
 
 fn ooze_tick(ctx: &ReducerContext, unit: &WorldEntity, row: &mut MinionCasts, now: u64) {

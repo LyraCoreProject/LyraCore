@@ -1066,11 +1066,11 @@ fn wounded_friendly<W: EventAiWorld>(
             .find(qualifies)
             .map(|unit| unit.guid);
     }
-    world
-        .eventai_units_near(creature, radius)
-        .into_iter()
-        .find(|unit| qualifies(unit) && world.eventai_is_engaged(unit.guid))
-        .map(|unit| unit.guid)
+    super::friendly::visitors(creature, radius, |radius| {
+        world.eventai_units_near(creature, radius)
+    })
+    .find(|unit| qualifies(unit) && world.eventai_is_engaged(unit.guid))
+    .map(|unit| unit.guid)
 }
 
 fn event_target_context(context: &EventContext, guid: u64) -> EventContext {

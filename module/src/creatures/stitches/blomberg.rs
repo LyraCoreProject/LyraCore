@@ -84,7 +84,7 @@ pub fn call_watchers(ctx: &ReducerContext, row: BlombergCall) {
 fn nearest(candidates: impl Iterator<Item = (u64, f32)>) -> Option<u64> {
     candidates
         .filter(|&(_, yards)| yards < 200.0)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
         .map(|(guid, _)| guid)
 }
 

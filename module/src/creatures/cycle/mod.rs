@@ -1637,45 +1637,54 @@ fn guard_enemy<W: EngageSink>(
     let can_attack = s.aggro_range.is_some()
         && !s.cannot_act
         && s.react_state == crate::creatures::CreatureReactState::Aggressive;
-    targets
-        .iter()
-        .find(|p| {
-            if !p.is_player
-                || p.dead
-                || p.godmode
-                || p.taxi_flying
-                || p.map_id != s.map_id
-                || p.instance_id != s.instance_id
-                || !guard_candidate(s.victim, s.notices_additional, can_attack, p.guid)
-                || s.pvp_only && p.unit_flags & lyracore_shared::constants::unit_flags::PVP == 0
-            {
+    lowest_guid(targets, |p| {
+        if !p.is_player
+            || p.dead
+            || p.godmode
+            || p.taxi_flying
+            || p.map_id != s.map_id
+            || p.instance_id != s.instance_id
+            || !guard_candidate(s.victim, s.notices_additional, can_attack, p.guid)
+            || s.pvp_only && p.unit_flags & lyracore_shared::constants::unit_flags::PVP == 0
+        {
+            return false;
+        }
+        let d2 = dist_sq(s.at, p.at);
+        if d2 >= range * range
+            || !s.flying
+                && (s.at.z - p.at.z).abs() > 3.0 + p.bounding_radius + w.sensor_radius(s.guid)
+        {
+            return false;
+        }
+        if let Some(skill) = p.stealth {
+            let (sin, cos) = s.orientation.sin_cos();
+            let front = (p.at.x - s.at.x) * cos + (p.at.y - s.at.y) * sin >= 0.;
+            if !matches!(
+                stealth_response(s.level, p.level, s.detect_bonus, skill, front, d2.sqrt()),
+                StealthResponse::Detect
+            ) {
                 return false;
             }
-            let d2 = dist_sq(s.at, p.at);
-            if d2 >= range * range
-                || !s.flying
-                    && (s.at.z - p.at.z).abs() > 3.0 + p.bounding_radius + w.sensor_radius(s.guid)
-            {
-                return false;
-            }
-            if let Some(skill) = p.stealth {
-                let (sin, cos) = s.orientation.sin_cos();
-                let front = (p.at.x - s.at.x) * cos + (p.at.y - s.at.y) * sin >= 0.;
-                if !matches!(
-                    stealth_response(s.level, p.level, s.detect_bonus, skill, front, d2.sqrt()),
-                    StealthResponse::Detect
-                ) {
-                    return false;
-                }
-            }
-            crate::combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
-                && w.sight_reaction(s, p.guid, p.faction_template)
-                    == crate::combat::Relation::Hostile
-                && w.accessible(s, p.at)
-                && w.line_of_sight(s.guid, Some(s.at), p.guid, p.at)
-        })
-        .map(|p| p.guid)
+        }
+        crate::combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
+            && w.sight_reaction(s, p.guid, p.faction_template) == crate::combat::Relation::Hostile
+            && w.accessible(s, p.at)
+            && w.line_of_sight(s.guid, Some(s.at), p.guid, p.at)
+    })
 }
+
+/// The lowest GUID that `accepts`. A unit above the best so far is not tested.
+pub(super) fn lowest_guid(
+    targets: &[AggroTarget],
+    accepts: impl Fn(&AggroTarget) -> bool,
+) -> Option<u64> {
+    targets.iter().fold(None, |best, p| match best {
+        Some(guid) if guid <= p.guid => best,
+        _ if accepts(p) => Some(p.guid),
+        _ => best,
+    })
+}
+
 fn guard_candidate(
     victim: Option<u64>,
     notices_additional: bool,
@@ -1894,10 +1903,14 @@ fn nearest_in_sight<W: EngageSink>(
                 noticed.push(p.guid);
             }
             // A visible attacker takes precedence over a warning, even if farther away.
-            Some((matches!(notice, Notice::Alert(..)), d2, notice))
+            Some((matches!(notice, Notice::Alert(..)), d2, p.guid, notice))
         })
-        .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))
-        .map(|(_, _, notice)| notice)
+        .min_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.total_cmp(&b.1))
+                .then(a.2.cmp(&b.2))
+        })
+        .map(|(_, _, _, notice)| notice)
 }
 
 pub(super) fn dist_sq(a: Point, b: Point) -> f32 {
@@ -3271,12 +3284,13 @@ fn regenerate<W: RegenSink>(w: &mut W, flagged: &[u64]) -> usize {
 
 fn combat_exit<W: EngageSink>(w: &mut W, tick: &TickContext, flagged: &[u64]) -> usize {
     let now_ms = tick.now_micros / 1000;
-    let expired: Vec<u64> = w
+    let mut expired: Vec<u64> = w
         .flagged_in_combat(flagged)
         .into_iter()
         .filter(|c| now_ms >= c.combat_until_ms)
         .map(|c| c.guid)
         .collect();
+    expired.sort_unstable();
     for guid in expired {
         w.leave_combat(guid);
     }

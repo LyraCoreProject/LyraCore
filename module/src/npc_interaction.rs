@@ -243,7 +243,8 @@ pub(crate) fn nearby(
         INTERACTION_RANGE_SQ.sqrt(),
     )
     .into_iter()
-    .find(|npc| refusal(ctx, &actor, npc, service).is_none())
+    .filter(|npc| refusal(ctx, &actor, npc, service).is_none())
+    .min_by_key(|npc| npc.guid)
     .map(std::rc::Rc::unwrap_or_clone)
     .ok_or(refuse(NpcGate::OutOfRange))
 }

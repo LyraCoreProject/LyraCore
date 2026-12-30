@@ -384,7 +384,7 @@ pub(super) fn nearest(
         .filter(|u| !u.dead && helpers::in_same_partition(u, unit.map_id, unit.instance_id))
         .map(|u| (distance(ctx, unit, &u), u))
         .filter(|(d, _)| *d <= radius)
-        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)))
         .map(|(_, u)| u)
 }
 
@@ -429,7 +429,7 @@ fn jaina(ctx: &ReducerContext, unit: &WorldEntity, victim: u64, t: &mut [u64], d
     if due(&mut t[0], diff) {
         let (id, min, max) = attack_spell(ctx.rng().gen_range(0..5));
         let target = if id == 20680 {
-            let targets: Vec<_> =
+            let mut targets: Vec<_> =
                 helpers::entities_near(ctx, unit.map_id, unit.instance_id, at.x, at.y, 25.)
                     .into_iter()
                     .filter(|u| {
@@ -439,6 +439,7 @@ fn jaina(ctx: &ReducerContext, unit: &WorldEntity, victim: u64, t: &mut [u64], d
                     })
                     .map(|u| u.guid)
                     .collect();
+            targets.sort_unstable();
             targets.choose(&mut ctx.rng()).copied()
         } else {
             Some(victim)
@@ -480,14 +481,15 @@ fn malgen(ctx: &ReducerContext, unit: &WorldEntity, t: &mut [u64], diff: u64) {
         let at = world::position(ctx, unit);
         let target = helpers::entities_near(ctx, unit.map_id, unit.instance_id, at.x, at.y, 8.)
             .into_iter()
-            .find(|p| {
+            .filter(|p| {
                 if !p.is_player() || p.dead || crate::auth::is_game_master(ctx, p.guid) {
                     return false;
                 }
                 let pos = world::position(ctx, p);
                 (pos.x - at.x).hypot(pos.y - at.y)
                     >= 8. + bounding_radius(ctx, unit) + bounding_radius(ctx, p)
-            });
+            })
+            .min_by_key(|p| p.guid);
         if target.is_some_and(|p| direct(ctx, unit, id, p.guid)) {
             t[slot] = if slot == 0 {
                 ctx.rng().gen_range(18000..=24000)

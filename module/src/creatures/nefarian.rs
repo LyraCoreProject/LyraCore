@@ -172,11 +172,12 @@ pub(crate) fn update(ctx: &ReducerContext, scope: &TickScope) {
         let index = ctx.rng().gen_range(0..row.remaining.len());
         let (class, effect, yell) = CALLS[row.remaining[index] as usize];
         // GetMap()->GetPlayers includes players outside the room and off the threat list.
-        let players: Vec<_> = units
+        let mut players: Vec<_> = units
             .by_cell()
             .filter((MAP, row.instance_id))
             .filter(|p| eligible(p, class, |id| auth::is_game_master(ctx, id)))
             .collect();
+        players.sort_unstable_by_key(|p| p.guid);
         // Membership determines success even if a triggered cast fails. Commit the
         // timer before spell callbacks so a reset during the call stays in effect.
         row.finish(index, !players.is_empty(), || deadline(ctx, now));
