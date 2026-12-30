@@ -23,9 +23,12 @@ pub extern "C" fn lyracore_forget() {
     crate::hunter_trap::start_over();
     crate::items::start_over();
     crate::open_scopes::start_over();
+    crate::gameobject::environment::start_over();
+    crate::creatures::cycle::start_over();
     crate::creatures::patrol::start_over();
     crate::creatures::patrol_sleep::start_over();
     crate::creatures::herd::start_over();
+    crate::pass::bearers::start_over();
     crate::quest::reward_casts::forget();
     crate::rest::start_over();
     crate::spell::movement::start_over();
@@ -130,6 +133,11 @@ pub(crate) struct Derived<T> {
 }
 
 impl<T: Default> Derived<T> {
+    /// For a watcher that takes out what a write changed.
+    pub(crate) fn held(&mut self) -> &mut T {
+        &mut self.held
+    }
+
     /// Without revisions, what this returns is always empty.
     pub(crate) fn at(&mut self, revision: Option<u64>) -> &mut T {
         if revision.is_none() || self.revision != revision {

@@ -7,7 +7,7 @@ pub(crate) mod darrowshire;
 pub(crate) mod deadmines;
 pub(crate) mod dreadsteed;
 pub(crate) mod endurance;
-mod environment;
+pub(crate) mod environment;
 pub(crate) use environment::{
     active_placement_in, approach, sweep_delete_game_trap_approach,
     sweep_transfer_game_trap_approach,
@@ -28,7 +28,9 @@ pub(crate) use script::{
 };
 pub(crate) use wide::{clear_wide_traps, rebuild_wide_traps, refresh_wide_traps, wide_radius};
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use lyracore_shared::constants::{go_activation, go_type};
 use lyracore_shared::eventai::ScriptTable;
@@ -4694,16 +4696,37 @@ fn use_resolved_gameobject(
     }))
 }
 
-// Limit the pass to the nonzero flag index. Combined flags also carry ACTIVE.
-pub(crate) fn active_placements<'a>(
-    ctx: &'a ReducerContext,
-    covers: impl Fn(u64) -> bool + 'a,
-) -> impl Iterator<Item = GameObject> + 'a {
-    ctx.db
-        .game_gameobject()
-        .by_spawn_flags()
-        .filter(1u32..)
-        .filter(move |go| wakes_cells(go, &covers, || resident_placement(ctx, go)))
+/// The placements that wake the creatures around them. Every firing of the creature tick asks.
+pub(crate) fn active_placements(
+    ctx: &ReducerContext,
+    covers: impl Fn(u64) -> bool,
+) -> Vec<Rc<GameObject>> {
+    use crate::outside_writes::Derived;
+    type Placements = Rc<[Rc<GameObject>]>;
+    thread_local! {
+        static ACTIVE: RefCell<Derived<Option<Placements>>> = RefCell::default();
+    }
+    let objects = ctx.db.game_gameobject();
+    let read = || -> Placements {
+        // Combined flags also carry ACTIVE.
+        let flagged = objects.by_spawn_flags().filter(1u32..);
+        let active = flagged.filter(environment::active_spawn);
+        active.map(Rc::new).collect()
+    };
+    let active = ACTIVE.with_borrow_mut(|held| {
+        let held = held.at(objects.revision());
+        held.get_or_insert_with(read).clone()
+    });
+    let facts = |placements: &Placements| -> Vec<_> {
+        let fact = |go: &Rc<GameObject>| (go.guid, go.x, go.y, go.despawned, go.respawn_at_micros);
+        placements.iter().map(fact).collect()
+    };
+    crate::pass::audit("what wakes cells", || facts(&active), || facts(&read()));
+    active
+        .iter()
+        .filter(|go| wakes_cells(go, &covers, || resident_placement(ctx, go)))
+        .cloned()
+        .collect()
 }
 
 /// Outside an Instance a hidden object wakes nothing until a scene shows it, and a dungeon map
