@@ -11,7 +11,7 @@ use super::*;
 use crate::outside_writes::Derived;
 
 /// Cells that no ray used for a while leave the memory, so it can hold twice this much.
-const RECENT_BYTES: usize = 32 * 1024 * 1024;
+const RECENT_BYTES: usize = 64 * 1024 * 1024;
 
 /// Sight rays to hold, at about 50 bytes each. One more empties the list.
 const SIGHTS: usize = 8 * 1024;
