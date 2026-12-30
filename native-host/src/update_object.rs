@@ -16,7 +16,7 @@ const FRAME_HEADER_BYTES: usize = 4;
 // u32 block count, u8 transport flag.
 const UPDATE_HEADER_BYTES: usize = 5;
 // Deflate takes some 15 us for a smaller run and saves some 300 bytes.
-const MIN_COMPRESSED_BYTES: usize = 1024;
+pub(super) const MIN_COMPRESSED_BYTES: usize = 1024;
 const LEVEL: Compression = Compression::new(3);
 const MAX_JOINED_BYTES: usize = 16 * 1024;
 
