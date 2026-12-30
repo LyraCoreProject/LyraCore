@@ -124,8 +124,13 @@ def main():
     if args.build:
         env = dict(os.environ, CARGO_BUILD_JOBS=os.environ.get('CARGO_BUILD_JOBS', '3'),
             CARGO_PROFILE_RELEASE_DEBUG='0')
-        subprocess.run(['cargo', f'+{host_toolchain()}', 'build', '--release', '--locked', '-p', 'spacetimedb-standalone'], cwd=checkout, env=env, check=True)
-    print(checkout / 'target/release/spacetimedb-standalone')
+        messages = subprocess.run(['cargo', f'+{host_toolchain()}', 'build', '--release', '--locked',
+            '-p', 'spacetimedb-standalone', '--message-format=json-render-diagnostics'],
+            cwd=checkout, env=env, check=True, stdout=subprocess.PIPE, text=True).stdout
+        # A Cargo configuration can put the target folder elsewhere. `lyracore dev up` starts this file.
+        [host] = [message['executable'] for message in map(json.loads, messages.splitlines())
+            if message.get('executable') and message['target']['name'] == 'spacetimedb-standalone']
+        print(host)
 
 
 if __name__ == '__main__':
