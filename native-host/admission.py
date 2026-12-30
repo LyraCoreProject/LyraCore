@@ -15,22 +15,24 @@ def run(host, idle_seconds=0):
         accounts[suffix] = account.id
         guids[suffix] = host.character('Queued' + suffix.lower(), account=account)
 
-    def open_client(suffix, position=0):
+    def open_client(suffix, position=0, *, moved_up=False):
         client = host.connect('QUEUE' + suffix, addons=[('QueueAddon', 1, 0, 0)])
         clients.append(client)
-        expect_auth(client, position, initial=True)
+        expect_auth(client, position, initial=True, moved_up=moved_up)
         assert client.addon_info == bytes([1, 0, 0])
         return client
 
-    def expect_auth(client, position, *, initial=False):
+    def expect_auth(client, position, *, initial=False, moved_up=False):
         opcode, body = client.read()
         assert opcode == 0x1ee, hex(opcode)
+        if moved_up and body.endswith(struct.pack('<I', position - 1)):
+            position -= 1
         result = b'\x1b' if position else b'\x0c'
         billing = bytes(9) if initial else b''
         queue = struct.pack('<I', position) if position else b''
         assert body == result + billing + queue, body.hex()
 
-    def admitted(client, timeout=5, positions=None):
+    def admitted(client, timeout=5):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             opcode, body = client.read()
@@ -39,17 +41,15 @@ def run(host, idle_seconds=0):
                 assert body == b'\x0c', body.hex()
                 return time.monotonic()
             assert body[0] == 0x1b
-            if positions is not None:
-                positions.append(struct.unpack('<I', body[1:])[0])
         raise AssertionError('Login Queue did not admit the next World Session')
 
     def watch(client):
         # Stamps the admission when it arrives, however late the check turns to the next client.
-        outcome = {'positions': []}
+        outcome = {}
 
         def stamp():
             try:
-                outcome['at'] = admitted(client, positions=outcome['positions'])
+                outcome['at'] = admitted(client)
             except AssertionError as error:
                 outcome['error'] = error
 
@@ -140,11 +140,11 @@ def run(host, idle_seconds=0):
         host.call('native_set_admission_limits', [0, 0, 1])
         first = open_client('E')
         second = watch(open_client('F', 1))
-        third = watch(open_client('G', 2))
+        # One turn a second. If these logins take longer, the second client had its turn already.
+        third = watch(open_client('G', 2, moved_up=True))
         second_at = admitted_at(second)
         third_at = admitted_at(third)
-        assert 1 in third[1]['positions'], 'the third client was admitted in the second one\'s turn'
-        assert third_at - second_at >= 0.8
+        assert third_at - second_at >= 0.8, 'the third client was admitted in the second one\'s turn'
         assert len(host.rows('SELECT ticket FROM game_native_admission WHERE admitted = true')) == 3
         reset()
     finally:
