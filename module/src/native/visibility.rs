@@ -81,6 +81,10 @@ fn note(which: usize) {
 fn place(ctx: &ReducerContext, guid: u64) -> Option<codec::HeldPlace> {
     use lyracore_shared::movement_flags::WALK_MODE;
     let unit = crate::pass::unit(ctx, guid)?;
+    // A step sets this flag, so the CREATE does not notice.
+    if unit.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+        return None;
+    }
     let now = crate::time::now_micros(ctx);
     let leg = if unit.is_player() {
         None
@@ -131,19 +135,24 @@ fn send_kept(
     true
 }
 
+/// The fields of the row that a CREATE shows to others, without the place.
+fn same_create(a: &WorldEntity, b: &WorldEntity) -> bool {
+    macro_rules! same {
+        ($($field:ident)+) => { $(a.$field == b.$field)&&+ };
+    }
+    same!(health max_health power max_power target_guid unit_flags dynamic_flags dead aura_state
+        unit_bytes_0 unit_bytes_1 unit_bytes_2 display_id native_display_id mount_display_id emote_state
+        level faction_template scale_x npc_flags owner_guid entry type_mask map_id instance_id
+        swing_time_ms off_hand_swing_time_ms base_attack_time_ms stance run_speed_mult_bp hidden_energy
+        reserve_power_type reserve_power reserve_max_power player_flags player_bytes player_bytes_2
+        player_bytes_3 charm_pet_number charm_name_timestamp zone_id traits main_hand_base_cleared)
+}
+
 /// A pose write keeps the CREATE.
 pub(crate) fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
     let guid = match (before, after) {
         (Some(before), Some(after)) => {
-            let mut moved = before.clone();
-            (moved.x, moved.y, moved.z) = (after.x, after.y, after.z);
-            moved.orientation = after.orientation;
-            moved.cell = after.cell;
-            (moved.grid_x, moved.grid_y) = (after.grid_x, after.grid_y);
-            moved.movement_flags = after.movement_flags;
-            moved.last_move_ms = after.last_move_ms;
-            moved.movement_received_micros = after.movement_received_micros;
-            if moved == *after {
+            if same_create(before, after) {
                 return;
             }
             after.guid
