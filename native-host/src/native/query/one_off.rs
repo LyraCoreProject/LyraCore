@@ -1,3 +1,4 @@
+use super::super::idle;
 use super::Instance;
 use crate::db::{
     relational_db::{RelationalDB, Tx},
@@ -29,6 +30,9 @@ impl<'a> OneOff<'a> {
         sql: &str,
         writer: Option<&'a Instance>,
     ) -> Self {
+        if writer.is_some() {
+            idle::long_call();
+        }
         let (send, offset) = oneshot::channel();
         let release: Box<dyn FnOnce(Tx)> = {
             let db = db.clone();

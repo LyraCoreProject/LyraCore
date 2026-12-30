@@ -33,6 +33,21 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +
      pub fn durable_tx_offset(&self) -> Option<DurableOffset> {
          self.relational_db().durable_tx_offset()
+diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
+--- a/crates/core/src/host/wasm_common/module_host_actor.rs
++++ b/crates/core/src/host/wasm_common/module_host_actor.rs
+@@ -700,4 +700,5 @@
+
+     pub fn call_view(&mut self, cmd: ViewCommand) -> ViewCommandResult {
++        crate::host::native::idle::long_call();
+         let (res, trapped) = self.common.handle_cmd(cmd, &mut self.instance);
+         self.trapped = trapped;
+@@ -706,4 +707,5 @@
+
+     pub(in crate::host) fn call_sql(&mut self, cmd: SqlCommand) -> SqlCommandResult {
++        crate::host::native::idle::long_call();
+         let (res, trapped) = self.common.handle_sql_cmd(cmd, &mut self.instance);
+         self.trapped = trapped;
 diff --git a/crates/core/src/startup.rs b/crates/core/src/startup.rs
 --- a/crates/core/src/startup.rs
 +++ b/crates/core/src/startup.rs

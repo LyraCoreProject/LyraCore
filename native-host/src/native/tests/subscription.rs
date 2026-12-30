@@ -1,9 +1,12 @@
+use super::super::Writer;
+use super::super::idle::tests::Work;
 use super::*;
 use crate::client::DurableOffsetSupply;
 use crate::host::NoSuchModule;
 use crate::subscription::row_list_builder_pool::BsatnRowListBuilderPool;
 use spacetimedb_client_api_messages::websocket::common::RowListLen;
 use spacetimedb_durability::{DurableOffset, TxOffset};
+use std::sync::atomic::Ordering::Relaxed;
 use tokio::sync::watch;
 
 struct Disk(watch::Receiver<Option<TxOffset>>);
@@ -91,6 +94,24 @@ impl<'a> Reader<'a> {
             panic!("{msg:?}")
         };
         Ok(applied.rows.unwrap())
+    }
+
+    fn one_off(&mut self, sql: &str) -> Result<v2::QueryRows> {
+        self.shard
+            .runtime
+            .block_on(self.shard.host.one_off_query_v2(
+                AuthCtx::for_current(Identity::ZERO),
+                sql.into(),
+                self.sender.clone(),
+                3,
+                Instant::now(),
+                BsatnRowListBuilderPool::new(),
+            ))?;
+        let msg = self.next()?;
+        let v2::ServerMessage::OneOffQueryResult(answer) = msg else {
+            panic!("{msg:?}")
+        };
+        Ok(answer.result.unwrap())
     }
 
     fn change(&mut self, table: &str, old: Option<u32>, new: Option<u32>) -> Result<()> {
@@ -211,19 +232,7 @@ fn one_off_queries_only_need_the_writer_for_live_rows() -> Result<()> {
     shard.sql("INSERT INTO ordinary (id, value) VALUES (7, 37)")?;
     let mut reader = Reader::new(&shard);
     let mut query = |sql: &str, table: &str| -> Result<()> {
-        shard.runtime.block_on(shard.host.one_off_query_v2(
-            AuthCtx::for_current(Identity::ZERO),
-            sql.into(),
-            reader.sender.clone(),
-            3,
-            Instant::now(),
-            BsatnRowListBuilderPool::new(),
-        ))?;
-        let msg = reader.next()?;
-        let v2::ServerMessage::OneOffQueryResult(answer) = msg else {
-            panic!("{msg:?}")
-        };
-        initial(answer.result.unwrap(), table, 37);
+        initial(reader.one_off(sql)?, table, 37);
         Ok(())
     };
     let paused = shard.runtime.block_on(shard.actor.pause())?;
@@ -238,6 +247,27 @@ fn one_off_queries_only_need_the_writer_for_live_rows() -> Result<()> {
         "SELECT s.* FROM saved s JOIN volatile_live l ON s.id = l.id",
         "saved",
     )
+}
+
+#[test]
+#[ignore = "requires native-module cdylib"]
+fn jobs_without_a_reducer_give_the_other_work_away_first() -> Result<()> {
+    const LIVE: &str = "SELECT * FROM volatile_live";
+    let shard = Shard::new()?;
+    let mut reader = Reader::new(&shard);
+    let work = Arc::new(Work::default());
+    shard.host.share_writer(work.clone());
+    let handed_over = || work.handed_over.swap(0, Relaxed);
+    shard.sql(LIVE)?;
+    assert_eq!(handed_over(), 1, "SQL");
+    reader.one_off(LIVE)?;
+    assert_eq!(handed_over(), 1, "a one-off query");
+    reader.subscribe(LIVE)?;
+    assert_eq!(handed_over(), 1, "a subscription");
+    let timers = |writer: &mut Writer| writer.native_instance().live_timers().map(drop);
+    shard.runtime.block_on(shard.actor.run(timers))??;
+    assert_eq!(handed_over(), 1, "the timers of a start");
+    Ok(())
 }
 
 #[test]

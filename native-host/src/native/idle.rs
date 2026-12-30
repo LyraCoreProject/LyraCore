@@ -95,7 +95,7 @@ impl Lengths {
     }
 }
 
-pub(super) fn long_call() {
+pub(crate) fn long_call() {
     IDLE.with_borrow(|idle| {
         if let Some(idle) = idle {
             idle.long_call();
@@ -104,7 +104,7 @@ pub(super) fn long_call() {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::host::ArgsTuple;
     use spacetimedb_lib::{ConnectionId, Identity, Timestamp};
@@ -114,8 +114,8 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
     #[derive(Default)]
-    struct Work {
-        handed_over: AtomicUsize,
+    pub(in super::super) struct Work {
+        pub(in super::super) handed_over: AtomicUsize,
     }
 
     impl Idle for Work {
