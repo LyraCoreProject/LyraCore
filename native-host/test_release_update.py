@@ -3,6 +3,7 @@ import copy
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -78,10 +79,17 @@ class ReleaseTest(unittest.TestCase):
 
     def test_only_a_later_release_of_the_line_takes_over_a_realm(self):
         for new in ('0.1.1', '0.1.1-pr.5.2', '0.1.10'):
-            release_update.require_same_line('0.1.0', new)
+            release_update.require_move('0.1.0', new)
         for new in ('0.1.0', '0.1.0-rc.1', '0.2.1', '1.1.1', '0.0.1'):
             with self.subTest(new), self.assertRaisesRegex(Refused, 'first-release.sha256'):
-                release_update.require_same_line('0.1.0', new)
+                release_update.require_move('0.1.0', new)
+
+    def test_0_2_takes_over_a_realm_of_the_last_0_1_releases(self):
+        for old in ('0.1.2', '0.1.3-pr.5.2'):
+            release_update.require_move(old, '0.2.0-pr.5.2')
+        for old, new in (('0.1.1', '0.2.0'), ('0.1.2', '0.3.0'), ('0.1.2', '1.2.0')):
+            with self.subTest(old, new=new), self.assertRaisesRegex(Refused, 'no Realm moves'):
+                release_update.require_move(old, new)
 
     def test_a_prerelease_of_a_first_release_begins_a_line_too(self):
         self.assertTrue(release_update.begins_a_line('0.0.0-pr.5.2'))
@@ -130,15 +138,21 @@ class CopyTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'do not read the setting'):
             release_update.failing_copy(self.installed('0.1.1', b'other rules'))
 
-    def test_two_later_copies_stand_in_for_the_first_release_of_a_line(self):
-        release = self.installed('0.2.0-rc.1')
+    def test_two_copies_stand_in_for_the_first_release_of_a_line(self):
+        self.require_stand_ins('0.3.0-rc.2', '0.3.0-rc.1', '0.3.1')
+
+    def test_the_copies_of_a_pull_request_build_are_of_0_2(self):
+        self.require_stand_ins('0.0.0-pr.5.2', '0.2.0-rc.1', '0.2.1')
+
+    def require_stand_ins(self, version, earlier, later):
+        release = self.installed(version)
         archive = self.folder / f'{release.name}.tar.gz'
         subprocess.run(['tar', '-czf', archive, '-C', self.folder, release.name], check=True)
         work = self.folder / 'work'
         work.mkdir()
         archives = list(release_update.stand_ins(archive, work))
-        self.assertEqual([release_update.version_of(copy) for copy in archives], ['0.2.1', '0.2.2'])
-        release_update.require_same_line('0.2.1', '0.2.2')
+        self.assertEqual([release_update.version_of(copy) for copy in archives], [earlier, later])
+        release_update.require_move(earlier, later)
         found = []
         for copy in archives:
             self.assertEqual(copy.with_name(copy.name + '.sha256').read_text(),
@@ -153,7 +167,8 @@ class CopyTest(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in work.iterdir()), sorted(name for copy in archives for name in (copy.name, copy.name + '.sha256')))
 
 
-OLD, NEW = (Path(f'lyracore-{version}-linux-x86_64.tar.gz') for version in ('0.1.0', '0.1.1'))
+def archives(*versions):
+    return [Path(f'lyracore-{version}-linux-x86_64.tar.gz') for version in versions]
 
 
 class FakeRealm(Realm):
@@ -164,6 +179,7 @@ class FakeRealm(Realm):
         self.fault = fault
         self.host = 1
         self.published = 'old'
+        self.asked = []
         self.tables = {name: Table([*columns, 'seen'], [[1] * len(columns) + [0]]) for name, columns in release_update.OWNED.items()}
 
     def install(self, archive):
@@ -181,9 +197,11 @@ class FakeRealm(Realm):
 
     def run(self, program, *arguments, **options):
         data = self.state / 'native-data'
+        release = Path(os.path.realpath(program)).parent.parent.name.split('-', 1)[1].removesuffix('-linux-x86_64')
+        target = arguments[arguments.index('--version') + 1] if '--version' in arguments else release
         if arguments[0] == 'init':
             data.mkdir(parents=True)
-            self.record('0.1.0')
+            self.record(release)
         elif arguments[0] in ('start', 'stop'):
             self.restart_host()
         elif 'fails' in str(program):
@@ -199,16 +217,24 @@ class FakeRealm(Realm):
                 self.link_to(program.parent.parent)
             self.restart_host()
             return (0 if self.fault == 'hides the failure' else 1), ''
-        elif arguments == ('update',):
-            (self.state / 'backups/previous').mkdir()
-            self.record('0.1.1')
+        elif '--check' in arguments:
+            self.asked.append(f'check by {release}')
+            if self.fault == 'converts in the check':
+                (data / 'log').write_text('new rules')
+        elif arguments[0] == 'update' and target != self.recorded():
+            self.asked.append(f'{target} by {release}')
+            (self.state / 'backups/previous').mkdir(parents=True, exist_ok=True)
+            self.record(target)
             self.restart_host()
-            self.published = 'old' if self.fault == 'publishes nothing' else 'new'
+            self.published = 'old' if self.fault == 'publishes nothing' else target
             if self.fault == 'loses a row':
                 self.lose_a_row()
         elif arguments[0] == 'update' and self.fault == 'restarts a Realm that is up to date':
             self.restart_host()
         return 0, ''
+
+    def recorded(self):
+        return json.loads((self.state / 'project.json').read_text())['release']
 
     def record(self, version):
         (self.state / 'project.json').write_text(json.dumps({'release': version, 'core_commit': 'c'}))
@@ -230,13 +256,18 @@ class FakeRealm(Realm):
         return self.host
 
     def require_runs(self, release):
-        version = json.loads((self.state / 'project.json').read_text())['release']
-        assert release.name == f'lyracore-{version}-linux-x86_64'
+        assert release.name == f'lyracore-{self.recorded()}-linux-x86_64'
 
     def call(self, *_, **options):
         pass
 
     ensure_home_map = play = sql = call
+
+    def request(self, path):
+        tables = [{'source_name': 'more', 'indexes': [], 'constraints': [], 'sequences': []}] if self.fault == 'has another schema' else []
+        sections = {'Types': [], 'Typespace': {'types': []}, 'Tables': tables, 'Schedules': [], 'Outboxes': [],
+                    'Reducers': [], 'ExplicitNames': {'entries': []}}
+        return json.dumps({'sections': [{name: value} for name, value in sections.items()]}).encode()
 
     def session_key(self):
         return b''
@@ -249,14 +280,33 @@ class FakeRealm(Realm):
 
 
 class CheckTest(unittest.TestCase):
-    def check(self, fault=None):
+    def check(self, fault=None, versions=('0.1.0', '0.1.1')):
         with tempfile.TemporaryDirectory() as directory, \
                 patch.object(release_update, 'IDLE_SECONDS', 0), \
+                patch.object(release_update, 'SCHEMA', Path(directory) / 'schema.json'), \
                 patch.object(release_update, 'stored_rows', lambda realm: copy.deepcopy(realm.tables)):
-            release_update.check(FakeRealm(Path(directory), fault), OLD, NEW)
+            names = ('Tables', 'Schedules', 'Outboxes', 'Reducers', 'ExplicitNames', 'Types')
+            release_update.SCHEMA.write_text('{\n' + ',\n'.join(f'"{name}": [\n\n]' for name in names) + '\n}\n')
+            realm = FakeRealm(Path(directory), fault)
+            release_update.check(realm, *archives(*versions))
+            return realm.asked
 
     def test_a_good_update_passes(self):
-        self.check()
+        self.assertEqual(self.check(), ['0.1.1 by 0.1.1'])
+
+    def test_the_old_release_hands_a_realm_of_0_1_over_to_0_2(self):
+        move = ['check by 0.2.0', '0.2.0 by 0.1.2']
+        self.assertEqual(self.check(versions=('0.1.2', '0.2.0')), move)
+        self.assertEqual(self.check(versions=('0.1.2', '0.2.0', '0.1.0')), ['0.1.2 by 0.1.2', *move])
+
+    def test_a_check_that_changes_the_data_fails(self):
+        with self.assertRaisesRegex(AssertionError, 'changed the data'):
+            self.check('converts in the check', ('0.1.2', '0.2.0'))
+
+    def test_a_0_1_release_with_another_schema_than_the_record_fails(self):
+        with self.assertRaisesRegex(AssertionError, 'not the schema of the old Release'):
+            self.check('has another schema', ('0.1.2', '0.2.0'))
+        self.check('has another schema')
 
     def test_each_fault_of_an_update_fails_the_check(self):
         for fault, reason in (

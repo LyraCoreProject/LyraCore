@@ -75,11 +75,14 @@ manual run with a version, and on a pull request that changes the workflow or th
 5. `update` moves a Realm from the first Release of the line to this one with `lyracore update`, after an
    update that fails. [`packaging/first-release.sha256`](../packaging/first-release.sha256) names that
    first Release. Replace the line in it when a new line, such as 0.2, has its first Release. For that
-   first Release, two copies of it with later versions stand in. The check
+   first Release, two copies of it stand in: a release candidate, and a later release. The check
    needs ports 3724 and 8085. To run it by hand on two archives, each with its `.sha256` beside it:
-   `python3 native-host/release_update.py NEW.tar.gz --from OLD.tar.gz`. It has no imported world, so
-   before you publish a patch, also update a copy of a 0.1.0 project folder that has a full world and a
-   played Character, then run `lyracore import check` in it.
+   `python3 native-host/release_update.py NEW.tar.gz --from OLD.tar.gz`. For a release of 0.2, also run it
+   from the last release of 0.1, once alone and once with `--made-by`, which names the archive of 0.1.0: that
+   Realm goes to the last 0.1 release first. There it also compares `module/tests/schema-0.1.json` with the
+   schema of the last 0.1 release, because the tests of the rules trust that file. The check has no imported
+   world, so before you publish a patch, also update a copy of a 0.1.0 project folder that has a full world
+   and a played Character, then run `lyracore import check` in it.
 
 The archive is the run's artifact. The workflow publishes no GitHub Release.
 
