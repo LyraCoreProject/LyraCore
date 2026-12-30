@@ -96,7 +96,9 @@ fn send_held(
         let place = if held.create.is_unit() {
             let unit = crate::pass::unit(ctx, guid)?;
             // A step can set this, and it keeps the CREATE.
-            if unit.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0 {
+            if unit.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
+                && !template::fault("transport")
+            {
                 return None;
             }
             Some(super::view::place(ctx, &unit, || None))

@@ -55,7 +55,91 @@ impl Held {
     }
 }
 
+/// Only in a test build: whether LYRA_FAULT breaks the part with this name.
+pub(crate) fn fault(name: &str) -> bool {
+    const NAMES: &[&str] = &[
+        "game_world_entity",
+        "game_aura",
+        "game_charm",
+        "game_duel",
+        "game_melee_attack",
+        "game_pending_cast",
+        "game_transport_passenger",
+        "game_creature_quest_tap",
+        "game_creature_ai_summon_origin",
+        "game_creature_ai_summon_expiry",
+        "game_encounter_equip",
+        "game_battleground_object",
+        "game_battleground_player",
+        "game_group_member",
+        "game_guild_member",
+        "game_contested_pvp_timer",
+        "game_native_channel_reset",
+        "game_fishing_channel",
+        "game_ground_area",
+        "game_item_instance",
+        "game_creature_ai_state",
+        "game_native_player",
+        "game_gameobject",
+        "game_script_object_flags",
+        "game_gameobject_summoned_spawn",
+        "game_active_door_or_button",
+        "game_plaguelands_banner",
+        "game_creature_template",
+        "game_creature_display",
+        "game_display_combat_reach",
+        "game_item_template",
+        "game_item_query",
+        "game_spell",
+        "game_form",
+        "game_gameobject_template",
+        "game_gameobject_query",
+        "health",
+        "max_health",
+        "power",
+        "max_power",
+        "target_guid",
+        "unit_flags",
+        "dynamic_flags",
+        "aura_state",
+        "dead",
+        "unit_bytes_0",
+        "unit_bytes_1",
+        "unit_bytes_2",
+        "player_flags",
+        "player_bytes",
+        "player_bytes_2",
+        "player_bytes_3",
+        "display_id",
+        "native_display_id",
+        "mount_display_id",
+        "emote_state",
+        "scale_x",
+        "level",
+        "faction_template",
+        "npc_flags",
+        "owner_guid",
+        "entry",
+        "type_mask",
+        "map_id",
+        "instance_id",
+        "base_attack_time_ms",
+        "run_speed_mult_bp",
+        "hidden_energy",
+        "reserve_power_type",
+        "reserve_power",
+        "reserve_max_power",
+        "charm_pet_number",
+        "charm_name_timestamp",
+        "transport",
+    ];
+    thread_local!(static FAULT: usize = std::env::var("LYRA_FAULT").ok().and_then(|n| n.parse().ok()).unwrap_or(0));
+    let number = FAULT.with(|fault| *fault);
+    number != 0 && NAMES.get(number - 1) == Some(&name)
+}
+
 struct Entry {
+    name: &'static str,
     /// Drops the CREATEs that a write to the table can change.
     watch: fn(&ReducerContext) -> bool,
     /// Writes a row about an object, to prove that `watch` tells of it.
@@ -66,6 +150,7 @@ struct Entry {
 macro_rules! entry {
     ($table:ident, $written:expr $(, $name:expr)+) => {
         Entry {
+            name: stringify!($table),
             watch: |ctx| ctx.db.$table().on_write($written),
             #[cfg(feature = "conformance_test_fixture")]
             probe: |probe| {
@@ -206,7 +291,9 @@ pub(crate) fn hold(guid: u64, create: Held) {
 }
 
 pub(super) fn watch(ctx: &ReducerContext) -> bool {
-    TABLES.iter().all(|table| (table.watch)(ctx))
+    TABLES
+        .iter()
+        .all(|table| fault(table.name) || (table.watch)(ctx))
 }
 
 /// Drops the CREATEs of the objects that a row was about and is about now, or all if it names none.
@@ -241,7 +328,7 @@ fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
 fn shows_the_same(a: &WorldEntity, b: &WorldEntity) -> bool {
     macro_rules! same {
         // Without a branch for each field. Nearly always all are the same.
-        ($($field:ident)+) => { $((a.$field == b.$field))&+ };
+        ($($field:ident)+) => { $((a.$field == b.$field || fault(stringify!($field))))&+ };
     }
     same!(health max_health power max_power target_guid unit_flags dynamic_flags aura_state dead
         unit_bytes_0 unit_bytes_1 unit_bytes_2 player_flags player_bytes player_bytes_2 player_bytes_3
