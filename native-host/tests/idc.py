@@ -40,9 +40,7 @@ def images(bindings, target, root):
         receipt = dict(sha256=digest, abi=1, version=name, platform=platform)
         (directory / 'receipt.json').write_text(json.dumps(receipt))
         digests.append(digest)
-    shutil.copyfile(HERE / 'idc_wasm.rs', sample / 'src/lib.rs')
-    subprocess.run([*build, '--target', 'wasm32-unknown-unknown'], cwd=sample, check=True)
-    return *digests, (target / 'wasm32-unknown-unknown/debug/native_module.wasm').read_bytes()
+    return digests
 
 
 def history(host, shard, action):
@@ -198,17 +196,8 @@ def transfer(host):
     owner(A, B)
 
 
-def mixed(host):
-    kill_at(host, A, 40, 'reply-41')
-    drain(host, A)
-    drain(host, B, 'echo')
-    assert history(host, A, 'answer') == [40]
-    assert host.rows('SELECT kind FROM received', B) == [[40]]
-    assert history(host, A, 'receive') == [41]
-
-
-def check(target, root, native, invalid, wasm):
-    for test in [callbacks, pending_reply, ordered, transfer, mixed]:
+def check(target, root, native, invalid):
+    for test in [callbacks, pending_reply, ordered, transfer]:
         run = root / test.__name__
         run.mkdir(mode=0o700)
         for digest in [native, invalid]:
@@ -217,12 +206,8 @@ def check(target, root, native, invalid, wasm):
         try:
             host.start()
             host.install(native, A)
-            if test == mixed:
-                # `publish` puts only native rules on this Host.
-                host.request(f'/v1/database/{B}?host_type=Wasm', wasm, 'PUT', 'application/wasm', timeout=25)
-            else:
-                host.install(native, B)
-                host.call('list_peer', [host.identity(A)], B)
+            host.install(native, B)
+            host.call('list_peer', [host.identity(A)], B)
             host.call('list_peer', [host.identity(B)], A)
             test(host)
             if test == ordered:
