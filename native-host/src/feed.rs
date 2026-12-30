@@ -132,7 +132,7 @@ impl Packet {
     }
 
     /// Whether more than the write follows from this packet.
-    fn needs_task(&self) -> bool {
+    fn needs_session(&self) -> bool {
         self.close_after || self.handoff().is_some() || super::changes_silence(self.opcode)
     }
 }
@@ -155,9 +155,9 @@ pub(super) struct Delivery {
 /// Output one connection has not taken yet; superseded Coalescible Motion leaves an empty slot.
 #[derive(Default)]
 struct Queue {
-    /// Lent by the connection's task while it waits.
+    /// The Feed borrows the line while the World Session waits for output.
     line: Option<Line>,
-    needs_task: bool,
+    needs_session: bool,
     scheduled: bool,
     unsent: Vec<u8>,
     cipher: Option<Cipher>,
@@ -168,26 +168,25 @@ struct Queue {
 }
 
 impl Queue {
-    /// Queues one transaction's packets; returns false when the connection exceeds its byte limit
-    /// or already holds a queued cipher.
+    /// A rejected transaction closes the connection. Earlier queued frames can still drain.
     fn push(&mut self, cipher: Option<Cipher>, packets: Vec<Arc<Packet>>) -> bool {
         if let Some(cipher) = cipher {
-            if self.cipher.is_some() {
+            if self.cipher.is_some() || self.bytes + cipher.size() > OUTPUT_BYTES {
                 return false;
             }
             self.bytes += cipher.size();
             self.cipher = Some(cipher);
-            self.needs_task = true;
+            self.needs_session = true;
         }
         // Keep each commit's framing. A later commit in this turn may share the write.
-        if self.can_frame() && packets.iter().all(|packet| !packet.needs_task()) {
+        if self.can_frame() && packets.iter().all(|packet| !packet.needs_session()) {
             if let Some(line) = &mut self.line {
                 if let Err(error) = line.frame(&mut self.unsent, packets) {
+                    self.unsent.truncate(self.bytes);
                     log::debug!("native world output: {error:#}");
                     return false;
                 }
-                self.bytes = self.unsent.len();
-                return self.bytes <= OUTPUT_BYTES;
+                return self.accept_frames();
             }
         }
         for packet in packets {
@@ -198,15 +197,29 @@ impl Queue {
                     }
                 }
             }
-            self.needs_task |= packet.needs_task();
-            self.bytes += SLOT_BYTES + packet.size();
+            let bytes = self.bytes + SLOT_BYTES + packet.size();
+            if bytes > OUTPUT_BYTES {
+                return false;
+            }
+            self.needs_session |= packet.needs_session();
+            self.bytes = bytes;
             self.slots.push_back(Some(packet));
         }
-        self.bytes <= OUTPUT_BYTES
+        true
+    }
+
+    fn accept_frames(&mut self) -> bool {
+        if self.unsent.len() > OUTPUT_BYTES {
+            // A previous commit may already have scheduled this write.
+            self.unsent.truncate(self.bytes);
+            return false;
+        }
+        self.bytes = self.unsent.len();
+        true
     }
 
     fn can_frame(&self) -> bool {
-        !self.needs_task && self.slots.is_empty() && (self.unsent.is_empty() || self.scheduled)
+        !self.needs_session && self.slots.is_empty() && (self.unsent.is_empty() || self.scheduled)
     }
 
     /// Append to earlier frames from the same turn, never to a blocked write.
@@ -215,8 +228,7 @@ impl Queue {
         match &mut self.line {
             Some(line) if direct => {
                 line.encode(&mut self.unsent, relays);
-                self.bytes = self.unsent.len();
-                self.bytes <= OUTPUT_BYTES
+                self.accept_frames()
             }
             _ => self.push(None, relays.cloned().collect()),
         }
@@ -228,7 +240,7 @@ impl Queue {
         }
         self.motion.clear();
         self.bytes = 0;
-        self.needs_task = false;
+        self.needs_session = false;
         Some(Delivery {
             unsent: std::mem::take(&mut self.unsent),
             cipher: self.cipher.take(),
@@ -255,11 +267,11 @@ impl Outbox {
         self.ready.notify_one();
     }
 
-    /// Writes the queued packets, or wakes the connection's task if only that can.
+    /// Only the World Session can handle control packets and wait for a blocked socket.
     fn flush(&self) {
         let mut queue = self.lock();
         queue.scheduled = false;
-        if queue.line.is_some() && !queue.needs_task {
+        if queue.line.is_some() && !queue.needs_session {
             let Delivery {
                 unsent, packets, ..
             } = queue.take().unwrap_or_default();
@@ -291,7 +303,7 @@ pub(super) struct Deliveries(Arc<Outbox>);
 
 impl Deliveries {
     /// The next Delivery, or None once the connection's output has closed and drained. While it waits,
-    /// the `Feed` has the line and sends what needs no task.
+    /// the Feed can send ordinary packets directly.
     pub(super) async fn recv(&mut self, line: &mut Option<Line>) -> Option<Delivery> {
         loop {
             {
@@ -1331,7 +1343,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_commit_writes_to_a_waiting_connection_and_its_task_sends_what_the_socket_refused() {
+    async fn the_world_session_sends_what_the_socket_refused_in_order() {
         const LARGE: usize = 50_000;
         let feed = Arc::new(Feed::default());
         let (_registration, mut deliveries) = feed.register(VIEWER).unwrap();
@@ -1422,6 +1434,33 @@ mod tests {
             read(&mut client, &mut crypto).await,
             (0x0ee, vec![1, 100, 3])
         );
+        assert!(deliveries.0.lock().unsent.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_oversized_commit_cannot_leave_with_an_already_scheduled_write() {
+        let feed = Arc::new(Feed::default());
+        let (_registration, deliveries) = feed.register(VIEWER).unwrap();
+        let (line, mut client, mut crypto) = line().await;
+        deliveries.0.lock().line = Some(line);
+        let packet = |id, bytes| {
+            row(
+                id,
+                Audience::Connection(VIEWER),
+                Some(0x1dd),
+                vec![7; bytes],
+            )
+        };
+        feed.queue_commit(transaction(packet(1, 1))).unwrap();
+        let large = (2..40).map(|id| Arc::new(packet(id, 60_000))).collect();
+        feed.0
+            .lock()
+            .unwrap()
+            .queue(VIEWER, |queue, _| queue.push(None, large));
+        assert!(closed(&deliveries));
+        assert_eq!(deliveries.0.lock().unsent.len(), 5);
+        feed.flush_ready();
+        assert_eq!(read(&mut client, &mut crypto).await, (0x1dd, vec![7]));
         assert!(deliveries.0.lock().unsent.is_empty());
     }
 

@@ -461,6 +461,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_peer_that_closes_or_never_drains_ends_only_its_own_write() {
+        let (_stop, stopping) = watch::channel(false);
+        let world = World::start(stopping).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        for close in [true, false] {
+            let (socket, peer) = pair(&listener).await;
+            let (blocked, waiting) = oneshot::channel();
+            let (failed, done) = oneshot::channel();
+            world
+                .enter(socket, Silence::Queued, move |mut socket, _| async move {
+                    let chunk = vec![0; 64 * 1024];
+                    loop {
+                        match socket.try_write(&chunk) {
+                            Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                            result => assert!(result? > 0),
+                        }
+                    }
+                    blocked.send(()).unwrap();
+                    loop {
+                        let write = super::super::wire::write_packets(
+                            &mut socket,
+                            chunk.clone(),
+                            None,
+                            Vec::new(),
+                        );
+                        if let Err(error) = write.await {
+                            failed.send(error).unwrap();
+                            return Ok(());
+                        }
+                    }
+                })
+                .unwrap();
+            timeout(SCAN * 3, waiting).await.unwrap().unwrap();
+            let mut peer = Some(peer);
+            if close {
+                drop(peer.take());
+            }
+            let error = timeout(SCAN * 6, done).await.unwrap().unwrap();
+            if close {
+                assert!(error.is::<io::Error>());
+            } else {
+                assert!(error.is::<tokio::time::error::Elapsed>());
+            }
+        }
+        let mut peer = echo(&world, &listener).await;
+        peer.write_u8(3).await.unwrap();
+        assert_eq!(timeout(SCAN * 2, peer.read_u8()).await.unwrap().unwrap(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_wake_after_disconnect_does_not_take_the_place_of_new_input() {
+        let (_stop, stopping) = watch::channel(false);
+        let world = World::start(stopping).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (socket, mut first) = pair(&listener).await;
+        let (send, saved) = oneshot::channel();
+        world
+            .enter(socket, Silence::Queued, move |_, _| async move {
+                let old = std::future::poll_fn(|cx| Step::Ready(cx.waker().clone())).await;
+                send.send(old).unwrap();
+                Ok(())
+            })
+            .unwrap();
+        let late = saved.await.unwrap();
+        assert!(timeout(SCAN * 2, first.read_u8()).await.unwrap().is_err());
+        let mut second = echo(&world, &listener).await;
+        late.wake();
+        second.write_u8(9).await.unwrap();
+        assert_eq!(
+            timeout(SCAN * 2, second.read_u8()).await.unwrap().unwrap(),
+            9
+        );
+    }
+
+    #[tokio::test]
     async fn the_last_byte_of_a_partial_frame_never_arrives_and_the_slot_is_released() {
         let (_stop, stopping) = watch::channel(false);
         let world = World::start(stopping).unwrap();

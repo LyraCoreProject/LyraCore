@@ -147,8 +147,18 @@ impl Line {
     ) -> Result<Vec<u8>> {
         self.frame(&mut bytes, packets)?;
         if !bytes.is_empty() {
-            // The connection's own task meets the same error and ends the connection.
-            let sent = self.socket.try_write(&bytes).unwrap_or(0);
+            let sent = match self.socket.try_write(&bytes) {
+                Ok(sent) => sent,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    0
+                }
+                Err(error) => return Err(error.into()),
+            };
             bytes.drain(..sent);
         }
         Ok(bytes)
