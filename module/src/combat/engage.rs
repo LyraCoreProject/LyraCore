@@ -769,7 +769,8 @@ fn attackers_of(
     guid: u64,
     mut observe: impl FnMut(&MeleeAttack),
 ) -> Vec<u64> {
-    ctx.db
+    let mut attackers: Vec<u64> = ctx
+        .db
         .game_melee_attack()
         .by_target()
         .filter(guid)
@@ -782,7 +783,9 @@ fn attackers_of(
                 .filter(guid)
                 .map(|a| a.attacker_guid),
         )
-        .collect()
+        .collect();
+    attackers.sort_unstable();
+    attackers
 }
 
 fn disengage_with_combat_check(
@@ -801,6 +804,7 @@ fn disengage_with_combat_check(
             chasers.push(attack.attacker_guid);
         }
     });
+    chasers.sort_unstable();
     attackers_of_guid.retain(|a| !guards.contains(a));
     for a in std::iter::once(guid).chain(attackers_of_guid.iter().copied()) {
         crate::MeleeAttack::delete(ctx, a);

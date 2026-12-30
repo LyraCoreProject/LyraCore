@@ -91,7 +91,7 @@ fn nearest(
                 - crate::combat::reach::bounding_radius(ctx, &u);
             (distance < reach).then_some((u, distance))
         })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.guid.cmp(&b.0.guid)))
         .map(|(u, _)| u)
 }
 

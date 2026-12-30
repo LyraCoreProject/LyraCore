@@ -2,7 +2,7 @@
 //! The ordinary rotations live in cycle/spell_list/named/eastern. Bone Constructs
 //! use imported EventAI, including generic script 1460501's delayed zone pulse.
 use super::{
-    cycle::{AggroTarget, EngageSink, Sensor},
+    cycle::{lowest_guid, AggroTarget, EngageSink, Sensor},
     TickScope,
 };
 use crate::{
@@ -160,18 +160,15 @@ pub(super) fn notice(w: &impl EngageSink, s: &Sensor, targets: &[&AggroTarget]) 
         return None;
     }
     let radius = w.sensor_radius(s.guid);
-    targets
-        .iter()
-        .find(|p| {
-            p.is_player
-                && p.map_id == s.map_id
-                && p.instance_id == s.instance_id
-                && in_sight(s.at.x - p.at.x, s.at.y - p.at.y, radius + p.bounding_radius)
-                && combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
-                && !w.forced_friendly(s.guid, p.guid)
-                && w.line_of_sight(s.guid, Some(s.at), p.guid, p.at)
-        })
-        .map(|p| p.guid)
+    lowest_guid(targets, |p| {
+        p.is_player
+            && p.map_id == s.map_id
+            && p.instance_id == s.instance_id
+            && in_sight(s.at.x - p.at.x, s.at.y - p.at.y, radius + p.bounding_radius)
+            && combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
+            && !w.forced_friendly(s.guid, p.guid)
+            && w.line_of_sight(s.guid, Some(s.at), p.guid, p.at)
+    })
 }
 
 // The grid search is horizontal. Only the inner aura check includes height.

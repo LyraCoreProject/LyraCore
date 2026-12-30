@@ -598,15 +598,16 @@ fn creature_group_units(
     let caster = &area.caster;
     let group = parties.leader(ctx, caster);
     let possible = group.map(|leader| crate::creatures::patrol::group_candidates(ctx, leader));
-    let members = nearby(ctx, area, |unit| {
+    let mut members = nearby(ctx, area, |unit| {
         unit.guid != caster.guid
             && !unit.dead
             && possible.as_ref().is_none_or(|check| check(unit))
             && belongs_to_group(ctx, group, caster, unit, parties)
     });
+    members.sort_unstable_by_key(|unit| unit.guid);
     #[cfg(feature = "conformance_test_fixture")]
     {
-        let every = crate::helpers::area_candidates(
+        let mut every = crate::helpers::area_candidates(
             ctx,
             caster.map_id,
             caster.instance_id,
@@ -614,6 +615,7 @@ fn creature_group_units(
             area.caster_at.y,
             area.radius_yd + lyracore_shared::spatial::GRID_CELL_SIZE,
         );
+        every.sort_unstable_by_key(|unit| unit.guid);
         let group = crate::creatures::patrol::group_leader_of(ctx, caster);
         let mut fresh = Parties::default();
         let mut eligible = |unit: &WorldEntity| {
@@ -635,9 +637,7 @@ fn nearby(
     area: &Area,
     mut eligible: impl FnMut(&WorldEntity) -> bool,
 ) -> Vec<WorldEntity> {
-    use lyracore_shared::spatial::{
-        column_ranges, covering_cell_box, grid_cell_of_id, GRID_CELL_SIZE,
-    };
+    use lyracore_shared::spatial::{column_ranges, covering_cell_box, GRID_CELL_SIZE};
     let (x, y) = (area.caster_at.x, area.caster_at.y);
     let (map, instance) = (area.caster.map_id, area.caster.instance_id);
     // Include the neighbouring cells for units whose bounds overlap the area.
@@ -662,8 +662,6 @@ fn nearby(
                 .map(Rc::unwrap_or_clone),
         );
     }
-    // A range may return this transaction's inserts first. Keep the cell visit order.
-    units.sort_by_key(|unit| grid_cell_of_id(unit.cell));
     units
 }
 

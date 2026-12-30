@@ -347,13 +347,15 @@ fn react(ctx: &ReducerContext, i: u64) {
         .next()
     {
         for entry in PATRONS {
-            for u in ctx
+            let mut patrons: Vec<_> = ctx
                 .db
                 .game_world_entity()
                 .by_entry()
                 .filter(entry)
                 .filter(|u| u.map_id == MAP && u.instance_id == i && !u.dead)
-            {
+                .collect();
+            patrons.sort_unstable_by_key(|u| u.guid);
+            for u in patrons {
                 let p = crate::world::position(ctx, &u);
                 if p.z > k.z - 1.0 && (p.x - k.x).hypot(p.y - k.y) < 18.0 {
                     say(

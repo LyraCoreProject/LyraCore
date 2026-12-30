@@ -374,13 +374,14 @@ fn kill_creature_with_attribution(
     }
     crate::creatures::begin_death_dispatch(ctx, target_guid, killer);
     // Snapshot threat before disengage clears the ledger used by death hooks.
-    let threat_snapshot: Vec<(u64, i64)> = ctx
+    let mut threat_snapshot: Vec<(u64, i64)> = ctx
         .db
         .game_threat()
         .by_creature()
         .filter(&target_guid)
         .map(|t| (t.source_guid, t.threat))
         .collect();
+    threat_snapshot.sort_unstable();
     super::engage::disengage_after_kill(ctx, target_guid, killer);
     drop(corpse);
     crate::combo::forget(ctx, target_guid);

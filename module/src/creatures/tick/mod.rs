@@ -697,7 +697,9 @@ pub(crate) fn active_cell_creatures(
     let mut companions = Vec::new();
     let mut lost = Vec::new();
     let mut following = Vec::new();
-    for unit in entities.by_owner_guid().filter(1u64..).shared() {
+    let mut owned: Vec<_> = entities.by_owner_guid().filter(1u64..).shared().collect();
+    owned.sort_unstable_by_key(|unit| (unit.owner_guid, unit.guid));
+    for unit in owned {
         if unit.target_guid != 0
             && scope.covers(unit.instance_id)
             && super::pet::lost_target(ctx, &unit)

@@ -66,21 +66,29 @@ pub(super) fn requested(ctx: &ReducerContext, guid: u64) {
     }
 }
 
+/// The next (deadline, Character) pairs. A save sets a later deadline, so nobody waits forever.
+fn next_batch(mut due: Vec<(i64, u64)>) -> Vec<(i64, u64)> {
+    due.sort_unstable();
+    due.truncate(100);
+    due
+}
+
 pub(crate) fn due(ctx: &ReducerContext) {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    let due: Vec<_> = ctx
-        .db
-        .game_native_player()
+    let players = ctx.db.game_native_player();
+    let due: Vec<_> = players
         .by_save()
         .filter(..=now)
-        .take(100)
+        .map(|player| (player.next_save_micros, player.character_guid))
         .collect();
     if due.is_empty() {
         return;
     }
     let period = interval(ctx);
-    for player in due {
-        checkpoint(ctx, player, now, period);
+    for (_, guid) in next_batch(due) {
+        if let Some(player) = players.character_guid().find(guid) {
+            checkpoint(ctx, player, now, period);
+        }
     }
 }
 
@@ -96,4 +104,20 @@ fn player_save_observes_the_twenty_second_window_and_staff_bypass() {
     assert!(may_save(false, 0, 0));
     assert_eq!(deadline(100, 0), i64::MAX);
     assert_eq!(deadline(100, period), 60_000_100);
+}
+
+#[test]
+fn a_backlog_saves_every_character_once_before_any_twice_in_any_row_order() {
+    let rows: Vec<(i64, u64)> = (1..=250).map(|guid| (1_000, guid)).collect();
+    for mut due in [rows.clone(), rows.into_iter().rev().collect()] {
+        let mut saved = Vec::new();
+        for pass in 0..3 {
+            for (_, guid) in next_batch(due.clone()) {
+                saved.push(guid);
+                due.retain(|row| row.1 != guid);
+                due.insert(0, (2_000 + pass, guid));
+            }
+        }
+        assert_eq!(saved[..250], (1..=250).collect::<Vec<_>>());
+    }
 }

@@ -197,7 +197,7 @@ pub(super) fn reached(ctx: &ReducerContext, unit: &WorldEntity, player: u64, poi
                     })
                     .map(|u| (crate::world::distance_sq(ctx, unit, &u), u.guid))
                     .filter(|(distance, _)| *distance <= 100.)
-                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
                 {
                     say_to(ctx, unit.guid, 891, quae.1);
                     super::melizza::face(ctx, unit, quae.1);

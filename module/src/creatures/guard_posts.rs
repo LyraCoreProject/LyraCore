@@ -76,7 +76,7 @@ fn nearest(ctx: &ReducerContext, caller: &WorldEntity, enemy: &WorldEntity) {
             })
             .map(|u| (world::distance_sq(ctx, caller, &u), u))
             .filter(|(d, _)| *d <= 2500.)
-            .min_by(|a, b| a.0.total_cmp(&b.0));
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)));
     if let Some((_, u)) = guard {
         if combat::valid_attack_target(ctx, &u, enemy) {
             combat::answer_creature_help(ctx, u.guid, enemy.guid);

@@ -439,7 +439,7 @@ pub(crate) fn nearest_enemy(
             springs_on(ctx, owner, owner_combatant, unit)
         }
     })
-    .min_by(|(a, _), (b, _)| a.total_cmp(b))
+    .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)))
     .map(|(_, unit)| std::rc::Rc::unwrap_or_clone(unit))
 }
 

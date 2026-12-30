@@ -77,7 +77,7 @@ pub(in crate::creatures::cycle) fn notice(
                 && w.line_of_sight(s.guid, Some(s.at), p.guid, p.at))
             .then_some((d2, p.guid))
         })
-        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
         .map(|(_, guid)| guid)
 }
 

@@ -571,7 +571,6 @@ fn nearest_hostile_near(
         (tuned, range_mod, detect, search)
     };
     let mut best = None;
-    let mut nearest = f32::INFINITY;
     for target in
         crate::helpers::area_candidates(ctx, pet.map_id, pet.instance_id, at.x, at.y, search)
     {
@@ -590,7 +589,9 @@ fn nearest_hostile_near(
         }
         let there = crate::world::position(ctx, &target);
         let distance_sq = there.dist_sq(&at);
-        if distance_sq > search * search || distance_sq >= nearest {
+        if distance_sq > search * search
+            || best.is_some_and(|best| (distance_sq, target.guid) >= best)
+        {
             continue;
         }
         if guardian {
@@ -639,10 +640,9 @@ fn nearest_hostile_near(
                 continue;
             }
         }
-        nearest = distance_sq;
-        best = Some(target.guid);
+        best = Some((distance_sq, target.guid));
     }
-    best
+    best.map(|(_, guid)| guid)
 }
 
 pub(crate) fn apply_pet_command(

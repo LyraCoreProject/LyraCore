@@ -59,7 +59,7 @@ pub(crate) fn notify(
                 let d = (p.x - at.x).powi(2) + (p.y - at.y).powi(2) + (p.z - at.z).powi(2);
                 (d <= 25.).then_some((d, unit.guid))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0));
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         if let Some((_, guid)) = nearest {
             crate::creatures::eventai::mobility::force_despawn(ctx, guid, 0)?;
         }

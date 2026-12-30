@@ -305,9 +305,9 @@ pub(super) fn notice<W: EngageSink + IdleSink>(
         return None;
     }
     let radius = w.sensor_radius(s.guid);
-    targets
+    let mut near: Vec<_> = targets
         .iter()
-        .find(|p| {
+        .filter(|p| {
             p.is_player
                 && p.map_id == s.map_id
                 && p.instance_id == s.instance_id
@@ -316,7 +316,12 @@ pub(super) fn notice<W: EngageSink + IdleSink>(
                     super::cycle::dist_sq(p.at, s.at),
                     radius + p.bounding_radius,
                 )
-                && w.line_of_sight(s.guid, Some(s.at), p.guid, p.at)
+        })
+        .collect();
+    near.sort_unstable_by_key(|p| p.guid);
+    near.into_iter()
+        .find(|p| {
+            w.line_of_sight(s.guid, Some(s.at), p.guid, p.at)
                 && match s.entry {
                     SCARAB => attacks(w.roll()),
                     MOUND => true,

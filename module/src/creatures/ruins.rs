@@ -378,8 +378,9 @@ fn larva(ctx: &ReducerContext, mut row: RuinsCallback, mut unit: WorldEntity, no
     let player = units
         .by_cell()
         .filter((MAP, row.instance_id))
-        .find(|p| p.is_player() && spell::has_aura(ctx, p.guid, 25725))
-        .map(|p| p.guid);
+        .filter(|p| p.is_player() && spell::has_aura(ctx, p.guid, 25725))
+        .map(|p| p.guid)
+        .min();
     let at = world::position(ctx, &unit);
     let step = row.advance((at.x, at.y, at.z), player);
     match step {
