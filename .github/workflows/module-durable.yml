@@ -152,7 +152,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: spacetimedb-standalone
-          key: native-host-${{ hashFiles('native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
+          key: native-host-bench-${{ hashFiles('native-host/bench/reads.patch', 'native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
       - if: steps.native-host.outputs.cache-hit == 'true'
         run: echo "LYRACORE_TEST_NATIVE_HOST=$GITHUB_WORKSPACE/spacetimedb-standalone" >> "$GITHUB_ENV"
 
