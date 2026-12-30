@@ -139,10 +139,10 @@ def prepare(root, work, native):
             })?;''')
         replace(handles, '''            return match index {
                 Some(n) => table.update(n, row),
-                None => table.write(row, None),
+                None => table.insert(row),
             };''', '''            let stored = match index {
                 Some(n) => table.update(n, row),
-                None => table.write(row, None),
+                None => table.insert(row),
             }?;
             if let Some(id) = id { crate::trace::record("id", kind.name, &id); }
             return Ok(stored);''')
