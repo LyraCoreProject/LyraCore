@@ -230,10 +230,10 @@ index 20c446c91..9761e72fc 100644
  
 diff --git a/tests/native-replay/src/crowd.rs b/tests/native-replay/src/crowd.rs
 new file mode 100644
-index 000000000..06981146a
+index 000000000..90065e259
 --- /dev/null
 +++ b/tests/native-replay/src/crowd.rs
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,250 @@
 +//! Counts what native rules read for a crowd of Characters and creatures at one place. The clock is
 +//! fixed, so the same rules count the same in every run. The debug build is slow, so take no time here.
 +use super::cases::{OPERATOR, START, arguments, query};
@@ -264,6 +264,10 @@ index 000000000..06981146a
 +    fn add(&mut self, observed: &Observed, native: &native::Native) {
 +        self.calls += 1;
 +        let mut count = |what, table: String| {
++            // Only fixture builds have these tables.
++            if table.contains("conformance") {
++                return;
++            }
 +            *self.counts.entry(what).or_default() += 1;
 +            *self.tables.entry(format!("{what} {table}")).or_default() += 1;
 +        };
