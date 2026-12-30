@@ -5,7 +5,7 @@ use super::{
 use crate::host::module_host::ModuleWithInstance;
 use crate::module_host_context::ModuleCreationContext;
 use crate::util::jobs::AllocatedJobCore;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use bytes::Bytes;
 use lyracore_rules_abi as abi;
 use openssl::sha::Sha256;
@@ -13,10 +13,7 @@ use spacetimedb_datastore::{
     locking_tx_datastore::state_view::StateView, system_tables::ModuleKind, traits::Program,
 };
 use spacetimedb_lib::{RawModuleDef, bsatn, hash_bytes};
-use spacetimedb_schema::{
-    auto_migrate::{AutoMigrateStep, MigratePlan},
-    schema::{Schema, TableSchema},
-};
+use spacetimedb_schema::auto_migrate::MigratePlan;
 use std::{
     collections::BTreeSet,
     env, fs,
@@ -215,7 +212,7 @@ pub(in crate::host) fn make_actor(
 /// only in memory has no rows here, so a publish removes it like an empty one.
 pub(in crate::host) fn check_plan(plan: &MigratePlan<'_>, tx: &impl StateView) -> Result<()> {
     let mut full = Vec::new();
-    for name in additive(plan)? {
+    for name in super::additive::tables_removed(plan)? {
         let id = tx.table_id_from_name(name)?.context("missing old table")?;
         let rows = tx.table_row_count(id).unwrap_or_default();
         if rows > 0 {
@@ -228,55 +225,6 @@ pub(in crate::host) fn check_plan(plan: &MigratePlan<'_>, tx: &impl StateView) -
         full.join(", ")
     );
     Ok(())
-}
-
-/// Checks that the plan only adds, and returns the names of the tables that it removes.
-pub(in crate::host) fn additive<'a>(plan: &'a MigratePlan<'_>) -> Result<Vec<&'a str>> {
-    let MigratePlan::Auto(plan) = plan else {
-        bail!("native rules require an additive migration")
-    };
-    let mut changed = Vec::new();
-    for step in &plan.steps {
-        use AutoMigrateStep::*;
-        if !matches!(
-            step,
-            AddTable(_)
-                | AddColumns(_)
-                | AddIndex(_)
-                | AddConstraint(_)
-                | AddSequence(_)
-                | AddSchedule(_)
-                | RemoveTable(_)
-                | DisconnectAllUsers
-        ) {
-            changed.push(format!("{step:?}"));
-        }
-    }
-    let mut removed = Vec::new();
-    for old in plan.old.tables() {
-        let Some(new) = plan.new.table(&old.name) else {
-            removed.push(&old.name[..]);
-            continue;
-        };
-        if old.is_event != new.is_event || old.accessor_name != new.accessor_name {
-            changed.push(format!("reclassified or renamed table {}", old.name));
-        }
-        let row = |def, table| {
-            TableSchema::from_module_def(def, table, (), spacetimedb_primitives::TableId::SENTINEL)
-                .row_type
-        };
-        let before = row(plan.old, old);
-        if !row(plan.new, new).elements.starts_with(&before.elements) {
-            changed.push(format!("changed existing columns of {}", old.name));
-        }
-    }
-    ensure!(
-        changed.is_empty(),
-        "non-additive native migration: {}",
-        changed.join(", ")
-    );
-    removed.sort_unstable();
-    Ok(removed)
 }
 
 impl Instance {

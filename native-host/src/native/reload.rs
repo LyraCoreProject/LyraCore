@@ -125,7 +125,7 @@ impl Session {
             let next = writer.native_info();
             let def = &next.module_def;
             let plan = ponder_migrate(&old.module_def, def)?;
-            let removed = publish::additive(&plan)?;
+            let removed = super::additive::tables_removed(&plan)?;
             ensure!(
                 removed.is_empty(),
                 "a reload cannot remove tables, only a publish can: {}",

@@ -159,8 +159,15 @@ rules stay as they were. The Native Host names every such table with its number 
 which names only one: "Cannot remove table `…`: table contains data".
 
 A Realm of LyraCore 0.1 keeps its database in 0.2, and the
-[conversion](../native-host/tests/life.md#convert-a-realm-of-lyracore-01) follows the same rules as a publish. So
-compare your table with the last 0.1 schema before you change it on the 0.2 line.
+[conversion](../native-host/tests/life.md#convert-a-realm-of-lyracore-01) follows the same rules as a publish. The
+unit test `last_release` of the Module compares the tables with `module/tests/schema-0.1.json`, the record of the
+last 0.1 Release, and names each table and column that an update would refuse. If it fails, change your table, not
+the record. If a 0.1 Release already empties a table that you remove, name both in the test. After a new 0.1 Release, take its Host and Module and write the record again:
+
+```bash
+curl -s "http://127.0.0.1:3000/v1/database/<shard>/schema?version=10" |
+  python3 scripts/record-schema.py > module/tests/schema-0.1.json
+```
 
 A Volatile Table goes together with its rows. The rules hold them, so the Host counts none. A scheduled
 table is removed the same way as any other, with its schedule. A table that stays cannot lose its

@@ -39,6 +39,7 @@ serde_json = "1"
 
 [dev-dependencies]
 spacetimedb-sats = { version = "=2.14.0", features = ["serde"] }
+spacetimedb-schema = "=2.14.0"
 wire-client.workspace = true
 syn = { version = "2", features = ["full"] }
 wow_world_messages = { version = "0.3", default-features = false, features = ["vanilla", "sync"] }
