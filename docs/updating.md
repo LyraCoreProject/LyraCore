@@ -4,8 +4,8 @@ This page has the steps that one version needs and another does not. [Update the
 Realm](./quickstart-release.md#update-the-realm) explains `lyracore update` itself.
 
 0.2 is not out yet. When it is, `lyracore update` moves the Realm to the last 0.1 release first and then
-offers 0.2. That move needs a new import of the world. 0.2 shows what you keep and lose, and asks before it
-moves the Realm. Until then, `lyracore start` still starts your 0.1 Realm.
+offers 0.2. That move needs a new import of the world. Read the release notes of 0.2 before you agree to
+it. Until then, `lyracore start` still starts your 0.1 Realm.
 
 If you skip versions, read each section between your version and the new one. `lyracore --version` in the
 project folder shows the version that the Realm runs.
