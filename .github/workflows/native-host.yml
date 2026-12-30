@@ -97,7 +97,8 @@ jobs:
           changed=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
             .github/workflows/native-host.yml native-host/prepare-host.py native-host/rust-toolchain.toml \
-            'native-host/*.patch' native-host/src crates/lyracore-shared/src/movement_flags.rs
+            'native-host/*.patch' native-host/src crates/lyracore-shared/src/movement_flags.rs \
+            native-host/tests/build-images.sh native-host/tests/query.patch native-host/tests/query.rs
           then
             changed=false
           fi
@@ -120,21 +121,33 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .native-host-tests-passed
-          key: native-host-tests-${{ hashFiles('.github/workflows/native-host.yml', 'native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
+          key: native-host-tests-${{ hashFiles('.github/workflows/native-host.yml', 'native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs', 'native-host/tests/build-images.sh', 'native-host/tests/query.patch', 'native-host/tests/query.rs') }}
       - if: steps.passed.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-host-toolchain
       - if: steps.passed.outputs.cache-hit != 'true'
         run: rustfmt +"$HOST_TOOLCHAIN" --edition 2021 --config skip_children=true --check native-host/src/*.rs
       - if: steps.passed.outputs.cache-hit != 'true'
         run: python3 native-host/prepare-host.py --checkout "$HOST_CHECKOUT"
-      # One command, because each package selection resolves different features and rebuilds.
-      - name: Check cached compilation, the reload contract, timers, subscriptions, transaction metrics, recovery history retention, Volatile Tables, start schemas, the HTTP port, delivery routing, motion relay, the tables that the Host names to the rules, the Module row layouts, the order of a large index key, row encoding and the count of writers
+      # The native tests load small rules from the bindings that native-build.patch pins.
+      - name: Build the example images of the native tests
+        if: steps.passed.outputs.cache-hit != 'true'
+        run: |
+          rev=$(sed -nE 's/^\+lyracore-rules-abi = .* rev = "([0-9a-f]{40})".*/\1/p' native-host/native-build.patch)
+          git init -q "$RUNNER_TEMP/bindings"
+          git -C "$RUNNER_TEMP/bindings" fetch -q --depth 1 https://github.com/LyraCoreProject/spacetimedb-bindings "${rev:?no bindings revision}"
+          git -C "$RUNNER_TEMP/bindings" checkout -q FETCH_HEAD
+          CARGO_TARGET_DIR="$RUNNER_TEMP/test-images" native-host/tests/build-images.sh "$RUNNER_TEMP/bindings"
+          echo "LYRACORE_TEST_MODULES=$RUNNER_TEMP/test-images/debug" >> "$GITHUB_ENV"
+      # One package selection, because each one resolves different features and rebuilds. The native tests
+      # run alone, because they are ignored elsewhere and share the metrics of one process.
+      - name: Check cached compilation, the reload contract, timers, subscriptions, transaction metrics, recovery history retention, Volatile Tables, start schemas, the HTTP port, delivery routing, motion relay, the native rules, the Module row layouts, the order of a large index key, row encoding and the count of writers
         if: steps.passed.outputs.cache-hit != 'true'
         working-directory: ${{ env.HOST_CHECKOUT }}
         run: |
-          cargo +"$HOST_TOOLCHAIN" test --release --locked \
-            -p spacetimedb-client-api -p spacetimedb-core -p spacetimedb-datastore -p spacetimedb-engine -p spacetimedb-schema -p spacetimedb-standalone -p spacetimedb-table -p wasmtime-internal-cranelift --lib \
-            -- host::wasmtime::compile_cache::tests body_cache::tests development_reload host::instance_env::test::a_timer host::scheduler::tests subscription::module_subscription_ the_metrics_recorder host::native::subscription host::native::tests::names retention::tests volatile_tests:: ephemeral_tests:: column_aliases http_door:: native_world:: static_layout:: same_key_entry:: writers::
+          tests=(cargo +"$HOST_TOOLCHAIN" test --release --locked
+            -p spacetimedb-client-api -p spacetimedb-core -p spacetimedb-datastore -p spacetimedb-engine -p spacetimedb-schema -p spacetimedb-standalone -p spacetimedb-table -p wasmtime-internal-cranelift --lib)
+          "${tests[@]}" -- host::wasmtime::compile_cache::tests body_cache::tests development_reload host::instance_env::test::a_timer host::scheduler::tests subscription::module_subscription_ the_metrics_recorder retention::tests volatile_tests:: ephemeral_tests:: column_aliases http_door:: native_world:: static_layout:: same_key_entry:: writers::
+          "${tests[@]}" -- host::native:: --include-ignored --test-threads=1
       - if: steps.passed.outputs.cache-hit != 'true'
         run: touch .native-host-tests-passed
 
