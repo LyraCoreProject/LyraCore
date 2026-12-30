@@ -49,6 +49,20 @@ jobs:
           tests=(cargo +"$HOST_TOOLCHAIN" test --release --locked -p spacetimedb-standalone -p spacetimedb-core --lib)
           "${tests[@]}" -- native_world:: development_reload
           "${tests[@]}" -- host::native:: --include-ignored --test-threads=1
+      - name: Link the same Host for the WebAssembly checks
+        working-directory: engine
+        run: |
+          cargo +"$HOST_TOOLCHAIN" build --release --locked -p spacetimedb-standalone
+          cd target/release
+          sha256sum spacetimedb-standalone > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: host-${{ inputs.ref }}
+          path: |
+            engine/target/release/spacetimedb-standalone
+            engine/target/release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
   wasm:
     if: inputs.check == 'wasm'
     runs-on: ubuntu-latest
