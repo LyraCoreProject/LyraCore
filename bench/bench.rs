@@ -300,6 +300,8 @@ impl Run<'_> {
     }
 
     /// Every player walks a small hexagon while the creatures tick 8 times a second.
+    /// SAVE=n writes the world after window n to DUMP. FROM=n goes on after window n with such an
+    /// image. After window TURNS each window waits for a line on stdin.
     fn walk(&mut self, points: &[[f32; 3]], windows: usize) -> Result<()> {
         let players = points.len();
         let rate = players * 118 + 800;
@@ -307,7 +309,11 @@ impl Run<'_> {
         let offset = 5.196152_f32;
         let circle = [(6., 0.), (3., offset), (-3., offset), (-6., 0.), (-3., -offset), (3., -offset)];
         let window = num("CALLS", 4096) as usize;
-        for w in 0..=windows {
+        let held = num("FROM", 0) as usize;
+        for w in if held > 0 { held + 1 } else { 0 }..=windows {
+            if w as i64 > num("TURNS", i64::MAX) {
+                std::io::stdin().read_line(&mut String::new())?;
+            }
             let (from, to) = if w == 0 { (0, warm) } else { (warm + (w - 1) * window, warm + w * window) };
             self.timed = w > 0;
             for i in from..to {
@@ -328,6 +334,12 @@ impl Run<'_> {
             }
             if w > 0 {
                 self.window();
+            }
+            if w as i64 == num("SAVE", -1) {
+                let [from, to] = ["IMAGE", "DUMP"].map(|name| std::path::PathBuf::from(var(name).expect(name)));
+                dump(self.writer.native_instance(), &self.tables, &self.touched, &from, &to)?;
+                std::fs::copy(from.join("places"), to.join("places"))?;
+                println!("saved after window {w}");
             }
         }
         Ok(())
