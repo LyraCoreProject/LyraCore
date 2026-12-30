@@ -70,9 +70,14 @@ fn formation_rate(before: f32, behind: f32) -> f32 {
     }
 }
 
+/// The walk speed of these follows the others around it.
+pub(crate) fn keeps_pace(unit: &WorldEntity) -> bool {
+    unit.entry == 11484 && unit.map_id == 429 && unit.instance_id != 0
+}
+
 // Sample the formation when choosing the speed of a new walking leg.
 pub(crate) fn walk_rate(ctx: &ReducerContext, unit: &WorldEntity) -> Option<f32> {
-    if unit.entry != 11484 || unit.map_id != 429 || unit.instance_id == 0 {
+    if !keeps_pace(unit) {
         return None;
     }
     let guid = unit.guid;

@@ -172,14 +172,48 @@ pub(super) fn next_level_xp(e: &WorldEntity) -> u32 {
     }
 }
 
+/// Where a CREATE shows the unit. The leg of a unit on a ship belongs to its `deck`.
+pub(super) fn place(
+    ctx: &ReducerContext,
+    e: &WorldEntity,
+    deck: impl FnOnce() -> Option<crate::transport::timetable::Pose>,
+) -> codec::HeldPlace {
+    use crate::compact::special;
+    use crate::creatures::tick::CreatureSpline;
+    let now = crate::time::now_micros(ctx);
+    let leg = special::ask(ctx, e.guid, special::LEG, || {
+        CreatureSpline::find(ctx, e.guid)
+    });
+    let at = super::creature::create_pose(e, leg.as_deref(), now);
+    let mut movement_flags = e.movement_flags;
+    let spline = leg
+        .filter(|row| crate::world::leg_in_flight(e, Some(row), now))
+        .and_then(|row| {
+            let spline = match deck() {
+                Some(deck) => {
+                    let mut row = CreatureSpline::clone(&row);
+                    row.relative_to(deck);
+                    super::creature::create_spline(&row, now)?
+                }
+                None => super::creature::create_spline(&row, now)?,
+            };
+            movement_flags &= !lyracore_shared::movement_flags::WALK_MODE;
+            movement_flags |= crate::combat::reach::leg_movement_flags(row.dur_ms, row.run);
+            Some(spline)
+        });
+    codec::HeldPlace {
+        movement_flags,
+        last_move_ms: e.last_move_ms,
+        pose: [at.x, at.y, at.z, at.orientation],
+        spline,
+    }
+}
+
 pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView {
     let player = e.is_player().then_some(e.guid);
     let character = player.and_then(|guid| crate::helpers::character_by_guid(ctx, guid));
     let (main_hand_swing_ms, off_hand_swing_ms) = crate::combat::visible_swing_times(ctx, e);
     let guild = player.and_then(|guid| ctx.db.game_guild_member().character_guid().find(guid));
-    use crate::game_creature_spline;
-    let now = crate::time::now_micros(ctx);
-    let leg = ctx.db.game_creature_spline().guid().find(e.guid);
     let (walk_speed, run_speed) = if e.is_player() {
         (
             None,
@@ -196,19 +230,10 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
             crate::modifiers::effective_move_speed(ctx, e.guid, base_run),
         )
     };
-    let at = super::creature::create_pose(e, leg.as_ref(), now);
-    let mut movement_flags = e.movement_flags;
-    let spline = leg
-        .filter(|row| crate::world::leg_in_flight(e, Some(row), now))
-        .and_then(|mut row| {
-            if let Some((_, deck)) = crate::transport::creature_deck(ctx, e.guid, e.map_id) {
-                row.relative_to(deck);
-            }
-            let spline = super::creature::create_spline(&row, now)?;
-            movement_flags &= !lyracore_shared::movement_flags::WALK_MODE;
-            movement_flags |= crate::combat::reach::leg_movement_flags(row.dur_ms, row.run);
-            Some(spline)
-        });
+    let at = place(ctx, e, || {
+        crate::transport::creature_deck(ctx, e.guid, e.map_id).map(|(_, deck)| deck)
+    });
+    let [x, y, z, orientation] = at.pose;
     let (charm_guid, charmer_guid, owner_guid) = crate::spell::charm::create_fields(ctx, e);
     let rows = crate::spell::auras_on(ctx, e.guid).collect::<Vec<_>>();
     let fields = super::aura::fields::Fields::read(ctx, e, &rows);
@@ -222,12 +247,12 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         } else {
             character.as_ref().map_or(0, |c| c.zone_id)
         },
-        x: at.x,
-        y: at.y,
-        z: at.z,
-        orientation: at.orientation,
-        last_move_ms: e.last_move_ms,
-        movement_flags,
+        x,
+        y,
+        z,
+        orientation,
+        last_move_ms: at.last_move_ms,
+        movement_flags: at.movement_flags,
         walk_speed,
         run_speed,
         type_mask: e.type_mask,
@@ -295,7 +320,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         home_z: character.as_ref().map_or(0.0, |c| c.home_z),
         guild_id: guild.as_ref().map_or(0, |g| g.guild_id),
         guild_rank: guild.as_ref().map_or(0, |g| g.rank_id),
-        spline,
+        spline: at.spline,
         auras: super::aura::client_slots(&rows),
         virtual_items: if e.is_player() {
             Default::default()
