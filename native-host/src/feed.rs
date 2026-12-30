@@ -1,15 +1,18 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::future::{poll_fn, Future};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
-use spacetimedb::host::native::{live_commits, LiveCommit};
+use spacetimedb::host::native::{live_commits, CommitOrder, LiveCommit};
 use spacetimedb::host::ModuleHost;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
 use spacetimedb_data_structures::map::{HashMap, HashSet};
 use spacetimedb_lib::{bsatn, ConnectionId, Identity, SpacetimeType};
 use tokio::sync::{mpsc::Receiver, watch};
 
+use super::sockets::World;
 use super::wire::Line;
 use crate::StandaloneEnv;
 
@@ -130,7 +133,7 @@ impl Packet {
     }
 
     /// Whether more than the write follows from this packet.
-    fn needs_task(&self) -> bool {
+    fn needs_session(&self) -> bool {
         self.close_after || self.handoff().is_some() || super::changes_silence(self.opcode)
     }
 }
@@ -153,9 +156,10 @@ pub(super) struct Delivery {
 /// Output one connection has not taken yet; superseded Coalescible Motion leaves an empty slot.
 #[derive(Default)]
 struct Queue {
-    /// Lent by the connection's task while it waits.
+    /// The Feed borrows the line while the World Session waits for output.
     line: Option<Line>,
-    needs_task: bool,
+    needs_session: bool,
+    scheduled: bool,
     unsent: Vec<u8>,
     cipher: Option<Cipher>,
     slots: VecDeque<Option<Arc<Packet>>>,
@@ -165,16 +169,26 @@ struct Queue {
 }
 
 impl Queue {
-    /// Queues one transaction's packets; returns false when the connection exceeds its byte limit
-    /// or already holds a queued cipher.
+    /// A rejected transaction closes the connection. Earlier queued frames can still drain.
     fn push(&mut self, cipher: Option<Cipher>, packets: Vec<Arc<Packet>>) -> bool {
         if let Some(cipher) = cipher {
-            if self.cipher.is_some() {
+            if self.cipher.is_some() || self.bytes + cipher.size() > OUTPUT_BYTES {
                 return false;
             }
             self.bytes += cipher.size();
             self.cipher = Some(cipher);
-            self.needs_task = true;
+            self.needs_session = true;
+        }
+        // Keep each commit's framing. A later commit in this turn may share the write.
+        if self.can_frame() && packets.iter().all(|packet| !packet.needs_session()) {
+            if let Some(line) = &mut self.line {
+                if let Err(error) = line.frame(&mut self.unsent, packets) {
+                    self.unsent.truncate(self.bytes);
+                    log::debug!("native world output: {error:#}");
+                    return false;
+                }
+                return self.accept_frames();
+            }
         }
         for packet in packets {
             if let Some(mover) = packet.motion_mover() {
@@ -184,23 +198,40 @@ impl Queue {
                     }
                 }
             }
-            self.needs_task |= packet.needs_task();
-            self.bytes += SLOT_BYTES + packet.size();
+            let bytes = self.bytes + SLOT_BYTES + packet.size();
+            if bytes > OUTPUT_BYTES {
+                return false;
+            }
+            self.needs_session |= packet.needs_session();
+            self.bytes = bytes;
             self.slots.push_back(Some(packet));
         }
-        self.bytes <= OUTPUT_BYTES
+        true
     }
 
-    /// Encodes relays at once for a connection that has nothing else to send.
-    fn push_relays(&mut self, relays: Vec<&Arc<Packet>>) -> bool {
-        let empty = self.cipher.is_none() && self.slots.is_empty() && self.unsent.is_empty();
+    fn accept_frames(&mut self) -> bool {
+        if self.unsent.len() > OUTPUT_BYTES {
+            // A previous commit may already have scheduled this write.
+            self.unsent.truncate(self.bytes);
+            return false;
+        }
+        self.bytes = self.unsent.len();
+        true
+    }
+
+    fn can_frame(&self) -> bool {
+        !self.needs_session && self.slots.is_empty() && (self.unsent.is_empty() || self.scheduled)
+    }
+
+    /// Append to earlier frames from the same turn, never to a blocked write.
+    fn push_relays<'a>(&mut self, relays: impl Iterator<Item = &'a Arc<Packet>>) -> bool {
+        let direct = self.can_frame();
         match &mut self.line {
-            Some(line) if empty => {
-                self.unsent = line.encode(&relays);
-                self.bytes = self.unsent.len();
-                self.bytes <= OUTPUT_BYTES
+            Some(line) if direct => {
+                line.encode(&mut self.unsent, relays);
+                self.accept_frames()
             }
-            _ => self.push(None, relays.into_iter().cloned().collect()),
+            _ => self.push(None, relays.cloned().collect()),
         }
     }
 
@@ -210,7 +241,7 @@ impl Queue {
         }
         self.motion.clear();
         self.bytes = 0;
-        self.needs_task = false;
+        self.needs_session = false;
         Some(Delivery {
             unsent: std::mem::take(&mut self.unsent),
             cipher: self.cipher.take(),
@@ -237,16 +268,22 @@ impl Outbox {
         self.ready.notify_one();
     }
 
-    /// Writes the queued packets, or wakes the connection's task if only that can.
+    /// Only the World Session can handle control packets and wait for a blocked socket.
     fn flush(&self) {
         let mut queue = self.lock();
-        if queue.line.is_some() && !queue.needs_task {
+        queue.scheduled = false;
+        if queue.line.is_some() && !queue.needs_session {
             let Delivery {
                 unsent, packets, ..
             } = queue.take().unwrap_or_default();
             let line = queue.line.as_mut().expect("nobody else takes the line");
             match line.try_send(unsent, packets) {
-                Ok(unsent) if unsent.is_empty() => return,
+                Ok(unsent) if unsent.is_empty() => {
+                    if unsent.capacity() <= super::RETAINED_BUFFER_BYTES {
+                        queue.unsent = unsent;
+                    }
+                    return;
+                }
                 Ok(unsent) => {
                     queue.bytes = unsent.len();
                     queue.unsent = unsent;
@@ -267,7 +304,7 @@ pub(super) struct Deliveries(Arc<Outbox>);
 
 impl Deliveries {
     /// The next Delivery, or None once the connection's output has closed and drained. While it waits,
-    /// the `Feed` has the line and sends what needs no task.
+    /// the Feed can send ordinary packets directly.
     pub(super) async fn recv(&mut self, line: &mut Option<Line>) -> Option<Delivery> {
         loop {
             {
@@ -288,7 +325,7 @@ impl Deliveries {
     }
 }
 
-struct Client(Arc<Outbox>);
+struct Client(Arc<Outbox>, Vec<usize>);
 
 impl Drop for Client {
     fn drop(&mut self) {
@@ -302,7 +339,13 @@ struct State {
     clients: HashMap<ConnectionId, Client>,
     router: Router,
     permits: HashMap<ConnectionId, u64>,
+    // One entry per commit that still has relays waiting for its packets.
+    waiting: BTreeMap<u64, Vec<Relay>>,
+    routed: u64,
     relays: Vec<Relay>,
+    newest_motion: HashMap<u64, usize>,
+    viewers: Vec<ConnectionId>,
+    ready: Vec<Arc<Outbox>>,
     // Each connection's last queued relay; newer Coalescible Motion replaces it there.
     last_relay: HashMap<ConnectionId, usize>,
 }
@@ -313,55 +356,122 @@ struct Relay {
     packet: Arc<Packet>,
 }
 
+impl Relay {
+    fn supersedes(&self, previous: &Self) -> bool {
+        self.packet.motion_mover().is_some() && previous.packet.motion_mover().is_some()
+    }
+}
+
 impl State {
+    fn enqueue(&mut self, relay: Relay, ready: &tokio::sync::Notify) {
+        if let Some(&index) = self.last_relay.get(&relay.connection) {
+            if relay.supersedes(&self.relays[index]) {
+                self.relays[index] = relay;
+                return;
+            }
+        }
+        if self.relays.is_empty() {
+            ready.notify_one();
+        }
+        self.last_relay.insert(relay.connection, self.relays.len());
+        self.relays.push(relay);
+    }
+
+    fn commit_routed(&mut self, ready: &tokio::sync::Notify) {
+        self.routed += 1;
+        if let Some(relays) = self.waiting.remove(&self.routed) {
+            for relay in relays {
+                self.enqueue(relay, ready);
+            }
+        }
+    }
+
+    // Drain in commit order before the withdrawal, even if another connection caused it.
+    fn release_before_withdrawal(&mut self, connection: ConnectionId) {
+        self.waiting.retain(|_, held| {
+            if held[0].connection != connection {
+                return true;
+            }
+            self.relays.append(held);
+            false
+        });
+    }
+
     fn remove(&mut self, connection: ConnectionId) {
         self.clients.remove(&connection);
         self.router.clear(connection);
     }
 
-    /// Returns the outboxes to flush once the state is unlocked.
-    fn queue_relays(&mut self) -> Vec<Arc<Outbox>> {
+    /// Keep each viewer's scratch space from one relay pass for the next.
+    fn queue_relays(&mut self) -> usize {
         self.last_relay.clear();
         let mut relays = std::mem::take(&mut self.relays);
         relays.retain(|relay| self.permits.get(&relay.connection) == Some(&relay.mover));
-        let newest_motion: HashMap<u64, usize> = relays
-            .iter()
-            .enumerate()
-            .filter_map(|(index, relay)| Some((relay.packet.motion_mover()?, index)))
-            .collect();
-        let mut seen = HashMap::<ConnectionId, Vec<&Arc<Packet>>>::default();
+        self.newest_motion.clear();
         for (index, relay) in relays.iter().enumerate() {
-            let motion = relay.packet.motion_mover();
-            if motion.is_some_and(|mover| newest_motion[&mover] != index) {
+            if let Some(mover) = relay.packet.motion_mover() {
+                self.newest_motion.insert(mover, index);
+            }
+        }
+        for (index, relay) in relays.iter().enumerate() {
+            if relay
+                .packet
+                .motion_mover()
+                .is_some_and(|mover| self.newest_motion[&mover] != index)
+            {
                 continue;
             }
             let viewers = self.router.recipients.get(&(WORLD_ENTITY, relay.mover));
             for &viewer in viewers.into_iter().flatten() {
-                if viewer != relay.connection {
-                    seen.entry(viewer)
-                        .or_insert_with(|| Vec::with_capacity(relays.len() - index))
-                        .push(&relay.packet);
+                if viewer == relay.connection {
+                    continue;
+                }
+                if let Some(client) = self.clients.get_mut(&viewer) {
+                    if client.1.is_empty() {
+                        self.viewers.push(viewer);
+                    }
+                    client.1.push(index);
                 }
             }
         }
-        seen.into_iter()
-            .filter_map(|(viewer, relays)| self.queue(viewer, |queue| queue.push_relays(relays)))
-            .collect()
+        let mut viewers = std::mem::take(&mut self.viewers);
+        let count = viewers.len();
+        for viewer in viewers.drain(..) {
+            self.queue(viewer, |queue, indices| {
+                queue.push_relays(indices.drain(..).map(|index| &relays[index].packet))
+            });
+        }
+        self.viewers = viewers;
+        relays.clear();
+        self.relays = relays;
+        count
     }
 
-    /// Returns the connection's outbox. A connection over its byte limit loses it.
+    /// Each connection writes once at the end of this turn, including earlier unsent bytes.
     fn queue(
         &mut self,
         connection: ConnectionId,
-        push: impl FnOnce(&mut Queue) -> bool,
-    ) -> Option<Arc<Outbox>> {
-        let outbox = self.clients.get(&connection)?.0.clone();
-        let within_limit = push(&mut outbox.lock());
-        if !within_limit {
+        push: impl FnOnce(&mut Queue, &mut Vec<usize>) -> bool,
+    ) {
+        let Some(Client(outbox, indices)) = self.clients.get_mut(&connection) else {
+            return;
+        };
+        let mut queue = outbox.lock();
+        if !push(&mut queue, indices) {
+            drop(queue);
             self.remove(connection);
-            log::warn!("native output byte limit reached for connection {connection}");
+            log::warn!("could not queue native output for connection {connection}");
+            return;
         }
-        within_limit.then_some(outbox)
+        Self::schedule_write(&mut self.ready, outbox, &mut queue);
+    }
+
+    /// Every ready viewer writes this turn. In particular, a reply never waits for the relay clock.
+    fn schedule_write(ready: &mut Vec<Arc<Outbox>>, outbox: &Arc<Outbox>, queue: &mut Queue) {
+        if !queue.scheduled {
+            queue.scheduled = true;
+            ready.push(outbox.clone());
+        }
     }
 }
 
@@ -459,9 +569,11 @@ pub(super) struct Feed(
     tokio::sync::Mutex<()>,
     /// Wakes `send_relays`: the first relay is queued, or the `Feed` closed.
     tokio::sync::Notify,
+    Arc<CommitOrder>,
 );
 
 pub(super) struct Registration {
+    last_commit: Arc<AtomicU64>,
     feed: Arc<Feed>,
     connection_id: ConnectionId,
 }
@@ -514,31 +626,22 @@ impl Registration {
             not_before_micros: 0,
             authentication_complete: false,
         });
-        let state = &mut *state;
-        let replaced = state
-            .last_relay
-            .get(&self.connection_id)
-            .copied()
-            .filter(|&index| {
-                packet.motion_mover().is_some()
-                    && state.relays[index].packet.motion_mover().is_some()
-            });
         let relay = Relay {
             connection: self.connection_id,
             mover,
             packet,
         };
-        match replaced {
-            Some(index) => state.relays[index] = relay,
-            None => {
-                if state.relays.is_empty() {
-                    self.feed.2.notify_one();
-                }
-                state
-                    .last_relay
-                    .insert(self.connection_id, state.relays.len());
-                state.relays.push(relay);
+        let after = self.last_commit.load(Ordering::Acquire);
+        if after > state.routed {
+            // A commit has one caller. Only that caller can queue behind it.
+            let waiting = state.waiting.entry(after).or_default();
+            if let Some(last) = waiting.last_mut().filter(|last| relay.supersedes(last)) {
+                *last = relay;
+            } else {
+                waiting.push(relay);
             }
+        } else {
+            state.enqueue(relay, &self.feed.2);
         }
         true
     }
@@ -557,6 +660,7 @@ fn packed_guid(body: &mut Vec<u8>, guid: u64) {
 
 impl Drop for Registration {
     fn drop(&mut self) {
+        self.feed.3.remove(self.connection_id);
         self.feed
             .0
             .lock()
@@ -600,13 +704,32 @@ fn relay_pause(connections: usize) -> Duration {
 impl Feed {
     /// Returns how many connections the relays went to.
     fn flush_relays(&self) -> usize {
-        let queued = self
+        let count = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .queue_relays();
-        queued.iter().for_each(|outbox| outbox.flush());
-        queued.len()
+        self.flush_ready();
+        count
+    }
+
+    fn flush_ready(&self) {
+        let mut state = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.ready.is_empty() {
+            return;
+        }
+        let mut ready = std::mem::take(&mut state.ready);
+        drop(state);
+        for outbox in ready.drain(..) {
+            outbox.flush();
+        }
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .ready = ready;
     }
 
     fn closed(&self) -> bool {
@@ -630,9 +753,12 @@ impl Feed {
             "native connection id collision"
         );
         let outbox = Arc::new(Outbox::default());
-        state.clients.insert(connection_id, Client(outbox.clone()));
+        state
+            .clients
+            .insert(connection_id, Client(outbox.clone(), Vec::new()));
         Ok((
             Registration {
+                last_commit: self.3.register(connection_id),
                 feed: self.clone(),
                 connection_id,
             },
@@ -640,8 +766,15 @@ impl Feed {
         ))
     }
 
-    /// Delivers the packets of one commit.
+    #[cfg(test)]
     fn apply(&self, commit: LiveCommit) -> Result<()> {
+        self.queue_commit(commit)?;
+        self.flush_ready();
+        Ok(())
+    }
+
+    /// Keeps the packets of each commit in order until the end of the turn.
+    fn queue_commit(&self, commit: LiveCommit) -> Result<()> {
         let mut deliveries = HashMap::<ConnectionId, Delivery>::default();
         let mut packets = Vec::<Arc<Packet>>::new();
         let mut permits = Vec::<(MotionPermit, bool)>::new();
@@ -674,10 +807,34 @@ impl Feed {
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Relays the Host queued before a permit change precede that transaction's packets.
-        let mut queued = Vec::new();
-        if !permits.is_empty() {
-            queued = state.queue_relays();
+        for (permit, insert) in &permits {
+            let Some(&current) = state.permits.get(&permit.connection_id) else {
+                continue;
+            };
+            let withdrawn = match insert {
+                true => permit.character_guid != current,
+                false => permit.character_guid == current,
+            };
+            if withdrawn {
+                state.release_before_withdrawal(permit.connection_id);
+            }
+        }
+        // A long fall can send the next movement through the Module while the permit still holds.
+        let follows_relay = !state.last_relay.is_empty()
+            && packets.iter().any(|packet| {
+                let Audience::Aoi(aoi) = packet.audience else {
+                    return false;
+                };
+                aoi.layer == WORLD_ENTITY
+                    && aoi
+                        .exclude_connection
+                        .is_some_and(|id| state.last_relay.contains_key(&id))
+                    && packet
+                        .opcode
+                        .is_some_and(|opcode| super::motion::is_movement(opcode.into()))
+            });
+        if !permits.is_empty() || follows_relay {
+            state.queue_relays();
         }
         for (permit, insert) in permits {
             if insert {
@@ -702,10 +859,9 @@ impl Feed {
             },
         ) in deliveries
         {
-            queued.extend(state.queue(connection, |queue| queue.push(cipher, packets)));
+            state.queue(connection, |queue, _| queue.push(cipher, packets));
         }
-        drop(state);
-        queued.iter().for_each(|outbox| outbox.flush());
+        state.commit_routed(&self.2);
         Ok(())
     }
 }
@@ -744,18 +900,22 @@ impl Feeds {
     }
 }
 
-pub(super) async fn shared(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>> {
+pub(super) async fn shared(
+    ctx: Arc<StandaloneEnv>,
+    database: Identity,
+    world: World,
+) -> Result<Arc<Feed>> {
     static FEEDS: Feeds = Feeds(Mutex::new(BTreeMap::new()));
     FEEDS
         .open(database, move || async move {
-            tokio::time::timeout(Duration::from_secs(10), create(ctx, database))
+            tokio::time::timeout(Duration::from_secs(10), create(ctx, database, world))
                 .await
                 .context("native output timed out")?
         })
         .await
 }
 
-async fn create(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>> {
+async fn create(ctx: Arc<StandaloneEnv>, database: Identity, world: World) -> Result<Arc<Feed>> {
     let db = ctx
         .get_database_by_identity(&database)
         .await?
@@ -764,25 +924,41 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>
     let mut module_rx = leader.module_watcher().await?;
     let module = module_rx.borrow_and_update().clone();
     let (sender, commits) = live_commits();
-    spacetimedb::util::asyncify(move || module.read_live(&TABLES, sender)).await?;
-    let feed = Arc::new(Feed::default());
+    let order = spacetimedb::util::asyncify(move || module.read_live(&TABLES, sender)).await?;
+    let feed = Arc::new(Feed(
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        order,
+    ));
     let lifetime = FeedLifetime(feed.clone());
-    tokio::spawn(async move {
-        let _lifetime = lifetime;
+    world.feed(async move {
+        let feed = &lifetime.0;
         let module_gone = async {
             let mut module_rx = module_rx.clone();
             while module_rx.changed().await.is_ok() {}
         };
+        let mut input = std::pin::pin!(read_commits(feed, commits, &module_rx));
+        let mut relays = std::pin::pin!(send_relays(feed.clone()));
+        // Poll both before writing. A ready relay pass takes the commits of this turn along.
+        let deliver = poll_fn(|cx| {
+            let result = input.as_mut().poll(cx);
+            if result.is_pending() && relays.as_mut().poll(cx).is_ready() {
+                return std::task::Poll::Ready(Ok(()));
+            }
+            feed.flush_ready();
+            result
+        });
         tokio::select! {
-            result = read_commits(&_lifetime.0, commits, &module_rx) => {
+            result = deliver => {
                 if let Err(error) = result {
                     log::error!("native output: {error:#}");
                 }
             }
             _ = module_gone => {}
         }
-    });
-    tokio::spawn(send_relays(feed.clone()));
+        Ok(())
+    })?;
     Ok(feed)
 }
 
@@ -799,7 +975,7 @@ async fn read_commits(
             durable.wait_for(last.offset).await?;
         }
         for commit in batch.drain(..) {
-            feed.apply(commit)?;
+            feed.queue_commit(commit)?;
         }
         tokio::task::yield_now().await;
     }
@@ -948,6 +1124,7 @@ mod tests {
                 layer: WORLD_ENTITY,
                 entity_guid: *mover,
             };
+            feed.3.publish(None);
             feed.apply(transaction(row(
                 id,
                 Audience::Grant(recipient),
@@ -961,6 +1138,16 @@ mod tests {
     }
 
     fn permit(feed: &Feed, connection_id: ConnectionId, character_guid: u64, insert: bool) {
+        change_permit(feed, connection_id, character_guid, insert, None);
+    }
+
+    fn change_permit(
+        feed: &Feed,
+        connection_id: ConnectionId,
+        character_guid: u64,
+        insert: bool,
+        packet: Option<Packet>,
+    ) {
         let permit = bsatn::to_vec(&MotionPermit {
             connection_id,
             character_guid,
@@ -970,7 +1157,164 @@ mod tests {
             true => (changed, rows(None)),
             false => (rows(None), changed),
         };
-        feed.apply(commit(PERMITS, added, removed)).unwrap();
+        let mut change = commit(PERMITS, added, removed);
+        if let Some(packet) = packet {
+            change.tables.extend(transaction(packet).tables);
+        }
+        feed.apply(change).unwrap();
+    }
+
+    fn relayed(opcode: u16, time: u8) -> Packet {
+        let mut packet = movement(2, SUBJECT, opcode);
+        if let Audience::Aoi(aoi) = &mut packet.audience {
+            aoi.exclude_connection = Some(CONNECTION);
+        }
+        let mut info = [0; 28];
+        info[0] = 1;
+        info[4] = time;
+        packet.body = [vec![1, SUBJECT as u8], info.to_vec()].concat();
+        packet
+    }
+
+    fn observed(deliveries: &Deliveries) -> Vec<(u16, u8)> {
+        take(deliveries)
+            .unwrap()
+            .packets
+            .iter()
+            .map(|packet| (packet.opcode.unwrap(), packet.body[6]))
+            .collect()
+    }
+
+    #[test]
+    fn a_turn_cannot_pass_a_start_stop_jump_or_landing_after_a_permit() {
+        for opcode in [0xb5, 0xb7, 0xbb, 0xc9] {
+            let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+            let (mover, _receiver) = feed.register(CONNECTION).unwrap();
+
+            // SET_ACTIVE_MOVER committed, but the Feed has not applied the permit yet.
+            feed.3.publish(Some(CONNECTION));
+            let step = relayed(opcode, 42);
+            assert!(!mover.relay(opcode, &step.body[2..]));
+            feed.3.publish(Some(CONNECTION));
+            permit(&feed, CONNECTION, SUBJECT, true);
+
+            // A relay pass between the two commits used to deliver 43 before 42.
+            assert!(mover.relay(0xda, &relayed(0xda, 43).body[2..]));
+            feed.flush_relays();
+            feed.apply(transaction(step)).unwrap();
+            feed.flush_relays();
+            assert_eq!(observed(&deliveries), [(opcode, 42), (0xda, 43)]);
+        }
+    }
+
+    #[test]
+    fn a_teleport_acknowledgement_precedes_the_next_turn() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let (mover, _receiver) = feed.register(CONNECTION).unwrap();
+        feed.3.publish(Some(CONNECTION));
+        permit(&feed, CONNECTION, SUBJECT, true);
+
+        // The client sees the teleport only after the Feed withdraws its permit.
+        feed.3.publish(None);
+        permit(&feed, CONNECTION, SUBJECT, false);
+        assert!(!super::super::motion::is_movement(0xc7));
+        feed.3.publish(Some(CONNECTION));
+        assert!(!mover.relay(0xda, &relayed(0xda, 43).body[2..]));
+        feed.apply(transaction(relayed(0xc5, 42))).unwrap();
+        feed.3.publish(Some(CONNECTION));
+        feed.apply(transaction(relayed(0xda, 43))).unwrap();
+        assert_eq!(observed(&deliveries), [(0xc5, 42), (0xda, 43)]);
+    }
+
+    #[test]
+    fn another_callers_teleport_or_logout_ends_the_old_movers_relays() {
+        for logout in [false, true] {
+            let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+            let (mover, _receiver) = feed.register(CONNECTION).unwrap();
+            feed.3.publish(Some(CONNECTION));
+            permit(&feed, CONNECTION, SUBJECT, true);
+
+            // The withdrawal and a later answer to the mover have both committed.
+            feed.3.publish(Some(OTHER_VIEWER));
+            feed.3.publish(Some(CONNECTION));
+            assert!(mover.relay(0xda, &relayed(0xda, 43).body[2..]));
+            let opcode = if logout { 0xaa } else { 0xc5 };
+            let mut end = relayed(opcode, 44);
+            if logout {
+                drop(mover);
+                end.audience = revoke(1, VIEWER, SUBJECT).audience;
+            }
+            change_permit(&feed, CONNECTION, SUBJECT, false, Some(end));
+            assert_eq!(observed(&deliveries), [(0xda, 43), (opcode, 44)]);
+
+            // The same GUID can receive a fresh permit before the next relay pass.
+            let answer = row(3, Audience::Connection(CONNECTION), Some(0x1dd), Vec::new());
+            if logout {
+                feed.apply(transaction(answer)).unwrap();
+            } else {
+                change_permit(&feed, CONNECTION, SUBJECT, true, Some(answer));
+            }
+            {
+                let state = feed.0.lock().unwrap();
+                assert!(state.waiting.is_empty());
+                assert!(state.last_relay.is_empty());
+                assert!(state.relays.is_empty());
+            }
+            feed.flush_relays();
+            assert!(take(&deliveries).is_none());
+        }
+    }
+
+    #[test]
+    fn a_new_viewer_gets_its_create_then_the_latest_waiting_turn() {
+        let feed = Arc::new(Feed::default());
+        let (_viewer, deliveries) = feed.register(VIEWER).unwrap();
+        let (mover, _receiver) = feed.register(CONNECTION).unwrap();
+        feed.3.publish(Some(CONNECTION));
+        permit(&feed, CONNECTION, SUBJECT, true);
+        feed.3.publish(Some(CONNECTION));
+        for time in 42..=44 {
+            assert!(mover.relay(0xda, &relayed(0xda, time).body[2..]));
+        }
+        feed.flush_relays();
+        assert!(take(&deliveries).is_none());
+        let mut create = relayed(0xa9, 41);
+        create.audience = grant(1, VIEWER, SUBJECT).audience;
+        feed.apply(transaction(create)).unwrap();
+        feed.flush_relays();
+        assert_eq!(observed(&deliveries), [(0xa9, 41), (0xda, 44)]);
+    }
+
+    #[test]
+    fn a_busy_mover_does_not_hold_another_movers_turn() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT, OTHER_SUBJECT]);
+        let (busy, _receiver) = feed.register(CONNECTION).unwrap();
+        let (free, _other) = feed.register(OTHER_VIEWER).unwrap();
+        feed.3.publish(Some(CONNECTION));
+        permit(&feed, CONNECTION, SUBJECT, true);
+        feed.3.publish(Some(OTHER_VIEWER));
+        permit(&feed, OTHER_VIEWER, OTHER_SUBJECT, true);
+        feed.3.publish(Some(CONNECTION));
+        assert!(busy.relay(0xda, &relayed(0xda, 43).body[2..]));
+        assert!(free.relay(0xda, &relayed(0xda, 99).body[2..]));
+        feed.flush_relays();
+        assert_eq!(observed(&deliveries), [(0xda, 99)]);
+        feed.apply(transaction(relayed(0xb5, 42))).unwrap();
+        feed.flush_relays();
+        assert_eq!(observed(&deliveries), [(0xb5, 42), (0xda, 43)]);
+    }
+
+    #[test]
+    fn a_module_landing_cannot_pass_a_host_jump() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let (mover, _receiver) = feed.register(CONNECTION).unwrap();
+        feed.3.publish(Some(CONNECTION));
+        permit(&feed, CONNECTION, SUBJECT, true);
+        assert!(mover.relay(0xbb, &relayed(0xbb, 42).body[2..]));
+        feed.3.publish(Some(CONNECTION));
+        feed.apply(transaction(relayed(0xc9, 43))).unwrap();
+        feed.flush_relays();
+        assert_eq!(observed(&deliveries), [(0xbb, 42), (0xc9, 43)]);
     }
 
     #[test]
@@ -1211,8 +1555,9 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let client = tokio::net::TcpStream::connect(address).await.unwrap();
-        let (_, socket) = listener.accept().await.unwrap().0.into_split();
-        socket.writable().await.unwrap();
+        let socket = super::super::sockets::Socket::new(
+            listener.accept().await.unwrap().0.into_std().unwrap(),
+        );
         let name = wow_srp::normalized_string::NormalizedString::new("A").unwrap();
         let (client_seed, server_seed) = (ProofSeed::new(), ProofSeed::new());
         let (seed, server) = (client_seed.seed(), server_seed.seed());
@@ -1236,7 +1581,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_commit_writes_to_a_waiting_connection_and_its_task_sends_what_the_socket_refused() {
+    async fn a_failed_direct_write_ends_the_session_without_another_read() {
+        let feed = Arc::new(Feed::default());
+        let (_registration, mut deliveries) = feed.register(VIEWER).unwrap();
+        let (line, _peer, _) = line().await;
+        line.socket
+            .duplicate()
+            .shutdown(std::net::Shutdown::Write)
+            .unwrap();
+        let mut line = Some(line);
+        let mut waiting = std::pin::pin!(deliveries.recv(&mut line));
+        tokio::select! {
+            biased;
+            _ = &mut waiting => panic!("nothing was sent"),
+            _ = std::future::ready(()) => {}
+        }
+        let packet = row(1, Audience::Connection(VIEWER), Some(0x1dd), vec![0; 4]);
+        feed.apply(transaction(packet)).unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(2), waiting)
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn the_world_session_sends_what_the_socket_refused_in_order() {
         const LARGE: usize = 50_000;
         let feed = Arc::new(Feed::default());
         let (_registration, mut deliveries) = feed.register(VIEWER).unwrap();
@@ -1270,15 +1639,91 @@ mod tests {
             send(sent + 1, 0);
             waiting.await.unwrap()
         };
-        let task = tokio::spawn(async move {
-            let mut line = line.unwrap();
-            line.send(delivery.unsent, delivery.packets).await.unwrap();
-        });
+        let (_stop, stopping) = watch::channel(false);
+        let world = World::start(stopping).unwrap();
+        let (sent_all, done) = tokio::sync::oneshot::channel();
+        let mut line = line.unwrap();
+        let stream = line.socket.duplicate();
+        world
+            .enter(
+                stream,
+                super::super::Silence::Queued,
+                move |_, _| async move {
+                    line.send(delivery.unsent, delivery.packets).await?;
+                    sent_all.send(()).unwrap();
+                    Ok(())
+                },
+            )
+            .unwrap();
         for id in 1..=sent + 1 {
             let (_, body) = read(&mut client, &mut crypto).await;
             assert_eq!(body[..8], id.to_le_bytes());
         }
-        task.await.unwrap();
+        done.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn two_commits_and_a_due_relay_share_one_write_in_order() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let (mover, _deliveries) = feed.register(OTHER_VIEWER).unwrap();
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        let (line, mut client, mut crypto) = line().await;
+        deliveries.0.lock().line = Some(line);
+        for id in 1..=2 {
+            let packet = row(
+                id,
+                Audience::Connection(VIEWER),
+                Some(0x1dd),
+                vec![id as u8],
+            );
+            feed.queue_commit(transaction(packet)).unwrap();
+        }
+        assert!(mover.relay(0x0ee, &[3]));
+        {
+            let mut state = feed.0.lock().unwrap();
+            assert_eq!(state.queue_relays(), 1);
+            assert_eq!(state.ready.len(), 1);
+        }
+        assert_eq!(
+            client.try_read(&mut [0]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        feed.flush_ready();
+        for id in 1..=2 {
+            assert_eq!(read(&mut client, &mut crypto).await, (0x1dd, vec![id]));
+        }
+        assert_eq!(
+            read(&mut client, &mut crypto).await,
+            (0x0ee, vec![1, 100, 3])
+        );
+        assert!(deliveries.0.lock().unsent.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_oversized_commit_cannot_leave_with_an_already_scheduled_write() {
+        let feed = Arc::new(Feed::default());
+        let (_registration, deliveries) = feed.register(VIEWER).unwrap();
+        let (line, mut client, mut crypto) = line().await;
+        deliveries.0.lock().line = Some(line);
+        let packet = |id, bytes| {
+            row(
+                id,
+                Audience::Connection(VIEWER),
+                Some(0x1dd),
+                vec![7; bytes],
+            )
+        };
+        feed.queue_commit(transaction(packet(1, 1))).unwrap();
+        let large = (2..40).map(|id| Arc::new(packet(id, 60_000))).collect();
+        feed.0
+            .lock()
+            .unwrap()
+            .queue(VIEWER, |queue, _| queue.push(None, large));
+        assert!(closed(&deliveries));
+        assert_eq!(deliveries.0.lock().unsent.len(), 5);
+        feed.flush_ready();
+        assert_eq!(read(&mut client, &mut crypto).await, (0x1dd, vec![7]));
+        assert!(deliveries.0.lock().unsent.is_empty());
     }
 
     #[tokio::test]

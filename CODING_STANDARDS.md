@@ -73,6 +73,9 @@ Use this order when two good practices compete:
   invariant when it is not obvious from the types.
 - Preserve atomicity around Durable Requests. A Refusal must leave durable state unchanged unless the
   behavior explicitly defines a partial result.
+- A memory of the Module that follows a table through `Table::on_write` has an `outside_writes::Watched`
+  next to it and is used only while `holds()` is true. That starts with the call after the one that
+  registered, because the registering call can have written before.
 - Log enough stable domain context to act on a failure, without logging secrets or duplicating a full
   state dump.
 

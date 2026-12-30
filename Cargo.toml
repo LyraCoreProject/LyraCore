@@ -81,14 +81,10 @@ opt-level = 1
 debug = 0
 incremental = true
 
-# More units than rustc starts with for the Module, so it merges none of them. A merge is decided
-# again on each build: one edit then moves half the WASM's functions, and the Native Host compiles
-# every function that moved.
-# `lyracore dev watch` patches single functions only at opt-level 0: an optimised build copies a
-# function into its callers.
+# Keep native edits incremental. Larger unit counts increased save-to-live time on the Module.
 [profile.dev-reload.package.lyracore-module]
 opt-level = 0
-codegen-units = 8192
+codegen-units = 256
 
 [profile.dev-reload.build-override]
 opt-level = 3
@@ -96,6 +92,6 @@ opt-level = 3
 [patch.crates-io]
 # The fork binds generated handles to the Native Host on non-WASM targets.
 # Raise it together with the `spacetimedb` version in module/Cargo.toml.
-spacetimedb = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "6808a1b0fac3a33a2c07a244d16e47c31679b54b" }
+spacetimedb = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "8aa18e9b55613038580ea68601c03cd84ad6a491" }
 # The fork builds flate2 without C zlib, which macOS cannot archive for wasm32.
 wow_world_messages = { git = "https://github.com/LyraCoreProject/wow_world_messages", rev = "111f37aed698b2f24cf529d21a08180254237fed" }

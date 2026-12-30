@@ -1,11 +1,11 @@
-use super::Instance;
+use super::{CommitOrder, Instance};
 use crate::error::DBError;
 use anyhow::Context;
 use parking_lot::Mutex;
 use spacetimedb_datastore::locking_tx_datastore::datastore::{TableReport, TxMetrics};
 use spacetimedb_datastore::traits::TxData;
 use spacetimedb_durability::TxOffset;
-use spacetimedb_lib::{ProductValue, bsatn};
+use spacetimedb_lib::{ConnectionId, ProductValue, bsatn};
 use spacetimedb_primitives::TableId;
 use spacetimedb_schema::schema::TableSchema;
 use std::collections::HashMap;
@@ -87,6 +87,7 @@ pub fn live_commits() -> (mpsc::Sender<LiveCommit>, mpsc::Receiver<LiveCommit>) 
 /// Sends the changes of a few tables to a reader in this process, without SQL.
 #[derive(Debug)]
 pub(crate) struct LiveReader {
+    order: Arc<CommitOrder>,
     names: &'static [&'static str],
     ids: Vec<TableId>,
     commits: Mutex<Option<mpsc::Sender<LiveCommit>>>,
@@ -103,6 +104,7 @@ impl LiveReader {
             .map(|name| Ok(id(name)?.with_context(|| format!("no table {name}"))?));
         let ids = ids.collect::<Result<_, DBError>>()?;
         Ok(Self {
+            order: Arc::default(),
             names,
             ids,
             commits: Mutex::new(Some(commits)),
@@ -110,11 +112,13 @@ impl LiveReader {
     }
 
     /// Replaces `current`, unless nobody waits for this reader any more.
-    pub(crate) fn install(mut self, current: &mut Option<Self>) {
+    pub(crate) fn install(mut self, current: &mut Option<Self>) -> Arc<CommitOrder> {
+        let order = self.order.clone();
         let commits = self.commits.get_mut();
         if commits.as_ref().is_some_and(|commits| !commits.is_closed()) {
             *current = Some(self);
         }
+        order
     }
 
     pub(crate) fn reads(&self, id: TableId) -> bool {
@@ -122,7 +126,13 @@ impl LiveReader {
     }
 
     /// `live` holds the changes of native rules. A WASM module writes all its rows to the datastore.
-    pub(crate) fn send(&self, offset: TxOffset, saved: &TxData, mut live: Vec<LiveDelta>) {
+    pub(crate) fn send(
+        &self,
+        caller: Option<ConnectionId>,
+        offset: TxOffset,
+        saved: &TxData,
+        mut live: Vec<LiveDelta>,
+    ) {
         let mut tables = Vec::new();
         // By name, because a publish that adds a column gives the table a new ID.
         for (table, name) in self.names.iter().enumerate() {
@@ -150,10 +160,12 @@ impl LiveReader {
             return;
         }
         let mut commits = self.commits.lock();
-        if let Some(waiting) = &*commits
-            && waiting.try_send(LiveCommit { offset, tables }).is_err()
-        {
-            *commits = None;
+        if let Some(waiting) = &*commits {
+            if waiting.try_send(LiveCommit { offset, tables }).is_ok() {
+                self.order.publish(caller);
+            } else {
+                *commits = None;
+            }
         }
     }
 }
@@ -203,6 +215,30 @@ mod tests {
     use spacetimedb_schema::table_name::TableName;
 
     #[test]
+    fn only_published_updates_advance_their_callers_order_even_at_one_disk_offset() {
+        use std::sync::atomic::Ordering;
+
+        let table = TableId(1);
+        let (sender, mut commits) = live_commits();
+        let reader = LiveReader::new(&["packets"], sender, |_| Ok(Some(table))).unwrap();
+        let caller = ConnectionId::from_u128(1);
+        let last = reader.order.register(caller);
+        let mut saved = TxData::default();
+        reader.send(Some(caller), 7, &saved, Vec::new());
+        assert_eq!(last.load(Ordering::Acquire), 0);
+        saved.set_inserts_for_table(table, &TableName::for_test("packets"), [].into());
+        reader.send(Some(caller), 7, &saved, Vec::new());
+        reader.send(None, 7, &saved, Vec::new());
+        assert_eq!(last.load(Ordering::Acquire), 1);
+        reader.send(Some(caller), 7, &saved, Vec::new());
+        assert_eq!(last.load(Ordering::Acquire), 3);
+        for _ in 0..3 {
+            assert_eq!(commits.try_recv().unwrap().offset, 7);
+        }
+        assert!(commits.try_recv().is_err());
+    }
+
+    #[test]
     fn a_reader_that_is_too_far_behind_gets_what_waits_and_then_ends() {
         let table = TableId(1);
         let (sender, mut commits) = live_commits();
@@ -210,7 +246,7 @@ mod tests {
         let mut saved = TxData::default();
         saved.set_inserts_for_table(table, &TableName::for_test("packets"), [].into());
         for offset in 0..=WAITING_COMMITS as u64 {
-            reader.send(offset, &saved, Vec::new());
+            reader.send(None, offset, &saved, Vec::new());
         }
         for offset in 0..WAITING_COMMITS as u64 {
             assert_eq!(commits.blocking_recv().unwrap().offset, offset);

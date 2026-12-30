@@ -30,8 +30,12 @@ def images(bindings, target, root):
         subprocess.run(['git', 'apply', HERE / (name + '.patch')], cwd=sample, check=True,
                        env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(root)))
     shutil.copyfile(HERE / 'query.rs', sample / 'src/query.rs')
-    with (sample / 'examples/handles.rs').open('a') as handles:
-        handles.write((HERE / 'reload.rs').read_text())
+    handles = sample / 'examples/handles.rs'
+    forget = 'REMEMBERED.set(false);\n'
+    rules = handles.read_text()
+    assert forget in rules
+    rules = rules.replace(forget, forget + '    eprintln!("the rules forget");\n', 1)
+    handles.write_text(rules + (HERE / 'reload.rs').read_text())
     manifest = sample / 'Cargo.toml'
     manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"'))
     platform = next(line.split()[1] for line in subprocess.check_output(
@@ -171,8 +175,9 @@ def under_load(host, root, builds):
                     host.wait_until(lambda: len(observed) > start + 1 and observed[-1] % 10 == 1 - i % 2,
                                     'rule did not switch')
                     host.wait_until(lambda: not host.rows('SELECT id FROM volatile_alarm'), 'timer did not fire')
-                    fired = sorted(host.rows('SELECT * FROM ordinary'))
-                    assert fired == [[n, n] for n in range(1, i + 3)], ('missed or duplicate timer', fired)
+                    # Changed columns drop the reserved ids of a live table, so ids may skip.
+                    fired = [timer for _, timer in sorted(host.rows('SELECT * FROM ordinary'))]
+                    assert len(fired) == i + 2 and fired == sorted(set(fired)), ('missed or duplicate timer', fired)
             finally:
                 stop.set()
                 running.result()
@@ -272,7 +277,9 @@ if __name__ == '__main__':
             host.database = 'generated'
             host.install(builds['handles'], host.database)
             host.call('before_reload')
+            forgot = host.log_text().count('the rules forget')
             switch(host, builds['handles'])
+            assert host.log_text().count('the rules forget') == forgot + 1, 'the old rules keep their memory'
             host.call('after_reload')
             print('native whole reload passed')
         except BaseException:

@@ -33,6 +33,13 @@ commits with row changes and refusals per name. An update or an emitted event co
 The [gameplay list](cases/gameplay.txt) covers player actions, the eight Host entry points and
 the timers and session transitions exercised by synthetic play.
 
+## The reads
+
+`reads` is no comparison. It plays [a crowd](src/crowd.rs) and [single actions](src/actions.rs) with the native
+rules alone and [counts their reads](src/reads.rs). It builds them without the self-checks of the fixture build,
+which read many rows a second time. The scratch copy of the bindings marks each read that reaches the Host. A
+fixture reducer opens each World Session with the proof of a client, and the messages of a client follow.
+
 ## Recording format
 
 Each line is a `v1` object with `input` and `observed`. A final `end` object gives the number of steps.

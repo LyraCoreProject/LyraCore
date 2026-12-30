@@ -1,9 +1,12 @@
+mod actions;
 mod cases;
 mod compare;
+mod crowd;
 mod database;
 mod faults;
 mod native;
 pub(crate) use native::capture;
+mod reads;
 mod recovery;
 mod wasm;
 
@@ -125,6 +128,7 @@ struct Pair {
     clients: [routing::Sessions; 2],
     rows: Tables,
     calls: usize,
+    traced: BTreeMap<String, usize>,
     saved: Option<recovery::Saved>,
 }
 
@@ -139,6 +143,7 @@ impl Pair {
             clients: Default::default(),
             rows: Tables::new(),
             calls: 0,
+            traced: BTreeMap::new(),
             saved: None,
         })
     }
@@ -158,6 +163,10 @@ impl Pair {
         let mut right = self.native.step(input)?;
         if matches!(input, Input::Restart { .. }) {
             self.clients = Default::default();
+        }
+        let ids = right.ids.iter().map(|_| "id");
+        for kind in right.effects.iter().map(|e| &*e.0).chain(ids) {
+            *self.traced.entry(kind.into()).or_default() += 1;
         }
         // Native rules keep rows between calls, so the reads of a game call differ. What it does with
         // them may not. The fixture reducers read the same rows in both builds.
@@ -212,6 +221,23 @@ impl Pair {
 }
 
 #[test]
+#[ignore = "requires the native image without checks"]
+fn count_reads() -> Result<()> {
+    let host = &native::Host::load()?;
+    // The rules use the stack of the Shard's writer, which is as large.
+    let count = |scene: fn(&native::Host) -> Result<_>| {
+        std::thread::scope(|scope| {
+            let writer = std::thread::Builder::new().stack_size(32 << 20);
+            let scene = writer.spawn_scoped(scope, || scene(host))?;
+            scene.join().expect("the rules panicked")
+        })
+    };
+    let mut found: Vec<_> = count(crowd::count)?;
+    found.extend(count(actions::count)?);
+    reads::check(&found)
+}
+
+#[test]
 #[ignore = "requires both replay images"]
 fn compare_rules() -> Result<()> {
     let start = Instant::now();
@@ -237,11 +263,13 @@ fn compare_rules() -> Result<()> {
                 .spawn_scoped(scope, || {
                     let mut pair = Pair::open(&module, &host)?;
                     pair.native.untold = untold;
-                    if case.ends_with(".jsonl") {
+                    let result = if case.ends_with(".jsonl") {
                         pair.play(Path::new(case))
                     } else {
                         cases::record(&mut pair, case, summary)
-                    }
+                    };
+                    summary.trace(pair.traced);
+                    result
                 })?
                 .join()
                 .map_err(|_| anyhow::anyhow!("writer panicked"))?

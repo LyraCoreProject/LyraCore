@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use spacetimedb::Timestamp;
 
 use super::blocks::{block_of, covering, BlockKey, Cells};
@@ -24,21 +24,34 @@ use crate::creatures::tick::CreatureSpline;
 const HOLD_MICROS: u64 = 60_000_000;
 const SWEEP_MICROS: u64 = 1_000_000;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub(super) struct Footprint {
     pub(super) guid: u64,
     pub(super) x: f32,
     pub(super) y: f32,
     /// Of the body. For a `far` unit, how far it is seen.
-    radius: f32,
+    pub(super) radius: f32,
     /// A circle around the whole leg.
-    leg: Option<(f32, f32, f32)>,
+    pub(super) leg: Option<(f32, f32, f32)>,
     /// Range alone decides who sees the unit, apart from ghosts.
-    open: bool,
+    pub(super) open: bool,
     /// The cell in its block, as [`block_of`] numbers it.
-    cell: u8,
+    pub(super) cell: u8,
     /// The unit has a sight range of its own.
-    far: bool,
+    pub(super) far: bool,
+}
+
+impl Footprint {
+    /// Whether the viewers around `before` can tell from its new place alone who sees the unit.
+    pub(super) fn only_walked_from(self, before: Self) -> bool {
+        let there = Self {
+            x: self.x,
+            y: self.y,
+            cell: self.cell,
+            ..before
+        };
+        self == there && self.open && !self.far
+    }
 }
 
 /// The id of the block that holds the `far` units of an Instance, wherever they stand.
@@ -52,21 +65,33 @@ struct Block {
     units: Vec<Footprint>,
     /// The cell of each unit. A scan reads these first, and then the units of its cells only.
     cell_of: Vec<u8>,
+    /// The scan that found each unit changed, or [`passes::TESTED`].
+    changed: Vec<u32>,
 }
 
 impl Block {
     fn push(&mut self, unit: Footprint) -> usize {
         self.units.push(unit);
         self.cell_of.push(unit.cell);
+        self.changed.push(passes::now());
         self.units.len() - 1
     }
 
-    fn units_in(&self, cells: Cells) -> impl Iterator<Item = &Footprint> {
-        let units = self.cell_of.iter().zip(&self.units);
+    fn units_in(&self, cells: Cells) -> impl Iterator<Item = (&Footprint, u32)> {
+        let units = self.units.iter().zip(&self.changed);
+        let units = self.cell_of.iter().zip(units);
         units
             .filter(move |(cell, _)| cells.hold(**cell))
-            .map(|(_, unit)| unit)
+            .map(|(_, (unit, changed))| (unit, *changed))
     }
+}
+
+#[derive(Default)]
+struct Touch {
+    /// A held block had the unit before the write, or can have it now.
+    near: bool,
+    /// A scan has read the unit since the write.
+    read: bool,
 }
 
 /// Calls are told apart by their timestamps. Two calls can share one, and a queued call can carry
@@ -77,10 +102,11 @@ struct Held {
     blocks: FxHashMap<BlockKey, Block>,
     /// The block and slot of each held unit.
     at: FxHashMap<u64, (BlockKey, usize)>,
-    /// The last call that wrote, and every unit it wrote: whether a held block had the unit before
-    /// the write, or can have it now.
+    /// The last call that wrote, and every unit it wrote.
     call: Option<Timestamp>,
-    touched: FxHashMap<u64, bool>,
+    touched: FxHashMap<u64, Touch>,
+    /// The Instances where a unit wider than [`passes::WIDE_YD`] was held.
+    wide: FxHashSet<(u32, u64)>,
     /// The units of held blocks that earlier calls wrote since the last scan. At most one entry for
     /// each unit, and none once the last held block expires.
     /// Read in GUID order, so that a hash seed never picks the first one.
@@ -105,7 +131,7 @@ impl Footprint {
             leg: CreatureSpline::find(ctx, unit.guid)
                 .filter(|leg| leg.dur_ms > 0)
                 .map(|leg| circle(&leg)),
-            open: !may_hide(unit)
+            open: !crate::compact::body::hides(unit)
                 && !crate::spell::auras_on(ctx, unit.guid).any(|aura| aura.veils()),
             cell: block_of(unit.map_id, unit.instance_id, unit.cell).1,
             far: false,
@@ -124,17 +150,6 @@ impl Footprint {
             far: true,
         }
     }
-}
-
-/// Whether anything but range and Auras can decide who sees the unit. Reads its row only.
-fn may_hide(unit: &WorldEntity) -> bool {
-    unit.has_trait(lyracore_shared::constants::creature_traits::FRIENDLY_ONLY)
-        || may_hide_from_viewers(unit)
-        || if unit.is_player() {
-            unit.gm_invisible || unit.player_flags & GHOST != 0
-        } else {
-            crate::npc_interaction::serves_spirits(unit)
-        }
 }
 
 /// The unit moves on straight lines between the points of its leg.
@@ -178,11 +193,14 @@ impl Held {
             // `drain` would keep the capacity of the largest call.
             let earlier = std::mem::take(&mut self.touched).into_iter();
             self.unsettled
-                .extend(earlier.filter(|unit| unit.1).map(|unit| unit.0));
+                .extend(earlier.filter(|unit| unit.1.near).map(|unit| unit.0));
             self.call = Some(call);
         }
-        *self.touched.entry(guid).or_default() |= self.at.contains_key(&guid)
+        let near = self.at.contains_key(&guid)
             || block.is_some_and(|block| self.blocks.contains_key(&block));
+        let touch = self.touched.entry(guid).or_default();
+        touch.near |= near;
+        touch.read = false;
     }
 
     /// The units to read again before a scan. Those the running call wrote stay in the list.
@@ -199,7 +217,7 @@ impl Held {
         guids.extend(
             self.touched
                 .iter()
-                .filter(|unit| *unit.1)
+                .filter(|unit| unit.1.near)
                 .map(|unit| unit.0),
         );
         if self.call != Some(call) {
@@ -223,6 +241,7 @@ impl Held {
         self.blocks.clear();
         self.at.clear();
         self.unsettled.clear();
+        self.wide.clear();
     }
 
     fn drop_block(&mut self, key: &BlockKey) {
@@ -261,19 +280,35 @@ impl Held {
             let block = self.blocks.get_mut(&key).expect("a held unit has a block");
             block.units.swap_remove(slot);
             block.cell_of.swap_remove(slot);
+            block.changed.swap_remove(slot);
             if let Some(moved) = block.units.get(slot) {
                 self.at.insert(moved.guid, (key, slot));
             }
         }
     }
 
+    fn note_width(&mut self, key: BlockKey, unit: &Footprint) {
+        if unit.radius > passes::WIDE_YD && !unit.far {
+            self.wide.insert((key.0, key.1));
+        }
+    }
+
     fn settle(&mut self, guid: u64, now: Option<(BlockKey, Footprint)>) {
+        if let Some(touch) = self.touched.get_mut(&guid) {
+            touch.read = true;
+        }
+        if let Some((key, unit)) = &now {
+            self.note_width(*key, unit);
+        }
         let at = self.at.get(&guid).copied();
         if let (Some((held, slot)), Some((key, unit))) = (at, now) {
             let block = self.blocks.get_mut(&held).expect("a held unit has a block");
             if held == key && block.cells.hold(unit.cell) {
-                block.units[slot] = unit;
-                block.cell_of[slot] = unit.cell;
+                if block.units[slot] != unit {
+                    block.units[slot] = unit;
+                    block.cell_of[slot] = unit.cell;
+                    block.changed[slot] = passes::now();
+                }
                 return;
             }
         }
@@ -291,19 +326,56 @@ impl Held {
             self.drop_block(&key);
         }
         // A unit is in one held block only.
-        units.iter().for_each(|unit| self.remove(unit.guid));
+        for unit in &units {
+            self.remove(unit.guid);
+            self.note_width(key, unit);
+            if let Some(touch) = self.touched.get_mut(&unit.guid) {
+                touch.read = true;
+            }
+        }
         let block = self.blocks.entry(key).or_insert_with(|| Block {
             read_at: now,
             cells: Cells::default(),
             units: Vec::new(),
             cell_of: Vec::new(),
+            changed: Vec::new(),
         });
         block.cells = block.cells.with(cells);
         for unit in units {
             self.at.insert(unit.guid, (key, block.push(unit)));
         }
         // These rows can be the writes of a call that fails.
-        self.touched.values_mut().for_each(|near| *near = true);
+        self.touched
+            .values_mut()
+            .for_each(|touch| touch.near = true);
+    }
+
+    fn set_changed(&mut self, guid: u64, changed: u32) {
+        if let Some((key, slot)) = self.at.get(&guid) {
+            let block = self.blocks.get_mut(key).expect("a held unit has a block");
+            block.changed[*slot] = changed;
+        }
+    }
+
+    /// A pass of this call tested the unit, as it was at the scan `at`, against every viewer.
+    fn tested(&mut self, call: Timestamp, guid: u64, at: u32) {
+        let as_held = !self.unsettled.contains(&guid)
+            && self
+                .touched
+                .get(&guid)
+                .is_none_or(|touch| touch.read && self.call == Some(call));
+        let changed = if as_held && at == passes::now() {
+            passes::TESTED
+        } else {
+            passes::tick()
+        };
+        self.set_changed(guid, changed);
+    }
+
+    fn unit(&self, guid: u64) -> Option<(Footprint, u32)> {
+        let (key, slot) = self.at.get(&guid)?;
+        let block = self.blocks.get(key)?;
+        Some((block.units[*slot], block.changed[*slot]))
     }
 
     fn body(&self, now: Timestamp, viewer: &AoiViewer) -> Option<&Footprint> {
@@ -328,7 +400,7 @@ impl Held {
     }
 }
 
-/// The way from a point to the body of a viewer, and the radius of the body, if they are known here.
+/// The way from a point to the body of a viewer, and the radius of the body, if both are known.
 pub(super) fn body_offset(
     now: Timestamp,
     viewer: &AoiViewer,
@@ -340,13 +412,36 @@ pub(super) fn body_offset(
     })
 }
 
+/// See [`Held::tested`].
+pub(super) fn tested(ctx: &ReducerContext, guid: u64, at: u32) {
+    HELD.with_borrow_mut(|held| held.tested(ctx.timestamp, guid, at));
+}
+
+/// The Grants of the unit went without a pass, so every pair with it is open again.
+pub(super) fn untested(guid: u64) {
+    HELD.with_borrow_mut(|held| held.set_changed(guid, passes::tick()));
+}
+
+/// A unit as the last scan left it, and the scan that found it changed.
+pub(super) fn unit(guid: u64) -> Option<(Footprint, u32)> {
+    HELD.with_borrow(|held| held.unit(guid))
+}
+
+pub(super) fn has_wide_units(place: (u32, u64)) -> bool {
+    HELD.with_borrow(|held| held.wide.contains(&place))
+}
+
 /// Every write to the row, the leg or the Auras of a unit names it here.
 pub(crate) fn touched(ctx: &ReducerContext, guid: u64, unit: Option<&WorldEntity>) {
+    if crate::compact::follows() {
+        return;
+    }
     HELD.with_borrow_mut(|held| held.touch(ctx.timestamp, guid, unit.map(block_of_unit)));
 }
 
 /// For a change that names no unit, such as an import.
 pub(crate) fn forget(ctx: &ReducerContext) {
+    crate::compact::start_over();
     grants::forget(ctx.timestamp);
     objects::forget(ctx.timestamp);
     crate::combat::reach::forget_displays(ctx.timestamp);
@@ -379,14 +474,15 @@ fn read(ctx: &ReducerContext, guid: u64) -> Option<(BlockKey, Footprint)> {
     Some((block_of_unit(&unit), footprint))
 }
 
-/// Visits every unit in the cells, and the `far` units of the Instance.
+/// Visits the units in the cells and the `far` units, each with the scan that found it changed.
 pub(super) fn units_in(
     ctx: &ReducerContext,
     ranges: impl Iterator<Item = (u32, u64, RangeInclusive<i64>)>,
     (map, instance): (u32, u64),
-    mut visit: impl FnMut(&Footprint),
+    mut visit: impl FnMut(&Footprint, u32),
 ) {
     let now = ctx.timestamp;
+    let scan = passes::tick();
     for guid in HELD.with_borrow_mut(|held| held.unsettled(now)) {
         let unit = read(ctx, guid);
         HELD.with_borrow_mut(|held| held.settle(guid, unit));
@@ -400,7 +496,9 @@ pub(super) fn units_in(
         for (block, &(key, covered)) in known.collect::<Vec<_>>().into_iter().zip(&blocks) {
             let mut missing = covered;
             if let Some(block) = block {
-                block.units_in(covered).for_each(&mut visit);
+                block
+                    .units_in(covered)
+                    .for_each(|(unit, changed)| visit(unit, changed));
                 missing = covered.without(block.cells);
             }
             if missing != Cells::default() {
@@ -411,7 +509,7 @@ pub(super) fn units_in(
     let mut radii = HashMap::new();
     for (key, cells) in unknown {
         let units = read_block(ctx, key, cells, &mut radii);
-        units.iter().for_each(&mut visit);
+        units.iter().for_each(|unit| visit(unit, scan));
         HELD.with_borrow_mut(|held| {
             held.sweep(now);
             held.load(key, now, cells, units);
@@ -686,6 +784,39 @@ mod tests {
         held.load(HOME, call(1), next, vec![walked]);
         let block = held.block(call(1), &HOME).unwrap();
         assert!(block.units == [walked] && block.cells == home.with(next));
+    }
+
+    #[test]
+    fn a_unit_counts_as_tested_until_its_rows_change() {
+        let mut held = holding();
+        let changed = |held: &Held| held.unit(7).unwrap().1;
+        held.tested(call(1), 7, passes::now());
+        assert_eq!(changed(&held), passes::TESTED);
+        // The same rows once more, as after a write that a scan does not ask about.
+        held.touch(call(1), 7, Some(HOME));
+        held.settle(7, Some((HOME, at(0.))));
+        assert_eq!(changed(&held), passes::TESTED);
+        let scan = passes::tick();
+        held.settle(7, Some((HOME, at(5.))));
+        assert_eq!(changed(&held), scan);
+    }
+
+    #[test]
+    fn a_pass_of_a_unit_that_no_scan_read_again_settles_nothing() {
+        let mut held = holding();
+        held.touch(call(1), 7, Some(HOME));
+        let before = passes::now();
+        held.tested(call(1), 7, before);
+        assert!(held.unit(7).unwrap().1 > before);
+        // Neither does one in which another pass ran, nor one after a call that can have failed.
+        held.settle(7, Some((HOME, at(0.))));
+        let before = passes::now();
+        passes::tick();
+        held.tested(call(1), 7, before);
+        assert!(held.unit(7).unwrap().1 > before);
+        let before = passes::now();
+        held.tested(call(2), 7, before);
+        assert!(held.unit(7).unwrap().1 > before);
     }
 
     #[test]

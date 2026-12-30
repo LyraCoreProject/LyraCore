@@ -17,7 +17,7 @@ and write `receipt.json` beside it.
 The platform is the Rust target triple. Use owner-only write permissions throughout.
 The Operator must trust the library and its dependencies with the Host's privileges.
 Finish installation before publishing. Never change an installed image in place.
-Keep its receipt and image available across restarts.
+Keep its receipt and image available across restarts. Without them the Shard stays closed until a publish.
 
 Use the Operator's HTTP token. Send just the 64 digest bytes to
 `PUT /v1/database/{name}?host_type=Native`, and the same body to

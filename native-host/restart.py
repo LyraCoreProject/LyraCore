@@ -95,9 +95,8 @@ def restart_with(host, log, scenes, downtime=0, before_start=None):
         host.sql("INSERT INTO game_package_config (id,package_name,key,value) "
                  f"VALUES (0,'debug','ShardStart.Break','{SLOW_START}')")
     committed = stored_tables.last_commit(host, KEPT)
-    host.process.kill()
+    host.kill()
     Stage.killed = time.time()
-    host.process.wait()
     log.mark()
     Stage.before = committed()
     if before_start:
@@ -131,8 +130,7 @@ def kill_during_the_start(host, log):
     host.start()
     host.wait_until(lambda: any('the Shard Start is slow' in path.read_text()
                                 for path in host.data.glob('replicas/*/module_logs/*')), 'the start did not make its writes')
-    host.process.kill()
-    host.process.wait()
+    host.kill()
     assert log.length() == written, 'the interrupted start wrote something'
 
 

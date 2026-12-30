@@ -28,6 +28,12 @@ def percentile(values, fraction):
     return sorted(values)[min(len(values) - 1, int(len(values) * fraction))]
 
 
+def character_name(prefix, index):
+    """A name with three equal letters in a row keeps its Character out of the world, so an x stands between them."""
+    letters = 'abcdefghijklmnopqrstuvwyz'
+    return prefix + 'x'.join(letters[index // place % 25] for place in (1, 25, 625))
+
+
 class Client:
     def __init__(self, reader, writer, guid, x, metrics):
         self.reader, self.writer = reader, writer
@@ -148,11 +154,7 @@ async def run(host, count, seconds, frequency, group_size):
     pings = asyncio.create_task(keep_alive(clients))
     try:
         for index in range(count):
-            digits, value = [], index
-            for _ in range(4):
-                digits.append(chr(ord('a') + value % 26))
-                value //= 26
-            name = 'Load' + ''.join(digits)
+            name = character_name('Load', index)
             x = 1000 + (index // group_size) * 500
             guid = host.character(name, at=(0, x, 1000, 0))
             reader, writer = await asyncio.open_connection('127.0.0.1', host.world_port)

@@ -68,7 +68,9 @@ def check_signal(host, shard, signalled, y):
         health, reached = unit(host, fighter.guid)[3], unit(host, runner.guid)[0]
         elapsed = stop(host, signalled)
     assert host.process.returncode == 0 and elapsed < LIMIT_SECONDS, (host.process.returncode, elapsed)
-    assert f'{signalled.name}: stopping every Shard' in host.log_text()
+    # The process that supervises native rules passes every signal on as SIGTERM.
+    reported = signal.SIGTERM if host.native else signalled
+    assert f'{reported.name}: stopping every Shard' in host.log_text()
 
     saved, after = shard.last_stop(host)
     assert set(guids) <= set(saved) and not after, (saved, after)
@@ -126,8 +128,7 @@ def check_crowd(host, shard):
 
 
 def check_signals_before_a_shard_is_open(host):
-    host.process.kill()
-    host.process.wait()
+    host.kill()
     for delay in (0, 0.05, 0.2, 1):
         host.start()
         time.sleep(delay)
@@ -142,6 +143,8 @@ def check_signals_before_a_shard_is_open(host):
 
     host.start()
     host.wait_until(host.answers, 'the Shard did not open')
+    if host.native:
+        return
     # Without its cache the Host compiles the Module again, so the Shard opens for many seconds.
     log = reopen(host, before_start=lambda: shutil.rmtree(host.data / 'cache'))
     elapsed = stop(host, signal.SIGINT)
@@ -156,8 +159,7 @@ def reopen(host, before_start=None):
     """Kills the Host and starts it again. Returns once it has begun to open the Shard, with a function
     that reads its log from this start on."""
     launch = f'launching module db={identity_of(host)}'
-    host.process.kill()
-    host.process.wait()
+    host.kill()
     if before_start:
         before_start()
     logged = len(host.log_text())
@@ -224,8 +226,7 @@ def check_packets_during_a_stop(host, shard, hung):
 def check_blocked_log(host, shard):
     """Nobody reads the output of the Host, so its first log line of the stop never returns."""
     [[guid]] = host.rows("SELECT guid FROM game_character WHERE name = 'Blitzaa'")
-    host.process.kill()
-    host.process.wait()
+    host.kill()
     log = host.log
     reader, writer = os.pipe()
     try:

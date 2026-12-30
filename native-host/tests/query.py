@@ -44,8 +44,9 @@ def comparison(host, root, cli):
     print('Loopback HTTP passed')
 
     (root / 'Cargo.toml').write_text('[workspace]\n')
-    (root / 'native-host').mkdir()
-    (root / 'native-host/prepare-host.py').touch()
+    # The CLI knows a checkout with native rules by this file.
+    (root / 'module/examples').mkdir(parents=True)
+    (root / 'module/examples/native_schema.rs').touch()
     config = root / '.lyracore/native-cli.toml'
     config.parent.mkdir(mode=0o700)
     config.write_text('spacetimedb_token = ' + json.dumps(host.token))

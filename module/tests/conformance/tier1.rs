@@ -25,6 +25,8 @@ use report::{Report, ScenarioResult, SchemaVersion};
 
 static REPORT: Mutex<()> = Mutex::new(());
 const VIRTUAL_START_MICROS: u64 = 1_800_000_000_000_000;
+/// The first 700 wear draws from this state all fail the 0.5% roll.
+const WEAR_SEED: u64 = 22;
 
 fn git(arguments: &[&str]) -> Result<String> {
     let output = Command::new("git")
@@ -119,6 +121,7 @@ fn run_scenario(
     let virtual_start = VIRTUAL_START_MICROS;
     shard.assert_call("debug_start_virtual_clock", &[&virtual_start.to_string()]);
     let mut transport = OperatorTransport::prepare(&shard, golden.scenario())?;
+    fail_wear_rolls(&shard, transport.character_guid());
     // These traces require the hostile spell to land. Virtual time alone leaves the
     // one-percent miss roll random. Separate spell roll tests cover hit probabilities.
     let hit_target = match id {
@@ -303,6 +306,7 @@ fn run_multi_scenario(
     shard.assert_call("debug_start_virtual_clock", &[&virtual_start.to_string()]);
     let mut transport =
         MultiOperatorTransport::prepare(&shard, golden.scenario(), |actor, guid| {
+            fail_wear_rolls(&shard, guid);
             if id == "taxi_single_hop__reconnect" && actor == "actor" {
                 super::taxi_route::seed_passenger_history(&shard, guid);
             }
@@ -326,6 +330,14 @@ fn run_multi_scenario(
     }
     let violations = properties::run(&transport.batches())?;
     record_and_check(id, &path, &golden, recorded_at, &comparison, &violations)
+}
+
+/// Each damaging hit wears one item in 0.5% of cases. The traces hold no such loss.
+fn fail_wear_rolls(shard: &Standalone, character_guid: u64) {
+    shard.insert_row(
+        "game_conformance_wear_random",
+        &[("character_guid", &character_guid), ("state", &WEAR_SEED)],
+    );
 }
 
 /// ChrRaces displays and faction templates for humans and orcs, and the male displays' extents

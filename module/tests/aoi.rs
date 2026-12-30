@@ -5,6 +5,8 @@ mod held;
 #[path = "aoi/random_walk.rs"]
 mod random_walk;
 mod support;
+#[path = "aoi/walk.rs"]
+mod walk;
 
 use std::time::Duration;
 

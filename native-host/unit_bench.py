@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Measures what units cost a Shard: reducer time, rows and index entries written, commit log
 growth and Host CPU, per phase. ADR 0012 section 2 specifies it; `--compare a.json b.json` prints
-two results side by side. `--check-reads` compares the database reads of one move and one creature round
-with `read-limits.json`."""
+two results side by side."""
 import argparse
 import asyncio
 from datetime import date, datetime, timezone
@@ -23,7 +22,7 @@ import time
 
 from headless import AUTH_CHALLENGE, KEY, auth_session
 from host import MODULE, Host
-from load import Client, keep_alive, usage
+from load import Client, character_name, keep_alive, usage
 from operator_creatures import creature_fields
 
 TRACKED_REDUCERS = ('tick_creatures', 'tick_melee', 'native_world_motion', 'native_world_receive')
@@ -63,11 +62,6 @@ NOTES = [
     'Rows count inserts plus deletes, so an update counts 2 rows.',
 ]
 ROOT = Path(__file__).resolve().parent.parent
-READ_LIMITS = Path(__file__).resolve().parent / 'read-limits.json'
-# One crowd, because the reads of a move grow with the number of units around it.
-# A Character runs there and back in one 10 s window, so every window holds the same moves.
-READ_CHECK = {'characters': 80, 'creatures': 200, 'groups': 1, 'pairs': 1, 'warmup': 5, 'seconds': 30, 'repeat': 3,
-              'speed': 7, 'run_length': 35}
 RESULTS = ROOT / 'native-host/results/unit-cost'
 HEALTH = 1_000_000
 NEUTRAL_FACTION_TEMPLATE = 50909
@@ -173,34 +167,6 @@ def window_costs(samples, database, seconds):
     tables = dict(sorted(tables.items(), key=lambda item: -item[1]['rows']))
     per_second = {field: total(samples, name, database) / seconds for name, field in DATABASE_COUNTERS.items()}
     return {'seconds': seconds, 'reducers': reducers, 'tables': tables, 'per_second': per_second}
-
-
-def reads(phases):
-    """{what: reads} of one creature round, and what one move adds to the creature rounds beside it."""
-    def firings(window, reducer):
-        count = window['reducers'].get(reducer, {}).get('firings', 0)
-        if not count:
-            raise ValueError(f'{reducer} did not run')
-        return count
-
-    found = {}
-    for field in ('index_seeks', 'rows_scanned'):
-        def read(window):
-            return window['per_second'][field] * window['seconds']
-
-        a_round = statistics.median(read(window) / firings(window, 'tick_creatures') for window in phases['idle']['windows'])
-        found[f'{field} per creature round'] = a_round
-        found[f'{field} per move'] = statistics.median(
-            (read(window) - a_round * firings(window, 'tick_creatures')) / firings(window, 'native_world_motion')
-            for window in phases['motion']['windows'])
-    return found
-
-
-def over_limit(found, limits):
-    """The reads above their limit. A limit without a count, or a count without a limit, is a mistake."""
-    if found.keys() != limits.keys():
-        raise ValueError(f'read limits name {sorted(limits)}, and the run counts {sorted(found)}')
-    return [name for name, count in found.items() if count > limits[name]]
 
 
 def missing_metrics(samples):
@@ -331,14 +297,6 @@ def summary(result):
 
 def commit_log_bytes(data):
     return sum(path.stat().st_size for path in data.glob('replicas/*/clog/*') if path.is_file())
-
-
-def character_name(index):
-    letters = ''
-    for _ in range(4):
-        letters += chr(ord('a') + index % 26)
-        index //= 26
-    return 'Bench' + letters
 
 
 class Layout:
@@ -544,7 +502,7 @@ def wounds(host, guids):
 
 
 async def log_in(host, index, place):
-    name = character_name(index)
+    name = character_name('Bench', index)
     x, y, z, orientation = place
     guid = host.character(name, at=(0, x, y, z))
     host.sql(f'UPDATE game_character SET orientation = {orientation} WHERE guid = {guid}')
@@ -560,6 +518,7 @@ async def log_in(host, index, place):
     client.task = asyncio.create_task(client.drain())
     client.send(0x3d, struct.pack('<Q', guid))
     await client.fence()
+    assert host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}'), f'{name} did not enter the world'
     client.send(0x26a, struct.pack('<Q', guid))
     host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, max_health = {HEALTH} WHERE guid = {guid}')
     return client
@@ -812,8 +771,6 @@ def output_path(label):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--compare', nargs=2, type=Path, metavar=('A', 'B'), help='print two results side by side and exit')
-    parser.add_argument('--check-reads', action='store_true',
-                        help=f'run the idle and motion phases for one crowd and fail above a limit in {READ_LIMITS.name}')
     parser.add_argument('--host', type=Path, help='spacetimedb-standalone built by prepare-host.py')
     parser.add_argument('--module', type=Path, default=MODULE)
     parser.add_argument('--label', help='the commit the Module and Host were built from; names the result file')
@@ -847,9 +804,6 @@ def main():
         parser.error('--host is required unless --compare is given')
     if args.quick:
         args.warmup, args.seconds = 5, 15
-    if args.check_reads:
-        args.phases = ('idle', 'motion')
-        vars(args).update(READ_CHECK)
     if (args.groups < 1 or args.characters < args.groups or args.characters % args.groups
             or not 0 < args.pairs <= args.characters or args.creatures < args.pairs + args.groups
             or args.radius <= 10 or args.timeout < 1 or args.repeat < 1
@@ -857,24 +811,16 @@ def main():
                    for value in (args.group_spacing, args.warmup, args.seconds, args.hz, args.speed, args.run_length))):
         parser.error('needs characters a multiple of groups, 1 to characters pairs, pairs + groups <= creatures, '
                      'a radius over 10 yd, at least one window and positive times, speed and run length')
-    if not args.quick and not args.check_reads and not args.output and not args.label:
+    if not args.quick and not args.output and not args.label:
         parser.error('a result file needs --label or --output')
     result = benchmark(args)
-    output = args.output or (None if args.quick or args.check_reads else output_path(args.label))
+    output = args.output or (None if args.quick else output_path(args.label))
     if output:
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(result, indent=2) + '\n')
         print(f'wrote {output}', file=sys.stderr)
     if result['missing_metrics']:
         print(f'missing at /v1/metrics: {", ".join(result["missing_metrics"])}', file=sys.stderr)
-    if args.check_reads:
-        found, limits = reads(result['phases']), json.loads(READ_LIMITS.read_text())
-        for name, count in found.items():
-            print(f'{name}: {count:,.1f}, limit {limits.get(name, "none")}')
-        over = over_limit(found, limits)
-        if over:
-            raise SystemExit(f'over the limit: {", ".join(over)}. docs/testing.md says how to change a limit.')
-        return
     print(summary(result))
 
 

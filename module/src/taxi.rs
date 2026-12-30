@@ -5,6 +5,7 @@ use lyracore_shared::movement_path::{
 use spacetimedb::{table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use crate::aoi::game_aoi_viewer;
+use crate::compact::special;
 use crate::world::{MoveClock, Position};
 use crate::{game_world_entity, WorldEntity};
 
@@ -1427,11 +1428,10 @@ fn land_flight(
 }
 
 pub(crate) fn is_in_flight(ctx: &ReducerContext, character_guid: u64) -> bool {
-    ctx.db
-        .game_active_taxi_flight()
-        .character_guid()
-        .find(character_guid)
-        .is_some()
+    let flights = ctx.db.game_active_taxi_flight();
+    special::ask(ctx, character_guid, special::TAXI, || {
+        flights.character_guid().find(character_guid).is_some()
+    })
 }
 
 pub(crate) fn reject_action_while_in_flight(

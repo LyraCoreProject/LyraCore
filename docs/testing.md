@@ -192,6 +192,28 @@ and detection of all planted faults. The list represents synthetic play. We have
 ranking. A restart checks saved progress across Shard Start in memory. Use the Native protocol tier
 for process and disk recovery. See the [recording format and comparison rules](../tests/native-replay/README.md).
 
+### Reads of the native rules
+
+`scripts/native-replay reads` counts what the native rules read, without a comparison and without WASM. It
+counts all lookups and rows, and which of them the Host serves. The other lookups stay in the memory of the
+rules. It plays two scenes:
+
+- **A crowd** of 80 Characters and 200 creatures in one place: the mean of 20 creature rounds and of 1,520
+  moves. One more read for each neighbour shows here.
+- **Single actions:** a creature round, a world entry, a move, a melee round, a spell cast, a spell hit, a
+  kill by a party of 2 and of 5, and a change of the loot rule in a raid of 5 and of 40. Two more lookups in
+  a move are over its limit. The check also limits what the larger party and the larger raid add.
+
+It fails above a limit in [`reads.json`](../tests/native-replay/cases/reads.json) and prints every count by
+table. The clock is fixed, so the same rules count the same on every machine. A count is no time: measure a
+change before you call it faster. The clock also seeds the random draws. So a rule that draws in another
+order can move a creature round, a melee round or a hit by a few percent without a new read.
+
+When the count fails, find the new read first: compare the tables with those of the last run on
+`native-rules`. Raise a limit only when the rule needs that read, and name the rule and the old and new count
+in the pull request. The failure prints the lines to put into `reads.json`, with limits 2% above the counts.
+Lower the limit in a change that saves reads.
+
 ## Native protocol tier
 
 `.github/workflows/native-host.yml` builds the pinned SpacetimeDB Host extension, then runs the real
@@ -215,14 +237,14 @@ and one at a time. Checks that are not shared (`reload`, `retention`, `volatile-
 `address-limits` and the Shard checks) get their own Host; the workflow groups them.
 
 `python3 native-host/full_disk.py --host <binary>` runs a Disposable Host on a volume of 1 GiB and fills
-it. It needs Linux with user namespaces and no root access. The workflow does not run it.
+it. It needs Linux with user namespaces and no root access.
 
-Each Disposable Host compiles the Module on its first publish unless it shares a compile cache. Set
-`LYRACORE_CHECK_WASM_CACHE` to an empty directory and run `check.py --warm-cache` once; every later
-Host of the run then takes the compiled code from it, as the workflow does. A development Host (`reload`,
-`retention`) and the Hosts of `shard-stop` and `split-shard-stop`, which delete the cache to stop the Host
-while it compiles, pass `own_cache` or `dev` and keep an empty cache of their own. Use a new directory for
-each run.
+`--module` takes a library of native rules, or a WASM Module. Each Disposable Host compiles a WASM Module
+on its first publish unless it shares a compile cache. Set `LYRACORE_CHECK_WASM_CACHE` to an empty
+directory and run `check.py --warm-cache` once; every later Host of the run then takes the compiled code
+from it. A development Host (`reload`, `retention`) and the Hosts of `shard-stop` and `split-shard-stop`,
+which delete the cache to stop the Host while it compiles, pass `own_cache` or `dev` and keep an empty
+cache of their own. Use a new directory for each run.
 
 `native-host/check.py` retains Host and transport properties: TCP, the Login Queue, crash recovery,
 slow readers and World Session replacement. Move gameplay checks into recorded conformance
@@ -242,20 +264,6 @@ holds the Disposable Host; `native-host/headless.py` holds the Headless Client a
 `native-host/load.py` and `native-host/unit_bench.py` measure movement load and unit cost; their
 `--help` gives the arguments. [ADR 0012](./adr/0012-narrow-unit-rows.md) §2 states the phases of the
 unit-cost run and what each value means.
-
-#### Database reads per move and creature round
-
-`native-host/unit_bench.py --host <binary> --check-reads` puts 80 Characters and 200 creatures in one
-place. It counts the index lookups and the rows read by one creature round, and what one move adds to
-them. It fails above a limit in [`native-host/read-limits.json`](../native-host/read-limits.json). The
-counts hardly depend on the speed of the machine. The run takes about a minute after the Host starts, and
-the Native Host workflow makes it with the native checks.
-
-When the check fails, find the new read first. Raise a limit only when the rule needs that read, and name
-the rule and the old and new count in the pull request. Lower the limit in a change that saves reads.
-Keep a limit 3% to 5% above the highest count of three runs, because the count of the same build varies
-by about 2%. At 455 lookups per move the check finds one more lookup for each nearby player. It does not
-find one more lookup per move.
 
 The independent Benilla codec checks and opcode inventory are described in
 [`benilla-compatibility.md`](./benilla-compatibility.md).
@@ -347,10 +355,10 @@ presentation or world capacity.
 | Client limits | Add `client-limits` and `address-limits` | Response times of a normal client beside one that floods, and the connections that one address may hold |
 | World Sessions | Add `connections` and `split-crowd` | 50 clients entering at once, on one Shard and on a split Realm, and the end of a World Session whose client went silent |
 | Crash recovery | Add `recovery` | Restart with durable Character and inventory state, connection cleanup and fresh AOI |
+| Shard lifecycle and reload | `native-host/tests/life.py`, `native-host/tests/reload.py` | Start, stop, publish, crash and reload of a Shard whose small rules fail, hang and die on request |
 | Slow readers | Add `slow-readers` | A blocked output connection closes while another client stays responsive |
 | Movement load | `native-host/load.py` | Throughput, latency and final observer positions for the stated fixture |
 | Unit cost | `native-host/unit_bench.py` | Reducer time, rows and index entries written, commit log growth and Host CPU per phase ([ADR 0012](./adr/0012-narrow-unit-rows.md) §2) |
-| Database reads | `native-host/unit_bench.py --host <binary> --check-reads` | Index lookups and rows read by one move in a crowd and by one creature round stay under their limits |
 | Real client | WoW build 5875 | Presentation and client interaction |
 
 The load check uses the full Module with seed fixtures, pre-established world-session keys and

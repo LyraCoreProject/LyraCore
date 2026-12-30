@@ -60,9 +60,10 @@ and prints a warning if it cannot. Do not share the folder: whoever has the toke
 
 Back up `native-owner-token` and `native-jwt/` together with the data, and never delete the token.
 
-0.1 cannot recover a Realm when every copy of its token is lost. If the token is gone, the Host makes
-a token for a new identity at its next start. That identity cannot publish to your Realm, so the start
-fails with `is not authorized to perform action`.
+LyraCore cannot recover a Realm when every copy of its token is lost. If only `native-owner-token` is gone,
+the next start refuses and prints the command that writes it again from `native-cli.toml`. If both files are
+gone, the Host makes a token for a new identity at its next start. That identity cannot publish to your
+Realm, so the start fails with `is not authorized to perform action`.
 
 ### Signing keys
 
@@ -115,19 +116,23 @@ login gets [a refusal](./troubleshooting.md#a-command-says-only-the-operator-may
 
 ### Publishing to another port
 
-To publish to a node on another HTTP port, keep that node's publisher configuration in
-`.lyracore/native-cli.toml` and name the target:
+To publish to a Host on another HTTP port of this machine, name the target:
 
 ```bash
 lyracore publish --server http://127.0.0.1:13000
 ```
 
-- The target must be a numeric loopback address with a nonzero port. An SSH tunnel can connect that
-  address to a remote test Realm.
+- The target must be a numeric loopback address with a nonzero port.
+- Both files of this checkout, `.lyracore/native-owner-token` and `.lyracore/native-cli.toml`, must hold the
+  token of that Host's Operator.
+- The Host loads the rules from its own disk, and the publish sends only their SHA-256. Start that Host
+  with `LYRACORE_RULES_DIR` set to the absolute path of this checkout's `.lyracore/rules`.
+- For a remote test Realm, an SSH tunnel to its HTTP port is not enough. First copy
+  `.lyracore/rules/<SHA-256>` into the rules folder of that Host. The folder must belong to the Host's user
+  and have mode `0700`.
 - `publish` does not start the Host or change its listener addresses. The Realm's advertised world
   address is provisioned separately.
-- The next start of the local Realm writes `native-cli.toml` again from this checkout's own token, so
-  keep a copy of the other node's file.
+- Keep a copy of this checkout's own two token files. The local Realm belongs to that token.
 
 ## Updating the checkout
 

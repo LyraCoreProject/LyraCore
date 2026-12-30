@@ -2,6 +2,8 @@
 //! An edit by SQL and a queued call of the old instance after a publish are writes that it does not
 //! see. `native-host/outside-writes.patch` reports them.
 
+use std::cell::Cell;
+
 use spacetimedb::Timestamp;
 
 /// The Native Host calls this under the write lock of the Shard, before the first reducer of this
@@ -10,8 +12,13 @@ use spacetimedb::Timestamp;
 #[unsafe(no_mangle)]
 pub extern "C" fn lyracore_forget() {
     #[cfg(not(target_arch = "wasm32"))]
-    spacetimedb::native::outside_write();
+    {
+        spacetimedb::native::outside_write();
+        // A patch would leave closures of the old code.
+        spacetimedb::native::drop_watchers();
+    }
     crate::aoi::held::start_over();
+    crate::compact::start_over();
     crate::combat::reach::start_over();
     crate::hunter_trap::start_over();
     crate::creatures::patrol::start_over();
@@ -20,6 +27,60 @@ pub extern "C" fn lyracore_forget() {
     crate::quest::reward_casts::forget();
     crate::rest::start_over();
     crate::spell::movement::start_over();
+}
+
+/// The watchers of one memory on its tables. A patch and a write from outside drop them all.
+#[derive(Default)]
+pub(crate) struct Watched {
+    /// As [`watchers`] counts, when they were registered.
+    number: Cell<u64>,
+    /// As [`ended_calls`] counts, in the call that registered them.
+    call: Cell<u64>,
+}
+
+impl Watched {
+    /// Whether they heard every write of this call. Never in WASM, whose tables cannot tell of each.
+    pub(crate) fn holds(&self) -> bool {
+        self.registered() && self.call.get() != ended_calls()
+    }
+
+    /// Runs `watch` when the tables lack the watchers, and says whether it did. What they missed must
+    /// be dropped. This call can have written before, so they hold from the next one on.
+    pub(crate) fn register(&self, watch: impl FnOnce() -> bool) -> bool {
+        let new = !self.registered() && watch();
+        if new {
+            self.number.set(watchers());
+            self.call.set(ended_calls());
+        }
+        new
+    }
+
+    /// As after a call that registered them.
+    #[cfg(test)]
+    pub(crate) fn hold(&self) {
+        self.number.set(watchers());
+        self.call.set(u64::MAX);
+    }
+
+    fn registered(&self) -> bool {
+        self.number.get() == watchers()
+    }
+}
+
+/// Another number after a patch and a write from outside, and never 0.
+fn watchers() -> u64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    return spacetimedb::native::watchers();
+    #[cfg(target_arch = "wasm32")]
+    1
+}
+
+/// Grows at the end of each call, also of a failed one.
+pub(crate) fn ended_calls() -> u64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    return spacetimedb::native::ended_calls();
+    #[cfg(target_arch = "wasm32")]
+    0
 }
 
 /// Something read from tables that only imports and edits of content write. Each of those writers in
@@ -81,6 +142,37 @@ impl<T: Default> Derived<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tables_drop_their_watchers_when_the_module_forgets() {
+        let before = spacetimedb::native::watchers();
+        lyracore_forget();
+        assert_ne!(spacetimedb::native::watchers(), before);
+    }
+
+    #[test]
+    fn a_memory_learns_that_the_tables_dropped_its_watchers() {
+        let watched = Watched::default();
+        assert!(!watched.holds());
+        watched.hold();
+        assert!(watched.holds() && !watched.register(|| unreachable!()));
+        spacetimedb::native::drop_watchers();
+        assert!(!watched.holds() && watched.register(|| true));
+    }
+
+    #[test]
+    fn a_call_that_registers_watchers_can_have_written_before_them() {
+        let watched = Watched::default();
+        assert!(watched.register(|| true));
+        assert!(!watched.holds() && !watched.register(|| unreachable!()));
+    }
+
+    #[test]
+    fn a_table_that_cannot_tell_gets_no_watchers() {
+        let watched = Watched::default();
+        assert!(!watched.register(|| false));
+        assert!(!watched.holds() && watched.register(|| true));
+    }
 
     #[test]
     fn what_a_pass_derives_ends_with_the_next_write() {

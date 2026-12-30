@@ -2,6 +2,7 @@
 //! the message actor run here with rules that only note which tables the Host names.
 use super::*;
 use crate::host::idc_actor::{self, IdcConfig};
+use crate::host::native::loader::Lookup;
 use anyhow::Context;
 use spacetimedb_lib::{
     RawModuleDef, ScheduleAt, Timestamp,
@@ -10,6 +11,7 @@ use spacetimedb_lib::{
 use spacetimedb_primitives::{ColId, TableId};
 use spacetimedb_sats::{AlgebraicType, ProductType};
 use spacetimedb_schema::def::ModuleDef;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 type Named = Vec<u32>;
 
@@ -27,6 +29,7 @@ static RULES: abi::Rules = abi::Rules {
     count,
 };
 const IMAGE: Image = Image {
+    dispatch: None,
     import: None,
     forget: None,
     outside_write: Some(name),
@@ -73,6 +76,7 @@ unsafe extern "C" fn describe(sink: abi::Sink) -> abi::Status {
         Some("answered"),
         Hash::ZERO,
     );
+    module.add_reducer("nothing", ProductType::unit());
     let bytes = bsatn::to_vec(&RawModuleDef::V10(module.finish())).unwrap();
     unsafe { (sink.write)(sink.ctx, bytes.as_slice().into()) }
 }
@@ -181,5 +185,34 @@ fn the_host_names_the_table_of_an_answered_message() -> Result<()> {
         Ok::<_, anyhow::Error>(actor)
     })?;
     assert_eq!(named_after_delete(&shard, "letter")?, [letter.0]);
+    Ok(())
+}
+
+/// Such a panic leaves the writer open, as an error of a user does. The rules stopped halfway all the same.
+#[test]
+fn the_rules_forget_after_a_panic_in_a_development_patch() -> Result<()> {
+    static PANICKED: AtomicBool = AtomicBool::new(false);
+    static FORGOTTEN: AtomicU32 = AtomicU32::new(0);
+    unsafe extern "C" fn panicked(_: bool, _: Option<Lookup>) -> bool {
+        PANICKED.swap(false, Ordering::SeqCst)
+    }
+    unsafe extern "C" fn forget() {
+        FORGOTTEN.fetch_add(1, Ordering::SeqCst);
+    }
+    let image = Image {
+        dispatch: Some(panicked),
+        forget: Some(forget),
+        ..IMAGE
+    };
+    let shard = Shard::with_image(TestDB::in_memory()?.db, true, image)?;
+    // Every start forgets once.
+    shard.call("nothing", None)?;
+    shard.call("nothing", None)?;
+    assert_eq!(FORGOTTEN.load(Ordering::SeqCst), 1);
+    PANICKED.store(true, Ordering::SeqCst);
+    let err = shard.call("nothing", None).unwrap_err().to_string();
+    assert_eq!(err, "development patch panicked");
+    shard.call("nothing", None)?;
+    assert_eq!(FORGOTTEN.load(Ordering::SeqCst), 2);
     Ok(())
 }

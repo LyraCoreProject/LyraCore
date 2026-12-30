@@ -48,13 +48,31 @@ and calls the live store's silent import to rebuild its indexes. A hand-written 
 A Rust TLS destructor may still need a library after its world closes. The loader retains
 ABI-compatible images, including candidates that later fail validation. Each attempt retains
 one library mapping and its private backing file until the Host exits. The immutable installation
-is separate and reusable.
+is separate and reusable. At the switch the Host calls `lyracore_forget` of the old library, so its
+rules keep no copy of the tables.
 
 ## Single functions
 
-Check the same session, whole generation and patch revision in the writer queue before replacing
-the dispatch for that generation and advancing the revision. A whole install must clear the
-redirects and reset the revision to zero. Keep patches out of the stored program.
+On supported Hosts the handshake offers `replace` and `clear` and reports `patch_abi` 2.
+
+A replace stages an immutable library that is linked to the development image by its unique
+name. The patch reads and writes the statics and thread-locals of that image, and brings none of
+its own copies. Its exported `lyracore_base_v1` holds the address of `lyracore_dispatch_v2` as
+the patch sees it. The Host refuses the patch when that is not the running image. The writer
+passes `lyracore_lookup_v1` to the Module's `lyracore_dispatch_v2` between calls. The lookup
+returns the new address for each slot, or null to restore its original body. A clear sends an
+empty artifact and resets every slot.
+Both operations advance the revision. A whole install resets it to zero. After both the Host
+calls `lyracore_forget` before the next reducer, so no value that the old code computed stays held.
+
+A panic unwinding through a replacement marks the call for rollback. The Module catches the
+unwind at the existing ABI boundary. The Host checks the marker after each call, rolls back
+live and saved writes and keeps the patch installed. A Host panic still fences the Shard.
+An ordinary refusal also rolls back the call. Neither failure changes the revision.
+
+No patch enters the stored program. The Host retains up to 4096 patch images per session
+because a Rust TLS destructor can outlive a call. Restart the development Host to release
+the mappings. Reattach the watcher to install the sources on disk.
 
 ## Loopback check
 

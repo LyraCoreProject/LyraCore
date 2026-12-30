@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
+mod patch;
 mod transfer;
 
 #[derive(serde::Deserialize, PartialEq)]
@@ -37,6 +38,8 @@ pub struct Request {
 pub(in crate::host) struct Session {
     nonce: String,
     generation: u64,
+    revision: u64,
+    patches: usize,
     receipts: HashMap<String, (Request, Result<Value, String>)>,
 }
 
@@ -61,12 +64,13 @@ impl Session {
                 return result.clone().map_err(anyhow::Error::msg);
             }
             return Ok(json!({
-                "protocol": 1, "kinds": ["whole"], "shard": shard, "session": self.nonce,
-                "generation": self.generation, "patch_revision": 0, "program": current.module_hash.to_string()
+                "protocol": 1, "kinds": patch::KINDS, "shard": shard, "session": self.nonce,
+                "generation": self.generation, "patch_revision": self.revision,
+                "patch_abi": 2, "program": current.module_hash.to_string()
             }));
         };
         ensure!(
-            request.protocol == 1 && request.kind == "whole",
+            request.protocol == 1 && patch::KINDS.contains(&request.kind.as_str()),
             "unsupported reload protocol or kind"
         );
         ensure!(
@@ -82,7 +86,7 @@ impl Session {
             return result.clone().map_err(anyhow::Error::msg);
         }
         ensure!(
-            request.generation == self.generation && request.patch_revision == 0,
+            request.generation == self.generation && request.patch_revision == self.revision,
             "stale generation"
         );
         ensure!(publish::digest(&request.source), "invalid source digest");
@@ -103,6 +107,9 @@ impl Session {
         old: Arc<ModuleInfo>,
     ) -> Result<Value> {
         let started = Instant::now();
+        if request.kind != "whole" {
+            return self.patch(actor, request, old, started).await;
+        }
         let common = actor.module.clone();
         let digest = request.artifact.clone();
         let candidate = tokio::task::spawn_blocking(move || {
@@ -119,11 +126,15 @@ impl Session {
             let def = &next.module_def;
             let plan = ponder_migrate(&old.module_def, def)?;
             publish::additive(&plan)?;
-            for reducer in old.module_def.reducers() {
+            // `ponder_migrate` holds the reducers that the Host calls. A queued call to another one
+            // fails when that is gone, but an armed timer has to find its reducer again.
+            for schedule in old.module_def.schedules() {
+                let reducer = old.module_def.reducer_by_name(&*schedule.function_name);
                 ensure!(
-                    next.resolve_reducer(&old, reducer).is_some(),
-                    "changed reducer {}",
-                    reducer.name
+                    reducer
+                        .is_none_or(|(_, reducer)| next.resolve_reducer(&old, reducer).is_some()),
+                    "changed scheduled reducer {}",
+                    schedule.function_name
                 );
             }
             let MigratePlan::Auto(plan) = plan else {
@@ -166,6 +177,7 @@ impl Session {
             })
             .await??;
         self.generation += 1;
+        self.revision = 0;
         let info = actor.info();
         if let Some(mut durable) = info.relational_db().durable_tx_offset() {
             let offset = offset
@@ -226,6 +238,10 @@ impl Candidate {
         let offset = commit_update(info, FunctionBudget::ZERO, Duration::ZERO, tx);
         // Close the old world on its owner before publishing the new dispatch.
         drop(old.world.take());
+        // The old library stays mapped, so its rules must drop what they hold of the tables.
+        if let Some(forget) = old.image.as_ref().and_then(|image| image.forget) {
+            unsafe { forget() }
+        }
         *writer = self.writer;
         Ok(offset)
     }

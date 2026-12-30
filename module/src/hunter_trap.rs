@@ -573,6 +573,12 @@ fn visibility(ctx: &ReducerContext, entry: u32) -> Option<GameObjectVisibility> 
     row
 }
 
+/// Whether [`shows_to`] can hide the object from anyone.
+pub(crate) fn may_hide(ctx: &ReducerContext, guid: u64, entry: u32) -> bool {
+    crate::gameobject::banded_local_id(HUNTER_TRAP_BAND, guid).is_some()
+        || visibility(ctx, entry).is_some()
+}
+
 /// Imported stealthed traps use the same detection aura as placed Hunter Traps.
 /// The latter also exist in fixtures without imported template restrictions.
 pub(crate) fn shows_to(
@@ -580,11 +586,11 @@ pub(crate) fn shows_to(
     object: &crate::aoi::objects::Spot,
     viewer_guid: u64,
 ) -> bool {
-    let trap_id = crate::gameobject::banded_local_id(HUNTER_TRAP_BAND, object.guid);
-    let rule = visibility(ctx, object.entry);
-    if trap_id.is_none() && rule.is_none() {
+    if object.open {
         return true;
     }
+    let trap_id = crate::gameobject::banded_local_id(HUNTER_TRAP_BAND, object.guid);
+    let rule = visibility(ctx, object.entry);
     let entities = ctx.db.game_world_entity();
     let Some(viewer) = entities.guid().find(viewer_guid) else {
         return false;

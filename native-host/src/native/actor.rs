@@ -285,8 +285,19 @@ impl Instance {
             host: &host,
         };
         let mut result = None;
+        let dispatch = self.image.as_ref().and_then(|image| image.dispatch);
         let status =
             unsafe { (world.rules.call)(world.handle, &call, callbacks::output(&mut result)) };
+        // Only an unwind through a replacement is recoverable. A Host panic still fences.
+        if dispatch.is_some_and(|take| unsafe { take(false, None) })
+            && callbacks.failure != Some(abi::PANIC)
+        {
+            // The rules can hold what the call left half done.
+            self.stale = Some("patch_panic");
+            return Ok(Err(ExecutionError::User(
+                "development patch panicked".into(),
+            )));
+        }
         let status = match (status, callbacks.failure) {
             (abi::PANIC, _) | (_, Some(abi::PANIC)) => abi::PANIC,
             (status, failure) => failure.unwrap_or(status),
