@@ -1595,23 +1595,14 @@ pub(crate) fn nav_step_within(
         )
     } else {
         let _timer = crate::creatures::cycle::profile::span("idle.step_search");
-        let search = lyracore_shared::nav::find_leg_in_range_ex(
+        search::step(
+            map_id,
             &mut fetcher(ctx, map_id),
             cur,
             dest,
-            stop_dist,
+            (max_step, stop_dist),
             max_expansions,
-        );
-        let stepped = match search.outcome {
-            nav::LegOutcome::Complete(path) | nav::LegOutcome::Partial(path) => {
-                let wp = path[0];
-                chase_step(cur.0, cur.1, wp.0, wp.1, max_step, 0.0)
-            }
-            nav::LegOutcome::Blocked => {
-                chase_step(cur.0, cur.1, dest.0, dest.1, max_step, stop_dist)
-            }
-        };
-        (stepped, search.expansions)
+        )
     };
     let _timer = crate::creatures::cycle::profile::span("idle.step_collision");
     (
