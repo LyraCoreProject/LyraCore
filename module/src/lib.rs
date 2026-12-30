@@ -210,6 +210,8 @@ mod ghost;
 mod inspect;
 mod instance;
 mod items;
+#[cfg(test)]
+mod last_release;
 mod loot;
 
 mod mail;
