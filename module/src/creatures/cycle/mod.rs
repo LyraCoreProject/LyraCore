@@ -527,6 +527,10 @@ pub(crate) trait IdleSink {
     fn engaged(&self, guid: u64) -> bool;
     fn speed_of(&self, guid: u64, gait: Gait) -> f32;
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32);
+    /// The points of the next walk to a waypoint out of reach. None goes there as to a near one.
+    fn patrol_walk(&self, guid: u64, to: Point) -> Option<Vec<(f32, f32, f32)>>;
+    /// Nothing on the way stops such a walk, as nothing stops a leg to a near waypoint.
+    fn commit_patrol_walk(&mut self, guid: u64, points: &[(f32, f32, f32)], ms: u32, gait: Gait);
     /// `spot`, or walkable ground nearer the owner when the way between them is blocked.
     fn follow_spot(&self, _owner: &PetOwner, spot: (f32, f32)) -> (f32, f32) {
         spot
@@ -1253,7 +1257,8 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
 // The client refuses zero-length legs below the waypoint arrival threshold.
 const WAYPOINT_ARRIVE_YD: f32 = 0.5;
 
-pub(super) const PATROL_DISPLACED_YD: f32 = 40.0;
+/// A patrol goes straight to a point this near and looks for a way to a further one.
+pub(super) const PATROL_REACH_YD: f32 = 40.0;
 
 // Wander legs span the sense cadence, rather than one movement firing.
 const WANDER_HOP_SECS: f32 = MOVE_TICK_SECS * SENSE_EVERY_N_TICKS as f32;
@@ -1315,7 +1320,7 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
         }
         if let Some(to) = patrol_destination(w, tick, &c, &route) {
             if w.script_repeat(c.guid).is_none() || !w.launch_script_waypoint(c.guid, to) {
-                walk_toward_waypoint(w, tick, &c, to);
+                walk_toward_waypoint(w, &c, to);
             }
         }
     }
@@ -1324,6 +1329,12 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
 
 const WANDER_START_MS: u32 = 1000;
 const WANDER_ENDS_MS: u32 = 1000;
+
+/// Whether a patrol at `at` is `yards` from a waypoint. A leg lands on the floor, and imported points
+/// can be high above it.
+fn is_within(yards: f32, waypoint: Point, at: Point) -> bool {
+    (waypoint.x - at.x).hypot(waypoint.y - at.y) < yards
+}
 
 /// Where the patroller walks this firing; `None` while it stays where it stands. Arriving at its
 /// cursor runs what the point asks, as vmangos `OnArrived`, and moves the cursor on.
@@ -1349,7 +1360,7 @@ fn patrol_destination<W: IdleSink + MotionSink>(
     let terminal = at + 1 == route.len() && w.script_repeat(c.guid) == Some(false);
     let next = route[next_waypoint_idx(at, route.len())];
     let cursor = if terminal { 0 } else { next.id };
-    let reached = dist_sq(here.at, c.at) < WAYPOINT_ARRIVE_YD * WAYPOINT_ARRIVE_YD;
+    let reached = is_within(WAYPOINT_ARRIVE_YD, here.at, c.at);
     // Only a point with a wander keeps state between firings, so only it reads the progress row.
     if here.wander_yd > 0.0 {
         let progress = w.patrol_progress(c.guid);
@@ -1438,7 +1449,7 @@ fn wander_at_waypoint<W: IdleSink>(
         );
         return None;
     }
-    if dist_sq(here.at, c.at) > (here.wander_yd + WAYPOINT_ARRIVE_YD).powi(2) {
+    if !is_within(here.wander_yd + WAYPOINT_ARRIVE_YD, here.at, c.at) {
         return Some(here.at);
     }
     let to = wander_point(here.at.x, here.at.y, w.roll(), w.roll(), here.wander_yd);
@@ -1473,36 +1484,32 @@ fn wander_at_waypoint<W: IdleSink>(
     None
 }
 
-/// One held leg to a waypoint in reach, else one firing's step toward it.
-fn walk_toward_waypoint<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, to: Point) {
-    let dist_sq = dist_sq(to, c.at);
-    if dist_sq < WAYPOINT_ARRIVE_YD * WAYPOINT_ARRIVE_YD {
+/// One held leg to a waypoint in reach, else one held walk toward it. A patrol that finds no way
+/// goes straight on, so it never stops for good.
+fn walk_toward_waypoint<W: IdleSink>(w: &mut W, c: &IdleCreature, to: Point) {
+    if is_within(WAYPOINT_ARRIVE_YD, to, c.at) {
         return;
     }
+    let dist_sq = dist_sq(to, c.at);
     let gait = w.idle_gait(c.guid, Gait::Walk);
     let speed = w.speed_of(c.guid, gait);
-    let leg = if dist_sq <= PATROL_DISPLACED_YD * PATROL_DISPLACED_YD {
+    if dist_sq > PATROL_REACH_YD * PATROL_REACH_YD {
+        if let Some(points) = w.patrol_walk(c.guid, to) {
+            let ms = chase_math::duration(c.at, &points, speed);
+            w.commit_patrol_walk(c.guid, &points, ms, gait);
+            return;
+        }
+    }
+    w.commit_leg(
+        c.guid,
         Leg {
             to: (to.x, to.y),
             z_fallback: to.z,
             dur_ms: (dist_sq.sqrt() / speed * 1000.0) as u32,
             gait,
             hold_until_landed: true,
-        }
-    } else {
-        let step = w.navigate(c.guid, (to.x, to.y), speed * tick.tick_secs, 0.0);
-        let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
-            return;
-        };
-        Leg {
-            to: (x, y),
-            z_fallback: to.z,
-            dur_ms,
-            gait,
-            hold_until_landed: false,
-        }
-    };
-    w.commit_leg(c.guid, leg);
+        },
+    );
 }
 
 /// Returns the sensors visited and the creatures pulled.

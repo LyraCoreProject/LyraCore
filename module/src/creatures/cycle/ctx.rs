@@ -1297,8 +1297,13 @@ impl MotionSink for CtxWorld<'_> {
     fn halt(&mut self, leg: &LegInFlight, at: Point) {
         let heading = leg.drawn_heading(crate::time::now_micros(self.ctx));
         let stopped_ms = crate::time::now_ms_u32(self.ctx);
-        if let Some(e) = self.place(leg.guid, at, Some(stopped_ms), heading) {
+        if let Some(mut e) = self.place(leg.guid, at, Some(stopped_ms), heading) {
             leg::halt(self.ctx, &e);
+            // A patrol goes on when nothing holds it any more, not when its leg would have ended.
+            if e.wp_target != 0 {
+                e.leg_ends_ms = 0;
+                e.update(self.ctx);
+            }
         }
     }
     fn movement_inform(&mut self, guid: u64, arrival: eventai::MovementInform) -> bool {
@@ -1993,6 +1998,18 @@ impl IdleSink for CtxWorld<'_> {
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32) {
         let budget = crate::nav::LEG_MAX_EXPANSIONS;
         self.navigate_within(guid, to, (max_step, stop_dist), budget)
+    }
+    fn patrol_walk(&self, guid: u64, to: Point) -> Option<Vec<(f32, f32, f32)>> {
+        let unit = crate::pass::unit(self.ctx, guid)?;
+        let from = self.position_of(&unit).point();
+        leg::patrol_walk(self.ctx, &unit, from, (to.x, to.y, to.z))
+    }
+    fn commit_patrol_walk(&mut self, guid: u64, points: &[(f32, f32, f32)], ms: u32, gait: Gait) {
+        if let Some(unit) = crate::pass::unit(self.ctx, guid) {
+            let course = leg::path_course(self.ctx, unit.map_id, points, ms, gait == Gait::Run);
+            let course = course.authored_path().held_until_landed(true);
+            leg::start(self.ctx, (*unit).clone(), course);
+        }
     }
     fn roll(&self) -> u32 {
         self.ctx.random()

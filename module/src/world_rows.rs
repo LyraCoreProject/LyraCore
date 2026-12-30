@@ -55,6 +55,9 @@ pub fn load_rows(
     ) {
         crate::creatures::patrol::forget_imported(ctx.timestamp);
     }
+    if table == "game_creature_waypoint" && mode != LoadMode::Insert {
+        crate::creatures::patrol::end_walks(ctx);
+    }
     base_import::load(ctx, &family, &table, mode, &rows)?;
     crate::creatures::patrol_sleep::forget_imported(ctx.timestamp);
     crate::aoi::held::forget(ctx);
