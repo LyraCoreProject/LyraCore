@@ -1325,6 +1325,9 @@ impl MotionSink for Scenario {
             facing_angle: 0.0,
         });
         self.park_leg(leg.guid, at, leg.map_id, leg.instance_id);
+        if c.wp_target != 0 {
+            self.hold_idle(leg.guid, 0);
+        }
     }
     fn movement_inform(&mut self, guid: u64, arrival: eventai::MovementInform) -> bool {
         let kind = EventKind::OnMovementInform(arrival);
@@ -3761,6 +3764,18 @@ impl IdleSink for Scenario {
             None => chase_step(from.x, from.y, to.0, to.1, max_step, stop_dist),
         }
     }
+    // A detour to where the creature stands is no way, and the walk goes straight.
+    fn patrol_walk(&self, guid: u64, to: Point) -> Option<Vec<(f32, f32, f32)>> {
+        let from = self.drawn(guid);
+        let corner = self.navigate(guid, (to.x, to.y), f32::MAX, 0.0);
+        let mut points = vec![(corner.0, corner.1, to.z), (to.x, to.y, to.z)];
+        points.dedup();
+        points.retain(|p| (p.0, p.1) != (from.x, from.y));
+        Some(points)
+    }
+    fn commit_patrol_walk(&mut self, guid: u64, points: &[(f32, f32, f32)], ms: u32, gait: Gait) {
+        self.commit_path(guid, points, ms, gait, true);
+    }
     fn flee_pause_ms(&self) -> u64 {
         800
     }
@@ -5443,60 +5458,108 @@ fn a_patrolling_creature_walks_the_next_segment_of_its_route() {
     );
 }
 
-#[test]
-fn a_badly_displaced_patroller_steps_toward_its_waypoint_one_firing_at_a_time() {
-    let route = [(1, p(5.0, 5.0, 10.0)), (2, p(0.0, 0.0, 10.0))];
-    let mut w = Scenario::new(HALF_WAY)
-        .creature(WOLF, p(0.0, 300.0, 10.0))
+fn patroller_out_of_reach() -> Scenario {
+    let route = [(1, p(0.0, 0.0, 10.0)), (2, p(10.0, 0.0, 10.0))];
+    Scenario::new(HALF_WAY)
+        .creature(WOLF, p(0.0, 100.0, 10.0))
         .awake([WOLF])
         .route(WOLF, &route)
-        .walking_to(WOLF, 2);
-    let tick = w.tick(true, catch_all());
-    run_cycle(&mut w, tick);
+        .walking_to(WOLF, 1)
+}
 
-    let effect = w.effects()[0];
+#[test]
+fn a_patroller_out_of_reach_walks_round_a_corner_in_one_held_leg() {
+    let mut w = patroller_out_of_reach().detour(WOLF, (75.0, 0.0));
+    fire(&mut w, 0);
+    let walk = w.effects()[0];
     assert_eq!(
-        (effect.dest, effect.run, effect.dur_ms),
-        (p(0.0, 298.75, 10.0), false, 500),
-        "a displaced patroller walks one firing's worth toward its waypoint"
+        (walk.dest, walk.run, walk.dur_ms),
+        (p(0.0, 0.0, 10.0), false, 80_001),
+        "125 yd to the corner and 75 yd on, at walk pace"
     );
+    let ends_ms = (HALF_WAY / 1000) as u32 + walk.dur_ms;
+    assert_eq!(w.at(WOLF).leg_ends_ms, ends_ms);
+
+    for _ in 0..4 {
+        fire(&mut w, 500_000);
+    }
+    assert_eq!((w.effects().len(), w.searches.borrow().len()), (1, 1));
+}
+
+// The navigation grid has one floor and gaps. A guard on a city wall stood still for good.
+#[test]
+fn a_patroller_with_no_way_to_its_point_walks_straight_there_and_on() {
+    let mut w = patroller_out_of_reach().detour(WOLF, (0.0, 100.0));
+    fire(&mut w, 0);
+    let walk = w.effects()[0];
+    assert_eq!((walk.dest, walk.dur_ms), (p(0.0, 0.0, 10.0), 40_001));
+
+    fire(&mut w, 40_001_000);
+    fire(&mut w, 500_000);
+    assert_eq!(w.at(WOLF).at, p(0.0, 0.0, 10.0));
     assert_eq!(
-        (w.at(WOLF).wp_target, w.at(WOLF).leg_ends_ms),
-        (2, 0),
-        "the cursor stays on its waypoint and the step is not held to completion"
+        (w.effects().len(), w.effects()[1].dest),
+        (2, p(10.0, 0.0, 10.0)),
+        "it reached the point and took the next one"
     );
 }
 
 #[test]
-fn a_displaced_patroller_converges_then_resumes_ordinary_patrolling() {
-    let route = [(1, p(5.0, 5.0, 10.0)), (2, p(0.0, 0.0, 10.0))];
+fn a_patroller_reaches_a_point_above_the_ground_and_goes_on() {
+    let route = [(1, p(20.0, 0.0, 36.0)), (2, p(0.0, 0.0, 10.0))];
     let mut w = Scenario::new(HALF_WAY)
-        .creature(WOLF, p(0.0, 41.0, 10.0))
+        .creature(WOLF, p(0.0, 0.0, 10.0))
         .awake([WOLF])
         .route(WOLF, &route)
-        .walking_to(WOLF, 2);
-    let tick = w.tick(true, catch_all());
-    run_cycle(&mut w, tick);
-    w.advance_clock(500_000);
+        .walking_to(WOLF, 1)
+        .ground(10.0);
+    fire(&mut w, 0);
+    let ms = w.effects()[0].dur_ms;
+    fire(&mut w, u64::from(ms) * 1000);
+    fire(&mut w, 500_000);
+    let dests: Vec<_> = w.effects().iter().map(|leg| leg.dest).collect();
+    assert_eq!(dests, [p(20.0, 0.0, 10.0), p(0.0, 0.0, 10.0)]);
+}
 
-    let tick = w.tick(true, catch_all());
-    run_cycle(&mut w, tick);
+#[test]
+fn a_stop_on_a_long_walk_stands_where_the_client_draws_it() {
+    let mut w = patroller_out_of_reach().detour(WOLF, (75.0, 0.0));
+    fire(&mut w, 0);
+    w.advance_clock(10_000_000);
+    let leg = w.legs.borrow()[0].clone();
+    let stop = stop_on_leg(&w, &leg, w.now_micros.get()).expect("a finite stop");
+    assert!(near(stop.at, p(15.0, 80.0, 10.0), 0.1), "25 of 125 yd");
+}
 
-    assert_eq!(
-        w.effects()[0].dest,
-        p(0.0, 39.75, 10.0),
-        "the first firing must still be a bounded step, not a leap to the waypoint"
-    );
-    let now_ms = (HALF_WAY / 1000) as u32 + 500;
-    assert_eq!(
-        (
-            w.effects()[1].dest,
-            w.effects()[1].dur_ms,
-            w.at(WOLF).leg_ends_ms
-        ),
-        (p(0.0, 0.0, 10.0), 15900, now_ms + 15900),
-        "once close, patrolling resumes one held leg to the waypoint"
-    );
+#[test]
+fn a_root_a_fear_and_a_fight_end_a_long_walk_at_once() {
+    let at = p(0.0, 75.0, 10.0);
+    let mid_walk = || {
+        let mut w = patroller_out_of_reach();
+        fire(&mut w, 0);
+        w.advance_clock(10_000_000);
+        w
+    };
+
+    let mut rooted = mid_walk().rooted(WOLF);
+    run_once(&mut rooted);
+    let halt = rooted.effects()[1];
+    assert!(near(halt.dest, at, 0.1) && halt.dur_ms == 0);
+    rooted.frozen.borrow_mut().clear();
+    fire(&mut rooted, 500_000);
+    let on = rooted.effects()[2];
+    assert!(near(on.start, at, 0.1) && on.dest == p(0.0, 0.0, 10.0));
+
+    let by_a_hunter = || mid_walk().player(HUNTER, p(20.0, 75.0, 10.0));
+    let mut feared = (by_a_hunter().feared_by(WOLF, HUNTER)).rolls([u32::MAX / 2, 0]);
+    run_once(&mut feared);
+    let flight = feared.effects()[1];
+    assert!(near(flight.start, at, 0.1) && flight.run && flight.dest.x < at.x);
+
+    let mut fighting = by_a_hunter().attacking(WOLF, HUNTER);
+    run_once(&mut fighting);
+    let chase = fighting.effects()[1];
+    assert!(near(chase.start, at, 0.1) && chase.run && chase.dest.x > at.x);
 }
 
 fn patroller_at_its_first_point(first: Waypoint) -> Scenario {
