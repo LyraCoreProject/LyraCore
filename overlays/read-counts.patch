@@ -1,3 +1,26 @@
+diff --git a/docs/testing.md b/docs/testing.md
+index be7065040..bb589e222 100644
+--- a/docs/testing.md
++++ b/docs/testing.md
+@@ -192,6 +192,18 @@ and detection of all planted faults. The list represents synthetic play. We have
+ ranking. A restart checks saved progress across Shard Start in memory. Use the Native protocol tier
+ for process and disk recovery. See the [recording format and comparison rules](../tests/native-replay/README.md).
+ 
++### Reads of a move and a creature round
++
++`scripts/native-replay crowd` puts 80 Characters and 200 creatures in one place and counts what the
++native rules read for one creature round and for one move. It compares nothing and builds no WASM. It counts
++all lookups and rows, and which of them the Host serves. The other lookups stay in the memory of the rules.
++It fails above a limit in [`crowd-reads.json`](../tests/native-replay/cases/crowd-reads.json) and prints the
++tables with the most reads. The clock is fixed, so the same rules count the same on every machine. A count
++is no time: measure a change before you call it faster.
++
++When the count fails, find the new read first. Raise a limit only when the rule needs that read, and name
++the rule and the old and new count in the pull request. Lower the limit in a change that saves reads.
++
+ ## Native protocol tier
+ 
+ `.github/workflows/native-host.yml` builds the pinned SpacetimeDB Host extension, then runs the real
 diff --git a/scripts/native-replay b/scripts/native-replay
 index 5308bdc53..c41ba53ba 100755
 --- a/scripts/native-replay
@@ -56,13 +79,40 @@ index 5308bdc53..c41ba53ba 100755
      args = [runner, '--ignored', '--exact', test]
      if f'{test}: test' not in subprocess.check_output(args + ['--list'], text=True).splitlines():
          sys.exit('missing Host replay test')
+diff --git a/tests/native-replay/README.md b/tests/native-replay/README.md
+index 8ebce1a39..4667dc32f 100644
+--- a/tests/native-replay/README.md
++++ b/tests/native-replay/README.md
+@@ -33,6 +33,13 @@ commits with row changes and refusals per name. An update or an emitted event co
+ The [gameplay list](cases/gameplay.txt) covers player actions, the eight Host entry points and
+ the timers and session transitions exercised by synthetic play.
+ 
++## The crowd
++
++`crowd` is no comparison. It [plays a crowd](src/crowd.rs) with the native rules alone and counts their reads.
++It builds them without the self-checks of the fixture build, which read many rows a second time. The scratch
++copy of the bindings marks each read that reaches the Host. Every Character logs in through a fixture
++reducer that sends the messages of a client.
++
+ ## Recording format
+ 
+ Each line is a `v1` object with `input` and `observed`. A final `end` object gives the number of steps.
 diff --git a/tests/native-replay/cases/crowd-reads.json b/tests/native-replay/cases/crowd-reads.json
 new file mode 100644
-index 000000000..0967ef424
+index 000000000..c5a5005f6
 --- /dev/null
 +++ b/tests/native-replay/cases/crowd-reads.json
-@@ -0,0 +1 @@
-+{}
+@@ -0,0 +1,10 @@
++{
++  "lookups per creature round": 783.9,
++  "rows per creature round": 457.7,
++  "Host lookups per creature round": 7.4,
++  "Host rows per creature round": 1.5,
++  "lookups per move": 70.2,
++  "rows per move": 23.1,
++  "Host lookups per move": 0,
++  "Host rows per move": 0
++}
 diff --git a/tests/native-replay/fixtures/build.py b/tests/native-replay/fixtures/build.py
 index e6a9f3ffd..b6b4f51b0 100644
 --- a/tests/native-replay/fixtures/build.py
@@ -313,10 +363,10 @@ index 20c446c91..423cc03bd 100644
  
 diff --git a/tests/native-replay/src/crowd.rs b/tests/native-replay/src/crowd.rs
 new file mode 100644
-index 000000000..e6dccc381
+index 000000000..87b1f6f5e
 --- /dev/null
 +++ b/tests/native-replay/src/crowd.rs
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,250 @@
 +//! Counts what native rules read for a crowd of Characters and creatures at one place. The clock is
 +//! fixed, so the same rules count the same in every run. The rules have no self-checks, which would
 +//! read more, but they are a debug build. So this takes no time.
@@ -383,9 +433,10 @@ index 000000000..e6dccc381
 +        for what in ["lookups", "rows", "Host lookups", "Host rows"] {
 +            let count = self.per_call(self.counts.get(what).copied().unwrap_or(0));
 +            let key = format!("{what} per {name}");
-+            let limit = limits.get(&key).copied();
-+            println!("  {key}: {count}, limit {limit:?}");
-+            if limit.is_none_or(|limit| count > limit) {
++            // A count without a limit is a mistake in the file.
++            let limit = limits.get(&key).copied().unwrap_or(-1.);
++            println!("  {key}: {count}, limit {limit}");
++            if count > limit {
 +                over.push(key);
 +            }
 +            let prefix = format!("{what} ");
