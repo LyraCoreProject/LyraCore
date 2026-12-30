@@ -808,7 +808,7 @@ index 8ebce1a39..6ce31b154 100644
  Each line is a `v1` object with `input` and `observed`. A final `end` object gives the number of steps.
 diff --git a/tests/native-replay/cases/reads.json b/tests/native-replay/cases/reads.json
 new file mode 100644
-index 000000000..57ed5cdd0
+index 000000000..1dfad3142
 --- /dev/null
 +++ b/tests/native-replay/cases/reads.json
 @@ -0,0 +1,16 @@
@@ -816,7 +816,7 @@ index 000000000..57ed5cdd0
 +  "creature round of a crowd": {"lookups": 812.7, "rows": 472.3, "Host lookups": 7.6, "Host rows": 1.6},
 +  "move in a crowd": {"lookups": 71.7, "rows": 25.3, "Host lookups": 0, "Host rows": 0},
 +  "creature round": {"lookups": 581.9, "rows": 248.5, "Host lookups": 7.7, "Host rows": 1.6},
-+  "world entry": {"lookups": 1304.6, "rows": 761, "Host lookups": 0, "Host rows": 0},
++  "world entry": {"lookups": 1304.6, "rows": 761, "Host lookups": 198.9, "Host rows": 309.1},
 +  "move": {"lookups": 73.5, "rows": 19.4, "Host lookups": 1.1, "Host rows": 0},
 +  "melee round": {"lookups": 347.9, "rows": 189.8, "Host lookups": 22.5, "Host rows": 16.4},
 +  "spell cast": {"lookups": 110.2, "rows": 48, "Host lookups": 13.3, "Host rows": 0},
@@ -937,10 +937,10 @@ index fd0aff2b5..f6e4c37db 100644
  pub extern "C" fn replay_undo() {
 diff --git a/tests/native-replay/src/actions.rs b/tests/native-replay/src/actions.rs
 new file mode 100644
-index 000000000..ba24580f4
+index 000000000..6d4e01ae9
 --- /dev/null
 +++ b/tests/native-replay/src/actions.rs
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,187 @@
 +//! One call of each action, where a few new reads show, and what a larger Group adds to one.
 +use super::cases::query;
 +use super::crowd::{MSG_MOVE_HEARTBEAT, name};
@@ -972,7 +972,7 @@ index 000000000..ba24580f4
 +        )?;
 +        let units = query(
 +            &self.def,
-+            &spawned.inserted,
++            &spawned.observed.inserted,
 +            "game_world_entity",
 +            ["guid", "entry"],
 +        )?;
@@ -1024,10 +1024,10 @@ index 000000000..ba24580f4
 +    );
 +
 +    let mage = world.connect("Caster", MAGE, Some(place))?;
-+    let observed = world.log_in(mage)?;
-+    found.push(("world entry", Reads::one(&observed, world)));
-+    let observed = world.step(mage, MSG_MOVE_HEARTBEAT, 0, [place[0] + 2., place[1], 0.])?;
-+    found.push(("move", Reads::one(&observed, world)));
++    let entry = world.log_in(mage)?;
++    found.push(("world entry", Reads::one(&entry)));
++    let step = world.step(mage, MSG_MOVE_HEARTBEAT, 0, [place[0] + 2., place[1], 0.])?;
++    found.push(("move", Reads::one(&step)));
 +    ensure!(
 +        world.position(mage)?[0] == place[0] + 2.,
 +        "the mage did not move"
@@ -1036,23 +1036,23 @@ index 000000000..ba24580f4
 +    let wolf = world.spawn(mage, WOLF, 2.)?;
 +    world.call("debug_engage", vec![json!(mage), json!(wolf)])?;
 +    let before = world.health(wolf)?;
-+    let observed = world.fire("tick_melee")?;
-+    found.push(("melee round", Reads::one(&observed, world)));
++    let blow = world.fire("tick_melee")?;
++    found.push(("melee round", Reads::one(&blow)));
 +    ensure!(world.health(wolf)? < before, "the mage hit nothing");
 +
 +    let wolf = world.spawn(mage, WOLF, 15.)?;
 +    world.call("debug_learn_spell", vec![json!(mage), json!(FIREBALL)])?;
 +    let before = world.health(wolf)?;
-+    let observed = world.message(mage, CMSG_CAST_SPELL, cast_at(FIREBALL, wolf))?;
-+    found.push(("spell cast", Reads::one(&observed, world)));
++    let cast = world.message(mage, CMSG_CAST_SPELL, cast_at(FIREBALL, wolf))?;
++    found.push(("spell cast", Reads::one(&cast)));
 +    let flying = world.rows("game_pending_spell_impact", ["spell_id", "target_guid"])?;
 +    ensure!(
 +        flying == [[FIREBALL, wolf]],
 +        "no Fireball flies: {flying:?}"
 +    );
 +    world.wait(1_000_000);
-+    let observed = world.fire("fire_spell_impact")?;
-+    found.push(("spell hit", Reads::one(&observed, world)));
++    let hit = world.fire("fire_spell_impact")?;
++    found.push(("spell hit", Reads::one(&hit)));
 +    ensure!(world.health(wolf)? < before, "the Fireball did nothing");
 +
 +    world.insert(
@@ -1077,15 +1077,15 @@ index 000000000..ba24580f4
 +        let leader = members[0];
 +        let group = vec![json!(leader), json!(members[1..]), json!(raid)];
 +        world.call("debug_stage_meeting_stone_group", group)?;
-+        let observed = if raid {
++        let action = if raid {
 +            let rule = vec![json!([leader, null]), json!(1), json!(0), json!(2)];
-+            let observed = world.call("gw_group_loot_method", rule)?;
++            let change = world.call("gw_group_loot_method", rule)?;
 +            let rules = world.rows("game_group", ["leader_guid", "loot_method"])?;
 +            ensure!(
 +                rules.contains(&[leader, 1]),
 +                "the loot rule stayed: {rules:?}"
 +            );
-+            observed
++            change
 +        } else {
 +            let giver = world.spawn(leader, QUESTGIVER, 2.)?;
 +            for member in &members {
@@ -1097,13 +1097,14 @@ index 000000000..ba24580f4
 +                "debug_apply_damage",
 +                vec![json!(wolf), json!(1), json!(leader)],
 +            )?;
-+            let observed = world.call("debug_kill_creature", vec![json!(leader), json!(wolf)])?;
++            let kill = world.call("debug_kill_creature", vec![json!(leader), json!(wolf)])?;
 +            let loot = world.rows("game_corpse_loot", ["corpse_guid", "withheld"])?;
 +            ensure!(
 +                loot.contains(&[wolf, 1]),
 +                "nobody rolls for the loot: {loot:?}"
 +            );
-+            let quests = observed
++            let quests = kill
++                .observed
 +                .inserted
 +                .get("game_character_quest")
 +                .map_or(0, Vec::len);
@@ -1111,9 +1112,9 @@ index 000000000..ba24580f4
 +                quests == size,
 +                "the kill counts for {quests} of {size} members"
 +            );
-+            observed
++            kill
 +        };
-+        groups.push(Reads::one(&observed, world));
++        groups.push(Reads::one(&action));
 +    }
 +    let [pair, party, small, raid] = <[Reads; 4]>::try_from(groups).ok().context("four Groups")?;
 +    let (three, thirty_five) = (party.beyond(&pair), raid.beyond(&small));
@@ -1296,7 +1297,7 @@ index 20c446c91..754f29d66 100644
  
 diff --git a/tests/native-replay/src/crowd.rs b/tests/native-replay/src/crowd.rs
 new file mode 100644
-index 000000000..87882d501
+index 000000000..735d68c67
 --- /dev/null
 +++ b/tests/native-replay/src/crowd.rs
 @@ -0,0 +1,64 @@
@@ -1351,9 +1352,9 @@ index 000000000..87882d501
 +        for &guid in &characters {
 +            let opcode = [MSG_MOVE_HEARTBEAT, MSG_MOVE_START_FORWARD][usize::from(turn == 0)];
 +            let at = [x + turn as f32 * YARDS_PER_ROUND, y, z];
-+            let observed = world.step(guid, opcode, FORWARD, at)?;
++            let step = world.step(guid, opcode, FORWARD, at)?;
 +            if turn > 0 {
-+                moves.add(&observed, &world);
++                moves.add(&step);
 +            }
 +        }
 +    }
@@ -1498,10 +1499,10 @@ index c38c586d8..5e092a01b 100644
      pub fn snapshot(&mut self) -> Result<Tables> {
 diff --git a/tests/native-replay/src/reads.rs b/tests/native-replay/src/reads.rs
 new file mode 100644
-index 000000000..0aa4005e2
+index 000000000..f79ddf110
 --- /dev/null
 +++ b/tests/native-replay/src/reads.rs
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,328 @@
 +//! Counts what native rules read. The clock is fixed, so the same rules count the same in every run.
 +//! This is a debug build: its speed means nothing.
 +use super::cases::{OPERATOR, START, arguments, query, row, timer};
@@ -1518,6 +1519,12 @@ index 000000000..0aa4005e2
 +const CMSG_COMPLETE_CINEMATIC: u32 = 0xfc;
 +const CMSG_SET_ACTIVE_MOVER: u32 = 0x26a;
 +
++/// What one call did, and which tables the Host read for it, with the number of rows.
++pub struct Played {
++    pub observed: Observed,
++    host_reads: Vec<(String, u64)>,
++}
++
 +/// What some calls read of each table, in the order of `KINDS`. The Host serves the last two.
 +#[derive(Default)]
 +pub struct Reads {
@@ -1530,18 +1537,18 @@ index 000000000..0aa4005e2
 +}
 +
 +impl Reads {
-+    pub fn one(observed: &Observed, world: &World) -> Self {
++    pub fn one(played: &Played) -> Self {
 +        let mut reads = Self::default();
-+        reads.add(observed, world);
++        reads.add(played);
 +        reads
 +    }
 +
-+    pub fn add(&mut self, observed: &Observed, world: &World) {
++    pub fn add(&mut self, played: &Played) {
 +        self.calls += 1;
 +        let mut count = |table: &str, kind: usize, n: i64| {
 +            self.tables.entry(table.into()).or_default()[kind] += n;
 +        };
-+        for (op, table, value) in &observed.effects {
++        for (op, table, value) in &played.observed.effects {
 +            match op.as_str() {
 +                "scan" | "count" => count(table, 0, 1),
 +                "read" => count(table, 1, 1),
@@ -1553,10 +1560,9 @@ index 000000000..0aa4005e2
 +                _ => {}
 +            }
 +        }
-+        for &(table, rows) in &world.native.host_reads {
-+            let table = world.native.table_name(table);
-+            count(&table, 2, 1);
-+            count(&table, 3, rows as i64);
++        for (table, rows) in &played.host_reads {
++            count(table, 2, 1);
++            count(table, 3, *rows as i64);
 +        }
 +    }
 +
@@ -1590,7 +1596,7 @@ index 000000000..0aa4005e2
 +        let counts = reads.counts();
 +        let limit = |kind| limits.get(*name)?.get(kind).copied();
 +        println!(
-+            "{name}, {} calls, by table: {}",
++            "{name} (calls: {}), by table: {}",
 +            reads.calls,
 +            KINDS.join(", ")
 +        );
@@ -1678,7 +1684,7 @@ index 000000000..0aa4005e2
 +        sender: [u64; 4],
 +        connection: u64,
 +        args: Vec<u8>,
-+    ) -> Result<Observed> {
++    ) -> Result<Played> {
 +        self.now += 100;
 +        let observed = self.native.step(&Input::Call(Call {
 +            reducer: name.into(),
@@ -1690,17 +1696,22 @@ index 000000000..0aa4005e2
 +            undo: false,
 +        }))?;
 +        ensure!(observed.error.is_none(), "{name}: {:?}", observed.error);
-+        Ok(observed)
++        let host_reads = self.native.host_reads.iter();
++        let host_reads = host_reads.map(|&(table, rows)| (self.native.table_name(table), rows));
++        Ok(Played {
++            host_reads: host_reads.collect(),
++            observed,
++        })
 +    }
 +
 +    /// Calls a reducer as the Operator.
-+    pub fn call(&mut self, name: &str, args: Vec<Value>) -> Result<Observed> {
++    pub fn call(&mut self, name: &str, args: Vec<Value>) -> Result<Played> {
 +        let args = arguments(&self.def, name, args)?;
 +        self.send(name, OPERATOR, 0, args)
 +    }
 +
 +    /// Sends a message of the Character's client.
-+    pub fn message(&mut self, guid: u64, opcode: u32, body: Vec<u8>) -> Result<Observed> {
++    pub fn message(&mut self, guid: u64, opcode: u32, body: Vec<u8>) -> Result<Played> {
 +        self.client(
 +            "native_world_receive",
 +            guid,
@@ -1709,7 +1720,7 @@ index 000000000..0aa4005e2
 +        .with_context(|| format!("message {opcode:#x} of Character {guid:#x}"))
 +    }
 +
-+    fn client(&mut self, name: &str, guid: u64, args: Vec<Value>) -> Result<Observed> {
++    fn client(&mut self, name: &str, guid: u64, args: Vec<Value>) -> Result<Played> {
 +        let args = arguments(&self.def, name, args)?;
 +        self.send(name, OPERATOR, guid, args)
 +    }
@@ -1725,7 +1736,7 @@ index 000000000..0aa4005e2
 +    }
 +
 +    /// Runs the first timer of a scheduled reducer.
-+    pub fn fire(&mut self, name: &str) -> Result<Observed> {
++    pub fn fire(&mut self, name: &str) -> Result<Played> {
 +        let table = timer(&self.def, name).context("not a scheduled reducer")?;
 +        let rows = self.native.snapshot()?;
 +        let timer = rows.get(table).and_then(|timers| timers.first());
@@ -1733,7 +1744,7 @@ index 000000000..0aa4005e2
 +        self.send(name, [0; 4], 0, timer.clone())
 +    }
 +
-+    pub fn round(&mut self) -> Result<Observed> {
++    pub fn round(&mut self) -> Result<Played> {
 +        self.now += ROUND;
 +        self.fire("tick_creatures")
 +    }
@@ -1745,8 +1756,7 @@ index 000000000..0aa4005e2
 +        }
 +        let mut reads = Reads::default();
 +        for _ in 0..counted {
-+            let observed = self.round()?;
-+            reads.add(&observed, self);
++            reads.add(&self.round()?);
 +        }
 +        Ok(reads)
 +    }
@@ -1764,11 +1774,21 @@ index 000000000..0aa4005e2
 +        let secret = json!(vec![0; 32]);
 +        let account = vec![json!(name.to_uppercase()), secret.clone(), secret];
 +        let account = self.call("provision_account", account)?;
-+        let [account] = query(&self.def, &account.inserted, "game_account", ["id"])?[0];
++        let [account] = query(
++            &self.def,
++            &account.observed.inserted,
++            "game_account",
++            ["id"],
++        )?[0];
 +        let mut fields = vec![json!(account), json!(name), json!(1), json!(class)];
 +        fields.resize(10, json!(0));
 +        let character = self.call("create_character", fields)?;
-+        let [guid] = query(&self.def, &character.inserted, "game_character", ["guid"])?[0];
++        let [guid] = query(
++            &self.def,
++            &character.observed.inserted,
++            "game_character",
++            ["guid"],
++        )?[0];
 +        if let Some([x, y]) = place {
 +            self.call("replay_place", vec![json!(guid), json!(x), json!(y)])?;
 +        }
@@ -1776,13 +1796,13 @@ index 000000000..0aa4005e2
 +        Ok(guid)
 +    }
 +
-+    pub fn log_in(&mut self, guid: u64) -> Result<Observed> {
++    pub fn log_in(&mut self, guid: u64) -> Result<Played> {
 +        let body = guid.to_le_bytes().to_vec();
-+        let observed = self.message(guid, CMSG_PLAYER_LOGIN, body.clone())?;
++        let entry = self.message(guid, CMSG_PLAYER_LOGIN, body.clone())?;
 +        self.message(guid, CMSG_COMPLETE_CINEMATIC, vec![])?;
 +        self.message(guid, CMSG_SET_ACTIVE_MOVER, body)?;
 +        self.position(guid)?;
-+        Ok(observed)
++        Ok(entry)
 +    }
 +
 +    pub fn enter(&mut self, name: &str, class: u8, place: Option<[f32; 2]>) -> Result<u64> {
@@ -1798,7 +1818,7 @@ index 000000000..0aa4005e2
 +        Ok(at.map(|bits| f32::from_bits(bits as u32)))
 +    }
 +
-+    pub fn step(&mut self, guid: u64, opcode: u32, flags: u32, at: [f32; 3]) -> Result<Observed> {
++    pub fn step(&mut self, guid: u64, opcode: u32, flags: u32, at: [f32; 3]) -> Result<Played> {
 +        let mut body = [flags, (self.now / 1000) as u32]
 +            .map(u32::to_le_bytes)
 +            .concat();
