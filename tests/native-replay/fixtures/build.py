@@ -27,6 +27,10 @@ def instrument(bindings):
             'rng.fill_bytes(dest); crate::trace::record("draw", "bytes", &&*dest);\n')
     replace(rng, 'rng.try_fill_bytes(dest)\n',
             'rng.try_fill_bytes(dest)?; crate::trace::record("draw", "try_bytes", &&*dest); Ok(())\n')
+    replace(bindings / 'rt.rs', '    reducer.invoke(ctx, args)\n',
+            '    crate::trace::end(reducer.invoke(ctx, args))\n')
+    replace(bindings / 'rt/registry.rs', 'reducer.invoke(ctx, args).map_err',
+            'crate::trace::end(reducer.invoke(ctx, args)).map_err')
     lib = bindings / 'lib.rs'
     replace(lib, 'mod rng;', 'mod rng;\npub mod trace;')
 
@@ -56,8 +60,8 @@ def table_calls(path):
 
     def scan(index):
         return f'''crate::trace::record("scan", @, &{index});
-        let result = result.inspect(|row| crate::trace::record("read", @, row));'''
-
+        let result = Rows(RowSource::Traced(Box::new(result),
+            |row| crate::trace::record("read", @, row)));'''
 
     wrap('fn count(&self)', value('count'), 'Self')
     wrap('fn iter(&self)', scan('""'), 'Self')
@@ -76,6 +80,21 @@ def table_calls(path):
     for signature in ('fn filter_point<Tbl,', 'fn filter<Tbl, Idx,'):
         wrap(signature, scan('Idx::INDEX_NAME'))
     path.write_text(source)
+    # Trace each row when the rules take it, as a copy or shared.
+    replace(path, '    Encoded(TableIter<R>),', '    Encoded(TableIter<R>), Traced(Box<Rows<R>>, fn(&R)),')
+    replace(path, 'RowSource::Encoded(rows) => rows.next(),', '''RowSource::Encoded(rows) => rows.next(),
+            RowSource::Traced(rows, trace) => rows.next().inspect(|row| trace(row)),''')
+    replace(path, '_ => self.next().map(Rc::new),', '''
+            RowSource::Traced(rows, trace) => rows.next_shared().inspect(|row| trace(row)),
+            _ => self.next().map(Rc::new),''')
+    replace(path, 'return handles::find_shared::<Tbl>(Col::ORDINAL, col_val.borrow());', '''
+            crate::trace::record("key", Col::INDEX_NAME, col_val.borrow());
+            let row = handles::find_shared::<Tbl>(Col::ORDINAL, col_val.borrow());
+            crate::trace::record("find", Tbl::TABLE_NAME, &row.as_deref());
+            return row;''')
+    replace(path, 'return handles::write_shared::<Self>(row, None)',
+            'return handles::write_shared::<Self>(row, None)'
+            '.inspect(|row| crate::trace::record("insert", Self::TABLE_NAME, &**row))')
 
 
 def prepare(root, work, native):
@@ -102,6 +121,8 @@ def prepare(root, work, native):
     (work / 'Cargo.toml').write_text(manifest)
     (work / 'packages').mkdir(exist_ok=True)
     replace(work / "module/Cargo.toml", 'crate-type = ["cdylib", "rlib"]', 'crate-type = ["cdylib"]')
+    # The replay driver runs no Shard Start, so `init` runs it in both builds.
+    replace(work / 'module/src/seed.rs', ', target_arch = "wasm32"))]', '))]')
     module = work / 'module/src/native'
     shutil.copy(HERE / 'fixtures.rs', module / 'replay.rs')
     with (module / 'mod.rs').open('a') as out:
@@ -114,8 +135,8 @@ def prepare(root, work, native):
         replace(handles, 'let mut next = |col|', 'let mut generated = None; let mut next = |col|')
         replace(handles, '.next(bound.id, col).map_err(errno)',
                 '.next(bound.id, col).inspect(|n| generated = Some(*n as u64)).map_err(errno)')
-        replace(handles, 'Ok(T::copy_row(&stored))',
-                'if let Some(id) = generated { crate::trace::record("id", T::TABLE_NAME, &id); } Ok(T::copy_row(&stored))')
+        replace(handles, 'Ok(live(stored))',
+                'if let Some(id) = generated { crate::trace::record("id", T::TABLE_NAME, &id); } Ok(live(stored))')
         replace(handles, 'T::integrate_generated_columns(&mut row, &generated);', '''
             if !generated.is_empty() {
                 let mut bytes = [0; 8];

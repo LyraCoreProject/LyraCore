@@ -46,6 +46,7 @@ pub(super) struct Context<'a> {
     env: &'a InstanceEnv,
     tables: &'a mut Tables,
     sender: [u8; 32],
+    row: Vec<u8>,
     pub failure: Option<abi::Status>,
 }
 
@@ -55,6 +56,7 @@ impl<'a> Context<'a> {
             env,
             tables,
             sender,
+            row: Vec::new(),
             failure: None,
         }
     }
@@ -149,7 +151,7 @@ unsafe extern "C" fn scan(ctx: abi::Handle, scan: abi::Scan, visitor: abi::Rows)
         let table = TableId(scan.table);
         let saved = c.tables.saved(table)?;
         let tx = c.env.tx.get()?;
-        let mut buffer = Vec::new();
+        let buffer = &mut c.row;
         let mut visit = |row: RowRef<'_>| -> Result<abi::Status> {
             let (bytes, offsets) = if scan.page == 1 {
                 let offsets = saved.offsets.get_or_insert_with(|| {
@@ -166,7 +168,7 @@ unsafe extern "C" fn scan(ctx: abi::Handle, scan: abi::Scan, visitor: abi::Rows)
                 )
             } else {
                 buffer.clear();
-                row.to_bsatn_extend(&mut buffer)?;
+                row.to_bsatn_extend(buffer)?;
                 (buffer.as_slice(), &[][..])
             };
             Ok(unsafe { (visitor.row)(visitor.ctx, bytes.into(), offsets.into()) })

@@ -1257,6 +1257,10 @@ impl EventAiDefinition {
         }
     }
 
+    pub(crate) fn has_rule(&self, id: u64) -> bool {
+        self.rules.iter().any(|rule| rule.source_rule_id == id)
+    }
+
     pub(crate) fn compose(creature_guid: u64, mut definitions: Vec<Self>) -> Self {
         definitions.sort_unstable_by_key(|definition| match definition.subject {
             EventAiSubject::Entry(entry) => (0, u64::from(entry)),

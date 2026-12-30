@@ -1675,9 +1675,7 @@ fn populate_instance(
         let _reads = crate::pass::hold_reads();
         let _recipients = crate::native::hold_recipients();
         let _ranks = crate::spell::spellbook::hold_ranks();
-        crate::creatures::eventai::with_definition_cache(|| {
-            populate_creatures(ctx, instance_id, map_id, deadlines)
-        })
+        populate_creatures(ctx, instance_id, map_id, deadlines)
     })?;
     let templates = ctx.db.game_gameobject_template();
     let mut first_go_seq = 1;

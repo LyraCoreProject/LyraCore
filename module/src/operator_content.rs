@@ -794,7 +794,7 @@ fn place_creature(
 // An instance map's source rows stay dormant; each Instance copies them when it is created.
 fn rearm_respawn(ctx: &ReducerContext, spawn: &mut CreatureSpawn) {
     // The new life reads its route and rules again.
-    crate::creatures::patrol_sleep::forget_imported();
+    crate::creatures::patrol_sleep::forget_imported(ctx.timestamp);
     spawn.respawn_at = if lyracore_shared::instance::has_instance_population(spawn.map_id) {
         crate::time::timer_never(ctx)
     } else {

@@ -365,7 +365,7 @@ fn clear_staff_flags(entity: &mut WorldEntity, keep_speed: bool) {
 fn update_area_pvp(ctx: &ReducerContext, entity: &mut WorldEntity) {
     let at = crate::world::position(ctx, entity);
     let area = crate::terrain::area_at_height(ctx, entity.map_id, at.x, at.y, at.z);
-    crate::pvp::update_area(ctx, entity, area.as_ref());
+    crate::pvp::update_area(ctx, entity, area.as_deref());
 }
 
 fn set_staff_faction(ctx: &ReducerContext, character: &mut WorldEntity, enabled: bool) {

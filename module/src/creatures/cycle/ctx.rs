@@ -20,13 +20,17 @@ use super::{
 };
 use crate::combat::reach::{combat_reach, in_melee_reach, leg_movement_flags, MeleeBody};
 use crate::creatures::cast_condition;
-use crate::creatures::distraction;
+use crate::creatures::distraction::{self, game_creature_distraction};
 use crate::creatures::eventai::edges::game_creature_ai_returning_home;
-use crate::creatures::eventai::movement::{AuthoredIdleMovement, AuthoredWalkingMode};
+use crate::creatures::eventai::movement::{
+    game_creature_ai_movement_intent, game_creature_script_follow, AuthoredIdleMovement,
+    AuthoredWalkingMode,
+};
 use crate::creatures::eventai::{self, EventAiRequest};
 use crate::creatures::leg;
 use crate::creatures::pet::{self, is_pet};
 use crate::creatures::pet_spell::{self, AutocastState, Autocasts};
+use crate::creatures::quiet;
 use crate::creatures::spell_list::{self, game_creature_spell_list_state, CreatureSpellListState};
 use crate::creatures::tick::critter::game_critter_escape;
 use crate::creatures::tick::{self, CreatureSpline, TickSweep};
@@ -98,8 +102,6 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext, profile: bool) -> Cyc
             rows_visited: Vec::new(),
         };
     }
-    let _round = super::sparse::begin();
-    let _splines = tick::splines::begin();
     distraction::finish_assistance(ctx, &tick.scope);
     let regen_window = crate::combat::RegenWindow::new(
         tick.now_micros / 1_000,
@@ -118,9 +120,7 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext, profile: bool) -> Cyc
         caster_ranges: RefCell::default(),
     };
     let outcome = crate::vmap::with_query_cache(|| {
-        crate::nav::with_cell_cache(|| {
-            eventai::with_definition_cache(|| run_cycle(&mut world, tick))
-        })
+        crate::nav::with_cell_cache(|| run_cycle(&mut world, tick))
     });
     if profile {
         spacetimedb::log::info!(
@@ -155,9 +155,8 @@ struct CtxWorld<'a> {
     caster_ranges: RefCell<HashMap<u32, f32>>,
 }
 
-/// What the advance pass found. `tick::splines` keeps the legs themselves.
+/// What the advance pass found.
 struct LegsInScope {
-    scope: TickScope,
     finished_distancing: HashSet<u64>,
     /// The rows of the movers the pass advances, read once by its scan.
     movers: HashMap<u64, Rc<WorldEntity>>,
@@ -168,7 +167,6 @@ struct LegsInScope {
 struct CombatRows {
     melee: RefCell<Option<Rc<[MeleeAttack]>>>,
     threat: RefCell<Option<Rc<[ThreatEntry]>>>,
-    engaged: RefCell<Option<std::collections::BTreeSet<u64>>>,
 }
 
 impl CombatRows {
@@ -186,30 +184,7 @@ impl CombatRows {
             .clone()
     }
 
-    fn engaged(&self, ctx: &ReducerContext, guid: u64) -> bool {
-        let engaged = self
-            .engaged
-            .borrow_mut()
-            .get_or_insert_with(|| {
-                let melee = self.melee(ctx);
-                let threat = self.threat(ctx);
-                melee
-                    .iter()
-                    .flat_map(|a| [a.attacker_guid, a.target_guid])
-                    .chain(threat.iter().flat_map(|t| [t.creature_guid, t.source_guid]))
-                    .collect()
-            })
-            .contains(&guid);
-        crate::pass::audit(
-            "creature engagement",
-            || engaged,
-            || crate::combat::is_engaged(ctx, guid),
-        );
-        engaged
-    }
-
     fn forget(&self) {
-        self.engaged.take();
         self.melee.take();
         self.threat.take();
     }
@@ -358,7 +333,7 @@ pub(crate) fn initialize_chase(
     ) else {
         return (false, false);
     };
-    let chase = world.chase_motion(&actor, leg.as_ref(), crate::time::now_micros(ctx), None);
+    let chase = world.chase_motion(&actor, leg.as_deref(), crate::time::now_micros(ctx), None);
     if !super::chase_allowed(&world, actor.guid, &chase)
         || super::must_stand(&world, actor.guid, &chase)
     {
@@ -500,30 +475,28 @@ pub(crate) fn recheck_chases(ctx: &ReducerContext, now_ms: u32, mut chasers: Vec
     chasers.sort_unstable();
     chasers.dedup();
     crate::nav::with_cell_cache(|| {
-        eventai::with_definition_cache(|| {
-            for (instance, guid) in chasers {
-                let Some(row) = ctx.db.game_melee_attack().attacker_guid().find(guid) else {
-                    continue;
-                };
-                if row.chase_sample.is_some_and(|s| !s.due(now_ms)) {
-                    continue;
-                }
-                let Some(mut c) = world.pursuit(
-                    &TickScope::Only(instance),
-                    guid,
-                    row.target_guid,
-                    Some(&row),
-                ) else {
-                    continue;
-                };
-                // A later melee recheck follows an existing target before
-                // resolving the ready swing, even between movement ticks.
-                world.defer_initial_turn = row.chase_sample.is_none();
-                c.chase_sample = row.chase_sample;
-                c.chase_failed = row.chase_failed || row.unreachable_since_ms != 0;
-                super::chase_one(&mut world, now_ms, c);
+        for (instance, guid) in chasers {
+            let Some(row) = ctx.db.game_melee_attack().attacker_guid().find(guid) else {
+                continue;
+            };
+            if row.chase_sample.is_some_and(|s| !s.due(now_ms)) {
+                continue;
             }
-        })
+            let Some(mut c) = world.pursuit(
+                &TickScope::Only(instance),
+                guid,
+                row.target_guid,
+                Some(&row),
+            ) else {
+                continue;
+            };
+            // A later melee recheck follows an existing target before
+            // resolving the ready swing, even between movement ticks.
+            world.defer_initial_turn = row.chase_sample.is_none();
+            c.chase_sample = row.chase_sample;
+            c.chase_failed = row.chase_failed || row.unreachable_since_ms != 0;
+            super::chase_one(&mut world, now_ms, c);
+        }
     });
 }
 
@@ -661,7 +634,7 @@ impl<'a> CtxWorld<'a> {
         scope: &TickScope,
         guid: u64,
         target: u64,
-    ) -> Option<(WorldEntity, Rc<WorldEntity>, Option<CreatureSpline>)> {
+    ) -> Option<(WorldEntity, Rc<WorldEntity>, Option<Rc<CreatureSpline>>)> {
         let c = tick::movable_creature(self.ctx, guid, scope)?;
         if crate::instance::molten_core::core_hound::feigning(&c)
             || crate::creatures::smite::holds_attacks(self.ctx, &c)
@@ -707,7 +680,8 @@ impl<'a> CtxWorld<'a> {
         let victim_leg = self.leg_of(victim);
         // Both samples use the same waypoint list. A completed leg can still
         // supply the current endpoint but must not predict further movement.
-        let path = crate::world::moving_leg(victim, victim_leg.as_ref()).map(|s| as_leg(s, false));
+        let path =
+            crate::world::moving_leg(victim, victim_leg.as_deref()).map(|s| as_leg(s, false));
         let victim_at = Position::projected(
             victim,
             path.as_ref().map(|leg| leg.position(victim, now_micros)),
@@ -761,7 +735,7 @@ impl<'a> CtxWorld<'a> {
             spline_until_ms: victim_leg.as_ref().map_or(0, |s| {
                 ((s.start_micros / 1000) as u32).wrapping_add(s.dur_ms)
             }),
-            movement_flags: translation_flags(victim, victim_leg),
+            movement_flags: translation_flags(victim, victim_leg.as_deref()),
             combat_reach: combat_reach(self.ctx, victim),
         }
     }
@@ -832,7 +806,7 @@ impl<'a> CtxWorld<'a> {
         project: impl FnOnce(&WorldEntity) -> PursuitTarget,
     ) -> Option<Pursuit> {
         let (c, victim, leg) = self.pursuit_pair(scope, guid, target)?;
-        let at = crate::world::position_on_leg(&c, leg.as_ref(), now_micros);
+        let at = crate::world::position_on_leg(&c, leg.as_deref(), now_micros);
         let projected = project(&victim);
         let victim_at = projected.at;
         Some(Pursuit {
@@ -867,7 +841,7 @@ impl<'a> CtxWorld<'a> {
                 }),
             combat_reach: combat_reach(self.ctx, &c),
             victim_combat_reach: projected.combat_reach,
-            motion: self.chase_motion(&c, leg.as_ref(), now_micros, attack),
+            motion: self.chase_motion(&c, leg.as_deref(), now_micros, attack),
             chase_distance: if crate::creatures::alterac_troops::rider(&c) {
                 25.0
             } else if c.entry == crate::creatures::daphne::ENTRY {
@@ -972,23 +946,14 @@ impl<'a> CtxWorld<'a> {
     }
 
     /// `unit`'s leg row; `None`, unsought, for a unit that this round knows to be on no leg.
-    fn leg_of(&self, unit: &WorldEntity) -> Option<CreatureSpline> {
-        let scanned = self
-            .legs
-            .borrow()
-            .as_ref()
-            .is_some_and(|legs| legs.scope.covers(unit.instance_id));
-        // A leg that started after the scan, such as a pet's, is on record too.
-        if scanned && !tick::splines::on_leg(unit.guid) {
-            return None;
-        }
+    fn leg_of(&self, unit: &WorldEntity) -> Option<Rc<CreatureSpline>> {
         CreatureSpline::find(self.ctx, unit.guid)
     }
 
     fn position_of(&self, unit: &WorldEntity) -> Position {
         crate::world::position_on_leg(
             unit,
-            self.leg_of(unit).as_ref(),
+            self.leg_of(unit).as_deref(),
             crate::time::now_micros(self.ctx),
         )
     }
@@ -1049,9 +1014,9 @@ impl<'a> CtxWorld<'a> {
     fn follow_pose(&self, unit: &WorldEntity) -> (Point, f32, bool) {
         let leg = self.leg_of(unit);
         let now = crate::time::now_micros(self.ctx);
-        let pos = crate::world::position_on_leg(unit, leg.as_ref(), now);
+        let pos = crate::world::position_on_leg(unit, leg.as_deref(), now);
         let moving = unit.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
-            || crate::world::leg_in_flight(unit, leg.as_ref(), now);
+            || crate::world::leg_in_flight(unit, leg.as_deref(), now);
         (
             Point {
                 x: pos.x,
@@ -1073,7 +1038,7 @@ impl<'a> CtxWorld<'a> {
     }
 
     fn melee_body(&self, unit: &WorldEntity) -> MeleeBody {
-        MeleeBody::on_leg(self.ctx, unit, self.leg_of(unit))
+        MeleeBody::on_leg(self.ctx, unit, self.leg_of(unit).as_deref())
     }
 
     // Map::CreatureCellRelocation and CreatureRespawnRelocation. Core models loaded
@@ -1125,10 +1090,10 @@ impl<'a> CtxWorld<'a> {
     }
 }
 
-pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: CreatureSpline) -> Option<Stop> {
+pub(crate) fn stop_on_stored_leg(ctx: &ReducerContext, leg: &CreatureSpline) -> Option<Stop> {
     let now_micros = crate::time::now(ctx).to_micros_since_unix_epoch() as u64;
     let world = CtxWorld::between_ticks(ctx);
-    super::stop_on_leg(&world, &as_leg(&leg, false), now_micros)
+    super::stop_on_leg(&world, &as_leg(leg, false), now_micros)
 }
 
 /// Where the client draws the mover of `leg` at `now_micros`, and its heading when on a path.
@@ -1192,7 +1157,7 @@ fn as_leg(s: &CreatureSpline, mover_gone: bool) -> LegInFlight {
     }
 }
 
-fn translation_flags(unit: &WorldEntity, leg: Option<CreatureSpline>) -> u32 {
+fn translation_flags(unit: &WorldEntity, leg: Option<&CreatureSpline>) -> u32 {
     unit.movement_flags | leg.map_or(0, |l| leg_movement_flags(l.dur_ms, l.run))
 }
 
@@ -1248,32 +1213,22 @@ impl MotionSink for CtxWorld<'_> {
     }
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight> {
         let splines = self.ctx.db.game_creature_spline();
-        let rows: Box<dyn Iterator<Item = CreatureSpline> + '_> = match scope {
-            TickScope::Only(instance_id) => Box::new(splines.by_instance().filter(instance_id)),
-            TickScope::CatchAll { .. } => Box::new(
-                splines
-                    .iter()
-                    .filter(|spline| scope.covers(spline.instance_id)),
-            ),
+        let rows = match scope {
+            TickScope::Only(instance_id) => splines.by_instance().filter(instance_id),
+            TickScope::CatchAll { .. } => splines.iter(),
         };
         let mut movers = HashMap::new();
-        let mut scanned = std::collections::BTreeMap::new();
         let mut legs = Vec::new();
-        for s in rows {
+        for s in rows.shared() {
             if scope.owns(s.guid, s.instance_id) {
                 let mover = crate::pass::unit(self.ctx, s.guid);
                 let gone = mover.is_none();
                 movers.extend(mover.map(|mover| (mover.guid, mover)));
                 legs.push(as_leg(&s, gone));
             }
-            scanned.insert(s.guid, s);
         }
-        let complete =
-            matches!(scope, TickScope::CatchAll { dedicated, .. } if dedicated.is_empty());
-        tick::splines::scanned(scanned, complete);
         legs.sort_unstable_by_key(|leg| leg.guid);
         *self.legs.borrow_mut() = Some(LegsInScope {
-            scope: scope.clone(),
             finished_distancing: HashSet::new(),
             movers,
         });
@@ -1334,7 +1289,7 @@ impl MotionSink for CtxWorld<'_> {
             if let Some(row) = CreatureSpline::find(self.ctx, leg.guid)
                 .filter(|row| row.start_micros == leg.started_micros)
             {
-                row.continue_path(self.ctx, (at.x, at.y, at.z), sample.next);
+                Rc::unwrap_or_clone(row).continue_path(self.ctx, (at.x, at.y, at.z), sample.next);
             }
         }
         true
@@ -1365,16 +1320,18 @@ impl MotionSink for CtxWorld<'_> {
 
 pub(crate) fn home_of(ctx: &ReducerContext, guid: u64) -> Option<Home> {
     use crate::game_creature_spawn;
-    home_at(ctx, guid, || ctx.db.game_creature_spawn().guid().find(guid))
+    home_at(ctx, guid, || {
+        ctx.db.game_creature_spawn().guid().find_shared(guid)
+    })
 }
 
 fn home_at(
     ctx: &ReducerContext,
     guid: u64,
-    read: impl FnOnce() -> Option<crate::CreatureSpawn>,
+    read: impl FnOnce() -> Option<Rc<crate::CreatureSpawn>>,
 ) -> Option<Home> {
     let intent = eventai::movement::intent(ctx, guid);
-    let spawn = || crate::creatures::patrol::spawn_home(read(), intent.as_ref());
+    let spawn = || crate::creatures::patrol::spawn_home(read().as_deref(), intent.as_ref());
     if let Some(intent) = intent.as_ref().filter(|i| i.idle_active) {
         match intent.idle {
             AuthoredIdleMovement::RandomAroundCurrentPosition => {
@@ -1490,15 +1447,18 @@ impl IdleSink for CtxWorld<'_> {
             slot,
         )
     }
-    type Spawn = (u64, Option<crate::CreatureSpawn>);
+    type Spawn = (u64, Option<Rc<crate::CreatureSpawn>>);
     fn idle_spawn(&self, guid: u64) -> Self::Spawn {
         use crate::game_creature_spawn;
-        (guid, self.ctx.db.game_creature_spawn().guid().find(guid))
+        (
+            guid,
+            self.ctx.db.game_creature_spawn().guid().find_shared(guid),
+        )
     }
     fn formation(&self, (guid, spawn): &Self::Spawn) -> Option<super::Formation> {
         let member = crate::pass::unit(self.ctx, *guid)?;
         let (slot, leader) =
-            crate::creatures::patrol::formation_at(self.ctx, &member, spawn.as_ref())?;
+            crate::creatures::patrol::formation_at(self.ctx, &member, spawn.as_deref())?;
         if eventai::movement::intent_of(self.ctx, &member).is_some_and(|intent| intent.idle_active)
         {
             return None;
@@ -1539,21 +1499,34 @@ impl IdleSink for CtxWorld<'_> {
             .filter((crate::time::now_ms(self.ctx) + 1)..)
             .map(|row| row.creature_guid)
             .collect();
-        active
-            .iter()
-            .filter(|guid| !fleeing.contains(*guid))
-            .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
-            .filter(|c| !c.is_player() && !c.dead)
-            .filter(|c| c.entry != 11492 || !crate::creatures::u2_d::channeling(self.ctx, c.guid))
-            .filter_map(|c| {
-                let authored = eventai::movement::intent_of(self.ctx, &c);
-                let patrols = match &authored {
-                    Some(intent) if intent.idle_active => {
-                        intent.idle == AuthoredIdleMovement::Patrol
+        let now = crate::time::now_ms(self.ctx);
+        let patrols = |c: &WorldEntity| match eventai::movement::intent_of(self.ctx, c) {
+            Some(intent) if intent.idle_active => intent.idle == AuthoredIdleMovement::Patrol,
+            _ => crate::creatures::patrol::has_route(self.ctx, c.guid),
+        };
+        let under_way = |c: &WorldEntity| super::leg_in_flight(now as u32, c.leg_ends_ms);
+        let read = |guid: u64| {
+            let c = crate::pass::unit(self.ctx, guid).filter(|c| {
+                !fleeing.contains(&guid)
+                    && !c.is_player()
+                    && !c.dead
+                    && (c.entry != 11492 || !crate::creatures::u2_d::channeling(self.ctx, c.guid))
+            });
+            c.and_then(|c| {
+                let patrols = patrols(&c);
+                if pass == IdlePass::Patrol && (!patrols || under_way(&c)) {
+                    // `patrol` leaves a leg alone. A guardian's owner decides who writes its intent.
+                    if c.owner_guid == 0 {
+                        let until = if patrols {
+                            quiet::end_of_leg(now, c.leg_ends_ms)
+                        } else {
+                            quiet::UNTIL_CHANGED
+                        };
+                        quiet::note(c.guid, quiet::Pass::Patrol, now..until);
                     }
-                    _ => crate::creatures::patrol::has_route(self.ctx, c.guid),
-                };
-                (patrols || pass == IdlePass::Movement).then(|| IdleCreature {
+                    return None;
+                }
+                Some(IdleCreature {
                     guid: c.guid,
                     at: self.point_of(&c),
                     leg_ends_ms: c.leg_ends_ms,
@@ -1561,7 +1534,46 @@ impl IdleSink for CtxWorld<'_> {
                     patrols,
                 })
             })
+        };
+        let quiet = |guid: u64| {
+            let waits = pass == IdlePass::Patrol
+                && quiet::has_nothing_to_do(guid, quiet::Pass::Patrol, now);
+            let unit = || crate::pass::unit(self.ctx, guid).expect("a noted creature");
+            let fresh = || !waits || unit().dead || under_way(&unit()) || !patrols(&unit());
+            crate::pass::audit("a patrol that waits", || true, fresh);
+            waits
+        };
+        let standing = |guid: u64| {
+            let at = quiet::standing(guid, now).filter(|_| pass == IdlePass::Movement)?;
+            // A read can leave the creature out. `rests` skips it too.
+            let fresh = || read(guid).unwrap_or(at);
+            crate::pass::audit("a standing creature", || at, fresh);
+            Some(at)
+        };
+        active
+            .iter()
+            .filter(|&&guid| !quiet(guid))
+            .filter_map(|&guid| standing(guid).or_else(|| read(guid)))
             .collect()
+    }
+    fn rests(&self, c: &IdleCreature, under_way: bool) -> bool {
+        let now = crate::time::now_ms(self.ctx);
+        if quiet::has_nothing_to_do(c.guid, quiet::Pass::Idle, now) {
+            crate::pass::audit(
+                "an idle creature that rests",
+                || true,
+                || self.rest(c, under_way).0,
+            );
+            return true;
+        }
+        let (rests, own_rows) = self.rest(c, under_way);
+        if own_rows && under_way {
+            let until = quiet::end_of_leg(now, c.leg_ends_ms);
+            quiet::note(c.guid, quiet::Pass::Idle, now..until);
+        } else if own_rows {
+            quiet::note_standing(*c, now);
+        }
+        rests
     }
     fn route_of(&self, guid: u64) -> Vec<Waypoint> {
         if let Some(intent) = eventai::movement::intent(self.ctx, guid) {
@@ -1743,7 +1755,8 @@ impl IdleSink for CtxWorld<'_> {
             return None;
         }
         let creature = crate::pass::unit(self.ctx, guid)?;
-        if creature.entry == crate::creatures::spirit_shade::ENTRY {
+        let scripted = follows_by_script(creature.entry);
+        if scripted && creature.entry == crate::creatures::spirit_shade::ENTRY {
             return crate::creatures::spirit_shade::following(self.ctx, &creature);
         }
         if let Some((target, offset, angle)) = eventai::movement::script_follow(self.ctx, &creature)
@@ -1767,10 +1780,12 @@ impl IdleSink for CtxWorld<'_> {
             .map(|(x, y)| Point { x, y, z: at.z });
             return Some(super::FollowTarget::Escort(aim.unwrap_or(from)));
         }
-        if let Some(target) = crate::creatures::kernobee::following(self.ctx, &creature)
-            .or_else(|| crate::creatures::darkshore_follow::following(self.ctx, &creature))
-            .or_else(|| crate::creatures::quest_releases::following(self.ctx, &creature))
-        {
+        let followed = || {
+            crate::creatures::kernobee::following(self.ctx, &creature)
+                .or_else(|| crate::creatures::darkshore_follow::following(self.ctx, &creature))
+                .or_else(|| crate::creatures::quest_releases::following(self.ctx, &creature))
+        };
+        if let Some(target) = scripted.then(followed).flatten() {
             use crate::combat::reach::bounding_radius;
             if self.different_transports(guid, target) {
                 return Some(super::FollowTarget::Transfer(target));
@@ -1795,13 +1810,15 @@ impl IdleSink for CtxWorld<'_> {
                     });
             return Some(super::FollowTarget::Escort(aim.unwrap_or(from)));
         }
-        if let Some(leader) = super::angerforge::leader(self.ctx, &creature) {
+        let called = || super::angerforge::leader(self.ctx, &creature);
+        if let Some(leader) = scripted.then(called).flatten() {
             if self.different_transports(guid, leader.guid) {
                 return Some(super::FollowTarget::Transfer(leader.guid));
             }
             return Some(super::FollowTarget::Escort(self.point_of(&leader)));
         }
-        let mound = creature.map_id == 531 && creature.entry == crate::creatures::ouro::MOUND;
+        let mound =
+            scripted && creature.map_id == 531 && creature.entry == crate::creatures::ouro::MOUND;
         let target_guid = if mound {
             crate::creatures::ouro::following(self.ctx, guid)?
         } else {
@@ -1849,7 +1866,7 @@ impl IdleSink for CtxWorld<'_> {
                     .db
                     .game_creature_template()
                     .entry()
-                    .find(unit.entry)
+                    .find_shared(unit.entry)
             })
             .is_some_and(|template| template.traits & constants::creature_traits::CAN_FLY != 0)
     }
@@ -1884,7 +1901,7 @@ impl IdleSink for CtxWorld<'_> {
         crate::creatures::patrol::return_point(self.ctx, guid)
     }
     fn engaged(&self, guid: u64) -> bool {
-        self.combat_rows.engaged(self.ctx, guid)
+        crate::combat::is_engaged(self.ctx, guid)
     }
     fn speed_of(&self, guid: u64, gait: Gait) -> f32 {
         use lyracore_shared::guid;
@@ -2238,58 +2255,11 @@ fn spawning_unselectable_and_feigning_creatures_cannot_initiate_an_attack() {
     assert!(!cannot_initiate(0, false));
 }
 
-#[derive(Default)]
-pub(crate) struct SightCells {
-    rows: HashMap<(u32, u64, i64), Rc<[WorldEntity]>>,
-    retained: usize,
-}
-
-impl SightCells {
-    fn read_sight_cell(
-        &mut self,
-        key: (u32, u64, i64),
-        load: impl FnOnce() -> Rc<[WorldEntity]>,
-    ) -> Rc<[WorldEntity]> {
-        // Bound both sparse scans of empty cells and crowded cells. Overflow
-        // belongs only to the current sensor, in the same order as a cache hit.
-        const MAX_CELLS: usize = 512;
-        const MAX_ROWS: usize = 1024;
-        if let Some(rows) = self.rows.get(&key) {
-            return rows.clone();
-        }
-        let rows = load();
-        if self.rows.len() < MAX_CELLS && self.retained + rows.len() <= MAX_ROWS {
-            self.retained += rows.len();
-            self.rows.insert(key, rows.clone());
-        }
-        rows
-    }
-}
-
-#[test]
-fn full_sight_cache_reads_new_cells_without_retaining_them() {
-    let mut cells = SightCells::default();
-    for cell in 0..512 {
-        cells.read_sight_cell((0, 0, cell), || Rc::from([]));
-    }
-    cells.read_sight_cell((0, 0, 0), || panic!("a cached empty cell was read again"));
-    for guid in [1, 2] {
-        let rows = cells.read_sight_cell((0, 0, 512), || {
-            Rc::from([WorldEntity::blank(guid, 0, 0, [0.; 4])])
-        });
-        assert_eq!(rows[0].guid, guid);
-    }
-    assert_eq!(cells.rows.len(), 512);
-}
-
 impl CtxWorld<'_> {
-    fn npc_candidates<'a>(
-        &self,
-        sensor: &Sensor,
-        units: impl Iterator<Item = &'a WorldEntity>,
-    ) -> Vec<AggroTarget> {
+    fn npc_candidates(&self, sensor: &Sensor, units: &[Rc<WorldEntity>]) -> Vec<AggroTarget> {
         let mut hostile = HashMap::new();
         units
+            .iter()
             .filter(|u| {
                 !u.is_player()
                     && u.owner_guid == 0
@@ -2311,6 +2281,95 @@ impl CtxWorld<'_> {
     }
 }
 
+/// Entries that their script can make follow a unit without an order in their movement rows.
+/// `follow_target_at` asks the scripts for these entries only, and none of them gets a note while it
+/// stands.
+fn follows_by_script(entry: u32) -> bool {
+    use super::angerforge;
+    use crate::creatures::{darkshore_follow, kernobee, ouro, quest_releases, spirit_shade};
+    matches!(
+        entry,
+        spirit_shade::ENTRY
+            | kernobee::ENTRY
+            | kernobee::BOMB
+            | darkshore_follow::KERLONIAN
+            | darkshore_follow::THRESHWACKONATOR
+            | darkshore_follow::RINGO
+            | darkshore_follow::KINDAL
+            | quest_releases::CAPTURED_BEAR
+            | angerforge::RESERVIST
+            | angerforge::MEDIC
+            | ouro::MOUND
+    )
+}
+
+impl CtxWorld<'_> {
+    /// Whether the idle pass leaves the creature alone, and whether that follows from the rows of
+    /// [`quiet::watch`] until its leg or its stay ends, or without one until they change.
+    fn rest(&self, c: &IdleCreature, under_way: bool) -> (bool, bool) {
+        let db = &self.ctx.db;
+        let guid = c.guid;
+        let scripted = db
+            .game_creature_ai_movement_intent()
+            .creature_guid()
+            .find_shared(guid)
+            .is_some()
+            || db
+                .game_creature_ai_returning_home()
+                .creature_guid()
+                .find_shared(guid)
+                .is_some()
+            || db
+                .game_creature_script_follow()
+                .creature_guid()
+                .find_shared(guid)
+                .is_some()
+            || db
+                .game_creature_distraction()
+                .creature_guid()
+                .find_shared(guid)
+                .is_some();
+        if scripted || (!under_way && self.follow_target_at(guid).is_some()) {
+            return (false, false);
+        }
+        if under_way && c.patrols {
+            return (true, true);
+        }
+        let spawn = self.idle_spawn(guid);
+        if !under_way && !quiet::can_stand(self.formation(&spawn)) {
+            return (false, false);
+        }
+        let unit = crate::pass::unit(self.ctx, guid);
+        // A deck moves its passenger without a write.
+        let aboard = unit.as_ref().is_none_or(|unit| {
+            unit.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
+        });
+        let alone = under_way
+            || unit.is_some_and(|unit| {
+                !aboard
+                    && !follows_by_script(unit.entry)
+                    && !crate::creatures::patrol::has_scripted_formation(unit.entry)
+            }) && CreatureSpline::find(self.ctx, guid).is_none();
+        let Some(home) = (!c.patrols).then(|| self.home_of(spawn)).flatten() else {
+            return (true, alone);
+        };
+        let from_home = |x: f32, y: f32| (home.at.x - x).powi(2) + (home.at.y - y).powi(2);
+        let leash = crate::creatures::rest::home_leash_sq(home.wander_yd);
+        let rests = from_home(c.at.x, c.at.y) <= leash && (under_way || !home.wanders);
+        let stays = || {
+            // A point between two points inside the circle can round to one just outside.
+            let inside = |x: f32, y: f32| from_home(x, y) < leash * 0.98;
+            !aboard
+                && inside(c.at.x, c.at.y)
+                && CreatureSpline::find(self.ctx, guid).is_none_or(|leg| {
+                    let mut turns = leg.path.iter().flat_map(|path| path.points.iter());
+                    inside(leg.dx, leg.dy) && turns.all(|point| inside(point.x, point.y))
+                })
+        };
+        (rests, rests && alone && stays())
+    }
+}
+
 impl EngageSink for CtxWorld<'_> {
     fn npc_targets(&self, sensor: &Sensor) -> Vec<AggroTarget> {
         let radius =
@@ -2324,34 +2383,9 @@ impl EngageSink for CtxWorld<'_> {
             sensor.at.y,
             radius,
         );
-        self.npc_candidates(sensor, units.iter())
+        self.npc_candidates(sensor, &units)
     }
 
-    fn npc_targets_in_cells(&self, sensor: &Sensor, cells: &mut SightCells) -> Vec<AggroTarget> {
-        use lyracore_shared::spatial;
-        let radius =
-            crate::creatures::ai::combat_active_radius(sensor.aggro_range.unwrap_or_default())
-                + sensor.detect_range_mod.max(0.);
-        let (x, y) = (sensor.at.x, sensor.at.y);
-        if !crate::helpers::within_area_cell_limit(x, y, radius) {
-            return self.npc_targets(sensor);
-        }
-        let (x0, x1, y0, y1) = spatial::covering_cell_box(x, y, radius);
-        let entities = self.ctx.db.game_world_entity();
-        let mut scans = Vec::new();
-        // Keep the cell and row order of helpers::entities_near, including ties.
-        for gx in x0..=x1 {
-            for gy in y0..=y1 {
-                let key = (
-                    sensor.map_id,
-                    sensor.instance_id,
-                    spatial::grid_cell_id(gx, gy),
-                );
-                scans.push(cells.read_sight_cell(key, || entities.by_cell().filter(key).collect()));
-            }
-        }
-        self.npc_candidates(sensor, scans.iter().flat_map(|rows| rows.iter()))
-    }
     fn escort_assists(&self, active: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
         use crate::creatures::assistance::{escort_enemies, escort_ranges};
         let escorts = escort_ranges(self.ctx, active);
@@ -2370,6 +2404,7 @@ impl EngageSink for CtxWorld<'_> {
         let mut targets: Vec<_> = entities
             .by_entry()
             .filter(0u32)
+            .shared()
             .filter(|e| {
                 e.is_player()
                     && scope.covers(e.instance_id)
@@ -2381,6 +2416,7 @@ impl EngageSink for CtxWorld<'_> {
         for controlled in entities
             .by_owner_guid()
             .filter(1u64..)
+            .shared()
             .filter(|unit| scope.covers(unit.instance_id) && tick::is_proximity_companion(unit))
         {
             let Some(owner) = crate::pass::unit(self.ctx, controlled.owner_guid) else {
@@ -2455,7 +2491,7 @@ impl EngageSink for CtxWorld<'_> {
             .filter_map(|c| {
                 let template = by_entry
                     .entry(c.entry)
-                    .or_insert_with(|| templates.entry().find(c.entry))
+                    .or_insert_with(|| templates.entry().find_shared(c.entry))
                     .as_ref();
                 let guard_range = template
                     .filter(|t| t.calls_guards)
@@ -4466,7 +4502,7 @@ impl PursuitSink for CtxWorld<'_> {
             .filter_map(|row| {
                 let (caller, _, leg) =
                     self.pursuit_pair(scope, row.attacker_guid, row.target_guid)?;
-                let at = crate::world::position_on_leg(&caller, leg.as_ref(), now);
+                let at = crate::world::position_on_leg(&caller, leg.as_deref(), now);
                 Some((
                     caller.guid,
                     row.target_guid,

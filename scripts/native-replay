@@ -49,6 +49,11 @@ def driver():
     }
 
     fn finish_and_observe(&mut self, mut prepared: Prepared, saved: Arc<TxData>)''')
+    # The comparison reads every live row, also one that no subscription uses.
+    decoded = 'self.env.replica_ctx.subscriptions.queries_read_table(id)'
+    if tx.count(decoded) != 1:
+        sys.exit('check the live rows of the Host replay')
+    tx = tx.replace(decoded, 'true')
     write(host / 'tx.rs', tx.encode())
     output = subprocess.check_output(
         ['cargo', 'test', '--locked', '-j', JOBS, '-p', 'spacetimedb-core', '--lib',
@@ -78,6 +83,9 @@ def build(target):
                '--features', 'conformance_test_fixture,package_test_fixture']
     if target == 'wasm':
         command += ['--target', 'wasm32-unknown-unknown']
+    else:
+        # Compare each held row with a fresh read.
+        command += ['--config', 'profile.dev.package.spacetimedb.debug-assertions=true']
     env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG_ASSERTIONS='false')
     subprocess.run(command, cwd=work, env=env, check=True)
 

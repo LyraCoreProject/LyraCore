@@ -1,3 +1,6 @@
+use std::cell::RefCell;
+
+use rustc_hash::FxHashMap;
 use spacetimedb::{log, table, ReducerContext, Table};
 
 use super::catalogue::TemplateEquipment;
@@ -7,6 +10,7 @@ use super::eventai::{
     ScriptDisplayAction,
 };
 use crate::items::invtype;
+use crate::outside_writes::Derived;
 use crate::{
     game_creature_ai_state, game_creature_spell_list, game_creature_template, game_encounter_equip,
     game_item_template, game_world_entity,
@@ -947,7 +951,6 @@ pub(crate) fn model_extents(
     ctx: &ReducerContext,
     unit: &crate::WorldEntity,
 ) -> lyracore_protocol::codec::ModelExtents {
-    use super::catalogue::game_creature_display;
     let (combat_reach, scale) = crate::combat::reach::unit_reach_and_scale(ctx, unit);
     // A Character's display has no `game_creature_display` row.
     let bounding_radius = if unit.is_player() {
@@ -955,18 +958,31 @@ pub(crate) fn model_extents(
             .filter(|display| display.bounding_radius > 0.0)
             .map(|display| display.bounding_radius)
     } else {
-        ctx.db
-            .game_creature_display()
-            .by_display()
-            .filter(unit.display_id)
-            .next()
-            .map(|display| display.bounding_radius)
+        creature_bounding_radius(ctx, unit.display_id)
     }
     .unwrap_or(DEFAULT_BOUNDING_RADIUS_YD);
     lyracore_protocol::codec::ModelExtents {
         bounding_radius: bounding_radius * scale,
         combat_reach,
     }
+}
+
+fn creature_bounding_radius(ctx: &ReducerContext, display_id: u32) -> Option<f32> {
+    use super::catalogue::game_creature_display;
+    thread_local! {
+        static HELD: RefCell<Derived<FxHashMap<u32, Option<f32>>>> = RefCell::default();
+    }
+    let displays = ctx.db.game_creature_display();
+    let read = || {
+        let display = displays.by_display().filter(display_id).shared().next()?;
+        Some(display.bounding_radius)
+    };
+    let radius = HELD.with_borrow_mut(|held| {
+        let held = held.at(displays.revision());
+        *held.entry(display_id).or_insert_with(read)
+    });
+    crate::pass::audit("a creature's bounding radius", || radius, read);
+    radius
 }
 
 pub(crate) fn apply_relay_stand_state(

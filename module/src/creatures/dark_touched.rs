@@ -108,9 +108,12 @@ fn flee(ctx: &ReducerContext, mut unit: WorldEntity, victim: u64) {
         from.y,
         RANGE + radius + lyracore_shared::spatial::GRID_CELL_SIZE,
     );
-    let Some(to) = nearest_steed(from, radius, nearby, |u| {
-        (world::position(ctx, u), bounding_radius(ctx, u))
-    }) else {
+    let Some(to) = nearest_steed(
+        from,
+        radius,
+        nearby.into_iter().map(std::rc::Rc::unwrap_or_clone),
+        |u| (world::position(ctx, u), bounding_radius(ctx, u)),
+    ) else {
         return;
     };
     let speed =

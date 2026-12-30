@@ -119,7 +119,7 @@ pub(super) fn height_at(
 pub(crate) fn start(ctx: &ReducerContext, mut mover: WorldEntity, course: Course) {
     let previous = CreatureSpline::find(ctx, mover.guid);
     let replans = !mover.is_player()
-        && crate::world::leg_in_flight(&mover, previous.as_ref(), crate::time::now_micros(ctx));
+        && crate::world::leg_in_flight(&mover, previous.as_deref(), crate::time::now_micros(ctx));
     if !begin_over(ctx, &mut mover, course, previous) {
         return;
     }
@@ -157,7 +157,7 @@ fn begin_over(
     ctx: &ReducerContext,
     mover: &mut WorldEntity,
     course: Course,
-    previous: Option<CreatureSpline>,
+    previous: Option<std::rc::Rc<CreatureSpline>>,
 ) -> bool {
     let (x, y, z) = course.to;
     if !super::ai::finite_point(x, y, z) {
@@ -169,7 +169,7 @@ fn begin_over(
         return false;
     }
     let previous_id = previous.as_ref().map(|leg| leg.spline_id);
-    if let Some(leg) = previous {
+    if let Some(leg) = &previous {
         place_on_leg(ctx, mover, leg);
     }
     let now_ms = crate::time::now_ms_u32(ctx);
@@ -713,7 +713,7 @@ pub(crate) fn stop_interruptible(ctx: &ReducerContext, mut mover: WorldEntity) {
     {
         return;
     }
-    if place_on_leg(ctx, &mut mover, leg) {
+    if place_on_leg(ctx, &mut mover, &leg) {
         halt(ctx, &mover);
         mover.leg_ends_ms = 0;
         mover.update(ctx);
@@ -836,14 +836,14 @@ pub(crate) fn place_where_rendered(ctx: &ReducerContext, mover: &mut WorldEntity
         }
         return false;
     };
-    place_on_leg(ctx, mover, leg)
+    place_on_leg(ctx, mover, &leg)
 }
 
-fn place_on_leg(ctx: &ReducerContext, mover: &mut WorldEntity, leg: CreatureSpline) -> bool {
-    if crate::world::moving_leg(mover, Some(&leg)).is_none() {
+fn place_on_leg(ctx: &ReducerContext, mover: &mut WorldEntity, leg: &CreatureSpline) -> bool {
+    if crate::world::moving_leg(mover, Some(leg)).is_none() {
         return false;
     }
-    let clock = if crate::world::leg_in_flight(mover, Some(&leg), crate::time::now_micros(ctx)) {
+    let clock = if crate::world::leg_in_flight(mover, Some(leg), crate::time::now_micros(ctx)) {
         MoveClock::realm(ctx, mover, crate::time::now_ms_u32(ctx))
     } else {
         MoveClock::Unchanged

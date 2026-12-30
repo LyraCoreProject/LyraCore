@@ -8,7 +8,7 @@ const RELEASE: u32 = 3607;
 const SAVING_YENNIKU: u32 = 592;
 const RABID_BEAR: u32 = 2164;
 const TRAPPED_BEAR: u32 = 9439;
-const CAPTURED_BEAR: u32 = 11836;
+pub(super) const CAPTURED_BEAR: u32 = 11836;
 
 #[table(accessor = game_quest_release, name = "volatile_game_quest_release",
     index(accessor = by_last_tick, btree(columns = [last_ms])))]

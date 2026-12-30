@@ -1,7 +1,7 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 use lyracore_shared::movement_flags::{BACKWARD, FORWARD, MASK_MOVING, WALK_MODE};
+use rustc_hash::FxHashMap;
 use spacetimedb::{ReducerContext, Timestamp};
 
 use crate::creatures::catalogue::{game_display_combat_reach, DisplayCombatReach};
@@ -33,18 +33,18 @@ pub(crate) struct MeleeBody {
 
 impl MeleeBody {
     pub(crate) fn of(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
-        Self::on_leg(ctx, unit, CreatureSpline::find(ctx, unit.guid))
+        Self::on_leg(ctx, unit, CreatureSpline::find(ctx, unit.guid).as_deref())
     }
 
     /// The unit's body when the caller already read its leg row.
     pub(crate) fn on_leg(
         ctx: &ReducerContext,
         unit: &WorldEntity,
-        leg: Option<CreatureSpline>,
+        leg: Option<&CreatureSpline>,
     ) -> Self {
         place_on_leg(
             unit,
-            leg.as_ref(),
+            leg,
             crate::time::now_micros(ctx),
             combat_reach(ctx, unit),
         )
@@ -62,7 +62,7 @@ pub(crate) fn placed(ctx: &ReducerContext, unit: &WorldEntity) -> Placed {
     let leg = CreatureSpline::find(ctx, unit.guid);
     place_on_leg(
         unit,
-        leg.as_ref(),
+        leg.as_deref(),
         crate::time::now_micros(ctx),
         combat_reach(ctx, unit),
     )
@@ -110,7 +110,7 @@ pub(crate) const fn leg_movement_flags(dur_ms: u32, run: bool) -> u32 {
 }
 
 thread_local! {
-    static DISPLAYS: RefCell<Remembered<HashMap<u32, DisplayCombatReach>>> = RefCell::default();
+    static DISPLAYS: RefCell<Remembered<FxHashMap<u32, DisplayCombatReach>>> = RefCell::default();
 }
 
 pub(crate) fn forget_displays(now: Timestamp) {
@@ -130,7 +130,7 @@ fn read_display(
         if !held.can_hold(now) {
             return find();
         }
-        let rows = held.read(now, HashMap::new);
+        let rows = held.read(now, FxHashMap::default);
         if let Some(row) = rows.get(&id) {
             return Some(*row);
         }

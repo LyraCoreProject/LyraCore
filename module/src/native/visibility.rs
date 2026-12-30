@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage;
@@ -127,7 +128,7 @@ enum Subject {
 struct Unit {
     summon: Option<crate::creatures::hunter_pet::LivePetKind>,
     creator: Option<crate::creatures::eventai::mobility::CreatureAiSummonOrigin>,
-    entity: WorldEntity,
+    entity: Rc<WorldEntity>,
     view: codec::EntityView,
     items: Vec<codec::ItemInstanceView>,
     passenger_movement: Option<super::transport::PassengerMovement>,
@@ -211,11 +212,7 @@ impl Shown {
         });
         let subject = match layer {
             WORLD_ENTITY => {
-                let entity = ctx
-                    .db
-                    .game_world_entity()
-                    .guid()
-                    .find(guid)
+                let entity = crate::pass::unit(ctx, guid)
                     .ok_or("AOI Grant refers to missing WorldEntity")?;
                 let mut view = super::view::entity(ctx, &entity);
                 super::taxi::create_spline(ctx, entity.guid, &mut view);

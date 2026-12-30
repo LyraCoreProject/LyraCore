@@ -9,10 +9,12 @@ use crate::module_host_context::ModuleCreationContext;
 use crate::replica_context::ReplicaContext;
 use crate::subscription::module_subscription_manager::TransactionOffset;
 use crate::util::jobs::{AllocatedJobCore, SingleThreadedExecutor};
+use crate::worker_metrics::WORKER_METRICS;
 use anyhow::{Result, anyhow, ensure};
 use bytes::Bytes;
 use lyracore_rules_abi as abi;
 use spacetimedb_lib::{Hash, RawModuleDef};
+use spacetimedb_primitives::TableId;
 use spacetimedb_schema::def::{ModuleDef, ReducerDef};
 use std::sync::{
     Arc,
@@ -96,7 +98,9 @@ impl Actor {
             world: None,
             query_panic: Default::default(),
             live_sizes: Default::default(),
+            committed_live: Default::default(),
             last_writer: Default::default(),
+            stale: Some("start"),
         };
         let writer = Writer::new_native(instance, &module);
         Ok((module, writer))
@@ -207,7 +211,10 @@ pub struct Instance {
     pub(in crate::host) fenced: bool,
     pub(in crate::host) query_panic: std::cell::Cell<bool>,
     pub(super) live_sizes: super::subscription::LiveSizes,
+    pub(super) committed_live: Vec<super::subscription::LiveDelta>,
     pub(crate) last_writer: spacetimedb_engine::writers::LastWriter,
+    /// Why the rules must drop all that they hold before the next call.
+    pub(crate) stale: Option<&'static str>,
 }
 
 impl Instance {
@@ -227,13 +234,36 @@ impl Instance {
         Ok(())
     }
 
+    /// The Host itself wrote to this saved table. The rules drop what they hold of it, and nothing else.
+    pub(in crate::host) fn wrote(&mut self, table: TableId, cause: &'static str) {
+        let Some(world) = &self.world else {
+            return;
+        };
+        match self.image.as_ref().and_then(|image| image.outside_write) {
+            Some(tell) => {
+                self.count_forget(cause);
+                self.fenced |= unsafe { tell(world.handle, table.0) } != abi::OK;
+            }
+            None => self.stale = Some(cause),
+        }
+    }
+
+    fn count_forget(&self, cause: &str) {
+        let forgets = &WORKER_METRICS.native_forgets;
+        forgets
+            .with_label_values(self.env.database_identity(), cause)
+            .inc();
+    }
+
     fn invoke(&mut self, op: ReducerOp<'_>) -> Result<Result<Option<Bytes>, ExecutionError>> {
         self.open()?;
         let writer = self.env.relational_db().writers.count();
-        if self.last_writer.missed_one_before(writer)
-            && let Some(forget) = self.image.as_ref().and_then(|image| image.forget)
-        {
-            unsafe { forget() }
+        let missed = self.last_writer.missed_one_before(writer);
+        if let Some(cause) = self.stale.take().or(missed.then_some("outside_write")) {
+            self.count_forget(cause);
+            if let Some(forget) = self.image.as_ref().and_then(|image| image.forget) {
+                unsafe { forget() }
+            }
         }
         let world = self.world.as_mut().unwrap();
         let claims = if *op.caller_connection_id == spacetimedb_lib::ConnectionId::ZERO {
@@ -270,6 +300,10 @@ impl Instance {
             (abi::PANIC, _) | (_, Some(abi::PANIC)) => abi::PANIC,
             (status, failure) => failure.unwrap_or(status),
         };
+        let drops = self.image.as_ref().and_then(|image| image.limit_drops);
+        for _ in 0..drops.map_or(0, |drops| unsafe { drops() }) {
+            self.count_forget("limit");
+        }
         Ok(match status {
             abi::OK => Ok(result.map(Bytes::from)),
             abi::USER => Err(ExecutionError::User(

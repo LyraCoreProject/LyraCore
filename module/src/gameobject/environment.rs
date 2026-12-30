@@ -374,7 +374,6 @@ fn mine_veto(name: &str, hostile: impl FnOnce() -> bool) -> Option<bool> {
 #[derive(Default)]
 struct TrapSearch {
     visited: HashSet<u64>,
-    templates: HashMap<u32, Option<ProximityTrap>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -386,17 +385,9 @@ struct ProximityTrap {
     custom_anim: bool,
 }
 
-impl TrapSearch {
-    fn trap(&mut self, ctx: &ReducerContext, entry: u32) -> Option<ProximityTrap> {
-        let load = || proximity_trap(ctx, entry);
-        let trap = *self.templates.entry(entry).or_insert_with(load);
-        crate::pass::audit("proximity trap", || trap, load);
-        trap
-    }
-}
-
 fn proximity_trap(ctx: &ReducerContext, entry: u32) -> Option<ProximityTrap> {
-    let template = ctx.db.game_gameobject_template().entry().find(entry)?;
+    let templates = ctx.db.game_gameobject_template();
+    let template = templates.entry().find_shared(entry)?;
     if template.type_id != go_type::TRAP {
         return None;
     }
@@ -483,7 +474,7 @@ fn owned_traps(ctx: &ReducerContext, now_secs: u64, search: &mut TrapSearch) {
             continue;
         };
         let entry = object.template_entry;
-        let Some(data) = search.trap(ctx, entry) else {
+        let Some(data) = proximity_trap(ctx, entry) else {
             continue;
         };
         let Some(radius) = owned_radius(entry, data.radius, data.charges) else {
@@ -594,10 +585,19 @@ fn search(
     let near = (x0..=x1)
         .flat_map(|x| (y0..=y1).map(move |y| grid_cell_id(x, y)))
         .flat_map(|cell| {
-            ctx.db
-                .game_gameobject()
-                .by_cell()
-                .filter((player.map_id, player.instance_id, cell))
+            // An activation may change other objects, so read each cell when its turn comes.
+            let mut close: Vec<GameObject> = Vec::new();
+            let (map, instance) = (player.map_id, player.instance_id);
+            for spot in crate::aoi::objects::in_cell(ctx, map, instance, cell) {
+                let delta = [at.x - spot.x, at.y - spot.y, at.z - spot.z];
+                if !spot.despawned
+                    && in_range(delta, NEAR_RADIUS, padding)
+                    && proximity_trap(ctx, spot.entry).is_some()
+                {
+                    close.extend(ctx.db.game_gameobject().guid().find(spot.guid));
+                }
+            }
+            close
         });
     let far = wide::candidates(ctx, player, at.x, at.y, padding);
     for (object, nearby) in near.map(|go| (go, true)).chain(far.map(|go| (go, false))) {
@@ -615,7 +615,7 @@ fn search(
             continue;
         }
         let entry = object.template_entry;
-        let Some(data) = search.trap(ctx, entry) else {
+        let Some(data) = proximity_trap(ctx, entry) else {
             continue;
         };
         let radius = proximity_radius(entry, data.radius);

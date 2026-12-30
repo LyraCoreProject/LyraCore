@@ -363,8 +363,8 @@ pub(crate) fn formation(
     ctx: &ReducerContext,
     member: &crate::WorldEntity,
 ) -> Option<(CreatureFormation, Option<u64>)> {
-    let spawn = ctx.db.game_creature_spawn().guid().find(member.guid);
-    formation_at(ctx, member, spawn.as_ref())
+    let spawn = ctx.db.game_creature_spawn().guid().find_shared(member.guid);
+    formation_at(ctx, member, spawn.as_deref())
 }
 
 pub(super) fn formation_at(
@@ -379,30 +379,36 @@ pub(super) fn formation_at(
         let leader = living_peer(ctx, member, slot.leader_guid);
         return Some((slot, leader));
     }
-    if member.entry == 16383 {
-        if let Some(slot) = crate::game_events::scourge::cities::formation(ctx, member.guid) {
-            let leader = slot.leader_guid;
-            return Some((slot, Some(leader)));
-        }
+    if !has_scripted_formation(member.entry) {
+        return None;
     }
-    if matches!(
-        member.entry,
+    if member.entry == SCOURGE_CITY_GUARD {
+        let slot = crate::game_events::scourge::cities::formation(ctx, member.guid)?;
+        let leader = slot.leader_guid;
+        return Some((slot, Some(leader)));
+    }
+    let (slot, _) = summoned_squad(ctx, member.guid)?;
+    let leader = living_peer(ctx, member, slot.leader_guid);
+    Some((slot, leader))
+}
+
+const SCOURGE_CITY_GUARD: u32 = 16383;
+
+/// Entries that a script can put in a formation. Any other member has a row or an import for it.
+pub(super) fn has_scripted_formation(entry: u32) -> bool {
+    matches!(
+        entry,
         1098 | 1099
             | 1101
             | 6215
             | thunderbrew::CRONY
             | 11564
             | 11626
+            | SCOURGE_CITY_GUARD
             | 17647
             | 17996
             | super::demetria::TROOPER
-    ) {
-        if let Some((slot, _)) = summoned_squad(ctx, member.guid) {
-            let leader = living_peer(ctx, member, slot.leader_guid);
-            return Some((slot, leader));
-        }
-    }
-    None
+    )
 }
 
 /// A living copy of this authored spawn in the member's world, excluding the member itself.
@@ -418,6 +424,7 @@ pub(crate) fn living_peer(
         .game_creature_spawn()
         .by_source_guid()
         .filter(source)
+        .shared()
         .filter(|spawn| spawn.instance_id == member.instance_id && spawn.map_id == member.map_id)
         .map(|spawn| spawn.guid);
     std::iter::once(source)
@@ -647,19 +654,23 @@ pub(crate) fn base_home(
     creature_guid: u64,
     intent: Option<&super::eventai::movement::CreatureAiMovementIntent>,
 ) -> Option<Home> {
-    let spawn = ctx.db.game_creature_spawn().guid().find(creature_guid);
-    spawn_home(spawn, intent)
+    let spawn = ctx
+        .db
+        .game_creature_spawn()
+        .guid()
+        .find_shared(creature_guid);
+    spawn_home(spawn.as_deref(), intent)
 }
 
 pub(super) fn spawn_home(
-    spawn: Option<crate::CreatureSpawn>,
+    spawn: Option<&crate::CreatureSpawn>,
     intent: Option<&super::eventai::movement::CreatureAiMovementIntent>,
 ) -> Option<Home> {
     let at = intent
         .and_then(|i| i.home)
         .map(|home| home.point())
         .or_else(|| {
-            let spawn = spawn.as_ref()?;
+            let spawn = spawn?;
             Some(Point {
                 x: spawn.x,
                 y: spawn.y,
@@ -670,11 +681,7 @@ pub(super) fn spawn_home(
     Some(Home {
         at,
         wanders: intent.and_then(|i| i.default_idle).map_or_else(
-            || {
-                spawn
-                    .as_ref()
-                    .is_some_and(|s| s.movement_type == super::MOVEMENT_RANDOM)
-            },
+            || spawn.is_some_and(|s| s.movement_type == super::MOVEMENT_RANDOM),
             |idle| {
                 matches!(
                     idle,

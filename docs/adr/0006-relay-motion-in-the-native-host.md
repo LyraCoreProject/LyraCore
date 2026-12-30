@@ -45,8 +45,9 @@ transaction: keep the fast path out of the database and cross into it on purpose
    since the last sample. Under [ADR 0013](./0013-volatile-tables.md), a crash loses motion since
    the last save.
 6. Host relays use the delivery path of Module packets, including Coalescible Motion thinning for
-   slow readers. The Host wakes writers for queued relays every 20 ms, so one write carries many
-   movers instead of one socket write per heartbeat per recipient. A connection keeps at most one
+   slow readers. The Host writes queued relays every 20 ms, and every 28 ms while they go to 150
+   connections or more, so one write carries many movers instead of one socket write per heartbeat
+   per recipient. A connection keeps at most one
    queued Coalescible Motion relay after its last discrete one, so a client that floods heartbeats
    adds no routing work. A transaction that changes a permit first sends the queued relays, so a
    relay accepted before a withdrawal reaches observers before that transaction's packets.

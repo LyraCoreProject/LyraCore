@@ -47,7 +47,7 @@ clear their rows for the whole world and load only the area around Northshire.
      `native-host/src/feed.rs` with `module/src/native/mod.rs`, then run the native protocol check.
      Both sides' unit tests pin these layouts, and `game_native_motion_permit`, to the rows in
      `native-host/src/delivery_rows.rs`. Publish a Module with `game_native_motion_permit` before
-     you start a Host that subscribes to it; that Host's output subscription fails without it.
+     you start a Host that reads it; that Host opens no native connection without it.
 
    **A defaulted column's default can be a valid value, not a sentinel (#456).** `cell` was
    END-appended to the AOI-scoped tables as `#[default(0i64)]`, and 0 is the packed id of grid cell

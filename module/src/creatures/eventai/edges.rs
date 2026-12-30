@@ -1,4 +1,3 @@
-use crate::creatures::cycle::sparse;
 use std::collections::HashSet;
 
 use spacetimedb::ReducerContext;
@@ -1420,18 +1419,15 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
 pub(crate) fn await_arrival(ctx: &ReducerContext, creature_guid: u64, formation: Option<Point>) {
     let returning = ctx.db.game_creature_ai_returning_home();
     if returning.creature_guid().find(creature_guid).is_none() {
-        sparse::insert!(
-            returning,
-            CreatureAiReturningHome {
-                creature_guid,
-                rests: false,
-                formation_reset: formation.map(|at| CreaturePathPoint {
-                    x: at.x,
-                    y: at.y,
-                    z: at.z,
-                }),
-            }
-        );
+        returning.insert(CreatureAiReturningHome {
+            creature_guid,
+            rests: false,
+            formation_reset: formation.map(|at| CreaturePathPoint {
+                x: at.x,
+                y: at.y,
+                z: at.z,
+            }),
+        });
     }
 }
 
@@ -1755,7 +1751,11 @@ fn edge_context(
                 .map(|invoker| invoker.is_player())
         }),
         beneficiary_guid: invoker_guid.and_then(|guid| beneficiary_guid(ctx, guid)),
-        spawner_guid: sparse::find!(ctx.db.game_creature_ai_summon_origin(), creature_guid)
+        spawner_guid: ctx
+            .db
+            .game_creature_ai_summon_origin()
+            .creature_guid()
+            .find(creature_guid)
             .map(|origin| origin.summoner_guid),
         event_target_guid,
         current_target_guid,

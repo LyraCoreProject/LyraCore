@@ -12,7 +12,7 @@ pub(super) fn of(ctx: &ReducerContext, unit: &WorldEntity) -> u8 {
         .db
         .game_creature_template()
         .entry()
-        .find(unit.entry)
+        .find_shared(unit.entry)
         .map_or(GROUND | WATER, |t| t.inhabit_type);
     if super::pet::is_pet(unit.guid, unit.owner_guid, || {
         super::guardian::is_guardian(ctx, unit.guid)

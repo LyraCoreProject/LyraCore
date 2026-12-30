@@ -23,6 +23,22 @@ pub(crate) fn import_revision(ctx: &ReducerContext, family: &str) -> Option<Impo
         })
 }
 
+/// The units whose grid cells lie within `radius`. A Package gets copies that it may keep or change.
+#[cfg_attr(not(has_packages), allow(dead_code))]
+pub(crate) fn entities_near(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    x: f32,
+    y: f32,
+    radius: f32,
+) -> Vec<crate::WorldEntity> {
+    crate::helpers::entities_near(ctx, map_id, instance_id, x, y, radius)
+        .into_iter()
+        .map(std::rc::Rc::unwrap_or_clone)
+        .collect()
+}
+
 macro_rules! debug_only {
     ($(pub(crate) use $path:path as $verb:ident;)+) => {
         $(
@@ -119,7 +135,6 @@ package_only! {
     pub(crate) use crate::helpers::live_entity as live_entity;
     pub(crate) use crate::helpers::character_by_guid as character_by_guid;
     pub(crate) use crate::helpers::character_by_name as character_by_name;
-    pub(crate) use crate::helpers::entities_near as entities_near;
     pub(crate) use crate::helpers::in_same_partition as in_same_partition;
     pub(crate) use crate::faction::is_friendly as is_friendly;
     pub(crate) use crate::combat::validate_attack_target as attack_target_gate;

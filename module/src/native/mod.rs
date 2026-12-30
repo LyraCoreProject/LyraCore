@@ -230,6 +230,7 @@ use lyracore_protocol::messages::vanilla::{
 };
 use lyracore_protocol::world::Packet;
 use spacetimedb::{reducer, table, ConnectionId, ReducerContext, SpacetimeType, Table};
+use std::rc::Rc;
 
 use crate::{game_account, game_character, game_session, Refusal};
 use rollback::{Rollback, Unhandled};
@@ -1210,26 +1211,24 @@ fn current_account(
     ctx: &ReducerContext,
     connection: &NativeWorldConnection,
     account_id: u64,
-) -> Result<crate::Account, String> {
+) -> Result<Rc<crate::Account>, String> {
     let account = ctx
         .db
         .game_account()
         .id()
-        .find(account_id)
+        .find_shared(account_id)
         .ok_or("Account no longer exists")?;
     #[cfg(feature = "conformance_test_fixture")]
-    let account = {
-        let mut account = account;
+    if let Some(mut account) = ctx.db.game_account().id().find(account_id) {
         if debug::account(ctx, connection.connection_id, &mut account)? {
-            return Ok(account);
+            return Ok(Rc::new(account));
         }
-        account
-    };
+    }
     let session = ctx
         .db
         .game_session()
         .account_id()
-        .find(account_id)
+        .find_shared(account_id)
         .ok_or("Session no longer exists")?;
     if !proof::holds(&account, &session, connection.proven.as_ref()) {
         return Err("authenticated Session is no longer current".into());

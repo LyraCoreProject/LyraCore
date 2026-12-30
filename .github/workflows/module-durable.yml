@@ -86,6 +86,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       LYRACORE_TEST_FIXTURE_MODULE: ${{ github.workspace }}/fixture-module/lyracore_module.wasm
+      # About 70 test binaries hold a copy of the Module each. With line tables they fill the disk.
+      CARGO_PROFILE_DEV_DEBUG: 0
     # Main also repeats the roll checks with the merge seed.
     timeout-minutes: ${{ github.event_name == 'push' && 90 || 60 }}
     strategy:

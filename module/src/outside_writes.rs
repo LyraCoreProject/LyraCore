@@ -9,11 +9,14 @@ use spacetimedb::Timestamp;
 /// not check its own rows must be dropped here.
 #[unsafe(no_mangle)]
 pub extern "C" fn lyracore_forget() {
+    #[cfg(not(target_arch = "wasm32"))]
+    spacetimedb::native::outside_write();
     crate::aoi::held::start_over();
     crate::combat::reach::start_over();
     crate::hunter_trap::start_over();
     crate::creatures::patrol::start_over();
-    crate::creatures::patrol_sleep::forget_imported();
+    crate::creatures::patrol_sleep::start_over();
+    crate::creatures::quiet::start_over();
     crate::quest::reward_casts::forget();
     crate::rest::start_over();
     crate::spell::movement::start_over();
@@ -54,9 +57,41 @@ impl<T> Remembered<T> {
     }
 }
 
+/// What a pass derives from content tables. It starts empty again once one of them was written, so
+/// no writer has to name it. `at` takes the sum of `Table::revision` over the tables that it reads.
+#[derive(Default)]
+pub(crate) struct Derived<T> {
+    revision: Option<u64>,
+    held: T,
+}
+
+impl<T: Default> Derived<T> {
+    /// Without revisions, what this returns is always empty.
+    pub(crate) fn at(&mut self, revision: Option<u64>) -> &mut T {
+        if revision.is_none() || self.revision != revision {
+            *self = Self {
+                revision,
+                held: T::default(),
+            };
+        }
+        &mut self.held
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_pass_derives_ends_with_the_next_write() {
+        let mut held = Derived::<Vec<u8>>::default();
+        held.at(Some(3)).push(1);
+        held.at(Some(3)).push(2);
+        assert_eq!(*held.at(Some(3)), [1, 2]);
+        assert!(held.at(Some(4)).is_empty());
+        held.at(None).push(1);
+        assert!(held.at(None).is_empty());
+    }
 
     #[test]
     fn a_write_and_its_rollback_are_both_seen() {
