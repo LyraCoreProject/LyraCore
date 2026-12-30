@@ -14,9 +14,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = 'liblyracore_module' + ('.dylib' if sys.platform == 'darwin' else '.so')
-# LLVM 22 counts some `select` instructions wrongly, and one such count makes all other code look unused.
-COUNTING = '-Cllvm-args=-pgo-instr-select=false'
-# No code runs this often in a recording of about a minute.
+# No code runs this often in a recording of about a minute. LLVM 22 counts a few `select` instructions
+# wrongly, and one such count makes all other code look unused.
 IMPOSSIBLE = 10**11
 
 
@@ -31,8 +30,27 @@ def build(platform, target, *flags):
     subprocess.run(['cargo', 'build', '--locked', '--release', '-p', 'lyracore-module', '--lib',
                     '--features', 'debug_reducers', '--target', platform], cwd=ROOT, check=True,
                    env=dict(os.environ, RUSTC_WRAPPER=__file__, CARGO_TARGET_DIR=str(target),
-                            LYRACORE_RULES_FLAGS='\x1f'.join((COUNTING, *flags))))
+                            LYRACORE_RULES_FLAGS='\x1f'.join(flags)))
     return target / platform / 'release' / LIBRARY
+
+
+def largest_counts(tool, profile):
+    """{function: its largest count} of the ten functions with the largest counts."""
+    text = subprocess.check_output([tool, 'show', '--topn=10', profile], text=True)
+    return {name: int(count) for name, count in re.findall(r'(?m)^  (\S+), max count = (\d+)$', text)}
+
+
+def combine(tool, counts, profile):
+    """Merges the counts, without the functions that hold an impossible one. Those get no profile."""
+    whole = profile.with_suffix('.whole')
+    subprocess.run([tool, 'merge', '--sparse', '-o', whole, *counts], check=True)
+    wrong = [name for name, count in largest_counts(tool, whole).items() if count > IMPOSSIBLE]
+    print('functions with an impossible count:', wrong or 'none', flush=True)
+    leave_out = ['--no-function=^(' + '|'.join(map(re.escape, wrong)) + ')$'] if wrong else []
+    subprocess.run([tool, 'merge', '--sparse', *leave_out, '-o', profile, whole], check=True)
+    whole.unlink()
+    if max(largest_counts(tool, profile).values()) > IMPOSSIBLE:
+        sys.exit('the profile is wrong: more than ten functions hold an impossible count')
 
 
 def main():
@@ -62,11 +80,7 @@ def main():
     sys.path.insert(0, str(ROOT / 'native-host'))
     from release_load import play
     play(args.host.resolve(), library)
-    subprocess.run([merge, 'merge', '--sparse', '-o', profile, *counts.glob('*.profraw')], check=True)
-    summary = subprocess.check_output([merge, 'show', profile], text=True)
-    largest = int(re.search(r'Maximum internal block count: (\d+)', summary)[1])
-    if largest > IMPOSSIBLE:
-        sys.exit(f'the profile is wrong: it says that one piece of code ran {largest} times')
+    combine(merge, counts.glob('*.profraw'), profile)
     shutil.rmtree(counting)
     shutil.copyfile(build(platform, ROOT / 'target/release-rules/final', f'-Cprofile-use={profile}'), output / LIBRARY)
 
