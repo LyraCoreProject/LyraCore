@@ -97,6 +97,19 @@ def table_calls(path):
             '.inspect(|row| crate::trace::record("insert", Self::TABLE_NAME, &**row))')
 
 
+def host_reads(durable):
+    """Marks each read that leaves the rules and reaches the Host."""
+    replace(durable, 'let mut count = 0;\n        check(unsafe { (self.host.count)',
+            'let mut count = 0;\n        crate::trace::record("host", "", &table.0);\n'
+            '        check(unsafe { (self.host.count)')
+    replace(durable, 'let mut request = scan.request(table);',
+            'crate::trace::record("host", "", &table.0);\n        let mut request = scan.request(table);')
+    # These follow the mark of their lookup.
+    replace(durable, 'let bytes = unsafe { row.get() };\n                let row = if',
+            'crate::trace::record("host_row", "", &());\n'
+            '                let bytes = unsafe { row.get() };\n                let row = if')
+
+
 def prepare(root, work, native):
     packages = json.loads(subprocess.check_output(
         ['cargo', 'metadata', '--locked', '--format-version=1'], cwd=root))['packages']
@@ -121,6 +134,8 @@ def prepare(root, work, native):
     (work / 'Cargo.toml').write_text(manifest)
     (work / 'packages').mkdir(exist_ok=True)
     replace(work / "module/Cargo.toml", 'crate-type = ["cdylib", "rlib"]', 'crate-type = ["cdylib"]')
+    # A fixture reducer logs in with a proof.
+    replace(work / 'module/Cargo.toml', '\n[dependencies]\n', '\n[dependencies]\nsha1 = "0.10"\n')
     # The replay driver runs no Shard Start, so `init` runs it in both builds.
     replace(work / 'module/src/seed.rs', ', target_arch = "wasm32"))]', '))]')
     module = work / 'module/src/native'
@@ -131,6 +146,7 @@ def prepare(root, work, native):
     instrument(bindings)
     table_calls(bindings / 'table.rs')
     if native:
+        host_reads(bindings / 'native/durable.rs')
         handles = bindings / 'native/handles.rs'
         replace(handles, '(kind.generate)(own, &mut |column| a.ctx.next(bound.id, column).map_err(errno))?;', '''
             let mut id = None;

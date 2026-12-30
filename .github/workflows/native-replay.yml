@@ -42,3 +42,29 @@ jobs:
           key: replay-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/native-replay', 'tests/native-replay/fixtures/*', 'native-host/*.patch', 'native-host/prepare-host.py') }}
       - name: Compare both builds and test the checker
         run: scripts/native-replay
+
+  reads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: 4
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-host-toolchain
+      # The test Host and the dependencies of the rules, from the job above in an earlier run.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/lyracore-scratch/native-build/replay/engine
+            ~/.cache/lyracore-scratch/native-build/replay/*-inputs
+            ~/.cache/lyracore-scratch/native-build/replay/wasm
+            ~/.cache/lyracore-scratch/native-build/replay/native
+            ~/.cache/lyracore-scratch/native-build/replay/target
+          key: replay-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/native-replay', 'tests/native-replay/fixtures/*', 'native-host/*.patch', 'native-host/prepare-host.py') }}
+      - name: Count the reads of a crowd and of single actions
+        run: scripts/native-replay reads

@@ -8,8 +8,8 @@ use spacetimedb_sats::{
 };
 use spacetimedb_schema::schema::{Schema, TableSchema};
 
-const START: u64 = 1_800_000_010_000_000;
-const OPERATOR: [u64; 4] = [u64::from_le_bytes([1; 8]); 4];
+pub const START: u64 = 1_800_000_010_000_000;
+pub const OPERATOR: [u64; 4] = [u64::from_le_bytes([1; 8]); 4];
 
 #[derive(Deserialize, Default, Clone)]
 #[serde(default, deny_unknown_fields)]
@@ -147,7 +147,7 @@ fn example(def: &ModuleDef, ty: &AlgebraicType, field: &str) -> Value {
     }
 }
 
-fn timer<'a>(def: &'a ModuleDef, name: &str) -> Option<&'a str> {
+pub fn timer<'a>(def: &'a ModuleDef, name: &str) -> Option<&'a str> {
     def.tables()
         .find_map(|t| (&*t.schedule.as_ref()?.function_name == name).then_some(&*t.accessor_name))
 }
@@ -183,6 +183,8 @@ const CUSTOM: &[&str] = &[
     "replay_held",
     "replay_delete",
     "read_finished",
+    "replay_connect",
+    "replay_place",
 ];
 
 pub fn suite(def: &ModuleDef) -> Result<Vec<String>> {
@@ -292,6 +294,56 @@ fn scenario(def: &ModuleDef, case: &str) -> Result<Vec<Step>> {
         ..Default::default()
     });
     Ok(calls)
+}
+
+fn schema(def: &ModuleDef, table: &str) -> Result<TableSchema> {
+    let t = def
+        .tables()
+        .find(|t| &*t.accessor_name == table)
+        .with_context(|| format!("unknown table {table}"))?;
+    Ok(TableSchema::from_module_def(def, t, (), TableId::SENTINEL))
+}
+
+pub fn query<const N: usize>(
+    def: &ModuleDef,
+    rows: &Tables,
+    table: &str,
+    fields: [&str; N],
+) -> Result<Vec<[u64; N]>> {
+    let schema = schema(def, table)?;
+    let columns = fields.map(|f| schema.get_column_id_by_name(f).unwrap());
+    rows.get(table)
+        .into_iter()
+        .flatten()
+        .map(|bytes| {
+            let row = ProductValue::decode(&schema.row_type, &mut &bytes[..])?;
+            Ok(columns.map(|c| match row.elements[c.0 as usize] {
+                AlgebraicValue::U64(n) => n,
+                AlgebraicValue::U32(n) => n.into(),
+                AlgebraicValue::U8(n) => n.into(),
+                AlgebraicValue::F32(n) => f32::from(n).to_bits().into(),
+                AlgebraicValue::Bool(v) => v.into(),
+                _ => panic!("unexpected column type on {table}"),
+            }))
+        })
+        .collect()
+}
+
+pub fn arguments(def: &ModuleDef, name: &str, args: Vec<Value>) -> Result<Vec<u8>> {
+    let reducer = def.reducer(name).context("unregistered reducer")?;
+    let args = def
+        .arg_seed_for(reducer)
+        .deserialize(SerdeDeserializer::new(Value::Array(args)))
+        .map_err(|e| anyhow::anyhow!("arguments for {name}: {}", e.0))?;
+    Ok(bsatn::to_vec(&args)?)
+}
+
+pub fn row(def: &ModuleDef, table: &str, fields: Value) -> Result<Vec<u8>> {
+    let schema = schema(def, table)?;
+    let row = WithTypespace::new(def.typespace(), &schema.row_type)
+        .deserialize(SerdeDeserializer::new(fields))
+        .map_err(|e| anyhow::anyhow!("{table}: {}", e.0))?;
+    Ok(bsatn::to_vec(&row)?)
 }
 
 struct Recording<'a> {
@@ -405,34 +457,8 @@ impl Recording<'_> {
         Ok(())
     }
 
-    fn schema(&self, table: &str) -> Result<TableSchema> {
-        let def = &self.pair.def;
-        let t = def
-            .tables()
-            .find(|t| &*t.accessor_name == table)
-            .with_context(|| format!("unknown table {table}"))?;
-        Ok(TableSchema::from_module_def(def, t, (), TableId::SENTINEL))
-    }
-
     fn query<const N: usize>(&self, table: &str, fields: [&str; N]) -> Result<Vec<[u64; N]>> {
-        let schema = self.schema(table)?;
-        let columns = fields.map(|f| schema.get_column_id_by_name(f).unwrap());
-        self.pair
-            .rows
-            .get(table)
-            .into_iter()
-            .flatten()
-            .map(|bytes| {
-                let row = ProductValue::decode(&schema.row_type, &mut &bytes[..])?;
-                Ok(columns.map(|c| match row.elements[c.0 as usize] {
-                    AlgebraicValue::U64(n) => n,
-                    AlgebraicValue::U32(n) => n.into(),
-                    AlgebraicValue::U8(n) => n.into(),
-                    AlgebraicValue::Bool(v) => v.into(),
-                    _ => panic!("unexpected column type on {table}"),
-                }))
-            })
-            .collect()
+        query(&self.pair.def, &self.pair.rows, table, fields)
     }
 
     fn substitute(&self, arg: &mut Value) -> Result<()> {
@@ -501,7 +527,7 @@ impl Recording<'_> {
         let Some(rows) = self.pair.rows.get(table) else {
             return Ok(vec![]);
         };
-        let schema = self.schema(table)?;
+        let schema = schema(&self.pair.def, table)?;
         let col = schema
             .get_column_id_by_name("scheduled_at")
             .context("missing scheduled_at")?;
@@ -550,14 +576,11 @@ impl Recording<'_> {
     }
 
     fn insert(&mut self, name: &str, fields: Value) -> Result<()> {
-        let schema = self.schema(name)?;
-        let row = WithTypespace::new(self.pair.def.typespace(), &schema.row_type)
-            .deserialize(SerdeDeserializer::new(fields))
-            .map_err(|e| anyhow::anyhow!("{name}: {}", e.0))?;
+        let row = row(&self.pair.def, name, fields)?;
         self.frame(
             Input::Insert {
                 table: name.into(),
-                row: bsatn::to_vec(&row)?,
+                row,
             },
             Expect::Commit,
         )
@@ -671,12 +694,8 @@ impl Recording<'_> {
                 return self.call(name, 0, args, step.expect);
             }
         }
-        let reducer = def.reducer(name).context("unregistered reducer")?;
-        let args = def
-            .arg_seed_for(reducer)
-            .deserialize(SerdeDeserializer::new(Value::Array(step.args)))
-            .map_err(|e| anyhow::anyhow!("arguments for {name}: {}", e.0))?;
-        self.call(name, step.connection, bsatn::to_vec(&args)?, step.expect)
+        let args = arguments(def, name, step.args)?;
+        self.call(name, step.connection, args, step.expect)
     }
 }
 
