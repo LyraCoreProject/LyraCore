@@ -1,0 +1,1888 @@
+diff --git a/.github/workflows/module-durable.yml b/.github/workflows/module-durable.yml
+index a233c2efa..f7fc08fd2 100644
+--- a/.github/workflows/module-durable.yml
++++ b/.github/workflows/module-durable.yml
+@@ -152,7 +152,7 @@ jobs:
+         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+         with:
+           path: spacetimedb-standalone
+-          key: native-host-bench-${{ hashFiles('native-host/bench/reads.patch', 'native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
++          key: native-host-${{ hashFiles('native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
+       - if: steps.native-host.outputs.cache-hit == 'true'
+         run: echo "LYRACORE_TEST_NATIVE_HOST=$GITHUB_WORKSPACE/spacetimedb-standalone" >> "$GITHUB_ENV"
+ 
+diff --git a/.github/workflows/native-host.yml b/.github/workflows/native-host.yml
+index 7a87c1e61..85353674a 100644
+--- a/.github/workflows/native-host.yml
++++ b/.github/workflows/native-host.yml
+@@ -55,7 +55,7 @@ jobs:
+         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+         with:
+           path: spacetimedb-standalone
+-          key: native-host-bench-${{ hashFiles('native-host/bench/reads.patch', 'native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
++          key: native-host-${{ hashFiles('native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
+       - if: steps.cache.outputs.cache-hit != 'true'
+         uses: ./.github/actions/setup-host-toolchain
+       - if: steps.cache.outputs.cache-hit != 'true'
+@@ -67,7 +67,6 @@ jobs:
+       - name: Build the native Host
+         if: steps.cache.outputs.cache-hit != 'true'
+         run: |
+-          git -C "$HOST_CHECKOUT" apply "$PWD/native-host/bench/reads.patch"
+           python3 native-host/prepare-host.py --checkout "$HOST_CHECKOUT" --build
+           cp "$HOST_CHECKOUT/target/release/spacetimedb-standalone" .
+       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+@@ -350,13 +349,3 @@ jobs:
+             grep -h '^LOCATION ' "$RUNNER_TEMP"/checks-*.log || true
+           fi
+           exit "$status"
+-      - name: Count lookups, empty or repeated reads and rows per action
+-        run: >-
+-          LYRACORE_CHECK_WASM_CACHE="$RUNNER_TEMP/wasmtime-cache"
+-          python3 native-host/unit_bench.py --host "$RUNNER_TEMP/host/spacetimedb-standalone"
+-          --module "$RUNNER_TEMP/module/lyracore_module.wasm" --check-lookups
+-      # Alone, because a busy machine delays creature rounds.
+-      - name: Count the database reads of a move and a creature round
+-        run: >-
+-          python3 native-host/unit_bench.py --host "$RUNNER_TEMP/host/spacetimedb-standalone"
+-          --module "$RUNNER_TEMP/module/lyracore_module.wasm" --check-reads
+diff --git a/.github/workflows/native-replay.yml b/.github/workflows/native-replay.yml
+index 56c868dff..f5f6dba40 100644
+--- a/.github/workflows/native-replay.yml
++++ b/.github/workflows/native-replay.yml
+@@ -42,3 +42,29 @@ jobs:
+           key: replay-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/native-replay', 'tests/native-replay/fixtures/*', 'native-host/*.patch', 'native-host/prepare-host.py') }}
+       - name: Compare both builds and test the checker
+         run: scripts/native-replay
++
++  reads:
++    runs-on: ubuntu-latest
++    timeout-minutes: 30
++    env:
++      CARGO_BUILD_JOBS: 4
++      CARGO_INCREMENTAL: 0
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - uses: ./.github/actions/setup-host-toolchain
++      # The test Host and the dependencies of the rules, from the job above in an earlier run.
++      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
++        with:
++          path: |
++            ~/.cargo/registry
++            ~/.cargo/git
++            ~/.cache/lyracore-scratch/native-build/replay/engine
++            ~/.cache/lyracore-scratch/native-build/replay/*-inputs
++            ~/.cache/lyracore-scratch/native-build/replay/wasm
++            ~/.cache/lyracore-scratch/native-build/replay/native
++            ~/.cache/lyracore-scratch/native-build/replay/target
++          key: replay-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/native-replay', 'tests/native-replay/fixtures/*', 'native-host/*.patch', 'native-host/prepare-host.py') }}
++      - name: Count the reads of a crowd and of single actions
++        run: scripts/native-replay reads
+diff --git a/docs/testing.md b/docs/testing.md
+index aa4e9f0b4..989f75225 100644
+--- a/docs/testing.md
++++ b/docs/testing.md
+@@ -192,6 +192,28 @@ and detection of all planted faults. The list represents synthetic play. We have
+ ranking. A restart checks saved progress across Shard Start in memory. Use the Native protocol tier
+ for process and disk recovery. See the [recording format and comparison rules](../tests/native-replay/README.md).
+ 
++### Reads of the native rules
++
++`scripts/native-replay reads` counts what the native rules read, without a comparison and without WASM. It
++counts all lookups and rows, and which of them the Host serves. The other lookups stay in the memory of the
++rules. It plays two scenes:
++
++- **A crowd** of 80 Characters and 200 creatures in one place: the mean of 20 creature rounds and of 1,520
++  moves. One more read for each neighbour shows here.
++- **Single actions:** a creature round, a world entry, a move, a melee round, a spell cast, a spell hit, a
++  kill by a party of 2 and of 5, and a change of the loot rule in a raid of 5 and of 40. Two more lookups in
++  a move are over its limit. The check also limits what the larger party and the larger raid add.
++
++It fails above a limit in [`reads.json`](../tests/native-replay/cases/reads.json) and prints every count by
++table. The clock is fixed, so the same rules count the same on every machine. A count is no time: measure a
++change before you call it faster. The clock also seeds the random draws. So a rule that draws in another
++order can move a creature round, a melee round or a hit by a few percent without a new read.
++
++When the count fails, find the new read first: compare the tables with those of the last run on
++`native-rules`. Raise a limit only when the rule needs that read, and name the rule and the old and new count
++in the pull request. The failure prints the lines to put into `reads.json`, with limits 2% above the counts.
++Lower the limit in a change that saves reads.
++
+ ## Native protocol tier
+ 
+ `.github/workflows/native-host.yml` builds the pinned SpacetimeDB Host extension, then runs the real
+@@ -243,40 +265,6 @@ holds the Disposable Host; `native-host/headless.py` holds the Headless Client a
+ `--help` gives the arguments. [ADR 0012](./adr/0012-narrow-unit-rows.md) §2 states the phases of the
+ unit-cost run and what each value means.
+ 
+-#### Database reads per move and creature round
+-
+-`native-host/unit_bench.py --host <binary> --check-reads` puts 80 Characters and 200 creatures in one place.
+-The check counts index lookups and rows read per creature round while the Characters stand still. To estimate
+-the cost of a move, it subtracts that cost for each round in the movement window and divides the remaining
+-reads by the number of moves. The estimate varies with the work that the creatures do during movement. The
+-Native Host workflow runs this check alone.
+-
+-When the check fails, find the new read first. Raise a limit only when the rule needs that read, and name
+-the rule and the old and new count in the pull request. Lower the limit in a change that saves reads.
+-Set each limit in the `crowd` section of [`native-host/read-limits.json`](../native-host/read-limits.json)
+-3% to 5% above the highest count of three runs. One extra lookup per move fits in this margin.
+-The separate check below measures individual calls.
+-
+-#### Reads in one reducer call
+-
+-The Native Host workflow also runs synthetic actions with a fixed Module clock. To reproduce it
+-with the same fixture Module, use a fresh checkout for the benchmark Host.
+-
+-```sh
+-bench=.lyracore/bench/SpacetimeDB
+-python3 native-host/prepare-host.py --checkout "$bench"
+-git -C "$bench" apply "$PWD/native-host/bench/reads.patch"
+-python3 native-host/prepare-host.py --checkout "$bench" --build
+-python3 native-host/unit_bench.py --host "$bench/target/release/spacetimedb-standalone" --check-lookups
+-```
+-
+-Each table in `operations` records lookups, empty or repeated lookups counted once, and rows returned.
+-Lookups include scans and counts. A repeat asks the same index and key or bounds, scans the same
+-table or counts it again, with an unchanged answer in that call. The limit is 2% above each sum,
+-rounded down. Party kills and raid loot changes also limit the increase from the smaller Group.
+-After a saving, replace `--check-lookups` with `--update-lookups` and review the new counts in
+-`read-limits.json` before committing them. Explain any increase in the pull request.
+-
+ The independent Benilla codec checks and opcode inventory are described in
+ [`benilla-compatibility.md`](./benilla-compatibility.md).
+ 
+@@ -370,8 +358,6 @@ presentation or world capacity.
+ | Slow readers | Add `slow-readers` | A blocked output connection closes while another client stays responsive |
+ | Movement load | `native-host/load.py` | Throughput, latency and final observer positions for the stated fixture |
+ | Unit cost | `native-host/unit_bench.py` | Reducer time, rows and index entries written, commit log growth and Host CPU per phase ([ADR 0012](./adr/0012-narrow-unit-rows.md) §2) |
+-| Database reads | `native-host/unit_bench.py --host <binary> --check-reads` | Index lookups and rows read by one move in a crowd and by one creature round stay under their limits |
+-| Reducer reads | `native-host/unit_bench.py --host <binary> --check-lookups` | Limits reads by creature rounds, world entry, movement, melee, spell casts and hits, party kills and raid changes |
+ | Real client | WoW build 5875 | Presentation and client interaction |
+ 
+ The load check uses the full Module with seed fixtures, pre-established world-session keys and
+diff --git a/module/src/creatures/cycle/ctx.rs b/module/src/creatures/cycle/ctx.rs
+index e1be96ee9..3c96d62b1 100644
+--- a/module/src/creatures/cycle/ctx.rs
++++ b/module/src/creatures/cycle/ctx.rs
+@@ -2326,6 +2326,7 @@ impl CtxWorld<'_> {
+     fn rest(&self, c: &IdleCreature, under_way: bool) -> (bool, bool) {
+         let db = &self.ctx.db;
+         let guid = c.guid;
++        println!("Q rest {} {} {}", guid, under_way, c.patrols);
+         let scripted = db
+             .game_creature_ai_movement_intent()
+             .creature_guid()
+diff --git a/module/src/creatures/quiet.rs b/module/src/creatures/quiet.rs
+index 1397e7319..73c2cc989 100644
+--- a/module/src/creatures/quiet.rs
++++ b/module/src/creatures/quiet.rs
+@@ -45,6 +45,7 @@ thread_local! {
+ }
+ 
+ pub(crate) fn note(guid: u64, pass: Pass, quiet_ms: Range<u64>) {
++    println!("Q note {} {} {}..{}", guid, pass as usize, quiet_ms.start, quiet_ms.end);
+     NOTES.with_borrow_mut(|notes| {
+         if notes.watched {
+             notes.of.entry(guid).or_default().quiet_ms[pass as usize] = quiet_ms;
+@@ -110,6 +111,7 @@ pub(crate) fn end_of_leg(now_ms: u64, leg_ends_ms: u32) -> u64 {
+ 
+ /// For [`crate::outside_writes::lyracore_forget`] only.
+ pub(crate) fn start_over() {
++    println!("Q start_over");
+     NOTES.take();
+ }
+ 
+@@ -128,7 +130,10 @@ pub(crate) fn watch(ctx: &ReducerContext) {
+     if NOTES.with_borrow(|notes| notes.watched) {
+         return;
+     }
++    println!("Q watch");
++    #[track_caller]
+     fn changed(guid: Option<u64>) {
++        println!("Q changed {:?} line {}", guid, std::panic::Location::caller().line());
+         NOTES.with_borrow_mut(|notes| match guid {
+             Some(guid) => drop(notes.of.remove(&guid)),
+             None => notes.of.clear(),
+diff --git a/module/src/creatures/tick/mod.rs b/module/src/creatures/tick/mod.rs
+index f4261b8d4..ddc3bcb99 100644
+--- a/module/src/creatures/tick/mod.rs
++++ b/module/src/creatures/tick/mod.rs
+@@ -344,6 +344,7 @@ pub(crate) fn arm_creature_tick(ctx: &ReducerContext, interval: spacetimedb::Tim
+ #[reducer]
+ pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) -> Result<(), String> {
+     if crate::time::scheduler_authorized(ctx) && crate::shard_start::pass_may_run(ctx)? {
++        println!("Q tick {}", crate::time::now_ms(ctx));
+         super::quiet::watch(ctx);
+         crate::pass::run(ctx, || {
+             creature_pass(ctx, &schedule);
+diff --git a/native-host/bench/reads.patch b/native-host/bench/reads.patch
+deleted file mode 100644
+index 5375dc93e..000000000
+--- a/native-host/bench/reads.patch
++++ /dev/null
+@@ -1,101 +0,0 @@
+-diff --git a/crates/core/src/host/instance_env.rs b/crates/core/src/host/instance_env.rs
+-index 9aec5c7..975015e 100644
+---- a/crates/core/src/host/instance_env.rs
+-+++ b/crates/core/src/host/instance_env.rs
+-@@ -44,3 +44,33 @@ use std::vec::IntoIter;
+-
+-+pub(crate) static READ_BENCH: std::sync::LazyLock<Option<std::path::PathBuf>> =
+-+    std::sync::LazyLock::new(|| std::env::var_os("LYRACORE_READ_BENCH").map(Into::into));
+-+
+-+#[derive(Default)]
+-+struct Reads {
+-+    answers: std::collections::HashMap<(TableId, u64), u64>,
+-+    tables: std::collections::BTreeMap<String, [usize; 3]>,
+-+}
+-+
+-+impl InstanceEnv {
+-+    fn read(&self, tx: &MutTxId, table: TableId, key: impl std::hash::Hash,
+-+            result: impl std::hash::Hash, rows: usize, empty: bool) {
+-+        fn hash(value: impl std::hash::Hash) -> u64 {
+-+            use std::hash::{DefaultHasher, Hasher};
+-+            let mut h = DefaultHasher::new();
+-+            value.hash(&mut h);
+-+            h.finish()
+-+        }
+-+        let Some(reads) = &self.reads else { return };
+-+        let mut reads = reads.lock();
+-+        let answer = hash(result);
+-+        let repeat = reads.answers.insert((table, hash(key)), answer) == Some(answer);
+-+        let counts = reads.tables.entry(tx.table_name(table).unwrap().to_owned()).or_default();
+-+        counts[0] += 1;
+-+        counts[1] += usize::from(empty || repeat);
+-+        counts[2] += rows;
+-+    }
+-+}
+-+
+- pub struct InstanceEnv {
+-+    reads: Option<Mutex<Reads>>,
+-     pub replica_ctx: Arc<ReplicaContext>,
+-@@ -245,2 +275,3 @@ impl InstanceEnv {
+-             tx: TxSlot::default(),
+-+            reads: READ_BENCH.as_ref().map(|_| Mutex::default()),
+-             start_time: Timestamp::now(),
+-@@ -290,2 +321,6 @@ impl InstanceEnv {
+-         self.environment_call_active = false;
+-+        if let Some(reads) = &mut self.reads {
+-+            let reads = std::mem::take(reads.get_mut());
+-+            eprintln!("READS {} {}", self.func_name.as_deref().unwrap_or("-"), serde_json::to_string(&reads.tables).unwrap());
+-+        }
+-     }
+-@@ -738,3 +773,4 @@ impl InstanceEnv {
+-             .ok_or(NodesError::TableNotFound)
+--            .inspect(|_| {
+-+            .inspect(|count| {
+-+                self.read(tx, table_id, "count", count, 0, *count == 0);
+-                 tx.record_table_scan(&self.func_type, table_id);
+-@@ -762,2 +798,3 @@ impl InstanceEnv {
+-
+-+        self.read(tx, table_id, "scan", &chunks, rows_scanned, rows_scanned == 0);
+-         tx.record_table_scan(&self.func_type, table_id);
+-@@ -777,2 +814,3 @@ impl InstanceEnv {
+-         // Open index iterator
+-+        let key = (index_id, point);
+-         let (table_id, point, iter) = self.relational_db().index_scan_point(tx, index_id, point)?;
+-@@ -788,2 +826,3 @@ impl InstanceEnv {
+-
+-+        self.read(tx, table_id, key, &chunks, rows_scanned, rows_scanned == 0);
+-         tx.record_index_scan_point(&self.func_type, table_id, index_id, point);
+-@@ -822,2 +861,4 @@ impl InstanceEnv {
+-
+-+        let key = (index_id, prefix, prefix_elems, rstart, rend);
+-+        self.read(tx, table_id, key, &chunks, rows_scanned, rows_scanned == 0);
+-         tx.record_index_scan_range(&self.func_type, table_id, index_id, point);
+-diff --git a/crates/core/src/host/scheduler.rs b/crates/core/src/host/scheduler.rs
+-index e6cb982..d883b62 100644
+---- a/crates/core/src/host/scheduler.rs
+-+++ b/crates/core/src/host/scheduler.rs
+-@@ -434,2 +434,8 @@ impl SchedulerActor {
+-
+-+        if let (Some(dir), QueueItem::Id { function_name, .. }) = (&*super::instance_env::READ_BENCH, &item) {
+-+            if std::fs::remove_file(dir.join(format!("fire-{function_name}"))).is_err() {
+-+                self.insert_scheduled(item, Instant::now() + Duration::from_millis(20));
+-+                return;
+-+            }
+-+        }
+-         self.inflight_calls.push(call_scheduled_function(module_host, item));
+-diff --git a/crates/core/src/host/wasmtime/wasmtime_module.rs b/crates/core/src/host/wasmtime/wasmtime_module.rs
+-index b1ebb09..2b9d146 100644
+---- a/crates/core/src/host/wasmtime/wasmtime_module.rs
+-+++ b/crates/core/src/host/wasmtime/wasmtime_module.rs
+-@@ -755,2 +755,6 @@ impl module_host_actor::WasmInstance for WasmtimeInstance {
+-
+-+        let mut timestamp = op.timestamp.to_micros_since_unix_epoch() as u64;
+-+        if let Some(dir) = &*crate::host::instance_env::READ_BENCH {
+-+            timestamp = std::fs::read_to_string(dir.join("clock")).unwrap().parse().unwrap();
+-+        }
+-         let reducer_name: NamespacedIdentifier = op.name().clone();
+-@@ -777,3 +781,3 @@ impl module_host_actor::WasmInstance for WasmtimeInstance {
+-                     conn_id_1,
+--                    op.timestamp.to_micros_since_unix_epoch() as u64,
+-+                    timestamp,
+-                     args_source.0,
+diff --git a/native-host/read-limits.json b/native-host/read-limits.json
+deleted file mode 100644
+index b12d9677e..000000000
+--- a/native-host/read-limits.json
++++ /dev/null
+@@ -1,101 +0,0 @@
+-{
+-  "crowd": {
+-    "index_seeks per creature round": 630,
+-    "index_seeks per move": 294,
+-    "rows_scanned per creature round": 403,
+-    "rows_scanned per move": 314
+-  },
+-  "operations": {
+-    "creatures tick_creatures": {
+-      "game_account_play_time":[1,1,0], "game_active_totem":[1,1,0], "game_affray":[1,1,0], "game_alterac_command":[2,2,0], "game_alterac_troops":[1,1,0], "game_alzzin_patrol":[1,1,0], "game_anastari":[1,1,0], "game_aoi_grant":[1,0,1], "game_aoi_viewer":[2,1,1], "game_aq_actor":[1,1,0],
+-      "game_arlokk":[1,1,0], "game_artorius_reveal":[1,1,0], "game_aura":[10,10,0], "game_bat_rider":[1,1,0], "game_blackwing_technician":[1,1,0], "game_blackwing_victor":[1,1,0], "game_blackwing_wave":[1,1,0], "game_brood_afflictions":[1,1,0], "game_chained_spirit":[1,1,0], "game_character":[1,1,0],
+-      "game_character_quest":[1,1,0], "game_charm":[2,2,0], "game_cleaner":[1,1,0], "game_clockwork":[1,1,0], "game_config":[1,0,1], "game_core_hound_revival":[1,1,0], "game_corrupted_totem":[1,1,0], "game_creature_ai_definition":[2,2,0], "game_creature_ai_movement_intent":[1,1,0], "game_creature_ai_returning_home":[2,2,0],
+-      "game_creature_ai_rule_state":[2,2,0], "game_creature_ai_state":[10,10,0], "game_creature_ai_summon_expiry":[1,1,0], "game_creature_ai_summon_origin":[1,1,0], "game_creature_control_motion":[1,1,0], "game_creature_distraction":[2,2,0], "game_creature_formation":[8,8,0], "game_creature_move_schedule":[2,1,2], "game_creature_patrol":[1,1,0], "game_creature_reaction":[2,2,0],
+-      "game_creature_script_follow":[1,1,0], "game_creature_spawn":[10,2,8], "game_creature_spline":[1,1,0], "game_creature_spread":[2,2,0], "game_creature_template":[5,4,4], "game_creature_tick_cell":[5,3,8], "game_creature_tick_cursor":[2,1,2], "game_creature_waypoint":[8,8,0], "game_critter_escape":[4,4,0], "game_cthun_exit":[1,1,0],
+-      "game_cthun_whispers":[1,1,0], "game_dark_touched":[1,1,0], "game_darkshore_follow":[2,2,0], "game_darter":[1,1,0], "game_dathrohan":[1,1,0], "game_death_talon":[1,1,0], "game_demetria":[1,1,0], "game_display_combat_reach":[3,3,0], "game_doan":[1,1,0], "game_dreadsteed_ritual":[1,1,0],
+-      "game_energy_clock":[1,1,0], "game_event":[2,2,0], "game_faction_template":[1,0,1], "game_faulk":[1,1,0], "game_felwood_escort":[1,1,0], "game_gameobject":[6,6,0], "game_geometry_generation":[2,2,0], "game_ghost_magnet":[1,1,0], "game_havenfire":[1,1,0], "game_ignatz_escort":[1,1,0],
+-      "game_instance":[1,1,0], "game_kernobee":[1,1,0], "game_krug":[1,1,0], "game_live_pet_kind":[1,1,0], "game_maleki":[1,1,0], "game_mandokir":[1,1,0], "game_maws":[1,1,0], "game_melee_attack":[2,2,0], "game_minion_casts":[1,1,0], "game_murloc_wave":[1,1,0],
+-      "game_naralex_escort":[1,1,0], "game_native_player":[6,3,2], "game_nav_chunk":[1,1,0], "game_naxx_hazard":[1,1,0], "game_nefarian_call":[1,1,0], "game_obsidion_event":[1,1,0], "game_onyxia":[1,1,0], "game_ouro":[1,1,0], "game_ouro_mound":[1,1,0], "game_package_teardown":[1,1,0],
+-      "game_patrol_member":[1,1,0], "game_pending_battle_standard":[1,1,0], "game_pet_autocast":[2,2,0], "game_piznik_defense":[1,1,0], "game_player_update_clock":[1,1,0], "game_plugger":[1,1,0], "game_quest_release":[1,1,0], "game_ragnaros_phase":[1,1,0], "game_razorfen_escort":[1,1,0], "game_redpath_reunion":[1,1,0],
+-      "game_regional_ai":[1,1,0], "game_remulos_escort":[1,1,0], "game_renataki":[1,1,0], "game_romankhan_hits":[1,1,0], "game_ruins_callback":[1,1,0], "game_salve_cure":[1,1,0], "game_saurfang_march":[1,1,0], "game_scarlet_trainee":[1,1,0], "game_scholomance_phase":[1,1,0], "game_script_object":[1,1,0],
+-      "game_script_object_pending":[1,1,0], "game_scripted_map_event":[1,1,0], "game_sessionless_action_consent":[1,1,0], "game_shahram":[1,1,0], "game_silithus_scene":[1,1,0], "game_simone_demon":[1,1,0], "game_simone_reveal":[1,1,0], "game_smite":[1,1,0], "game_solenor":[1,1,0], "game_spirit_shade":[1,1,0],
+-      "game_stadium":[1,1,0], "game_temple_fight":[1,1,0], "game_terrain_chunk":[1,1,0], "game_threat":[1,1,0], "game_training_dummy":[1,1,0], "game_transport_passenger":[1,1,0], "game_trap_arming":[1,1,0], "game_triage":[1,1,0], "game_unbagwa_event":[1,1,0], "game_vaelastrasz":[1,1,0],
+-      "game_vekniss":[1,1,0], "game_venoxis":[1,1,0], "game_viscidus":[1,1,0], "game_wide_trap_reach":[1,1,0], "game_willey":[1,1,0], "game_windsor":[1,1,0], "game_wing_buffet":[1,1,0], "game_world_entity":[42,32,13], "game_wyrmthalak":[1,1,0], "game_zulian_prowler":[1,1,0]
+-    },
+-    "entry native_world_receive": {
+-      "game_account":[6,5,6], "game_account_data":[1,1,0], "game_account_locale":[1,1,0], "game_account_tutorial":[1,1,0], "game_active_taxi_flight":[6,6,0], "game_aoi_grant":[4,2,35], "game_aoi_viewer":[13,11,1], "game_area":[6,6,0], "game_aura":[77,77,0], "game_battleground_player":[6,6,0],
+-      "game_battleground_queue_player":[1,1,0], "game_breath_state":[1,1,0], "game_buyback_item":[3,3,0], "game_character":[48,45,16], "game_character_account_data":[1,1,0], "game_character_away":[1,1,0], "game_character_buyback":[1,1,0], "game_character_client_state":[3,3,0], "game_character_contact":[3,3,0], "game_character_death":[2,2,0],
+-      "game_character_explored":[1,1,0], "game_character_honor":[2,2,0], "game_character_quest":[24,24,0], "game_character_quest_log":[1,1,0], "game_character_regeneration":[2,1,1], "game_character_talent":[3,3,0], "game_character_taxi_node":[1,0,1], "game_charm":[1,1,0], "game_cinematic_waypoint":[1,1,0], "game_city_protector":[1,1,0],
+-      "game_class_level_stats":[7,7,0], "game_combo_point":[1,1,0], "game_config":[3,2,3], "game_corpse":[3,3,0], "game_corpse_loot":[1,1,0], "game_createinfo_spell":[2,1,234], "game_creature_ai_summon_origin":[32,32,0], "game_creature_display":[33,33,0], "game_creature_move_schedule":[1,0,1], "game_creature_quest_tap":[32,32,0],
+-      "game_creature_spline":[69,68,2], "game_creature_template":[32,31,32], "game_crit_per_agility":[12,12,0], "game_current_summon":[1,1,0], "game_detached_item":[1,1,0], "game_dire_maul_visit":[1,1,0], "game_disconnected_character":[1,1,0], "game_display_combat_reach":[79,79,0], "game_dodge_per_agility":[6,6,0], "game_duel":[4,4,0],
+-      "game_dynamic_object":[1,1,0], "game_elevator_passenger":[2,2,0], "game_encounter_equip":[32,32,0], "game_faction":[1,0,1], "game_fatigue_state":[1,1,0], "game_fishing_channel":[2,2,0], "game_form":[5,5,0], "game_gameobject":[5,5,0], "game_gameobject_sight":[1,1,0], "game_gameobject_template":[1,1,0],
+-      "game_geometry_generation":[1,1,0], "game_gm_mode":[1,1,0], "game_ground_area":[2,2,0], "game_group_member":[10,10,0], "game_group_transfer_roster":[1,1,0], "game_guild_member":[36,36,0], "game_guild_petition":[1,1,0], "game_honor_config":[1,1,0], "game_hunter_pet":[1,1,0], "game_import_meta":[1,1,0],
+-      "game_instance":[2,2,0], "game_instance_entry_lease":[1,1,0], "game_instance_host":[3,3,0], "game_instance_removal":[2,2,0], "game_item_dynflags":[10,10,0], "game_item_instance":[78,70,51], "game_item_lifetime":[9,9,0], "game_item_query":[4,4,0], "game_item_random_property":[5,5,0], "game_item_set_item":[3,3,0],
+-      "game_item_spell_charges":[5,5,0], "game_item_template":[37,33,37], "game_item_text":[1,1,0], "game_level_stats":[9,9,0], "game_magma_state":[1,1,0], "game_mail":[1,0,1], "game_mail_item_guid":[1,1,0], "game_mail_read_deadline":[1,1,0], "game_map":[2,1,2], "game_map_owner":[3,3,0],
+-      "game_melee_attack":[38,38,0], "game_missing_crit_catalogue":[12,11,11], "game_native_admission":[1,0,1], "game_native_admission_limits":[1,0,1], "game_native_channel_reset":[1,1,0], "game_native_client_mover":[1,1,0], "game_native_player":[50,46,5], "game_native_return_pending":[1,1,0], "game_native_transfer_pending":[1,1,0], "game_native_world_connection":[1,0,1],
+-      "game_native_world_settings":[2,2,0], "game_operator":[1,0,1], "game_package_config":[5,5,0], "game_package_import":[1,1,0], "game_party_membership":[1,1,0], "game_pending_cast":[33,33,0], "game_pet_world_guid":[2,2,0], "game_player_action":[2,2,0], "game_player_name_policy":[1,1,0], "game_player_reputation":[1,1,0],
+-      "game_player_skill":[26,20,99], "game_player_spell":[29,26,56], "game_pvp_countdown_pause":[1,1,0], "game_quest_channel":[1,1,0], "game_quest_reward_spell":[1,1,0], "game_quest_template":[2,0,1], "game_race_info":[1,1,0], "game_reputation_session":[1,1,0], "game_reserved_name":[1,1,0], "game_resurrect_request":[1,1,0],
+-      "game_saved_passenger":[2,2,0], "game_script":[1,1,0], "game_self_resurrect_option":[1,1,0], "game_server_countdown":[1,1,0], "game_session":[2,1,2], "game_shard_role":[19,19,0], "game_skill_ability":[20,20,0], "game_skill_availability":[12,12,0], "game_skill_line":[11,11,0], "game_skill_slots":[8,7,2],
+-      "game_spell":[9,7,2], "game_spell_book_successor":[9,9,0], "game_spell_cd":[1,1,0], "game_spell_effect":[12,12,0], "game_summoning_ritual_participant":[1,1,0], "game_system_message_event":[1,1,0], "game_temporary_enchantment":[22,22,0], "game_terrain_chunk":[1,1,0], "game_trade_session":[2,2,0], "game_transfer_in":[15,15,0],
+-      "game_transfer_out":[15,15,0], "game_transport":[1,1,0], "game_transport_crossing":[1,1,0], "game_transport_passenger":[39,39,0], "game_vmap_generation":[7,7,0], "game_world_entity":[95,55,114]
+-    },
+-    "move native_world_motion": {
+-      "game_account":[1,0,1], "game_active_taxi_flight":[1,1,0], "game_aoi_grant":[2,0,36], "game_aoi_viewer":[5,2,4], "game_area":[2,2,0], "game_aura":[3,3,0], "game_breath_state":[1,1,0], "game_charm":[1,1,0], "game_corpse":[1,1,0], "game_creature_spline":[2,2,0],
+-      "game_display_combat_reach":[6,6,0], "game_dynamic_object":[1,1,0], "game_fatigue_state":[1,1,0], "game_fishing_channel":[2,2,0], "game_gameobject":[9,9,0], "game_gameobject_sight":[1,1,0], "game_geometry_generation":[1,1,0], "game_ground_area":[3,3,0], "game_magma_state":[1,1,0], "game_native_motion_permit":[1,0,1],
+-      "game_native_player":[3,0,2], "game_native_world_connection":[1,0,1], "game_operator":[1,0,1], "game_pending_cast":[1,1,0], "game_pet_follow_check":[1,1,0], "game_pet_world_guid":[1,1,0], "game_pvp_flag_timer":[1,1,0], "game_quest_channel":[2,2,0], "game_session":[1,0,1], "game_summoning_ritual_participant":[2,2,0],
+-      "game_tavern_area_trigger":[1,1,0], "game_terrain_chunk":[1,1,0], "game_trade_session":[1,1,0], "game_transport":[1,1,0], "game_transport_crossing":[1,1,0], "game_transport_passenger":[1,1,0], "game_trap_approach":[1,1,0], "game_undermap_position":[1,1,0], "game_vmap_generation":[1,1,0], "game_wide_trap_reach":[1,1,0],
+-      "game_world_entity":[8,6,6]
+-    },
+-    "melee tick_melee": {
+-      "game_active_taxi_flight":[1,1,0], "game_alterac_command":[2,2,0], "game_aoi_grant":[1,0,2], "game_aoi_viewer":[5,4,1], "game_aura":[10,10,0], "game_battleground_player":[2,2,0], "game_character_regeneration":[2,1,2], "game_charm":[1,1,0], "game_config":[1,0,1], "game_creature_aggro_link":[2,2,0],
+-      "game_creature_ai_definition":[2,2,0], "game_creature_ai_movement_intent":[2,2,0], "game_creature_ai_returning_home":[7,7,0], "game_creature_ai_rule_state":[1,1,0], "game_creature_ai_state":[7,6,5], "game_creature_ai_summon_expiry":[2,2,0], "game_creature_ai_summon_origin":[1,1,0], "game_creature_combat_grid":[1,1,0], "game_creature_damage_origin":[1,1,0], "game_creature_defense":[1,1,0],
+-      "game_creature_display":[2,2,0], "game_creature_distraction":[2,2,0], "game_creature_lethal_damage_floor":[1,1,0], "game_creature_loot_tag_group":[1,1,0], "game_creature_quest_tap":[2,1,1], "game_creature_script_follow":[1,1,0], "game_creature_spawn":[7,6,6], "game_creature_spell_list":[1,1,0], "game_creature_spell_list_state":[4,4,0], "game_creature_spline":[3,3,0],
+-      "game_creature_spread":[2,2,0], "game_creature_template":[3,2,3], "game_crit_per_agility":[3,3,0], "game_display_combat_reach":[8,8,0], "game_dodge_per_agility":[1,1,0], "game_encounter_equip":[1,1,0], "game_extra_attack":[2,2,0], "game_faction_template":[3,3,0], "game_fishing_channel":[1,1,0], "game_gameobject":[1,1,0],
+-      "game_gameobject_ai_timer":[1,1,0], "game_gameobject_cast":[1,1,0], "game_geometry_generation":[1,1,0], "game_ground_area":[7,7,0], "game_group_member":[2,2,0], "game_item_instance":[3,3,0], "game_melee_attack":[10,6,9], "game_missing_crit_catalogue":[3,2,3], "game_native_client_mover":[1,1,0], "game_native_motion_permit":[1,0,1],
+-      "game_native_player":[21,18,3], "game_nav_chunk":[1,1,0], "game_patrol_member":[1,1,0], "game_pending_cast":[8,8,0], "game_pet_autocast":[1,1,0], "game_player_skill":[6,3,31], "game_pvp_flag_timer":[1,1,0], "game_quest_channel":[6,6,0], "game_saurfang_march":[1,1,0], "game_script":[2,2,0],
+-      "game_skill_slots":[1,0,1], "game_spell":[1,1,0], "game_spell_effect":[2,2,0], "game_summoning_ritual_participant":[1,1,0], "game_swing_clock":[3,3,0], "game_threat":[3,2,1], "game_trap_approach":[1,1,0], "game_world_entity":[33,23,58]
+-    },
+-    "cast native_world_receive": {
+-      "game_account":[1,0,1], "game_active_taxi_flight":[1,1,0], "game_aura":[4,4,0], "game_battleground_player":[1,1,0], "game_charm":[1,1,0], "game_combo_point":[1,1,0], "game_config":[1,0,1], "game_creature_ai_returning_home":[2,2,0], "game_creature_ai_spell_metadata":[1,1,0], "game_creature_dead_callback_cast_admission":[2,2,0],
+-      "game_creature_defense":[1,1,0], "game_creature_presentation":[1,1,0], "game_creature_spline":[2,2,0], "game_creature_template":[1,0,1], "game_display_combat_reach":[4,4,0], "game_faction_template":[2,2,0], "game_fishing_channel":[1,1,0], "game_geometry_generation":[1,1,0], "game_global_cooldown":[2,2,0], "game_ground_area":[1,1,0],
+-      "game_item_instance":[1,1,0], "game_melee_attack":[1,1,0], "game_native_player":[6,3,2], "game_native_world_connection":[1,0,1], "game_nav_chunk":[1,1,0], "game_operator":[1,0,1], "game_pending_cast":[2,2,0], "game_player_spell":[4,3,4], "game_quest_channel":[1,1,0], "game_school_lockout":[2,2,0],
+-      "game_script":[1,1,0], "game_session":[1,0,1], "game_spell":[3,2,3], "game_spell_area":[2,2,0], "game_spell_area_mode":[1,1,0], "game_spell_book_successor":[3,3,0], "game_spell_cd":[2,2,0], "game_spell_effect":[2,1,2], "game_spell_form":[1,1,0], "game_spell_reagent":[1,1,0],
+-      "game_spell_tool":[1,1,0], "game_summoning_ritual_participant":[1,1,0], "game_transfer_in":[1,1,0], "game_transfer_out":[1,1,0], "game_world_entity":[3,1,3]
+-    },
+-    "hit fire_spell_impact": {
+-      "game_active_taxi_flight":[1,1,0], "game_alterac_command":[2,2,0], "game_aoi_grant":[2,1,4], "game_aoi_viewer":[5,5,0], "game_aura":[7,7,0], "game_battleground_player":[1,1,0], "game_charm":[1,1,0], "game_config":[1,0,1], "game_creature_aggro_link":[2,2,0], "game_creature_ai_definition":[6,6,0],
+-      "game_creature_ai_movement_intent":[3,3,0], "game_creature_ai_returning_home":[9,9,0], "game_creature_ai_rule_state":[2,2,0], "game_creature_ai_state":[11,10,5], "game_creature_ai_summon_expiry":[2,2,0], "game_creature_ai_summon_origin":[2,2,0], "game_creature_cast":[1,1,0], "game_creature_damage_origin":[1,1,0], "game_creature_display":[2,2,0], "game_creature_distraction":[2,2,0],
+-      "game_creature_formation":[1,1,0], "game_creature_group_pursuit":[1,1,0], "game_creature_lethal_damage_floor":[1,1,0], "game_creature_loot_tag_group":[1,1,0], "game_creature_quest_tap":[2,1,1], "game_creature_script_follow":[1,1,0], "game_creature_spawn":[8,7,7], "game_creature_spell":[1,1,0], "game_creature_spell_list":[1,1,0], "game_creature_spell_list_state":[4,4,0],
+-      "game_creature_spline":[3,3,0], "game_creature_spread":[1,1,0], "game_creature_template":[5,4,5], "game_display_combat_reach":[6,6,0], "game_encounter_equip":[1,1,0], "game_faction_template":[3,3,0], "game_fishing_channel":[1,1,0], "game_generic_launch":[1,0,1], "game_geometry_generation":[2,2,0], "game_ground_area":[3,3,0],
+-      "game_group_member":[1,1,0], "game_item_instance":[1,1,0], "game_melee_attack":[7,2,8], "game_native_client_mover":[1,1,0], "game_native_motion_permit":[1,1,0], "game_native_player":[21,18,2], "game_nav_chunk":[2,2,0], "game_navigation_revision":[1,1,0], "game_patrol_member":[1,1,0], "game_pending_cast":[4,4,0],
+-      "game_pet_autocast":[1,1,0], "game_quest_cast_objective":[1,1,0], "game_quest_channel":[3,3,0], "game_saurfang_march":[1,1,0], "game_script":[2,2,0], "game_spell":[1,0,1], "game_spell_chain":[1,1,0], "game_spell_effect":[2,1,2], "game_spell_follow_up":[1,1,0], "game_spell_threat":[1,1,0],
+-      "game_summoning_ritual_participant":[1,1,0], "game_swing_clock":[1,1,0], "game_terrain_chunk":[1,1,0], "game_threat":[3,2,1], "game_transport_passenger":[1,1,0], "game_vmap_generation":[1,1,0], "game_world_entity":[31,23,55]
+-    },
+-    "party-2 debug_kill_creature": {
+-      "game_anastari":[1,1,0], "game_aoi_grant":[4,3,4], "game_aoi_viewer":[4,1,3], "game_area":[2,2,0], "game_aura":[3,3,0], "game_battleground_player":[7,7,0], "game_character":[4,2,4], "game_character_quest":[6,0,6], "game_character_quest_delivery":[2,2,0], "game_character_quest_event_credit":[2,2,0],
+-      "game_character_quest_log":[2,0,2], "game_character_xp_rate":[2,2,0], "game_charm":[1,1,0], "game_combo_point":[1,1,0], "game_config":[1,0,1], "game_corpse_kill_group":[2,1,2], "game_corpse_loot":[2,1,1], "game_corpse_loot_eligible":[3,2,2], "game_creature_ai_definition":[2,2,0], "game_creature_ai_movement_intent":[3,3,0],
+-      "game_creature_ai_relay_arrival":[1,1,0], "game_creature_ai_reset_deferral":[5,3,2], "game_creature_ai_rule_state":[2,2,0], "game_creature_ai_state":[1,1,0], "game_creature_ai_summon_expiry":[1,1,0], "game_creature_ai_summon_origin":[2,2,0], "game_creature_damage_origin":[2,0,2], "game_creature_display":[1,1,0], "game_creature_loot":[1,0,1], "game_creature_loot_tag_group":[1,0,1],
+-      "game_creature_onkill_reputation":[1,1,0], "game_creature_presentation":[1,1,0], "game_creature_quest_tap":[1,0,1], "game_creature_quest_tap_member":[2,2,0], "game_creature_relay_temporary_faction":[1,1,0], "game_creature_script_follow":[3,3,0], "game_creature_spawn":[4,2,4], "game_creature_spline":[3,3,0], "game_creature_template":[5,4,5], "game_critter_escape":[2,2,0],
+-      "game_discovered_item":[1,1,0], "game_display_combat_reach":[5,5,0], "game_fishing_channel":[1,1,0], "game_ground_area":[2,2,0], "game_group":[5,3,5], "game_group_member":[10,7,13], "game_hunter_pet":[2,2,0], "game_item_template":[3,2,3], "game_loot_roll":[1,1,0], "game_mandokir":[1,1,0],
+-      "game_melee_attack":[10,10,0], "game_native_player":[7,4,2], "game_operator":[1,0,1], "game_patrol_member":[1,1,0], "game_pending_cast":[1,1,0], "game_pet_world_guid":[2,2,0], "game_quest_cast_objective":[2,2,0], "game_quest_channel":[1,1,0], "game_quest_event_requirement":[2,2,0], "game_quest_objective":[5,3,5],
+-      "game_quest_template":[2,1,2], "game_script":[4,4,0], "game_spell_victim":[1,1,0], "game_summoning_ritual_participant":[1,1,0], "game_threat":[13,12,3], "game_transport_passenger":[2,2,0], "game_vmap_generation":[2,2,0], "game_world_config":[2,2,0], "game_world_entity":[33,27,31], "game_zulian_prowler":[1,1,0]
+-    },
+-    "party-5 debug_kill_creature": {
+-      "game_anastari":[1,1,0], "game_aoi_grant":[7,6,10], "game_aoi_viewer":[7,1,9], "game_area":[5,5,0], "game_aura":[3,3,0], "game_battleground_player":[16,16,0], "game_character":[10,5,10], "game_character_quest":[15,0,15], "game_character_quest_delivery":[5,5,0], "game_character_quest_event_credit":[5,5,0],
+-      "game_character_quest_log":[5,0,5], "game_character_xp_rate":[5,5,0], "game_charm":[1,1,0], "game_combo_point":[1,1,0], "game_config":[1,0,1], "game_corpse_kill_group":[2,1,2], "game_corpse_loot":[2,1,1], "game_corpse_loot_eligible":[3,2,5], "game_creature_ai_definition":[2,2,0], "game_creature_ai_movement_intent":[3,3,0],
+-      "game_creature_ai_relay_arrival":[1,1,0], "game_creature_ai_reset_deferral":[5,3,2], "game_creature_ai_rule_state":[2,2,0], "game_creature_ai_state":[1,1,0], "game_creature_ai_summon_expiry":[1,1,0], "game_creature_ai_summon_origin":[2,2,0], "game_creature_damage_origin":[2,0,2], "game_creature_display":[1,1,0], "game_creature_loot":[1,0,1], "game_creature_loot_tag_group":[1,0,1],
+-      "game_creature_onkill_reputation":[1,1,0], "game_creature_presentation":[1,1,0], "game_creature_quest_tap":[1,0,1], "game_creature_quest_tap_member":[2,2,0], "game_creature_relay_temporary_faction":[1,1,0], "game_creature_script_follow":[3,3,0], "game_creature_spawn":[4,2,4], "game_creature_spline":[6,6,0], "game_creature_template":[5,4,5], "game_critter_escape":[2,2,0],
+-      "game_discovered_item":[1,0,1], "game_display_combat_reach":[11,11,0], "game_fishing_channel":[1,1,0], "game_ground_area":[2,2,0], "game_group":[8,6,8], "game_group_member":[19,13,31], "game_hunter_pet":[5,5,0], "game_item_template":[3,2,3], "game_loot_roll":[1,1,0], "game_mandokir":[1,1,0],
+-      "game_melee_attack":[10,10,0], "game_native_player":[13,7,5], "game_operator":[1,0,1], "game_patrol_member":[1,1,0], "game_pending_cast":[1,1,0], "game_pet_world_guid":[5,5,0], "game_quest_cast_objective":[5,5,0], "game_quest_channel":[1,1,0], "game_quest_event_requirement":[5,5,0], "game_quest_objective":[11,9,11],
+-      "game_quest_template":[5,4,5], "game_script":[7,7,0], "game_spell_victim":[1,1,0], "game_summoning_ritual_participant":[1,1,0], "game_threat":[13,12,3], "game_transport_passenger":[5,5,0], "game_vmap_generation":[5,5,0], "game_world_config":[5,5,0], "game_world_entity":[54,42,49], "game_zulian_prowler":[1,1,0]
+-    },
+-    "raid-5 gw_group_loot_method": {
+-      "game_account_claim":[1,1,0], "game_active_taxi_flight":[1,1,0], "game_battleground_player":[2,2,0], "game_character":[5,0,5], "game_group":[5,3,5], "game_group_member":[11,4,18], "game_group_roster_revision":[1,1,0], "game_native_member_stats":[5,5,0], "game_native_player":[5,0,5], "game_operator":[1,0,1],
+-      "game_shard_role":[1,1,0], "game_transfer_in":[2,2,0], "game_transfer_out":[2,2,0], "game_world_entity":[6,1,6]
+-    },
+-    "raid-40 gw_group_loot_method": {
+-      "game_account_claim":[1,1,0], "game_active_taxi_flight":[1,1,0], "game_battleground_player":[2,2,0], "game_character":[40,0,40], "game_group":[5,3,5], "game_group_member":[46,4,123], "game_group_roster_revision":[1,1,0], "game_native_member_stats":[40,40,0], "game_native_player":[40,0,40], "game_operator":[1,0,1],
+-      "game_shard_role":[1,1,0], "game_transfer_in":[2,2,0], "game_transfer_out":[2,2,0], "game_world_entity":[41,1,41]
+-    }
+-  }
+-}
+diff --git a/native-host/test_unit_bench.py b/native-host/test_unit_bench.py
+index dc3d179d1..f1ac8e7e2 100644
+--- a/native-host/test_unit_bench.py
++++ b/native-host/test_unit_bench.py
+@@ -1,10 +1,9 @@
+-import json
+ import re
+ import unittest
+ 
+ from unit_bench import (
+-    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, READ_LIMITS, character_name, comparison, delta,
+-    lookup_failures, missing_metrics, outfit, over_limit, parse_metrics, reads, stopped_early, window_costs,
++    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, character_name, comparison, delta, missing_metrics, outfit,
++    parse_metrics, stopped_early, window_costs,
+ )
+ 
+ SHARD = 'c200aa'
+@@ -73,50 +72,6 @@ class ParseMetricsTest(unittest.TestCase):
+         self.assertNotIn('spacetime_reducer_plus_query_duration_sec', missing_metrics(samples))
+ 
+ 
+-class ReadLimitTest(unittest.TestCase):
+-    def test_one_needless_lookup_names_the_table_that_grew(self):
+-        before = {'move native_world_motion': {'game_world_entity': [20, 4, 16], 'game_aura': [1, 1, 0]}}
+-        after = {'move native_world_motion': {'game_world_entity': [20, 4, 16], 'game_aura': [2, 2, 0]}}
+-        self.assertEqual(lookup_failures(before, before), [])
+-        self.assertIn('move native_world_motion empty or repeated 5 -> 6 (limit 5), game_aura 1 -> 2',
+-                      lookup_failures(after, before))
+-
+-    def test_raid_growth_can_fail_inside_both_per_call_limits(self):
+-        small, large = 'raid-5 gw_group_loot_method', 'raid-40 gw_group_loot_method'
+-        before = {small: {'game_group': [100, 0, 100]}, large: {'game_group': [135, 0, 135]}}
+-        after = {**before, large: {'game_group': [136, 0, 135]}}
+-        self.assertEqual(lookup_failures(after, before),
+-                         [f'{large} growth from raid-5 lookups 35 -> 36 (limit 35), game_group 35 -> 36'])
+-
+-    @staticmethod
+-    def phases(move_seeks=30, moves=50):
+-        def window(seeks, rows, **firings):
+-            return {'seconds': 10, 'per_second': {'index_seeks': seeks, 'rows_scanned': rows},
+-                    'reducers': {name: {'firings': count} for name, count in firings.items()}}
+-        moving = window(800 + moves * move_seeks, 400 + moves * 12, tick_creatures=80, native_world_motion=moves * 10)
+-        return {'idle': {'windows': [window(800, 400, tick_creatures=80)] * 2}, 'motion': {'windows': [moving] * 2}}
+-
+-    def test_counts_a_creature_round_and_what_a_move_adds(self):
+-        self.assertEqual(reads(self.phases()), {
+-            'index_seeks per creature round': 100, 'index_seeks per move': 30,
+-            'rows_scanned per creature round': 50, 'rows_scanned per move': 12})
+-        self.assertEqual(reads(self.phases(moves=90)), reads(self.phases()))
+-
+-    def test_one_more_read_per_move_is_over_the_limit(self):
+-        limits = reads(self.phases())
+-        self.assertEqual(over_limit(reads(self.phases()), limits), [])
+-        self.assertEqual(over_limit(reads(self.phases(move_seeks=31)), limits), ['index_seeks per move'])
+-
+-    def test_a_run_without_moves_or_with_other_limits_is_an_error(self):
+-        with self.assertRaisesRegex(ValueError, 'native_world_motion did not run'):
+-            reads(self.phases(moves=0))
+-        with self.assertRaises(ValueError):
+-            over_limit(reads(self.phases()), {'index_seeks per move': 30})
+-
+-    def test_the_committed_limits_name_every_count(self):
+-        self.assertEqual(json.loads(READ_LIMITS.read_text())['crowd'].keys(), reads(self.phases()).keys())
+-
+-
+ class WindowCostsTest(unittest.TestCase):
+     def test_firings_are_the_duration_count_not_the_transactions(self):
+         self.assertEqual(window()['reducers']['tick_creatures']['firings'], 4)
+diff --git a/native-host/unit_bench.py b/native-host/unit_bench.py
+index 6472a0856..2b9de053d 100644
+--- a/native-host/unit_bench.py
++++ b/native-host/unit_bench.py
+@@ -1,9 +1,9 @@
+ #!/usr/bin/env python3
+-"""Measures reducer time, writes, commit log growth and Host CPU by phase (ADR 0012 section 2).
+-Checks database reads in a crowd and in individual reducer calls against read-limits.json."""
++"""Measures what units cost a Shard: reducer time, rows and index entries written, commit log
++growth and Host CPU, per phase. ADR 0012 section 2 specifies it; `--compare a.json b.json` prints
++two results side by side."""
+ import argparse
+ import asyncio
+-from collections import Counter
+ from datetime import date, datetime, timezone
+ import hashlib
+ import json
+@@ -18,9 +18,7 @@ import statistics
+ import struct
+ import subprocess
+ import sys
+-import tempfile
+ import time
+-from unittest.mock import patch
+ 
+ from headless import AUTH_CHALLENGE, KEY, auth_session
+ from host import MODULE, Host
+@@ -64,11 +62,6 @@ NOTES = [
+     'Rows count inserts plus deletes, so an update counts 2 rows.',
+ ]
+ ROOT = Path(__file__).resolve().parent.parent
+-READ_LIMITS = Path(__file__).resolve().parent / 'read-limits.json'
+-# One crowd, because the reads of a move grow with the number of units around it.
+-# A Character runs there and back in one 10 s window, so every window holds the same moves.
+-READ_CHECK = {'characters': 80, 'creatures': 200, 'groups': 1, 'pairs': 1, 'warmup': 5, 'seconds': 30, 'repeat': 3,
+-              'speed': 7, 'run_length': 35}
+ RESULTS = ROOT / 'native-host/results/unit-cost'
+ HEALTH = 1_000_000
+ NEUTRAL_FACTION_TEMPLATE = 50909
+@@ -176,93 +169,6 @@ def window_costs(samples, database, seconds):
+     return {'seconds': seconds, 'reducers': reducers, 'tables': tables, 'per_second': per_second}
+ 
+ 
+-def reads(phases):
+-    """{what: reads} of one creature round, and what one move adds to the creature rounds beside it."""
+-    def firings(window, reducer):
+-        count = window['reducers'].get(reducer, {}).get('firings', 0)
+-        if not count:
+-            raise ValueError(f'{reducer} did not run')
+-        return count
+-
+-    found = {}
+-    for field in ('index_seeks', 'rows_scanned'):
+-        def read(window):
+-            return window['per_second'][field] * window['seconds']
+-
+-        a_round = statistics.median(read(window) / firings(window, 'tick_creatures') for window in phases['idle']['windows'])
+-        found[f'{field} per creature round'] = a_round
+-        found[f'{field} per move'] = statistics.median(
+-            (read(window) - a_round * firings(window, 'tick_creatures')) / firings(window, 'native_world_motion')
+-            for window in phases['motion']['windows'])
+-    return found
+-
+-
+-def over_limit(found, limits):
+-    """The reads above their limit. A limit without a count, or a count without a limit, is a mistake."""
+-    if found.keys() != limits.keys():
+-        raise ValueError(f'read limits name {sorted(limits)}, and the run counts {sorted(found)}')
+-    return [name for name, count in found.items() if count > limits[name]]
+-
+-
+-LOOKUP_METRICS = ('lookups', 'empty or repeated', 'rows')
+-GROUP_CASES = [('party-2 debug_kill_creature', 'party-5 debug_kill_creature'),
+-               ('raid-5 gw_group_loot_method', 'raid-40 gw_group_loot_method')]
+-
+-
+-def lookup_failures(found, baseline):
+-    if baseline.keys() != found.keys():
+-        raise ValueError(f'lookup cases differ: {sorted(baseline.keys() ^ found.keys())}')
+-    for run in (baseline, found):
+-        for name, tables in run.items():
+-            if not tables or any(len(values) != len(LOOKUP_METRICS) for values in tables.values()):
+-                raise ValueError(f'{name} needs {LOOKUP_METRICS} for each table')
+-    failures = []
+-    cases = [(name, None) for name in found] + [(large, small) for small, large in GROUP_CASES if large in found]
+-    for name, small in cases:
+-        for index, metric in enumerate(LOOKUP_METRICS):
+-            def counts(run):
+-                tables = Counter({t: v[index] for t, v in run[name].items()})
+-                if small:
+-                    tables.subtract({t: v[index] for t, v in run[small].items()})
+-                return tables
+-
+-            old, new = counts(baseline), counts(found)
+-            limit = old.total() + abs(old.total()) // 50
+-            if new.total() > limit:
+-                table = (new - old).most_common(1)[0][0]
+-                label = f'{name} growth from {small.split()[0]}' if small else name
+-                failures.append(f'{label} {metric} {old.total()} -> {new.total()} (limit {limit}), '
+-                                f'{table} {old[table]} -> {new[table]}')
+-    return failures
+-
+-
+-def check_lookups(args):
+-    with tempfile.TemporaryDirectory() as root:
+-        directory = Path(root)
+-        (directory / 'clock').write_text('1700000000000000')
+-        with patch.dict(os.environ, LYRACORE_READ_BENCH=root), Host(args.host, args.module, seeded=True) as host:
+-            if 'READS claim_operator ' not in host.log_text():
+-                raise SystemExit('Build the benchmark Host with bench/reads.patch as in docs/testing.md.')
+-            try:
+-                found = lookup_cases(host, directory)
+-            finally:
+-                for client in host.clients:
+-                    client.close()
+-    for name, tables in found.items():
+-        print(name, dict(zip(LOOKUP_METRICS, map(sum, zip(*tables.values())), strict=True)))
+-    limits = json.loads(READ_LIMITS.read_text())
+-    if args.update_lookups:
+-        crowd = json.dumps(limits['crowd'], indent=2).replace('\n', '\n  ')
+-        cases = []
+-        for name, tables in found.items():
+-            entries = [f'"{table}":{json.dumps(values, separators=(",", ":"))}' for table, values in sorted(tables.items())]
+-            lines = [', '.join(entries[i:i+10]) for i in range(0, len(entries), 10)]
+-            cases.append(f'    "{name}": {{\n      ' + ',\n      '.join(lines) + '\n    }')
+-        READ_LIMITS.write_text('{\n  "crowd": ' + crowd + ',\n  "operations": {\n' + ',\n'.join(cases) + '\n  }\n}\n')
+-    elif failures := lookup_failures(found, limits['operations']):
+-        raise SystemExit('\n'.join(failures + ['For an intended increase, rerun with --update-lookups and review read-limits.json.']))
+-
+-
+ def missing_metrics(samples):
+     names = {name for name, _ in samples}
+     return [name for name in ADR_METRICS if name not in names and f'{name}_count' not in names]
+@@ -573,96 +479,6 @@ def spawn_creatures(host, entry, layout):
+     return sorted(row[0] for row in host.rows(f'SELECT guid FROM game_creature_spawn WHERE entry = {entry}'))
+ 
+ 
+-def lookup_cases(host, directory):
+-    from check import spawn
+-    from headless import cast, creates
+-
+-    found = {}
+-
+-    def measure(name, reducer, action=None):
+-        start = host.log_path.stat().st_size
+-        if action:
+-            action()
+-        else:
+-            (directory / f'fire-{reducer}').touch()
+-
+-        def result():
+-            with host.log_path.open('rb') as log:
+-                log.seek(start)
+-                for line in log:
+-                    if line.startswith(f'READS {reducer} '.encode()) and line.endswith(b'\n'):
+-                        tables = json.loads(line.split(b' ', 2)[2])
+-                        return {t.removeprefix('volatile_'): counts for t, counts in tables.items()}
+-
+-        found[f'{name} {reducer}'] = host.wait_until(result, f'no reads for {name} {reducer}', timeout=5)
+-
+-    def packet(opcode, body):
+-        client.send(opcode, body)
+-        return client.collect()
+-
+-    def health(guid):
+-        return host.rows(f'SELECT health FROM game_world_entity WHERE guid = {guid}')[0][0]
+-
+-    observer = host.enter_world('Observer', at=(0, 3000, 3000, 0))
+-    entry = create_template(host)
+-    for distance in (10, 1000):
+-        for offset in range(32):
+-            host.call('debug_spawn_at_feet', [observer.guid, entry, distance + offset])
+-    host.sql(f'UPDATE game_creature_spawn SET movement_type = {MOVEMENT_RANDOM} WHERE entry = {entry}')
+-    observer.collect()
+-    measure('creatures', 'tick_creatures')
+-    moving = host.rows('SELECT sx, sy FROM game_creature_spline')
+-    assert moving and all(math.dist(p, (3000, 3000)) < 60 for p in moving), moving
+-
+-    guid = host.character('Caster', cls=8, at=(0, 3000, 3000, 0))
+-    client = host.connect('CASTER')
+-    assert client.read()[0] == 0x1ee
+-    measure('entry', 'native_world_receive', lambda: client.send(0x3d, struct.pack('<Q', guid)))
+-    assert guid in creates(client.collect())
+-    packet(0x26a, struct.pack('<Q', guid))
+-    measure('move', 'native_world_motion', lambda: packet(HEARTBEAT, struct.pack('<IIffffI', 0, 1000, 3002, 3000, 0, 0, 0)))
+-    assert host.rows(f'SELECT x FROM game_world_entity WHERE guid = {guid}') == [[3002]]
+-
+-    target = spawn(host, guid, 51000, 2)
+-    host.call('debug_engage', [guid, target])
+-    before = health(target)
+-    measure('melee', 'tick_melee')
+-    assert health(target) < before
+-    target = spawn(host, guid, 51000, 15)
+-    host.call('debug_learn_spell', [guid, 133])
+-    host.sql('UPDATE game_spell SET cast_time_ms = 0, gcd_ms = 0, cost = 0 WHERE spell_id = 133')
+-    before = health(target)
+-    measure('cast', 'native_world_receive', lambda: packet(0x12e, cast(133, target)))
+-    assert host.rows(f'SELECT spell_id FROM game_pending_spell_impact WHERE target_guid = {target}') == [[133]]
+-    (directory / 'next').write_text('1700000001000000')
+-    (directory / 'next').replace(directory / 'clock')
+-    measure('hit', 'fire_spell_impact')
+-    assert health(target) < before
+-
+-    host.sql('DELETE FROM game_creature_loot WHERE creature_entry = 51000')
+-    host.sql('INSERT INTO game_creature_loot (id,creature_entry,item_entry,chance_bp,count,group_id,quest_only) '
+-             'VALUES (5090901,51000,5090050,10000,1,0,false)')
+-    for i, (kind, size) in enumerate((('party', 2), ('party', 5), ('raid', 5), ('raid', 40))):
+-        members = [host.enter_world(character_name('Bench', i * 40 + j), at=(0, 4000 + i * 500, 3000, 0)).guid for j in range(size)]
+-        leader = members[0]
+-        host.call('debug_stage_meeting_stone_group', [leader, members[1:], kind == 'raid'])
+-        if kind == 'party':
+-            giver = spawn(host, leader, 51003, 2)
+-            for member in members:
+-                host.call('gw_accept_quest', [{'guid': member, 'ownership': None}, giver, 50900])
+-            target = spawn(host, leader, 51000, 2)
+-            host.call('debug_apply_damage', [target, 1, leader])
+-            measure(f'party-{size}', 'debug_kill_creature', lambda: host.call('debug_kill_creature', [leader, target]))
+-            assert host.rows(f'SELECT withheld FROM game_corpse_loot WHERE corpse_guid = {target}') == [[True]]
+-            for member in members:
+-                assert host.rows(f'SELECT counts FROM game_character_quest WHERE character_guid = {member}') == [[[1]]]
+-        else:
+-            actor = {'guid': leader, 'ownership': None}
+-            measure(f'raid-{size}', 'gw_group_loot_method', lambda: host.call('gw_group_loot_method', [actor, 1, 0, 2]))
+-            assert host.rows(f'SELECT loot_method FROM game_group WHERE leader_guid = {leader}') == [[1]]
+-    return found
+-
+-
+ def creatures_away_from_spawn(host, entry):
+     spawns = {guid: (x, y) for guid, x, y in host.rows(f'SELECT guid, x, y FROM game_creature_spawn WHERE entry = {entry}')}
+     return sum(math.dist(spawns[guid], (x, y)) > 0.5
+@@ -954,12 +770,7 @@ def output_path(label):
+ 
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+-    mode = parser.add_mutually_exclusive_group()
+-    mode.add_argument('--compare', nargs=2, type=Path, metavar=('A', 'B'), help='print two results side by side and exit')
+-    mode.add_argument('--check-lookups', action='store_true', help='check individual reducer reads on the benchmark Host')
+-    mode.add_argument('--update-lookups', action='store_true', help='record individual reducer reads as the new baseline')
+-    mode.add_argument('--check-reads', action='store_true',
+-                      help=f'run the idle and motion phases for one crowd and fail above a limit in {READ_LIMITS.name}')
++    parser.add_argument('--compare', nargs=2, type=Path, metavar=('A', 'B'), help='print two results side by side and exit')
+     parser.add_argument('--host', type=Path, help='spacetimedb-standalone built by prepare-host.py')
+     parser.add_argument('--module', type=Path, default=MODULE)
+     parser.add_argument('--label', help='the commit the Module and Host were built from; names the result file')
+@@ -991,13 +802,8 @@ def main():
+         return
+     if not args.host:
+         parser.error('--host is required unless --compare is given')
+-    if args.check_lookups or args.update_lookups:
+-        return check_lookups(args)
+     if args.quick:
+         args.warmup, args.seconds = 5, 15
+-    if args.check_reads:
+-        args.phases = ('idle', 'motion')
+-        vars(args).update(READ_CHECK)
+     if (args.groups < 1 or args.characters < args.groups or args.characters % args.groups
+             or not 0 < args.pairs <= args.characters or args.creatures < args.pairs + args.groups
+             or args.radius <= 10 or args.timeout < 1 or args.repeat < 1
+@@ -1005,24 +811,16 @@ def main():
+                    for value in (args.group_spacing, args.warmup, args.seconds, args.hz, args.speed, args.run_length))):
+         parser.error('needs characters a multiple of groups, 1 to characters pairs, pairs + groups <= creatures, '
+                      'a radius over 10 yd, at least one window and positive times, speed and run length')
+-    if not args.quick and not args.check_reads and not args.output and not args.label:
++    if not args.quick and not args.output and not args.label:
+         parser.error('a result file needs --label or --output')
+     result = benchmark(args)
+-    output = args.output or (None if args.quick or args.check_reads else output_path(args.label))
++    output = args.output or (None if args.quick else output_path(args.label))
+     if output:
+         output.parent.mkdir(parents=True, exist_ok=True)
+         output.write_text(json.dumps(result, indent=2) + '\n')
+         print(f'wrote {output}', file=sys.stderr)
+     if result['missing_metrics']:
+         print(f'missing at /v1/metrics: {", ".join(result["missing_metrics"])}', file=sys.stderr)
+-    if args.check_reads:
+-        found, limits = reads(result['phases']), json.loads(READ_LIMITS.read_text())['crowd']
+-        for name, count in found.items():
+-            print(f'{name}: {count:,.1f}, limit {limits.get(name, "none")}')
+-        over = over_limit(found, limits)
+-        if over:
+-            raise SystemExit(f'over the limit: {", ".join(over)}. docs/testing.md says how to change a limit.')
+-        return
+     print(summary(result))
+ 
+ 
+diff --git a/scripts/native-replay b/scripts/native-replay
+index 5308bdc53..4cd26b872 100755
+--- a/scripts/native-replay
++++ b/scripts/native-replay
+@@ -65,7 +65,7 @@ def driver():
+                 if a.get('executable') and a['target']['name'] == 'spacetimedb')
+ 
+ 
+-def build(target):
++def build(target, checks=True):
+     work = WORK / target
+     stamp = WORK / (target + '-inputs')
+     sources = [Path(__file__), *TEST.glob('fixtures/*'), ROOT / 'Cargo.toml', ROOT / 'Cargo.lock',
+@@ -79,11 +79,11 @@ def build(target):
+         stamp.unlink(missing_ok=True)
+         subprocess.run([sys.executable, TEST / 'fixtures/build.py', ROOT, work, target], check=True)
+         stamp.write_bytes(digest.digest())
+-    command = ['cargo', 'build', '-j', JOBS, '--lib', '-p', 'lyracore-module',
+-               '--features', 'conformance_test_fixture,package_test_fixture']
++    features = 'conformance_test_fixture,package_test_fixture' if checks else 'package_test_fixture'
++    command = ['cargo', 'build', '-j', JOBS, '--lib', '-p', 'lyracore-module', '--features', features]
+     if target == 'wasm':
+         command += ['--target', 'wasm32-unknown-unknown']
+-    else:
++    elif checks:
+         # Compare each held row with a fresh read.
+         command += ['--config', 'profile.dev.package.spacetimedb.debug-assertions=true']
+     env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG_ASSERTIONS='false')
+@@ -95,6 +95,7 @@ def main():
+         print(__doc__)
+         print('Usage: scripts/native-replay [CASE | RECORDING.jsonl] ...')
+         print('Without arguments, compare all cases and run every planted fault.')
++        print('scripts/native-replay reads counts what the native rules read, without a comparison.')
+         return
+     if sys.platform != 'linux':
+         sys.exit('The replay runner loads a Linux shared library.')
+@@ -104,8 +105,10 @@ def main():
+     subprocess.run([sys.executable, ROOT / 'native-host/prepare-host.py', '--checkout',
+                     WORK / 'engine'], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
+     runner = driver()
+-    build('wasm')
+-    build('native')
++    reads = sys.argv[1:] == ['reads']
++    if not reads:
++        build('wasm')
++    build('native', checks=not reads)
+     cases = WORK / 'cases'
+     if cases.is_symlink():
+         cases.unlink()
+@@ -114,7 +117,7 @@ def main():
+     os.environ.update(LYRACORE_REPLAY_CASES=json.dumps(args), RUST_MIN_STACK=str(32 << 20))
+     print(f'Recordings and coverage under {WORK}', flush=True)
+     os.chdir(WORK)
+-    test = 'host::native::replay::compare_rules'
++    test = 'host::native::replay::' + ('count_reads' if reads else 'compare_rules')
+     args = [runner, '--ignored', '--exact', test]
+     if f'{test}: test' not in subprocess.check_output(args + ['--list'], text=True).splitlines():
+         sys.exit('missing Host replay test')
+diff --git a/tests/native-replay/README.md b/tests/native-replay/README.md
+index 8ebce1a39..6ce31b154 100644
+--- a/tests/native-replay/README.md
++++ b/tests/native-replay/README.md
+@@ -33,6 +33,13 @@ commits with row changes and refusals per name. An update or an emitted event co
+ The [gameplay list](cases/gameplay.txt) covers player actions, the eight Host entry points and
+ the timers and session transitions exercised by synthetic play.
+ 
++## The reads
++
++`reads` is no comparison. It plays [a crowd](src/crowd.rs) and [single actions](src/actions.rs) with the native
++rules alone and [counts their reads](src/reads.rs). It builds them without the self-checks of the fixture build,
++which read many rows a second time. The scratch copy of the bindings marks each read that reaches the Host. A
++fixture reducer opens each World Session with the proof of a client, and the messages of a client follow.
++
+ ## Recording format
+ 
+ Each line is a `v1` object with `input` and `observed`. A final `end` object gives the number of steps.
+diff --git a/tests/native-replay/cases/reads.json b/tests/native-replay/cases/reads.json
+new file mode 100644
+index 000000000..1dfad3142
+--- /dev/null
++++ b/tests/native-replay/cases/reads.json
+@@ -0,0 +1,16 @@
++{
++  "creature round of a crowd": {"lookups": 812.7, "rows": 472.3, "Host lookups": 7.6, "Host rows": 1.6},
++  "move in a crowd": {"lookups": 71.7, "rows": 25.3, "Host lookups": 0, "Host rows": 0},
++  "creature round": {"lookups": 581.9, "rows": 248.5, "Host lookups": 7.7, "Host rows": 1.6},
++  "world entry": {"lookups": 1304.6, "rows": 761, "Host lookups": 198.9, "Host rows": 309.1},
++  "move": {"lookups": 73.5, "rows": 19.4, "Host lookups": 1.1, "Host rows": 0},
++  "melee round": {"lookups": 347.9, "rows": 189.8, "Host lookups": 22.5, "Host rows": 16.4},
++  "spell cast": {"lookups": 110.2, "rows": 48, "Host lookups": 13.3, "Host rows": 0},
++  "spell hit": {"lookups": 346.8, "rows": 196.9, "Host lookups": 14.3, "Host rows": 1.1},
++  "kill by a party of 2": {"lookups": 228.5, "rows": 114.3, "Host lookups": 29.6, "Host rows": 18.4},
++  "kill by a party of 5": {"lookups": 360.1, "rows": 201, "Host lookups": 31.7, "Host rows": 31.7},
++  "kill, for 3 more party members": {"lookups": 131.6, "rows": 86.7, "Host lookups": 2.1, "Host rows": 13.3},
++  "loot rule of a raid of 5": {"lookups": 49, "rows": 40.8, "Host lookups": 12.3, "Host rows": 13.3},
++  "loot rule of a raid of 40": {"lookups": 227.5, "rows": 255, "Host lookups": 49, "Host rows": 125.5},
++  "loot rule, for 35 more raid members": {"lookups": 178.5, "rows": 214.2, "Host lookups": 36.8, "Host rows": 112.2}
++}
+diff --git a/tests/native-replay/fixtures/build.py b/tests/native-replay/fixtures/build.py
+index e6a9f3ffd..b6b4f51b0 100644
+--- a/tests/native-replay/fixtures/build.py
++++ b/tests/native-replay/fixtures/build.py
+@@ -97,6 +97,19 @@ def table_calls(path):
+             '.inspect(|row| crate::trace::record("insert", Self::TABLE_NAME, &**row))')
+ 
+ 
++def host_reads(durable):
++    """Marks each read that leaves the rules and reaches the Host."""
++    replace(durable, 'let mut count = 0;\n        check(unsafe { (self.host.count)',
++            'let mut count = 0;\n        crate::trace::record("host", "", &table.0);\n'
++            '        check(unsafe { (self.host.count)')
++    replace(durable, 'let mut request = scan.request(table);',
++            'crate::trace::record("host", "", &table.0);\n        let mut request = scan.request(table);')
++    # These follow the mark of their lookup.
++    replace(durable, 'let bytes = unsafe { row.get() };\n                let row = if',
++            'crate::trace::record("host_row", "", &());\n'
++            '                let bytes = unsafe { row.get() };\n                let row = if')
++
++
+ def prepare(root, work, native):
+     packages = json.loads(subprocess.check_output(
+         ['cargo', 'metadata', '--locked', '--format-version=1'], cwd=root))['packages']
+@@ -121,6 +134,8 @@ def prepare(root, work, native):
+     (work / 'Cargo.toml').write_text(manifest)
+     (work / 'packages').mkdir(exist_ok=True)
+     replace(work / "module/Cargo.toml", 'crate-type = ["cdylib", "rlib"]', 'crate-type = ["cdylib"]')
++    # A fixture reducer logs in with a proof.
++    replace(work / 'module/Cargo.toml', '\n[dependencies]\n', '\n[dependencies]\nsha1 = "0.10"\n')
+     # The replay driver runs no Shard Start, so `init` runs it in both builds.
+     replace(work / 'module/src/seed.rs', ', target_arch = "wasm32"))]', '))]')
+     module = work / 'module/src/native'
+@@ -131,6 +146,7 @@ def prepare(root, work, native):
+     instrument(bindings)
+     table_calls(bindings / 'table.rs')
+     if native:
++        host_reads(bindings / 'native/durable.rs')
+         handles = bindings / 'native/handles.rs'
+         replace(handles, 'let mut next = |col|', 'let mut generated = None; let mut next = |col|')
+         replace(handles, '.next(bound.id, col).map_err(errno)',
+diff --git a/tests/native-replay/fixtures/fixtures.rs b/tests/native-replay/fixtures/fixtures.rs
+index fd0aff2b5..f6e4c37db 100644
+--- a/tests/native-replay/fixtures/fixtures.rs
++++ b/tests/native-replay/fixtures/fixtures.rs
+@@ -1,6 +1,8 @@
+ use super::peer_call::game_peer_report;
++use crate::auth::{Session, game_session};
+ use crate::creatures::tick::game_creature_tick_cursor;
+-use crate::{CreatureWaypoint, game_creature_waypoint};
++use crate::{CreatureWaypoint, game_account, game_character, game_creature_waypoint};
++use sha1::{Digest, Sha1};
+ use spacetimedb::{ReducerContext, Table, reducer};
+ 
+ #[reducer]
+@@ -100,6 +102,51 @@ pub fn read_finished(ctx: &ReducerContext) {
+     }
+ }
+ 
++/// Puts a Character that has not entered the world on the flat test map.
++#[reducer]
++pub fn replay_place(ctx: &ReducerContext, guid: u64, x: f32, y: f32) {
++    let characters = ctx.db.game_character();
++    let mut character = characters.guid().find(guid).unwrap();
++    (character.map_id, character.x, character.y, character.z) = (0, x, y, 0.);
++    characters.guid().update(character);
++}
++
++/// Opens a World Session with the proof of a client.
++#[reducer]
++pub fn replay_connect(ctx: &ReducerContext, account_id: u64) -> Result<(), String> {
++    let accounts = ctx.db.game_account();
++    let mut account = accounts.id().find(account_id).ok_or("no such Account")?;
++    account.identity = Some(ctx.sender());
++    let session_key = vec![7; 40];
++    ctx.db.game_session().insert(Session {
++        account_id,
++        session_key: session_key.clone(),
++        identity: account.identity,
++        created_at: ctx.timestamp,
++        expires_at: ctx.timestamp + std::time::Duration::from_secs(86_400),
++    });
++    let (server_seed, client_seed) = (42u32, 0u32);
++    let proof = Sha1::new()
++        .chain_update(&account.username)
++        .chain_update(0u32.to_le_bytes())
++        .chain_update(client_seed.to_le_bytes())
++        .chain_update(server_seed.to_le_bytes())
++        .chain_update(session_key)
++        .finalize();
++    let mut hello = [5875u32, 0].map(u32::to_le_bytes).concat();
++    hello.extend(account.username.as_bytes());
++    hello.push(0);
++    hello.extend(client_seed.to_le_bytes());
++    hello.extend(proof);
++    hello.extend(0u32.to_le_bytes());
++    accounts.id().update(account);
++
++    super::native_world_open(ctx, server_seed)?;
++    super::auction::native_world_peer(ctx, "::1".into())?;
++    const CMSG_AUTH_SESSION: u32 = 0x1ed;
++    super::native_world_receive(ctx, CMSG_AUTH_SESSION, hello)
++}
++
+ /// Makes the next reducer of this thread fail after its last write.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn replay_undo() {
+diff --git a/tests/native-replay/src/actions.rs b/tests/native-replay/src/actions.rs
+new file mode 100644
+index 000000000..6d4e01ae9
+--- /dev/null
++++ b/tests/native-replay/src/actions.rs
+@@ -0,0 +1,187 @@
++//! One call of each action, where a few new reads show, and what a larger Group adds to one.
++use super::cases::query;
++use super::crowd::{MSG_MOVE_HEARTBEAT, name};
++use super::reads::{Reads, World};
++use super::*;
++use serde_json::json;
++
++const WARRIOR: u8 = 1;
++const MAGE: u8 = 8;
++const FIREBALL: u64 = 133;
++const CREATURE: u32 = 620;
++const WANDERERS: usize = 32;
++const WANDERS: u8 = 1;
++/// The creatures start to walk by chance, so only the mean of many rounds holds still.
++const ROUNDS: usize = 200;
++// Of the seeded fixtures.
++const WOLF: u32 = 51000;
++const QUESTGIVER: u32 = 51003;
++const WOLF_QUEST: u32 = 50900;
++const BLADE: u32 = 5090050;
++const CMSG_CAST_SPELL: u32 = 0x12e;
++
++impl World {
++    /// Spawns a creature this many yards in front of a Character.
++    fn spawn(&mut self, near: u64, entry: u32, yards: f32) -> Result<u64> {
++        let spawned = self.call(
++            "debug_spawn_at_feet",
++            vec![json!(near), json!(entry), json!(yards)],
++        )?;
++        let units = query(
++            &self.def,
++            &spawned.observed.inserted,
++            "game_world_entity",
++            ["guid", "entry"],
++        )?;
++        let unit = units.into_iter().find(|unit| unit[1] == u64::from(entry));
++        Ok(unit.context("no creature spawned")?[0])
++    }
++
++    fn health(&mut self, guid: u64) -> Result<u64> {
++        let units = self.rows("game_world_entity", ["guid", "health"])?;
++        let unit = units.into_iter().find(|unit| unit[0] == guid);
++        Ok(unit.context("no such unit")?[1])
++    }
++}
++
++fn cast_at(spell: u64, target: u64) -> Vec<u8> {
++    const AT_UNIT: u16 = 2;
++    let bytes = target.to_le_bytes();
++    let mut body = (spell as u32).to_le_bytes().to_vec();
++    body.extend(AT_UNIT.to_le_bytes());
++    // A packed guid: which bytes are not zero, then those.
++    body.push((0..8).map(|i| u8::from(bytes[i] != 0) << i).sum());
++    body.extend(bytes.into_iter().filter(|byte| *byte != 0));
++    body
++}
++
++pub fn count(host: &native::Host) -> Result<Vec<(&'static str, Reads)>> {
++    let world = &mut World::open(host)?;
++    let mut found = Vec::new();
++    let place = [3000., 3000.];
++    world.enter("Observer", WARRIOR, Some(place))?;
++    let spawns: Vec<_> = [10, 1000]
++        .into_iter()
++        .flat_map(|yards| (0..WANDERERS).map(move |index| (yards + index) as f32))
++        .map(|yards| {
++            json!([
++                0,
++                [
++                    CREATURE,
++                    [0, place[0] + yards, place[1], 0, 0, WANDERS, 300, null]
++                ]
++            ])
++        })
++        .collect();
++    world.call("operator_apply_spawn_edits", vec![json!(spawns)])?;
++    found.push(("creature round", world.rounds(ROUNDS)?));
++    ensure!(
++        !world.rows("game_creature_spline", ["guid"])?.is_empty(),
++        "no creature wanders"
++    );
++
++    let mage = world.connect("Caster", MAGE, Some(place))?;
++    let entry = world.log_in(mage)?;
++    found.push(("world entry", Reads::one(&entry)));
++    let step = world.step(mage, MSG_MOVE_HEARTBEAT, 0, [place[0] + 2., place[1], 0.])?;
++    found.push(("move", Reads::one(&step)));
++    ensure!(
++        world.position(mage)?[0] == place[0] + 2.,
++        "the mage did not move"
++    );
++
++    let wolf = world.spawn(mage, WOLF, 2.)?;
++    world.call("debug_engage", vec![json!(mage), json!(wolf)])?;
++    let before = world.health(wolf)?;
++    let blow = world.fire("tick_melee")?;
++    found.push(("melee round", Reads::one(&blow)));
++    ensure!(world.health(wolf)? < before, "the mage hit nothing");
++
++    let wolf = world.spawn(mage, WOLF, 15.)?;
++    world.call("debug_learn_spell", vec![json!(mage), json!(FIREBALL)])?;
++    let before = world.health(wolf)?;
++    let cast = world.message(mage, CMSG_CAST_SPELL, cast_at(FIREBALL, wolf))?;
++    found.push(("spell cast", Reads::one(&cast)));
++    let flying = world.rows("game_pending_spell_impact", ["spell_id", "target_guid"])?;
++    ensure!(
++        flying == [[FIREBALL, wolf]],
++        "no Fireball flies: {flying:?}"
++    );
++    world.wait(1_000_000);
++    let hit = world.fire("fire_spell_impact")?;
++    found.push(("spell hit", Reads::one(&hit)));
++    ensure!(world.health(wolf)? < before, "the Fireball did nothing");
++
++    world.insert(
++        "game_creature_loot",
++        json!([
++            5090901, WOLF, BLADE, 10000, 1, 0, false, 0, 0, false, false, 0
++        ]),
++    )?;
++    let mut groups = Vec::new();
++    for (index, (prefix, size, raid)) in [
++        ("Pair", 2, false),
++        ("Party", 5, false),
++        ("Small", 5, true),
++        ("Raid", 40, true),
++    ]
++    .into_iter()
++    .enumerate()
++    {
++        let place = [4000. + index as f32 * 500., 3000.];
++        let members = (0..size).map(|n| world.enter(&name(prefix, n), WARRIOR, Some(place)));
++        let members = members.collect::<Result<Vec<_>>>()?;
++        let leader = members[0];
++        let group = vec![json!(leader), json!(members[1..]), json!(raid)];
++        world.call("debug_stage_meeting_stone_group", group)?;
++        let action = if raid {
++            let rule = vec![json!([leader, null]), json!(1), json!(0), json!(2)];
++            let change = world.call("gw_group_loot_method", rule)?;
++            let rules = world.rows("game_group", ["leader_guid", "loot_method"])?;
++            ensure!(
++                rules.contains(&[leader, 1]),
++                "the loot rule stayed: {rules:?}"
++            );
++            change
++        } else {
++            let giver = world.spawn(leader, QUESTGIVER, 2.)?;
++            for member in &members {
++                let quest = vec![json!([member, null]), json!(giver), json!(WOLF_QUEST)];
++                world.call("gw_accept_quest", quest)?;
++            }
++            let wolf = world.spawn(leader, WOLF, 2.)?;
++            world.call(
++                "debug_apply_damage",
++                vec![json!(wolf), json!(1), json!(leader)],
++            )?;
++            let kill = world.call("debug_kill_creature", vec![json!(leader), json!(wolf)])?;
++            let loot = world.rows("game_corpse_loot", ["corpse_guid", "withheld"])?;
++            ensure!(
++                loot.contains(&[wolf, 1]),
++                "nobody rolls for the loot: {loot:?}"
++            );
++            let quests = kill
++                .observed
++                .inserted
++                .get("game_character_quest")
++                .map_or(0, Vec::len);
++            ensure!(
++                quests == size,
++                "the kill counts for {quests} of {size} members"
++            );
++            kill
++        };
++        groups.push(Reads::one(&action));
++    }
++    let [pair, party, small, raid] = <[Reads; 4]>::try_from(groups).ok().context("four Groups")?;
++    let (three, thirty_five) = (party.beyond(&pair), raid.beyond(&small));
++    found.extend([
++        ("kill by a party of 2", pair),
++        ("kill by a party of 5", party),
++        ("kill, for 3 more party members", three),
++        ("loot rule of a raid of 5", small),
++        ("loot rule of a raid of 40", raid),
++        ("loot rule, for 35 more raid members", thirty_five),
++    ]);
++    Ok(found)
++}
+diff --git a/tests/native-replay/src/cases.rs b/tests/native-replay/src/cases.rs
+index 20c446c91..754f29d66 100644
+--- a/tests/native-replay/src/cases.rs
++++ b/tests/native-replay/src/cases.rs
+@@ -8,8 +8,8 @@ use spacetimedb_sats::{
+ };
+ use spacetimedb_schema::schema::{Schema, TableSchema};
+ 
+-const START: u64 = 1_800_000_010_000_000;
+-const OPERATOR: [u64; 4] = [u64::from_le_bytes([1; 8]); 4];
++pub const START: u64 = 1_800_000_010_000_000;
++pub const OPERATOR: [u64; 4] = [u64::from_le_bytes([1; 8]); 4];
+ 
+ #[derive(Deserialize, Default, Clone)]
+ #[serde(default, deny_unknown_fields)]
+@@ -128,7 +128,7 @@ fn example(def: &ModuleDef, ty: &AlgebraicType, field: &str) -> Value {
+     }
+ }
+ 
+-fn timer<'a>(def: &'a ModuleDef, name: &str) -> Option<&'a str> {
++pub fn timer<'a>(def: &'a ModuleDef, name: &str) -> Option<&'a str> {
+     def.tables()
+         .find_map(|t| (&*t.schedule.as_ref()?.function_name == name).then_some(&*t.accessor_name))
+ }
+@@ -164,6 +164,8 @@ const CUSTOM: &[&str] = &[
+     "replay_held",
+     "replay_delete",
+     "read_finished",
++    "replay_connect",
++    "replay_place",
+ ];
+ 
+ pub fn suite(def: &ModuleDef) -> Result<Vec<String>> {
+@@ -275,6 +277,56 @@ fn scenario(def: &ModuleDef, case: &str) -> Result<Vec<Step>> {
+     Ok(calls)
+ }
+ 
++fn schema(def: &ModuleDef, table: &str) -> Result<TableSchema> {
++    let t = def
++        .tables()
++        .find(|t| &*t.accessor_name == table)
++        .with_context(|| format!("unknown table {table}"))?;
++    Ok(TableSchema::from_module_def(def, t, (), TableId::SENTINEL))
++}
++
++pub fn query<const N: usize>(
++    def: &ModuleDef,
++    rows: &Tables,
++    table: &str,
++    fields: [&str; N],
++) -> Result<Vec<[u64; N]>> {
++    let schema = schema(def, table)?;
++    let columns = fields.map(|f| schema.get_column_id_by_name(f).unwrap());
++    rows.get(table)
++        .into_iter()
++        .flatten()
++        .map(|bytes| {
++            let row = ProductValue::decode(&schema.row_type, &mut &bytes[..])?;
++            Ok(columns.map(|c| match row.elements[c.0 as usize] {
++                AlgebraicValue::U64(n) => n,
++                AlgebraicValue::U32(n) => n.into(),
++                AlgebraicValue::U8(n) => n.into(),
++                AlgebraicValue::F32(n) => f32::from(n).to_bits().into(),
++                AlgebraicValue::Bool(v) => v.into(),
++                _ => panic!("unexpected column type on {table}"),
++            }))
++        })
++        .collect()
++}
++
++pub fn arguments(def: &ModuleDef, name: &str, args: Vec<Value>) -> Result<Vec<u8>> {
++    let reducer = def.reducer(name).context("unregistered reducer")?;
++    let args = def
++        .arg_seed_for(reducer)
++        .deserialize(SerdeDeserializer::new(Value::Array(args)))
++        .map_err(|e| anyhow::anyhow!("arguments for {name}: {}", e.0))?;
++    Ok(bsatn::to_vec(&args)?)
++}
++
++pub fn row(def: &ModuleDef, table: &str, fields: Value) -> Result<Vec<u8>> {
++    let schema = schema(def, table)?;
++    let row = WithTypespace::new(def.typespace(), &schema.row_type)
++        .deserialize(SerdeDeserializer::new(fields))
++        .map_err(|e| anyhow::anyhow!("{table}: {}", e.0))?;
++    Ok(bsatn::to_vec(&row)?)
++}
++
+ struct Recording<'a> {
+     pair: &'a mut Pair,
+     summary: &'a mut Summary,
+@@ -386,34 +438,8 @@ impl Recording<'_> {
+         Ok(())
+     }
+ 
+-    fn schema(&self, table: &str) -> Result<TableSchema> {
+-        let def = &self.pair.def;
+-        let t = def
+-            .tables()
+-            .find(|t| &*t.accessor_name == table)
+-            .with_context(|| format!("unknown table {table}"))?;
+-        Ok(TableSchema::from_module_def(def, t, (), TableId::SENTINEL))
+-    }
+-
+     fn query<const N: usize>(&self, table: &str, fields: [&str; N]) -> Result<Vec<[u64; N]>> {
+-        let schema = self.schema(table)?;
+-        let columns = fields.map(|f| schema.get_column_id_by_name(f).unwrap());
+-        self.pair
+-            .rows
+-            .get(table)
+-            .into_iter()
+-            .flatten()
+-            .map(|bytes| {
+-                let row = ProductValue::decode(&schema.row_type, &mut &bytes[..])?;
+-                Ok(columns.map(|c| match row.elements[c.0 as usize] {
+-                    AlgebraicValue::U64(n) => n,
+-                    AlgebraicValue::U32(n) => n.into(),
+-                    AlgebraicValue::U8(n) => n.into(),
+-                    AlgebraicValue::Bool(v) => v.into(),
+-                    _ => panic!("unexpected column type on {table}"),
+-                }))
+-            })
+-            .collect()
++        query(&self.pair.def, &self.pair.rows, table, fields)
+     }
+ 
+     fn substitute(&self, arg: &mut Value) -> Result<()> {
+@@ -482,7 +508,7 @@ impl Recording<'_> {
+         let Some(rows) = self.pair.rows.get(table) else {
+             return Ok(vec![]);
+         };
+-        let schema = self.schema(table)?;
++        let schema = schema(&self.pair.def, table)?;
+         let col = schema
+             .get_column_id_by_name("scheduled_at")
+             .context("missing scheduled_at")?;
+@@ -531,14 +557,11 @@ impl Recording<'_> {
+     }
+ 
+     fn insert(&mut self, name: &str, fields: Value) -> Result<()> {
+-        let schema = self.schema(name)?;
+-        let row = WithTypespace::new(self.pair.def.typespace(), &schema.row_type)
+-            .deserialize(SerdeDeserializer::new(fields))
+-            .map_err(|e| anyhow::anyhow!("{name}: {}", e.0))?;
++        let row = row(&self.pair.def, name, fields)?;
+         self.frame(
+             Input::Insert {
+                 table: name.into(),
+-                row: bsatn::to_vec(&row)?,
++                row,
+             },
+             Expect::Commit,
+         )
+@@ -652,12 +675,8 @@ impl Recording<'_> {
+                 return self.call(name, 0, args, step.expect);
+             }
+         }
+-        let reducer = def.reducer(name).context("unregistered reducer")?;
+-        let args = def
+-            .arg_seed_for(reducer)
+-            .deserialize(SerdeDeserializer::new(Value::Array(step.args)))
+-            .map_err(|e| anyhow::anyhow!("arguments for {name}: {}", e.0))?;
+-        self.call(name, step.connection, bsatn::to_vec(&args)?, step.expect)
++        let args = arguments(def, name, step.args)?;
++        self.call(name, step.connection, args, step.expect)
+     }
+ }
+ 
+diff --git a/tests/native-replay/src/crowd.rs b/tests/native-replay/src/crowd.rs
+new file mode 100644
+index 000000000..735d68c67
+--- /dev/null
++++ b/tests/native-replay/src/crowd.rs
+@@ -0,0 +1,64 @@
++//! 80 Characters and 200 creatures at one place, where one more read for each neighbour shows.
++use super::reads::{Reads, World};
++use super::*;
++use serde_json::json;
++
++const CHARACTERS: usize = 80;
++const CREATURES: usize = 200;
++const CREATURE: u32 = 620;
++const TURNS: usize = 20;
++const MSG_MOVE_START_FORWARD: u32 = 0xb5;
++pub const MSG_MOVE_HEARTBEAT: u32 = 0xee;
++const FORWARD: u32 = 1;
++const YARDS_PER_ROUND: f32 = 3.5;
++
++/// A valid name for each number. The rules refuse three equal letters in a row.
++pub fn name(prefix: &str, index: usize) -> String {
++    let letters = [index / 26, index % 26].map(|n| char::from(b'a' + n as u8));
++    format!("{prefix}{}{}", letters[0], letters[1])
++}
++
++pub fn count(host: &native::Host) -> Result<Vec<(&'static str, Reads)>> {
++    let mut world = World::open(host)?;
++    let characters = (0..CHARACTERS).map(|index| world.enter(&name("Crowd", index), 1, None));
++    let characters = characters.collect::<Result<Vec<_>>>()?;
++    let [x, y, z] = world.position(characters[0])?;
++    let spawns: Vec<_> = (0..CREATURES)
++        .map(|index| {
++            let (ring, slot) = (index / 20, index % 20);
++            let angle = slot as f32 * std::f32::consts::TAU / 20.;
++            let radius = 10. + 5. * ring as f32;
++            let (x, y) = (x + radius * angle.cos(), y + radius * angle.sin());
++            json!([0, [CREATURE, [0, x, y, z, angle, 0, 300, null]]])
++        })
++        .collect();
++    world.call("operator_apply_spawn_edits", vec![json!(spawns)])?;
++    let rounds = world.rounds(TURNS)?;
++    let mut creatures = world.rows("game_world_entity", ["entry"])?;
++    creatures.retain(|[entry]| *entry == u64::from(CREATURE));
++    // The seeded world has a few of its own.
++    ensure!(
++        creatures.len() >= CREATURES,
++        "only {} creatures spawned",
++        creatures.len()
++    );
++
++    let mut moves = Reads::default();
++    for turn in 0..TURNS {
++        world.round()?;
++        for &guid in &characters {
++            let opcode = [MSG_MOVE_HEARTBEAT, MSG_MOVE_START_FORWARD][usize::from(turn == 0)];
++            let at = [x + turn as f32 * YARDS_PER_ROUND, y, z];
++            let step = world.step(guid, opcode, FORWARD, at)?;
++            if turn > 0 {
++                moves.add(&step);
++            }
++        }
++    }
++    let [there, ..] = world.position(characters[0])?;
++    ensure!(there > x + YARDS_PER_ROUND, "no Character moved");
++    Ok(vec![
++        ("creature round of a crowd", rounds),
++        ("move in a crowd", moves),
++    ])
++}
+diff --git a/tests/native-replay/src/mod.rs b/tests/native-replay/src/mod.rs
+index f605c2e87..e9ee99502 100644
+--- a/tests/native-replay/src/mod.rs
++++ b/tests/native-replay/src/mod.rs
+@@ -1,9 +1,12 @@
++mod actions;
+ mod cases;
+ mod compare;
++mod crowd;
+ mod database;
+ mod faults;
+ mod native;
+ pub(crate) use native::capture;
++mod reads;
+ mod recovery;
+ mod wasm;
+ 
+@@ -211,6 +214,23 @@ impl Pair {
+     }
+ }
+ 
++#[test]
++#[ignore = "requires the native image without checks"]
++fn count_reads() -> Result<()> {
++    let host = &native::Host::load()?;
++    // The rules use the stack of the Shard's writer, which is as large.
++    let count = |scene: fn(&native::Host) -> Result<_>| {
++        std::thread::scope(|scope| {
++            let writer = std::thread::Builder::new().stack_size(32 << 20);
++            let scene = writer.spawn_scoped(scope, || scene(host))?;
++            scene.join().expect("the rules panicked")
++        })
++    };
++    let mut found: Vec<_> = count(crowd::count)?;
++    found.extend(count(actions::count)?);
++    reads::check(&found)
++}
++
+ #[test]
+ #[ignore = "requires both replay images"]
+ fn compare_rules() -> Result<()> {
+diff --git a/tests/native-replay/src/native.rs b/tests/native-replay/src/native.rs
+index c38c586d8..5e092a01b 100644
+--- a/tests/native-replay/src/native.rs
++++ b/tests/native-replay/src/native.rs
+@@ -50,6 +50,14 @@ impl Host {
+             Ok(Self { image, trace, undo })
+         }
+     }
++
++    pub fn def(&self) -> Result<ModuleDef> {
++        Ok(ModuleDef::try_from(self.image.describe()?)?)
++    }
++
++    pub fn schema(&self) -> Result<Vec<u8>> {
++        Ok(bsatn::to_vec(&self.image.describe()?)?)
++    }
+ }
+ 
+ #[derive(Clone)]
+@@ -65,6 +73,8 @@ pub struct Native {
+     undo: Undo,
+     /// A planted fault: the Host deletes rows of this table and does not tell the rules.
+     pub untold: Option<&'static str>,
++    /// Each lookup of the last call that the Host served: the table, and how many rows.
++    pub host_reads: Vec<(u32, u64)>,
+     tables: Arc<BTreeMap<String, Table>>,
+     // The recording supplies timer calls. Do not race them with wall-clock delivery.
+     _timers: SchedulerStarter,
+@@ -81,10 +91,7 @@ fn observe(tables: &BTreeMap<String, Table>, delta: &TxData, result: &mut Observ
+ 
+ impl Native {
+     pub fn open(source: &Host, schema: &[u8]) -> Result<Self> {
+-        ensure!(
+-            bsatn::to_vec(&source.image.describe()?)? == schema,
+-            "different V10 schemas"
+-        );
++        ensure!(source.schema()? == schema, "different V10 schemas");
+         let db = TestDB::in_memory()?.db;
+         let (env, runtime) = instance_env(db.clone())?;
+         let _entered = runtime.enter();
+@@ -125,6 +132,7 @@ impl Native {
+             trace: source.trace,
+             undo: source.undo,
+             untold: None,
++            host_reads: vec![],
+             tables: Arc::new(tables),
+             _timers: timers,
+             runtime,
+@@ -161,11 +169,11 @@ impl Native {
+             ConnectionId::from_le_byte_array(call.connection.to_le_bytes());
+         let trace = self.trace;
+         let undo = call.undo.then_some(self.undo);
+-        self.runtime.block_on(self.actor.run(move |writer| {
++        let (result, reads) = self.runtime.block_on(self.actor.run(move |writer| {
+             if let Some(undo) = undo {
+                 unsafe { undo() };
+             }
+-            let mut result = Observed::default();
++            let (mut result, mut reads) = (Observed::default(), vec![]);
+             let outcome = writer.call_reducer(params).outcome.into_result();
+             let committed = COMMITTED.take();
+             ensure!(
+@@ -186,14 +194,22 @@ impl Native {
+             for (op, name, value) in bsatn::from_slice::<Vec<(String, String, Vec<u8>)>>(
+                 &bytes.context("missing trace")?,
+             )? {
+-                if op == "id" {
+-                    result.ids.push((name, bsatn::from_slice(&value)?));
+-                } else {
+-                    result.effects.push((op, name, value));
++                match op.as_str() {
++                    "id" => result.ids.push((name, bsatn::from_slice(&value)?)),
++                    "host" => reads.push((bsatn::from_slice(&value)?, 0)),
++                    "host_row" => reads.last_mut().context("a row without a lookup")?.1 += 1,
++                    _ => result.effects.push((op, name, value)),
+                 }
+             }
+-            Ok(result)
+-        }))?
++            anyhow::Ok((result, reads))
++        }))??;
++        self.host_reads = reads;
++        Ok(result)
++    }
++
++    pub fn table_name(&self, id: u32) -> String {
++        let table = self.tables.iter().find(|(_, table)| table.id.0 == id);
++        table.map_or_else(|| id.to_string(), |(name, _)| name.clone())
+     }
+ 
+     pub fn snapshot(&mut self) -> Result<Tables> {
+diff --git a/tests/native-replay/src/reads.rs b/tests/native-replay/src/reads.rs
+new file mode 100644
+index 000000000..f79ddf110
+--- /dev/null
++++ b/tests/native-replay/src/reads.rs
+@@ -0,0 +1,328 @@
++//! Counts what native rules read. The clock is fixed, so the same rules count the same in every run.
++//! This is a debug build: its speed means nothing.
++use super::cases::{OPERATOR, START, arguments, query, row, timer};
++use super::*;
++use serde_json::{Value, json};
++
++const KINDS: [&str; 4] = ["lookups", "rows", "Host lookups", "Host rows"];
++const LIMITS: &str = "cases/reads.json";
++/// How far a new limit is above the count, so that a small change to a rule passes.
++const MARGIN: f64 = 1.02;
++const ROUND: u64 = 500_000;
++const WARM: usize = 20;
++const CMSG_PLAYER_LOGIN: u32 = 0x3d;
++const CMSG_COMPLETE_CINEMATIC: u32 = 0xfc;
++const CMSG_SET_ACTIVE_MOVER: u32 = 0x26a;
++
++/// What one call did, and which tables the Host read for it, with the number of rows.
++pub struct Played {
++    pub observed: Observed,
++    host_reads: Vec<(String, u64)>,
++}
++
++/// What some calls read of each table, in the order of `KINDS`. The Host serves the last two.
++#[derive(Default)]
++pub struct Reads {
++    calls: usize,
++    tables: BTreeMap<String, [i64; 4]>,
++}
++
++fn round_up(count: f64) -> f64 {
++    (count * 10.).ceil() / 10.
++}
++
++impl Reads {
++    pub fn one(played: &Played) -> Self {
++        let mut reads = Self::default();
++        reads.add(played);
++        reads
++    }
++
++    pub fn add(&mut self, played: &Played) {
++        self.calls += 1;
++        let mut count = |table: &str, kind: usize, n: i64| {
++            self.tables.entry(table.into()).or_default()[kind] += n;
++        };
++        for (op, table, value) in &played.observed.effects {
++            match op.as_str() {
++                "scan" | "count" => count(table, 0, 1),
++                "read" => count(table, 1, 1),
++                "find" => {
++                    count(table, 0, 1);
++                    // The BSATN tag of `Some`.
++                    count(table, 1, i64::from(value[0] == 0));
++                }
++                _ => {}
++            }
++        }
++        for (table, rows) in &played.host_reads {
++            count(table, 2, 1);
++            count(table, 3, *rows as i64);
++        }
++    }
++
++    /// What a larger Group adds to a smaller one.
++    pub fn beyond(&self, small: &Self) -> Self {
++        let mut tables = self.tables.clone();
++        for (table, less) in &small.tables {
++            let counts = tables.entry(table.clone()).or_default();
++            *counts = std::array::from_fn(|kind| counts[kind] - less[kind]);
++        }
++        Self { calls: 1, tables }
++    }
++
++    fn per_call(&self, count: i64) -> f64 {
++        round_up(count as f64 / self.calls as f64)
++    }
++
++    fn counts(&self) -> [f64; 4] {
++        std::array::from_fn(|kind| {
++            self.per_call(self.tables.values().map(|counts| counts[kind]).sum())
++        })
++    }
++}
++
++/// Prints every count, and fails when one is above its limit.
++pub fn check(found: &[(&str, Reads)]) -> Result<()> {
++    let limits: BTreeMap<String, BTreeMap<String, f64>> =
++        serde_json::from_str(&std::fs::read_to_string(LIMITS)?)?;
++    let mut over = Vec::new();
++    for (name, reads) in found {
++        let counts = reads.counts();
++        let limit = |kind| limits.get(*name)?.get(kind).copied();
++        println!(
++            "{name} (calls: {}), by table: {}",
++            reads.calls,
++            KINDS.join(", ")
++        );
++        let mut tables: Vec<_> = reads.tables.iter().collect();
++        tables.sort_by_key(|(table, counts)| (std::cmp::Reverse(**counts), *table));
++        for (table, counts) in tables {
++            let counts = counts.map(|count| format!("{:>8.1}", reads.per_call(count)));
++            println!("  {} {table}", counts.concat());
++        }
++        let mut passed = true;
++        for (kind, count) in KINDS.into_iter().zip(counts) {
++            let limit = limit(kind);
++            passed &= limit.is_some_and(|limit| count <= limit);
++            let limit = limit.map_or("none".into(), |limit| limit.to_string());
++            println!("  {name}: {count} {kind}, limit {limit}");
++        }
++        if !passed {
++            let line = KINDS.into_iter().zip(counts);
++            let line: Vec<_> = line
++                .map(|(kind, n)| format!("\"{kind}\": {}", round_up(n * MARGIN)))
++                .collect();
++            over.push(format!("  \"{name}\": {{{}}},", line.join(", ")));
++        }
++    }
++    ensure!(
++        over.is_empty(),
++        "over a limit. To find the new read, compare the tables above with those of the last run on \
++         `native-rules`. If a rule needs the read, put these lines into tests/native-replay/{LIMITS}, and \
++         name the rule and both counts in the pull request:\n{}",
++        over.join("\n")
++    );
++    ensure!(
++        found.len() == limits.len(),
++        "{LIMITS} names an action that this run does not count"
++    );
++    Ok(())
++}
++
++/// A Shard with the seeded test world, played by the native rules alone.
++pub struct World {
++    pub def: ModuleDef,
++    native: native::Native,
++    now: u64,
++}
++
++impl World {
++    pub fn open(host: &native::Host) -> Result<Self> {
++        let mut world = Self {
++            def: host.def()?,
++            native: native::Native::open(host, &host.schema()?)?,
++            now: START,
++        };
++        world.send("init", [0; 4], 0, vec![])?;
++        let live = world.def.tables().map(|table| &*table.name);
++        let live: BTreeSet<_> = live.filter(|name| name.starts_with("volatile_")).collect();
++        let live = arguments(&world.def, "native_shard_start", vec![json!(live)])?;
++        world.send("native_shard_start", [0; 4], 0, live)?;
++        world.call("claim_operator", vec![])?;
++        world.call("install_guid_range", vec![json!(0)])?;
++        world.call("debug_seed_scenario_fixtures", vec![])?;
++        // Without its map, each login moves the home of the Character.
++        world.insert(
++            "game_map",
++            json!([
++                0,
++                "Azeroth",
++                "Eastern Kingdoms",
++                0,
++                0,
++                0,
++                0,
++                0,
++                -1,
++                0.0,
++                0.0,
++                ""
++            ]),
++        )?;
++        Ok(world)
++    }
++
++    fn send(
++        &mut self,
++        name: &str,
++        sender: [u64; 4],
++        connection: u64,
++        args: Vec<u8>,
++    ) -> Result<Played> {
++        self.now += 100;
++        let observed = self.native.step(&Input::Call(Call {
++            reducer: name.into(),
++            sender,
++            connection: connection.into(),
++            clock_micros: self.now,
++            seed: self.now,
++            args,
++            undo: false,
++        }))?;
++        ensure!(observed.error.is_none(), "{name}: {:?}", observed.error);
++        let host_reads = self.native.host_reads.iter();
++        let host_reads = host_reads.map(|&(table, rows)| (self.native.table_name(table), rows));
++        Ok(Played {
++            host_reads: host_reads.collect(),
++            observed,
++        })
++    }
++
++    /// Calls a reducer as the Operator.
++    pub fn call(&mut self, name: &str, args: Vec<Value>) -> Result<Played> {
++        let args = arguments(&self.def, name, args)?;
++        self.send(name, OPERATOR, 0, args)
++    }
++
++    /// Sends a message of the Character's client.
++    pub fn message(&mut self, guid: u64, opcode: u32, body: Vec<u8>) -> Result<Played> {
++        self.client(
++            "native_world_receive",
++            guid,
++            vec![json!(opcode), json!(body)],
++        )
++        .with_context(|| format!("message {opcode:#x} of Character {guid:#x}"))
++    }
++
++    fn client(&mut self, name: &str, guid: u64, args: Vec<Value>) -> Result<Played> {
++        let args = arguments(&self.def, name, args)?;
++        self.send(name, OPERATOR, guid, args)
++    }
++
++    pub fn insert(&mut self, table: &str, fields: Value) -> Result<()> {
++        let row = row(&self.def, table, fields)?;
++        let table = table.into();
++        self.native.step(&Input::Insert { table, row }).map(drop)
++    }
++
++    pub fn wait(&mut self, micros: u64) {
++        self.now += micros;
++    }
++
++    /// Runs the first timer of a scheduled reducer.
++    pub fn fire(&mut self, name: &str) -> Result<Played> {
++        let table = timer(&self.def, name).context("not a scheduled reducer")?;
++        let rows = self.native.snapshot()?;
++        let timer = rows.get(table).and_then(|timers| timers.first());
++        let timer = timer.with_context(|| format!("no timer for {name}"))?;
++        self.send(name, [0; 4], 0, timer.clone())
++    }
++
++    pub fn round(&mut self) -> Result<Played> {
++        self.now += ROUND;
++        self.fire("tick_creatures")
++    }
++
++    /// Counts this many creature rounds, after some that nobody counts.
++    pub fn rounds(&mut self, counted: usize) -> Result<Reads> {
++        for _ in 0..WARM {
++            self.round()?;
++        }
++        let mut reads = Reads::default();
++        for _ in 0..counted {
++            reads.add(&self.round()?);
++        }
++        Ok(reads)
++    }
++
++    pub fn rows<const N: usize>(
++        &mut self,
++        table: &str,
++        fields: [&str; N],
++    ) -> Result<Vec<[u64; N]>> {
++        query(&self.def, &self.native.snapshot()?, table, fields)
++    }
++
++    /// Creates a Character, by default where its race starts, and connects a client to it.
++    pub fn connect(&mut self, name: &str, class: u8, place: Option<[f32; 2]>) -> Result<u64> {
++        let secret = json!(vec![0; 32]);
++        let account = vec![json!(name.to_uppercase()), secret.clone(), secret];
++        let account = self.call("provision_account", account)?;
++        let [account] = query(
++            &self.def,
++            &account.observed.inserted,
++            "game_account",
++            ["id"],
++        )?[0];
++        let mut fields = vec![json!(account), json!(name), json!(1), json!(class)];
++        fields.resize(10, json!(0));
++        let character = self.call("create_character", fields)?;
++        let [guid] = query(
++            &self.def,
++            &character.observed.inserted,
++            "game_character",
++            ["guid"],
++        )?[0];
++        if let Some([x, y]) = place {
++            self.call("replay_place", vec![json!(guid), json!(x), json!(y)])?;
++        }
++        self.client("replay_connect", guid, vec![json!(account)])?;
++        Ok(guid)
++    }
++
++    pub fn log_in(&mut self, guid: u64) -> Result<Played> {
++        let body = guid.to_le_bytes().to_vec();
++        let entry = self.message(guid, CMSG_PLAYER_LOGIN, body.clone())?;
++        self.message(guid, CMSG_COMPLETE_CINEMATIC, vec![])?;
++        self.message(guid, CMSG_SET_ACTIVE_MOVER, body)?;
++        self.position(guid)?;
++        Ok(entry)
++    }
++
++    pub fn enter(&mut self, name: &str, class: u8, place: Option<[f32; 2]>) -> Result<u64> {
++        let guid = self.connect(name, class, place)?;
++        self.log_in(guid)?;
++        Ok(guid)
++    }
++
++    pub fn position(&mut self, guid: u64) -> Result<[f32; 3]> {
++        let units = self.rows("game_world_entity", ["guid", "x", "y", "z"])?;
++        let unit = units.into_iter().find(|unit| unit[0] == guid);
++        let [_, at @ ..] = unit.with_context(|| format!("{guid:#x} is not in the world"))?;
++        Ok(at.map(|bits| f32::from_bits(bits as u32)))
++    }
++
++    pub fn step(&mut self, guid: u64, opcode: u32, flags: u32, at: [f32; 3]) -> Result<Played> {
++        let mut body = [flags, (self.now / 1000) as u32]
++            .map(u32::to_le_bytes)
++            .concat();
++        body.extend([at[0], at[1], at[2], 0.].map(f32::to_le_bytes).concat());
++        body.extend(0u32.to_le_bytes());
++        self.client(
++            "native_world_motion",
++            guid,
++            vec![json!(opcode), json!(body)],
++        )
++    }
++}
