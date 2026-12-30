@@ -230,10 +230,10 @@ index 20c446c91..9761e72fc 100644
  
 diff --git a/tests/native-replay/src/crowd.rs b/tests/native-replay/src/crowd.rs
 new file mode 100644
-index 000000000..993be9f43
+index 000000000..06981146a
 --- /dev/null
 +++ b/tests/native-replay/src/crowd.rs
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,246 @@
 +//! Counts what native rules read for a crowd of Characters and creatures at one place. The clock is
 +//! fixed, so the same rules count the same in every run. The debug build is slow, so take no time here.
 +use super::cases::{OPERATOR, START, arguments, query};
@@ -439,14 +439,12 @@ index 000000000..993be9f43
 +    }
 +    let rows = crowd.native.snapshot()?;
 +    let present = query(def, &rows, "game_world_entity", ["entry"])?;
++    // The seeded world has a few of its own.
 +    let creatures = present
 +        .iter()
-+        .filter(|[entry]| *entry == u64::from(CREATURE));
-+    ensure!(
-+        creatures.count() == CREATURES,
-+        "the crowd has {} units",
-+        present.len()
-+    );
++        .filter(|[entry]| *entry == u64::from(CREATURE))
++        .count();
++    ensure!(creatures >= CREATURES, "only {creatures} creatures spawned");
 +
 +    let (mut rounds, mut moves) = (Reads::default(), Reads::default());
 +    for _ in 0..COUNTED {
