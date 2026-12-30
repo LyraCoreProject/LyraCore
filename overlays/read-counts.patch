@@ -81,10 +81,10 @@ index 56c868dff..f5f6dba40 100644
 +      - name: Count the reads of a crowd and of single actions
 +        run: scripts/native-replay reads
 diff --git a/docs/testing.md b/docs/testing.md
-index aa4e9f0b4..c47d08b3e 100644
+index aa4e9f0b4..989f75225 100644
 --- a/docs/testing.md
 +++ b/docs/testing.md
-@@ -192,6 +192,27 @@ and detection of all planted faults. The list represents synthetic play. We have
+@@ -192,6 +192,28 @@ and detection of all planted faults. The list represents synthetic play. We have
  ranking. A restart checks saved progress across Shard Start in memory. Use the Native protocol tier
  for process and disk recovery. See the [recording format and comparison rules](../tests/native-replay/README.md).
  
@@ -97,12 +97,13 @@ index aa4e9f0b4..c47d08b3e 100644
 +- **A crowd** of 80 Characters and 200 creatures in one place: the mean of 20 creature rounds and of 1,520
 +  moves. One more read for each neighbour shows here.
 +- **Single actions:** a creature round, a world entry, a move, a melee round, a spell cast, a spell hit, a
-+  kill by a party of 2 and of 5, and a change of the loot rule in a raid of 5 and of 40. One more lookup in
-+  a small action shows here. The check also limits what the larger party and the larger raid add.
++  kill by a party of 2 and of 5, and a change of the loot rule in a raid of 5 and of 40. Two more lookups in
++  a move are over its limit. The check also limits what the larger party and the larger raid add.
 +
 +It fails above a limit in [`reads.json`](../tests/native-replay/cases/reads.json) and prints every count by
 +table. The clock is fixed, so the same rules count the same on every machine. A count is no time: measure a
-+change before you call it faster.
++change before you call it faster. The clock also seeds the random draws. So a rule that draws in another
++order can move a creature round, a melee round or a hit by a few percent without a new read.
 +
 +When the count fails, find the new read first: compare the tables with those of the last run on
 +`native-rules`. Raise a limit only when the rule needs that read, and name the rule and the old and new count
@@ -112,7 +113,7 @@ index aa4e9f0b4..c47d08b3e 100644
  ## Native protocol tier
  
  `.github/workflows/native-host.yml` builds the pinned SpacetimeDB Host extension, then runs the real
-@@ -243,40 +264,6 @@ holds the Disposable Host; `native-host/headless.py` holds the Headless Client a
+@@ -243,40 +265,6 @@ holds the Disposable Host; `native-host/headless.py` holds the Headless Client a
  `--help` gives the arguments. [ADR 0012](./adr/0012-narrow-unit-rows.md) §2 states the phases of the
  unit-cost run and what each value means.
  
@@ -153,7 +154,7 @@ index aa4e9f0b4..c47d08b3e 100644
  The independent Benilla codec checks and opcode inventory are described in
  [`benilla-compatibility.md`](./benilla-compatibility.md).
  
-@@ -370,8 +357,6 @@ presentation or world capacity.
+@@ -370,8 +358,6 @@ presentation or world capacity.
  | Slow readers | Add `slow-readers` | A blocked output connection closes while another client stays responsive |
  | Movement load | `native-host/load.py` | Throughput, latency and final observer positions for the stated fixture |
  | Unit cost | `native-host/unit_bench.py` | Reducer time, rows and index entries written, commit log growth and Host CPU per phase ([ADR 0012](./adr/0012-narrow-unit-rows.md) §2) |
@@ -807,11 +808,26 @@ index 8ebce1a39..6ce31b154 100644
  Each line is a `v1` object with `input` and `observed`. A final `end` object gives the number of steps.
 diff --git a/tests/native-replay/cases/reads.json b/tests/native-replay/cases/reads.json
 new file mode 100644
-index 000000000..0967ef424
+index 000000000..57ed5cdd0
 --- /dev/null
 +++ b/tests/native-replay/cases/reads.json
-@@ -0,0 +1 @@
-+{}
+@@ -0,0 +1,16 @@
++{
++  "creature round of a crowd": {"lookups": 812.7, "rows": 472.3, "Host lookups": 7.6, "Host rows": 1.6},
++  "move in a crowd": {"lookups": 71.7, "rows": 25.3, "Host lookups": 0, "Host rows": 0},
++  "creature round": {"lookups": 581.9, "rows": 248.5, "Host lookups": 7.7, "Host rows": 1.6},
++  "world entry": {"lookups": 1304.6, "rows": 761, "Host lookups": 0, "Host rows": 0},
++  "move": {"lookups": 73.5, "rows": 19.4, "Host lookups": 1.1, "Host rows": 0},
++  "melee round": {"lookups": 347.9, "rows": 189.8, "Host lookups": 22.5, "Host rows": 16.4},
++  "spell cast": {"lookups": 110.2, "rows": 48, "Host lookups": 13.3, "Host rows": 0},
++  "spell hit": {"lookups": 346.8, "rows": 196.9, "Host lookups": 14.3, "Host rows": 1.1},
++  "kill by a party of 2": {"lookups": 228.5, "rows": 114.3, "Host lookups": 29.6, "Host rows": 18.4},
++  "kill by a party of 5": {"lookups": 360.1, "rows": 201, "Host lookups": 31.7, "Host rows": 31.7},
++  "kill, for 3 more party members": {"lookups": 131.6, "rows": 86.7, "Host lookups": 2.1, "Host rows": 13.3},
++  "loot rule of a raid of 5": {"lookups": 49, "rows": 40.8, "Host lookups": 12.3, "Host rows": 13.3},
++  "loot rule of a raid of 40": {"lookups": 227.5, "rows": 255, "Host lookups": 49, "Host rows": 125.5},
++  "loot rule, for 35 more raid members": {"lookups": 178.5, "rows": 214.2, "Host lookups": 36.8, "Host rows": 112.2}
++}
 diff --git a/tests/native-replay/fixtures/build.py b/tests/native-replay/fixtures/build.py
 index e6a9f3ffd..b6b4f51b0 100644
 --- a/tests/native-replay/fixtures/build.py
@@ -921,11 +937,11 @@ index fd0aff2b5..f6e4c37db 100644
  pub extern "C" fn replay_undo() {
 diff --git a/tests/native-replay/src/actions.rs b/tests/native-replay/src/actions.rs
 new file mode 100644
-index 000000000..dd00ad95f
+index 000000000..ba24580f4
 --- /dev/null
 +++ b/tests/native-replay/src/actions.rs
-@@ -0,0 +1,184 @@
-+//! One call of each action, so that a single new read shows, and what a larger Group adds to one.
+@@ -0,0 +1,186 @@
++//! One call of each action, where a few new reads show, and what a larger Group adds to one.
 +use super::cases::query;
 +use super::crowd::{MSG_MOVE_HEARTBEAT, name};
 +use super::reads::{Reads, World};
@@ -938,6 +954,8 @@ index 000000000..dd00ad95f
 +const CREATURE: u32 = 620;
 +const WANDERERS: usize = 32;
 +const WANDERS: u8 = 1;
++/// The creatures start to walk by chance, so only the mean of many rounds holds still.
++const ROUNDS: usize = 200;
 +// Of the seeded fixtures.
 +const WOLF: u32 = 51000;
 +const QUESTGIVER: u32 = 51003;
@@ -999,7 +1017,7 @@ index 000000000..dd00ad95f
 +        })
 +        .collect();
 +    world.call("operator_apply_spawn_edits", vec![json!(spawns)])?;
-+    found.push(("creature round", world.rounds()?));
++    found.push(("creature round", world.rounds(ROUNDS)?));
 +    ensure!(
 +        !world.rows("game_creature_spline", ["guid"])?.is_empty(),
 +        "no creature wanders"
@@ -1278,18 +1296,19 @@ index 20c446c91..754f29d66 100644
  
 diff --git a/tests/native-replay/src/crowd.rs b/tests/native-replay/src/crowd.rs
 new file mode 100644
-index 000000000..316b6ff57
+index 000000000..87882d501
 --- /dev/null
 +++ b/tests/native-replay/src/crowd.rs
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,64 @@
 +//! 80 Characters and 200 creatures at one place, where one more read for each neighbour shows.
-+use super::reads::{COUNTED, Reads, World};
++use super::reads::{Reads, World};
 +use super::*;
 +use serde_json::json;
 +
 +const CHARACTERS: usize = 80;
 +const CREATURES: usize = 200;
 +const CREATURE: u32 = 620;
++const TURNS: usize = 20;
 +const MSG_MOVE_START_FORWARD: u32 = 0xb5;
 +pub const MSG_MOVE_HEARTBEAT: u32 = 0xee;
 +const FORWARD: u32 = 1;
@@ -1316,7 +1335,7 @@ index 000000000..316b6ff57
 +        })
 +        .collect();
 +    world.call("operator_apply_spawn_edits", vec![json!(spawns)])?;
-+    let rounds = world.rounds()?;
++    let rounds = world.rounds(TURNS)?;
 +    let mut creatures = world.rows("game_world_entity", ["entry"])?;
 +    creatures.retain(|[entry]| *entry == u64::from(CREATURE));
 +    // The seeded world has a few of its own.
@@ -1327,7 +1346,7 @@ index 000000000..316b6ff57
 +    );
 +
 +    let mut moves = Reads::default();
-+    for turn in 0..COUNTED {
++    for turn in 0..TURNS {
 +        world.round()?;
 +        for &guid in &characters {
 +            let opcode = [MSG_MOVE_HEARTBEAT, MSG_MOVE_START_FORWARD][usize::from(turn == 0)];
@@ -1479,10 +1498,10 @@ index c38c586d8..5e092a01b 100644
      pub fn snapshot(&mut self) -> Result<Tables> {
 diff --git a/tests/native-replay/src/reads.rs b/tests/native-replay/src/reads.rs
 new file mode 100644
-index 000000000..500a82e43
+index 000000000..0aa4005e2
 --- /dev/null
 +++ b/tests/native-replay/src/reads.rs
-@@ -0,0 +1,320 @@
+@@ -0,0 +1,309 @@
 +//! Counts what native rules read. The clock is fixed, so the same rules count the same in every run.
 +//! This is a debug build: its speed means nothing.
 +use super::cases::{OPERATOR, START, arguments, query, row, timer};
@@ -1495,7 +1514,6 @@ index 000000000..500a82e43
 +const MARGIN: f64 = 1.02;
 +const ROUND: u64 = 500_000;
 +const WARM: usize = 20;
-+pub const COUNTED: usize = 20;
 +const CMSG_PLAYER_LOGIN: u32 = 0x3d;
 +const CMSG_COMPLETE_CINEMATIC: u32 = 0xfc;
 +const CMSG_SET_ACTIVE_MOVER: u32 = 0x26a;
@@ -1504,7 +1522,7 @@ index 000000000..500a82e43
 +#[derive(Default)]
 +pub struct Reads {
 +    calls: usize,
-+    tables: BTreeMap<String, [usize; 4]>,
++    tables: BTreeMap<String, [i64; 4]>,
 +}
 +
 +fn round_up(count: f64) -> f64 {
@@ -1520,7 +1538,7 @@ index 000000000..500a82e43
 +
 +    pub fn add(&mut self, observed: &Observed, world: &World) {
 +        self.calls += 1;
-+        let mut count = |table: &str, kind: usize, n: usize| {
++        let mut count = |table: &str, kind: usize, n: i64| {
 +            self.tables.entry(table.into()).or_default()[kind] += n;
 +        };
 +        for (op, table, value) in &observed.effects {
@@ -1530,7 +1548,7 @@ index 000000000..500a82e43
 +                "find" => {
 +                    count(table, 0, 1);
 +                    // The BSATN tag of `Some`.
-+                    count(table, 1, usize::from(value[0] == 0));
++                    count(table, 1, i64::from(value[0] == 0));
 +                }
 +                _ => {}
 +            }
@@ -1538,24 +1556,21 @@ index 000000000..500a82e43
 +        for &(table, rows) in &world.native.host_reads {
 +            let table = world.native.table_name(table);
 +            count(&table, 2, 1);
-+            count(&table, 3, rows as usize);
++            count(&table, 3, rows as i64);
 +        }
 +    }
 +
 +    /// What a larger Group adds to a smaller one.
 +    pub fn beyond(&self, small: &Self) -> Self {
-+        let tables = self.tables.iter().map(|(table, counts)| {
-+            let less = small.tables.get(table).copied().unwrap_or_default();
-+            let more = std::array::from_fn(|kind| counts[kind].saturating_sub(less[kind]));
-+            (table.clone(), more)
-+        });
-+        Self {
-+            calls: 1,
-+            tables: tables.collect(),
++        let mut tables = self.tables.clone();
++        for (table, less) in &small.tables {
++            let counts = tables.entry(table.clone()).or_default();
++            *counts = std::array::from_fn(|kind| counts[kind] - less[kind]);
 +        }
++        Self { calls: 1, tables }
 +    }
 +
-+    fn per_call(&self, count: usize) -> f64 {
++    fn per_call(&self, count: i64) -> f64 {
 +        round_up(count as f64 / self.calls as f64)
 +    }
 +
@@ -1573,16 +1588,9 @@ index 000000000..500a82e43
 +    let mut over = Vec::new();
 +    for (name, reads) in found {
 +        let counts = reads.counts();
-+        // A count without a limit is a mistake in the file.
-+        let limit = |kind| {
-+            limits
-+                .get(*name)
-+                .and_then(|kinds| kinds.get(kind))
-+                .copied()
-+                .unwrap_or(-1.)
-+        };
++        let limit = |kind| limits.get(*name)?.get(kind).copied();
 +        println!(
-+            "{name}: the mean of {} calls, by table: {}",
++            "{name}, {} calls, by table: {}",
 +            reads.calls,
 +            KINDS.join(", ")
 +        );
@@ -1592,14 +1600,14 @@ index 000000000..500a82e43
 +            let counts = counts.map(|count| format!("{:>8.1}", reads.per_call(count)));
 +            println!("  {} {table}", counts.concat());
 +        }
++        let mut passed = true;
 +        for (kind, count) in KINDS.into_iter().zip(counts) {
-+            println!("  {name}: {count} {kind}, limit {}", limit(kind));
++            let limit = limit(kind);
++            passed &= limit.is_some_and(|limit| count <= limit);
++            let limit = limit.map_or("none".into(), |limit| limit.to_string());
++            println!("  {name}: {count} {kind}, limit {limit}");
 +        }
-+        if KINDS
-+            .into_iter()
-+            .zip(counts)
-+            .any(|(kind, count)| count > limit(kind))
-+        {
++        if !passed {
 +            let line = KINDS.into_iter().zip(counts);
 +            let line: Vec<_> = line
 +                .map(|(kind, n)| format!("\"{kind}\": {}", round_up(n * MARGIN)))
@@ -1608,15 +1616,15 @@ index 000000000..500a82e43
 +        }
 +    }
 +    ensure!(
-+        found.len() == limits.len(),
-+        "{LIMITS} names an action that this run does not count"
-+    );
-+    ensure!(
 +        over.is_empty(),
 +        "over a limit. To find the new read, compare the tables above with those of the last run on \
 +         `native-rules`. If a rule needs the read, put these lines into tests/native-replay/{LIMITS}, and \
 +         name the rule and both counts in the pull request:\n{}",
 +        over.join("\n")
++    );
++    ensure!(
++        found.len() == limits.len(),
++        "{LIMITS} names an action that this run does not count"
 +    );
 +    Ok(())
 +}
@@ -1730,13 +1738,13 @@ index 000000000..500a82e43
 +        self.fire("tick_creatures")
 +    }
 +
-+    /// Counts creature rounds after some that nobody counts.
-+    pub fn rounds(&mut self) -> Result<Reads> {
++    /// Counts this many creature rounds, after some that nobody counts.
++    pub fn rounds(&mut self, counted: usize) -> Result<Reads> {
 +        for _ in 0..WARM {
 +            self.round()?;
 +        }
 +        let mut reads = Reads::default();
-+        for _ in 0..COUNTED {
++        for _ in 0..counted {
 +            let observed = self.round()?;
 +            reads.add(&observed, self);
 +        }
