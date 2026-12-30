@@ -16,11 +16,12 @@ use spacetimedb_schema::{
     schema::{Schema, TableSchema},
 };
 use std::{
+    collections::BTreeSet,
     env, fs,
     io::{Read, Write},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    sync::atomic::Ordering::Relaxed,
+    sync::{Mutex, atomic::Ordering::Relaxed},
 };
 
 #[derive(serde::Serialize, serde::Deserialize, Eq, PartialEq)]
@@ -62,6 +63,26 @@ pub(super) fn digest(value: &str) -> bool {
 }
 
 fn load(hash: &str, expected: Option<&Receipt>, reload: bool) -> Result<(Receipt, Image)> {
+    verified(hash, expected, reload, |path| unsafe { Image::load(path) })
+}
+
+pub(super) fn patch(hash: &str) -> Result<libloading::Library> {
+    verified(hash, None, true, |path| {
+        Ok(unsafe { libloading::Library::new(path)? })
+    })
+    .map(|(_, library)| library)
+}
+
+/// The libraries this process opened. The loader takes a file it knows for the library it already
+/// has, with the statics of that generation.
+static OPENED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn verified<T>(
+    hash: &str,
+    expected: Option<&Receipt>,
+    reload: bool,
+    open: impl FnOnce(&Path) -> Result<T>,
+) -> Result<(Receipt, T)> {
     ensure!(digest(hash), "expected a SHA-256 digest");
     let root =
         PathBuf::from(env::var_os("LYRACORE_RULES_DIR").context("LYRACORE_RULES_DIR is not set")?);
@@ -94,13 +115,16 @@ fn load(hash: &str, expected: Option<&Receipt>, reload: bool) -> Result<(Receipt
     let path = dir.join("rules").with_extension(env::consts::DLL_EXTENSION);
     installed(&path, false)?;
     let mut file = fs::File::open(&path)?;
-    let mut pinned = if reload {
+    if reload {
         for path in [&root, &dir] {
             ensure!(
                 path.metadata()?.mode() & 0o077 == 0,
                 "private rules directory required"
             );
         }
+    }
+    let known = !OPENED.lock().unwrap().insert(hash.to_owned());
+    let mut pinned = if reload && known {
         Some(tempfile::NamedTempFile::new_in(&root)?)
     } else {
         None
@@ -119,16 +143,18 @@ fn load(hash: &str, expected: Option<&Receipt>, reload: bool) -> Result<(Receipt
     }
     let actual: String = sha.finish().iter().map(|b| format!("{b:02x}")).collect();
     ensure!(actual == hash, "native library digest mismatch");
-    if let Some(copy) = pinned {
+    if reload {
         file.sync_all()?;
         receipt_file.sync_all()?;
         fs::File::open(&dir)?.sync_all()?;
         fs::File::open(&root)?.sync_all()?;
+    }
+    if let Some(copy) = pinned {
         // A unique inode keeps this generation's statics separate, even on a revert.
-        return Ok((receipt, unsafe { Image::load(copy.path())? }));
+        return Ok((receipt, open(copy.path())?));
     }
     // The Operator stages immutable, content-addressed images with trusted dependencies.
-    Ok((receipt, unsafe { Image::load(&path)? }))
+    Ok((receipt, open(&path)?))
 }
 
 pub(super) fn candidate(digest: &str, reload: bool) -> Result<(Program, RawModuleDef, Image)> {

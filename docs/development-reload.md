@@ -14,17 +14,17 @@ Release's prebuilt Module, so the command is refused there.
 lyracore dev watch
 ```
 
-The first run builds the Native Host and the development WASM. Then:
+The first run builds the Native Host and a native development library.
 
 1. Connect the client and log in. On a new Realm, first create an Account with
    `lyracore account create NAME` and [import the world](./importing-the-world.md). A Realm without
    an import has no creatures, objects or quests.
 2. Edit Rust source in the Module or in a Package, and save.
-3. The watcher builds the change, loads it into the running Realm and prints the build and publish
-   times.
+3. The watcher builds the change, loads it into the running Realm and prints the build time, writer
+   pause and total time.
 
-Saves that arrive close together are combined. If you save during a build, another build starts when
-the first one finishes.
+Saves that arrive close together are combined. If you save during a build, the watcher discards that build
+and starts again with the latest files.
 
 ### If a Realm is already running
 
@@ -39,53 +39,31 @@ the watcher. This one-time switch ends the World Sessions that were open.
 
 ## Hot reload
 
-The watcher either patches the changed functions into the running Module, or builds and publishes the
-whole Module. The client stays connected in both cases.
+Each attach installs a whole Module. The watcher takes a copy of the sources, including enabled
+Packages and local dependencies, and builds the rules library there. The Host checks the new
+library and plans any migration while the game continues. Between calls it moves the live rows,
+rebuilds their indexes and switches the rules. The engine keeps the saved rows in place.
 
-### Patched functions
+Only the Operator on the local development Host can reload rules. The watcher sends the digest
+of a staged library and checks which generation the Host installed. If the Host restarts or
+another publish changes the rules, restart `lyracore dev watch` to attach to the new session.
 
-Most edits change what functions do: a formula, a condition or a new branch. For such an edit under
-`module/src`, the watcher builds only the functions you changed, and the Native Host loads them into
-the Module it runs. No Module is installed and nothing is written to the database. The watcher prints
-`Building N changed function(s)...`, and then the time the reload took on your machine.
+### Changed function bodies
 
-- A new helper function is part of the same reload when only changed functions of the same file call
-  it.
-- A type error in a changed body comes back as a compiler error, and the Realm keeps the code it had.
-- A name that the compiler cannot find starts a whole build before the error is final.
+The watcher can replace reducer bodies, methods and ordinary functions of the Module and of
+Packages.
+They can use `ReducerContext`, tables, private helpers and other Module code. You can add a
+helper in the same file as its callers. Each save includes every changed body since the last
+whole build. Reverting all of them clears the patch immediately.
 
-### Whole builds
+If a replacement panics or returns an error from the reducer, the call rolls back and the
+patch stays installed. Fix the source and save again. A Host restart restores the last whole
+Module. Starting watch again installs the current sources.
 
-An edit in a Package always builds the whole Module.
-
-An edit that changes more than function bodies, such as a signature, a new type or a new method,
-builds and publishes the whole Module. A change inside any of the following also builds the whole
-Module:
-
-- a generic function
-- a `const` or `async` function
-- a function with an attribute such as `#[inline]`
-
-A whole build takes longer than a patch. The watcher names the reason for the whole build.
-[The command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#patched-functions)
-has the full list of changes that build the whole Module.
-
-### Where patches live
-
-Patched functions are in the Host's memory. The Module in the database is the last whole build. The
-watcher publishes a whole build of your source when it starts.
-
-If the Host stops while the watcher runs, the next save cannot be published. Stop the watcher with
-Ctrl+C and run `lyracore dev watch` again. This starts the Host and publishes a whole build of your
-source.
-
-### Privacy checks
-
-To patch functions, the watcher builds from a copy of the Module source in which every item is
-public. That build does not report a use of a private item from another module. `lyracore
-preflight`, the tests and CI do report it.
-
-`lyracore dev watch --whole` builds your own files as one crate on every edit.
+Edits to signatures, types, constants or generic functions build the whole Module.
+The watcher prints the reason for each whole build. Use `lyracore dev watch --whole` to build
+the original files on every change. The faster mode opens private items in the development
+copy so a patch can name them. Regular builds still check privacy.
 
 ## What it reloads
 
@@ -99,7 +77,9 @@ of creatures, is loaded but does not run on a reload. To see it run, use the com
 
 ### Additions the Native Host does not use
 
-A reload can add a table, an index or a reducer, and can change or remove a reducer.
+A reload can add a table, an index, a reducer or a column with a default. Keep the signatures
+of existing reducers. The Host also checks whether a subscription or timer still needs the old
+table layout.
 
 When a table changes, the watcher then runs `debug_repair_after_publish`, as `dev up` does, to seed
 the new table and arm its schedule. An edit to seed data or to a schedule's interval changes no
@@ -116,7 +96,7 @@ some intervals keep their old values.
 | A build that fails | The current Module keeps running. Fix the source and save again. |
 | The arguments of a reducer the Host calls, or a table it reads | The Host refuses the reload. See [Host layouts](#host-layouts). |
 | A Volatile Table that is not listed | The Host refuses the reload and names the table. See [Unlisted Volatile Tables](#unlisted-volatile-tables). |
-| A change that would end SpacetimeDB client connections, such as a removed table or a new column, or one SpacetimeDB cannot migrate at all | The Host refuses it. |
+| A change that would end SpacetimeDB client connections, such as a removed table, or one SpacetimeDB cannot migrate at all | The Host refuses it. |
 | A change to the Native Host | The watcher only publishes the Module. Stop the Realm with `lyracore dev down` and start `lyracore dev watch` again. |
 
 After a refusal, the previous Module keeps running and the watcher waits for the next save.
@@ -170,13 +150,18 @@ It writes one row through the running Module. A Rust constant still needs a code
 
 ### Build caches
 
-The build cache is in `.lyracore/dev-reload-target/`, and the public copy of the Module source is in
-`.lyracore/dev-reload-source/`. Keep both between edits.
+The build cache is in `.lyracore/dev-reload-target/`, and the frozen source copy is in
+`.lyracore/dev-native-source/`. Keep both between edits.
+
+The cache takes about 11 GB, most of it the compiler's own record of the last builds. A change of
+dependencies starts a second record of about 8 GB and leaves the first one. To free the space, stop
+the watcher and delete `.lyracore/dev-reload-target/`. The next start compiles everything again.
 
 ### Realm data
 
-A reload of function bodies writes nothing to the Realm's data. A whole reload writes the old and the
-new WASM to the local commit log, about 68 MB with the current 34 MB development artifact.
+The Host records a reference to the installed library in the database. Keep
+`.lyracore/dev-native-rules/` with the Realm data. Every distinct build takes another library's
+worth of disk space. The Host keeps old libraries mapped until it exits.
 
 As in every Realm, the Native Host keeps the two newest valid snapshots to recover from, and removes
 older history. Accounts, Characters, items and the installed Module stay in what it keeps.

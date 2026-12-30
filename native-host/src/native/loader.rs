@@ -5,6 +5,8 @@ use lyracore_rules_abi as abi;
 use spacetimedb_lib::{RawModuleDef, bsatn};
 use std::path::Path;
 
+pub(super) type Lookup = unsafe extern "C" fn(u32) -> *const ();
+pub(super) type Dispatch = unsafe extern "C" fn(bool, Option<Lookup>) -> bool;
 pub(super) type Import =
     unsafe extern "C" fn(abi::Handle, u32, abi::Bytes, abi::Slice<usize>) -> abi::Status;
 
@@ -12,6 +14,7 @@ type OutsideWrite = unsafe extern "C" fn(abi::Handle, u32) -> abi::Status;
 
 #[cfg_attr(test, derive(Clone))]
 pub struct Image {
+    pub(super) dispatch: Option<Dispatch>,
     pub(super) import: Option<Import>,
     pub(super) forget: Option<unsafe extern "C" fn()>,
     pub(super) outside_write: Option<OutsideWrite>,
@@ -34,6 +37,9 @@ impl Image {
             "incompatible native rules ABI {}",
             header.version
         );
+        let dispatch = unsafe { library.get::<Dispatch>(b"lyracore_dispatch_v2") }
+            .ok()
+            .map(|f| *f);
         let import = unsafe { library.get::<Import>(b"lyracore_import_v1") }
             .ok()
             .map(|f| *f);
@@ -46,6 +52,7 @@ impl Image {
         // TLS destructors can outlive the last actor. Keep accepted images mapped.
         std::mem::forget(library);
         Ok(Self {
+            dispatch,
             import,
             forget,
             outside_write,
