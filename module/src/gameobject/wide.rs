@@ -1,7 +1,7 @@
 //! Player-side inverse of GameObject::Update's radius search. Only traps
 //! beyond the ordinary cell search need a second spatial index.
 use super::*;
-use lyracore_shared::spatial::covering_cell_box;
+use lyracore_shared::spatial::{covering_cell_box, grid_cell_of_id, GRID_CELL_SIZE};
 
 pub(super) const NEAR_RADIUS: i32 = 20;
 
@@ -161,6 +161,26 @@ pub(crate) fn rebuild_wide_traps(ctx: &ReducerContext) {
             }
         }
     }
+}
+
+/// Whether a wide trap could start in the cell for a body of the radius `padding`. As in the search,
+/// the widest radius of the Instance counts for each: an outside edit of a query leaves its rows behind.
+pub(super) fn reaches_cell(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    cell: i64,
+    padding: f32,
+) -> bool {
+    let scope = scope(map, instance);
+    let Some(reach) = ctx.db.game_wide_trap_reach().scope().find(scope) else {
+        return false;
+    };
+    let (x, y) = grid_cell_of_id(cell);
+    let most = ((reach.radius as f32 + padding) / GRID_CELL_SIZE).ceil() as i32;
+    let traps = ctx.db.game_wide_trap();
+    let mut near = traps.by_scope_x().filter((scope, x - most..=x + most));
+    near.any(|trap| (trap.grid_y - y).abs() <= most)
 }
 
 pub(super) fn candidates<'a>(

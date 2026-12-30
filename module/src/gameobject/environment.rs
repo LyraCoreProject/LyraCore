@@ -3,14 +3,15 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
+use super::trap_cells::trap_may_start_near;
 use super::wide::NEAR_RADIUS;
 use super::*;
-use crate::aoi::objects::{in_cell, Spot};
-use crate::outside_writes::{Derived, Watched};
+use crate::aoi::objects::in_cell;
+use crate::outside_writes::Derived;
 use lyracore_shared::spatial::{covering_cell_box, grid_cell_id};
 use rustc_hash::FxHashMap;
 
-const OBJECT_RADIUS: f32 = 0.388_888_9;
+pub(super) const OBJECT_RADIUS: f32 = 0.388_888_9;
 
 // GameObject::Update chooses the hostile-unit search only for charged
 // traps with a unit owner in this map. A summon can be ownerless too.
@@ -20,7 +21,7 @@ fn environmental(has_owner: bool, charges: u32) -> bool {
 
 // Sapphiron and Dire Maul have dedicated searches. The repaired guard
 // trap is a player-owned summon, so both search paths must defer to them.
-fn dedicated(map: u32, entry: u32) -> bool {
+pub(super) fn dedicated(map: u32, entry: u32) -> bool {
     matches!((map, entry), (533, 181356) | (429, 179512))
 }
 
@@ -28,7 +29,7 @@ fn in_range(delta: [f32; 3], radius: i32, padding: f32) -> bool {
     within_radius(delta, radius as f32, padding)
 }
 
-fn within_radius(delta: [f32; 3], radius: f32, padding: f32) -> bool {
+pub(super) fn within_radius(delta: [f32; 3], radius: f32, padding: f32) -> bool {
     radius > 0.0 && delta.iter().map(|d| d * d).sum::<f32>() < (radius + padding).powi(2)
 }
 
@@ -133,7 +134,7 @@ fn owned_radius(entry: u32, radius: i32, charges: u32) -> Option<f32> {
 
 // GameObject::Update applies the radius overrides before choosing a
 // player-only search or a charged owner's hostile-unit search.
-fn proximity_radius(entry: u32, radius: i32) -> f32 {
+pub(super) fn proximity_radius(entry: u32, radius: i32) -> f32 {
     match entry {
         _ if radius <= 0 => 0.0,
         2561 | 164638 | 164639 | 164839 | 164872..=164877 | 164879 | 164880 => 2.5,
@@ -414,76 +415,15 @@ struct TrapSearch {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ProximityTrap {
+pub(super) struct ProximityTrap {
     settings: GameObjectTrap,
-    radius: i32,
+    pub(super) radius: i32,
     charges: u32,
     faction: u32,
     custom_anim: bool,
 }
 
-/// The proximity traps of a cell in the order of the index.
-type Traps = Rc<[Spot]>;
-
-/// Held between calls.
-#[derive(Default)]
-struct CellTraps {
-    watched: Watched,
-    cells: Derived<FxHashMap<(u32, u64, i64), Traps>>,
-}
-
-thread_local! {
-    static CELL_TRAPS: RefCell<CellTraps> = RefCell::default();
-}
-
-fn object_written(before: Option<&GameObject>, after: Option<&GameObject>) {
-    CELL_TRAPS.with_borrow_mut(|held| {
-        // An undone call names no row.
-        if before.is_none() && after.is_none() {
-            return held.cells = Derived::default();
-        }
-        for object in before.into_iter().chain(after) {
-            let place = (object.map_id, object.instance_id, object.cell);
-            held.cells.held().remove(&place);
-        }
-    });
-}
-
-/// `None` where the Module cannot know of every write.
-fn traps_in(ctx: &ReducerContext, map: u32, instance: u64, cell: i64) -> Option<Traps> {
-    let find = || -> Traps {
-        in_cell(ctx, map, instance, cell)
-            .filter(|spot| proximity_trap(ctx, spot.entry).is_some())
-            .collect()
-    };
-    let db = &ctx.db;
-    let revisions = [
-        db.game_gameobject_template().revision(),
-        db.game_gameobject_query().revision(),
-        db.game_gameobject_trap().revision(),
-    ];
-    let held = CELL_TRAPS.with_borrow_mut(|held| {
-        let objects = db.game_gameobject();
-        if held.watched.register(|| objects.on_write(object_written)) {
-            held.cells = Derived::default();
-        }
-        if !held.watched.holds() {
-            return None;
-        }
-        let cells = held.cells.at(revisions.into_iter().sum());
-        let traps = cells.entry((map, instance, cell)).or_insert_with(find);
-        Some(traps.clone())
-    })?;
-    crate::pass::audit("the traps of a cell", || held.clone(), find);
-    Some(held)
-}
-
-/// For [`crate::outside_writes::lyracore_forget`] only.
-pub(crate) fn start_over() {
-    CELL_TRAPS.with_borrow_mut(|held| held.cells = Derived::default());
-}
-
-/// Whether the template is a trap, held between calls: every move asks it for the objects around.
+/// Whether the template is a trap, held between calls: a new cell asks it for every object around.
 fn is_trap(ctx: &ReducerContext, entry: u32) -> bool {
     thread_local! {
         static TRAPS: RefCell<Derived<FxHashMap<u32, bool>>> = RefCell::default();
@@ -501,7 +441,7 @@ fn is_trap(ctx: &ReducerContext, entry: u32) -> bool {
     held
 }
 
-fn proximity_trap(ctx: &ReducerContext, entry: u32) -> Option<ProximityTrap> {
+pub(super) fn proximity_trap(ctx: &ReducerContext, entry: u32) -> Option<ProximityTrap> {
     if !is_trap(ctx, entry) {
         return None;
     }
@@ -702,12 +642,31 @@ fn search(
     ctx: &ReducerContext,
     player: &crate::WorldEntity,
     now_secs: u64,
+    traps: &mut TrapSearch,
+    probing: bool,
+) -> bool {
+    let at = crate::world::position(ctx, player);
+    let reach = crate::combat::reach::bounding_radius(ctx, player);
+    let body = (at, OBJECT_RADIUS + reach);
+    let full =
+        |traps: &mut TrapSearch, probing| search_rows(ctx, player, body, now_secs, traps, probing);
+    if trap_may_start_near(ctx, player.map_id, player.instance_id, at.x, at.y, reach) {
+        return full(traps, probing);
+    }
+    let missed = || full(&mut TrapSearch::default(), true);
+    crate::pass::audit("whether a trap starts near a body", || false, missed);
+    false
+}
+
+fn search_rows(
+    ctx: &ReducerContext,
+    player: &crate::WorldEntity,
+    (at, padding): (crate::world::Position, f32),
+    now_secs: u64,
     search: &mut TrapSearch,
     probing: bool,
 ) -> bool {
     let guid = player.guid;
-    let at = crate::world::position(ctx, player);
-    let padding = OBJECT_RADIUS + crate::combat::reach::bounding_radius(ctx, player);
     let (x0, x1, y0, y1) = covering_cell_box(at.x, at.y, NEAR_RADIUS as f32 + padding);
     let near = (x0..=x1)
         .flat_map(|x| (y0..=y1).map(move |y| grid_cell_id(x, y)))
@@ -715,7 +674,7 @@ fn search(
             // An activation may change other objects, so read each cell when its turn comes.
             let mut close: Vec<GameObject> = Vec::new();
             let (map, instance) = (player.map_id, player.instance_id);
-            let consider = |spot: Spot| {
+            for spot in in_cell(ctx, map, instance, cell) {
                 let delta = [at.x - spot.x, at.y - spot.y, at.z - spot.z];
                 if !spot.despawned
                     && in_range(delta, NEAR_RADIUS, padding)
@@ -723,10 +682,6 @@ fn search(
                 {
                     close.extend(ctx.db.game_gameobject().guid().find(spot.guid));
                 }
-            };
-            match traps_in(ctx, map, instance, cell) {
-                Some(traps) => traps.iter().copied().for_each(consider),
-                None => in_cell(ctx, map, instance, cell).for_each(consider),
             }
             close
         });

@@ -21,6 +21,7 @@ pub(crate) mod pawn;
 pub(crate) mod razorfen_downs;
 pub(crate) mod scarab;
 pub(crate) mod script;
+pub(crate) mod trap_cells;
 pub(crate) mod urok;
 mod wide;
 pub(crate) use script::{

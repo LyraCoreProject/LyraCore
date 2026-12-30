@@ -1,0 +1,64 @@
+{"call": "$pair"}
+{"call": "$insert", "args": ["game_gameobject_query", [5099901, "", [0, 0, 5, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0]]}
+{"call": "debug_spawn_gameobject", "args": [5099901, 6, 0, 0, 0, -8789.95, -132.493, 83.5312, 0, 0, 0, 0]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 181, [1, 0, 0, 0], -8947.95, -132.493, 83.5312, 0.0, 1000]]], "ms": 500}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8945.95, -132.493, 83.5312, 0.0, 1500]]], "ms": 500}
+{"call": "$pending"}
+{"call": "debug_spawn_gameobject", "args": [5099901, 6, 0, 0, 0, -8937.95, -132.493, 83.5312, 0, 0, 0, 0]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8942.95, -132.493, 83.5312, 0.0, 2000]]], "ms": 500}
+{"call": "$rows", "args": ["game_trap_approach", 1]}
+{"call": "tick_melee", "ms": 100}
+{"call": "$pending"}
+{"call": "$rows", "args": ["game_trap_approach", 0]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8940.95, -132.493, 83.5312, 0.0, 5500]]], "ms": 3000}
+{"call": "tick_melee", "ms": 100}
+{"call": "$pending"}
+{"call": "$rows", "args": ["game_trap_approach", 0]}
+{"call": "debug_spawn_gameobject", "args": [5099901, 6, 0, 0, 0, -8789.95, -132.493, 83.5312, 0, 0, 0, 0]}
+{"call": "debug_spawn_gameobject", "args": [5099902, 6, 0, 0, 0, -8940.95, -146.493, 83.5312, 0, 0, 0, 0]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8940.95, -135.493, 83.5312, 0.0, 6000]]], "ms": 500}
+{"call": "$rows", "args": ["game_trap_approach", 0]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8940.95, -137.493, 83.5312, 0.0, 6500]]], "ms": 500}
+{"call": "$rows", "args": ["game_trap_approach", 0]}
+{"call": "$load", "args": ["gameobjects", "game_gameobject_query", [[5099902, "", [0, 0, 8, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0]]]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8940.95, -139.493, 83.5312, 0.0, 7000]]], "ms": 500}
+{"call": "$rows", "args": ["game_trap_approach", 1]}
+{"call": "tick_melee", "ms": 100}
+{"call": "$pending"}
+{"call": "$rows", "args": ["game_trap_approach", 0]}
+{"call": "debug_spawn_gameobject", "args": [5099902, 6, 0, 0, 0, -8789.95, -132.493, 83.5312, 0, 0, 0, 0]}
+{"call": "$insert", "args": ["game_gameobject", [17370383762773102975, 5099903, 0, -8940.95, -150.493, 83.5312, 0.0, 0, [0], 0, 0, 520, 344, 2233382994264, 0.0, 0.0, 0.0, 0.0, 0, 0, false, 100, 0]]}
+{"call": "$load", "args": ["gameobjects", "game_gameobject_query", [[5099903, "", [0, 0, 8, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0]]]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8940.95, -140.493, 83.5312, 0.0, 7500]]], "ms": 500}
+{"call": "$rows", "args": ["game_trap_approach", 0]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8940.95, -141.493, 83.5312, 0.0, 8000]]], "ms": 500}
+{"call": "$rows", "args": ["game_trap_approach", 0]}
+{"call": "$load", "args": ["gameobjects", "game_gameobject_template", [[5099903, 6, 0, "Trap", 0, 0, 0, 0, 0, 0, 0.0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]]]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8940.95, -143.493, 83.5312, 0.0, 8500]]], "ms": 500}
+{"call": "$rows", "args": ["game_trap_approach", 1]}
+{"call": "tick_melee", "ms": 100}
+{"call": "$pending"}
+{"call": "$rows", "args": ["game_trap_approach", 0]}
+{"call": "debug_spawn_gameobject", "args": [5099903, 6, 0, 0, 0, -8789.95, -132.493, 83.5312, 0, 0, 0, 0]}
+{"call": "debug_spawn_gameobject", "args": [5099904, 6, 0, 0, 0, -8940.95, -154.493, 83.5312, 0, 0, 0, 0]}
+{"call": "$load", "args": ["gameobjects", "game_gameobject_query", [[5099904, "", [0, 0, 8, 5099904, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0]]]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8940.95, -145.493, 83.5312, 0.0, 9000]]], "ms": 500}
+{"call": "$rows", "args": ["game_trap_approach", 0]}
+{"call": "$load", "args": ["gameobjects", "game_gameobject_trap", [[5099904, 0, 1]]]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8940.95, -147.493, 83.5312, 0.0, 9500]]], "ms": 500}
+{"call": "$rows", "args": ["game_trap_approach", 1]}
+{"call": "tick_melee", "ms": 100}
+{"call": "$pending"}
+{"call": "$rows", "args": ["game_trap_approach", 0]}
+{"call": "debug_spawn_gameobject", "args": [5099904, 6, 0, 0, 0, -8789.95, -132.493, 83.5312, 0, 0, 0, 0]}
+{"call": "debug_spawn_gameobject", "args": [5099905, 6, 0, 0, 0, -8843.95, -149.493, 83.5312, 0, 0, 0, 0]}
+{"call": "$insert", "args": ["game_gameobject_query", [5099905, "", [0, 0, 95, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0]]}
+{"call": "$insert", "args": ["game_wide_trap", [17370383762773102977, 5099905, 0, 518, 344, 25]]}
+{"call": "$insert", "args": ["game_wide_trap_reach", [0, 95]]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8940.95, -149.493, 83.5312, 0.0, 10000]]], "ms": 500}
+{"call": "$rows", "args": ["game_trap_approach", 0]}
+{"call": "gw_movement_batch", "args": [[[[1, null], 238, [1, 0, 0, 0], -8938.95, -149.493, 83.5312, 0.0, 10500]]], "ms": 500}
+{"call": "$rows", "args": ["game_trap_approach", 1]}
+{"call": "tick_melee", "ms": 100}
+{"call": "$pending"}
+{"call": "$rows", "args": ["game_trap_approach", 0]}
