@@ -12,6 +12,7 @@ pub extern "C" fn lyracore_forget() {
     crate::aoi::held::start_over();
     crate::combat::reach::start_over();
     crate::hunter_trap::start_over();
+    crate::items::start_over();
     crate::creatures::patrol::start_over();
     crate::creatures::patrol_sleep::forget_imported();
     crate::quest::reward_casts::forget();

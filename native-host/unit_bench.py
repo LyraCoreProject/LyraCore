@@ -661,7 +661,7 @@ def lookup_cases(host, directory):
             measure(f'raid-{size}', 'gw_group_loot_method', lambda: host.call('gw_group_loot_method', [actor, 1, 0, 2]))
             assert host.rows(f'SELECT loot_method FROM game_group WHERE leader_guid = {leader}') == [[1]]
 
-    # The Module holds what earlier calls read, so each of these moves is later than the one before.
+    # The Module holds what earlier calls read, and stores a step only when it is longer than 4 yd.
     client = host.enter_world('Walker', at=(0, 7999, 3000, 0))
     client.send(0xfc)
 
@@ -674,6 +674,11 @@ def lookup_cases(host, directory):
     # Four yards past the edge of its cell, which the viewer row still names.
     move(HEARTBEAT, 8004, 0, 2)
     measure('turn', 'native_world_motion', lambda: move(SET_FACING, 8004, 1, 3))
+
+    [worn, *_] = host.rows(f'SELECT entry FROM game_item_instance WHERE owner_guid = {client.guid} AND slot < 19')
+    host.sql(f'INSERT INTO game_item_set_item (entry,set_id) VALUES ({worn[0]},5090901)')
+    move(HEARTBEAT, 7999, 1, 4)
+    measure('step in a set', 'native_world_motion', lambda: move(HEARTBEAT, 7994, 1, 5))
     return found
 
 

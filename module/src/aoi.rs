@@ -29,7 +29,7 @@ mod audit;
 #[path = "aoi/grants.rs"]
 mod grants;
 use grants::Seen;
-pub(crate) use grants::{populating, sees_unit};
+pub(crate) use grants::{populating, sees_unit, Index};
 #[path = "aoi/held.rs"]
 pub(crate) mod held;
 

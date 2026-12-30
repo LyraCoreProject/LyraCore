@@ -123,21 +123,22 @@ enum Entry<T> {
     Held(Rc<T>, usize),
 }
 
+/// What was read of each key, held between calls until a write names the key.
 #[derive(Default)]
-struct Index<K, T> {
+pub(crate) struct Index<K, T> {
     entries: HashMap<K, Entry<T>>,
     rows: usize,
     cleared: Option<Timestamp>,
 }
 
 impl<K: Copy + Eq + Hash, T: std::fmt::Debug + Eq> Index<K, T> {
-    fn clear(&mut self, now: Timestamp) {
+    pub(crate) fn clear(&mut self, now: Timestamp) {
         self.entries.clear();
         self.rows = 0;
         self.cleared = Some(now);
     }
 
-    fn changed(&mut self, now: Timestamp, key: K) {
+    pub(crate) fn changed(&mut self, now: Timestamp, key: K) {
         if !held::host_reports() || self.cleared == Some(now) {
             return;
         }
@@ -148,7 +149,7 @@ impl<K: Copy + Eq + Hash, T: std::fmt::Debug + Eq> Index<K, T> {
         }
     }
 
-    fn read(
+    pub(crate) fn read(
         &mut self,
         now: Timestamp,
         key: K,
