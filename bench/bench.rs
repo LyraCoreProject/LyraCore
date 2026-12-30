@@ -158,19 +158,22 @@ fn pin(cores: &str) {
 }
 
 /// How a window waits between its calls. A line on stdin gives the words: `back` (no pause), `spin`,
-/// `sleep`, `wake` (another thread wakes the writer), `pin=4,5` and `waker=5` (cores).
+/// `sleep`, `wake` (another thread wakes the writer), `pin=4,5` and `waker=5` (cores), and `every=10`
+/// (calls wait for the next multiple of 10 ms and run together).
 struct Pace {
     how: String,
+    every: i64,
     base: std::time::Instant,
     bell: Option<std::sync::mpsc::Receiver<()>>,
 }
 impl Pace {
     fn read(line: &str, due: Vec<i64>) -> Self {
-        let (mut how, mut waker) = ("back".to_string(), None);
+        let (mut how, mut waker, mut every) = ("back".to_string(), None, 1);
         for word in line.split_whitespace() {
             match word.split_once('=') {
                 Some(("pin", cores)) => pin(cores),
                 Some(("waker", cores)) => waker = Some(cores.to_string()),
+                Some(("every", ms)) => every = ms.parse::<i64>().unwrap() * 1000,
                 _ => how = word.to_string(),
             }
         }
@@ -184,7 +187,7 @@ impl Pace {
                 }
                 unsafe { prctl(29, 1, 0, 0, 0) };
                 for at in due {
-                    rest(base, at);
+                    rest(base, together(at, every));
                     if ring.send(()).is_err() {
                         break;
                     }
@@ -192,9 +195,10 @@ impl Pace {
             });
             bell
         });
-        Self { how, base, bell }
+        Self { how, every, base, bell }
     }
     fn wait(&self, at: i64) {
+        let at = together(at, self.every);
         match &*self.how {
             "back" => {}
             "spin" => {
@@ -207,6 +211,10 @@ impl Pace {
             other => panic!("no pace {other}"),
         }
     }
+}
+/// The first multiple of `every` that is not before `at`.
+fn together(at: i64, every: i64) -> i64 {
+    (at + every - 1).div_euclid(every) * every
 }
 fn rest(base: std::time::Instant, at: i64) {
     let due = base + std::time::Duration::from_micros(at as u64);
