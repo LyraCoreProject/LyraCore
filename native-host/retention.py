@@ -84,10 +84,8 @@ def check_low_disk_warning(host):
 
 
 def rotate_log(host, first):
-    wasm = host.module.read_bytes()
     for iteration in range(first, first + 6):
-        section = b'\x13native-reload-check' + bytes([iteration])
-        host.publish(wasm + b'\x00' + bytes([len(section)]) + section)
+        host.publish(host.variant(b'native-reload-check' + bytes([iteration])))
 
 
 def snapshot_file(path):
@@ -185,8 +183,7 @@ def check_unreadable_snapshots(host, verify):
 
     host.restart(lost[-1].unlink)
     verify()
-    host.process.kill()
-    host.process.wait(timeout=10)
+    host.kill()
     lost[0].unlink()
     log_start = len(host.log_text())
     host.start()

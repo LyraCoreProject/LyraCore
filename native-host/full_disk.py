@@ -68,7 +68,8 @@ def check(host):
             host.call('native_set_world_settings', ['Full disk', True, 1, False])
         except (OSError, RuntimeError):
             pass
-        return host.process.poll() is not None
+        # With native rules, a supervisor starts the Host again until there is space.
+        return host.process.poll() is not None or 'Native watchdog: Host' in host.log_text()
 
     host.wait_until(write_until_stopped, 'the Host still ran on a full disk', timeout=120)
     print('The full disk stopped the Host:\n' + '\n'.join(host.log_text().splitlines()[-5:]))

@@ -156,20 +156,24 @@ jobs:
       github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
       (github.event.action == 'labeled' && github.event.label.name == 'full-ci')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      # One rustc for the whole library needs more memory than the runner has. The checks measure no speed.
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 64
+      # Some checks publish the library 40 times, and each time is a copy.
+      CARGO_PROFILE_RELEASE_STRIP: symbols
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - name: Build the Module
-        run: cargo build --locked --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture
-      - name: Check the Module links no native code
-        run: python3 scripts/module-env-imports.py target/wasm32-unknown-unknown/release/lyracore_module.wasm
+      - name: Build the rules
+        run: cargo build --locked --release --lib -p lyracore-module --features=debug_reducers,package_test_fixture
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: native-module
-          path: target/wasm32-unknown-unknown/release/lyracore_module.wasm
+          path: target/release/liblyracore_module.so
           if-no-files-found: error
 
   editor:
@@ -195,7 +199,7 @@ jobs:
       - uses: ./.github/actions/check-editor
         with:
           host: ${{ runner.temp }}/host/spacetimedb-standalone
-          module: ${{ runner.temp }}/module/lyracore_module.wasm
+          module: ${{ runner.temp }}/module/liblyracore_module.so
           importer: target/debug/lyracore-importer
           meld: ${{ inputs.meld }}
 
@@ -231,7 +235,7 @@ jobs:
     needs: editor-inputs
     if: needs.editor-inputs.outputs.changed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 100
     env:
       CARGO_BUILD_JOBS: 2
     steps:
@@ -247,6 +251,10 @@ jobs:
             xvfb xauth dbus-daemon imagemagick libgl1-mesa-dri
       - uses: ./.github/actions/setup-spacetime
       - uses: ./.github/actions/setup-host-toolchain
+      # One rustc of the rules needs more memory than the runner has.
+      - run: |
+          sudo fallocate -l 10G /mnt/rules-swap && sudo chmod 600 /mnt/rules-swap
+          sudo mkswap /mnt/rules-swap && sudo swapon /mnt/rules-swap
       # dev up builds the checkout's Host and Module itself. Cache both Cargo targets.
       - run: python3 native-host/prepare-host.py --checkout "$HOST_CHECKOUT"
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -310,11 +318,6 @@ jobs:
       - name: Run the native checks
         run: |
           chmod +x "$RUNNER_TEMP/host/spacetimedb-standalone"
-          # Every Host of this run takes the Module's compiled code from one cache, so one Host compiles it
-          # before the groups start. Checks that need their own empty cache keep one.
-          export LYRACORE_CHECK_WASM_CACHE="$RUNNER_TEMP/wasmtime-cache"
-          python3 native-host/check.py --host "$RUNNER_TEMP/host/spacetimedb-standalone" \
-            --module "$RUNNER_TEMP/module/lyracore_module.wasm" --warm-cache
           groups=(
             "shared checks|"
             "Login Queue and development reload|admission-wait connections reload"
@@ -328,7 +331,7 @@ jobs:
             # An empty list runs every shared check.
             read -r -a checks <<< "${groups[$index]#*|}"
             python3 native-host/check.py --host "$RUNNER_TEMP/host/spacetimedb-standalone" \
-              --module "$RUNNER_TEMP/module/lyracore_module.wasm" "${checks[@]}" \
+              --module "$RUNNER_TEMP/module/liblyracore_module.so" "${checks[@]}" \
               > "$RUNNER_TEMP/checks-$index.log" 2>&1 &
             pids+=("$!")
           done
@@ -343,9 +346,15 @@ jobs:
           done
           # accept-recovery and client-limits depend on timing, so they run after the parallel load ends.
           python3 native-host/check.py --host "$RUNNER_TEMP/host/spacetimedb-standalone" \
-            --module "$RUNNER_TEMP/module/lyracore_module.wasm" accept-recovery client-limits address-limits || status=1
+            --module "$RUNNER_TEMP/module/liblyracore_module.so" accept-recovery client-limits address-limits || status=1
           # Keep the failing lines visible even when the host logs exceed the CI viewer limit.
           if [ "$status" -ne 0 ]; then
             grep -h '^LOCATION ' "$RUNNER_TEMP"/checks-*.log || true
           fi
           exit "$status"
+      - name: Fill the disk under a Host
+        if: success() || failure()
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          python3 native-host/full_disk.py --host "$RUNNER_TEMP/host/spacetimedb-standalone" \
+            --module "$RUNNER_TEMP/module/liblyracore_module.so"

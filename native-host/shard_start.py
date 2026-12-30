@@ -103,8 +103,7 @@ def wait_until_refused(host, log, closed):
 
 def check_player_during_a_publish(host, shard):
     """The Host compiles a Module that it has not seen while it holds the Shard, which takes some seconds."""
-    section = b'\x0bshard-start'
-    module = host.module.read_bytes() + bytes([0, len(section)]) + section
+    module = host.variant(b'shard-start')
     with ThreadPoolExecutor(max_workers=1) as publisher:
         publish = publisher.submit(host.publish, module, shard)
         players = []

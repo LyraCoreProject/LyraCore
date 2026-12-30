@@ -52,7 +52,8 @@ def check(host):
     money, tick = write(host, first)
     snapshots, segments = retention.history(host)
     retention.rotate_log(host, 33)
-    assert ticks(host) == [tick], 'publishing a Module over a running Shard started it again'
+    # A publish of native rules stops the Shard and starts it again.
+    assert ticks(host) == [0 if host.native else tick], 'a publish left another tick than expected'
     # Once this write is on disk, so is the segment that the last publish began.
     host.call('debug_rearm_creature_tick', [IDLE_TICK_MS])
     host.wait_until(lambda: last_segment_follows_a_snapshot(host), 'the last publish left no snapshot')
