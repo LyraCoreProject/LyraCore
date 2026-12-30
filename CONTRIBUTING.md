@@ -77,12 +77,13 @@ additional terms.
 ### Where the project is going
 
 Core is the engine: the rules that hold for every creature, place and quest. The content of 1.12
-belongs in Packages. Core still holds a lot of code for single bosses, dungeons and quests, and 0.2
+belongs in Packages. Core still holds a lot of code for single bosses, dungeons and quests, and 0.3
 starts to move it out, dungeons and raids first. Please add no more of it.
 
-0.2 also changes how a Package is written. We plan for a Package to describe a boss in TypeScript, and
-later to add and change quests, items and creatures. A 0.1 Realm will keep its database when it moves to
-0.2. Open an issue before you start on one of these, so that you do not build it twice.
+0.2 comes first and makes the server faster. A 0.1 Realm will keep its database when it moves to 0.2.
+0.3 also changes how a Package is written. We plan for a Package to describe a boss in TypeScript, and
+later to add and change quests, items and creatures. Open an issue before you start on one of these, so
+that you do not build it twice.
 
 **LyraCore should run faster than any other 1.12.1 server.** With the same players in the same places,
 it should use less CPU and answer sooner. We are not there yet: vMaNGOS, which we measure against, still

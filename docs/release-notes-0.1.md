@@ -107,7 +107,7 @@ Official Release refuses a Package that contains Rust code. For that you need a
 [Live reload](./development-reload.md) of Rust code also needs a Source Checkout. In the project
 folder of a Release, `lyracore dev watch` is refused.
 
-Write scripts in TypeScript. Lua script files still build in 0.1 and will be removed in 0.2.
+Write scripts in TypeScript. Lua script files still build in 0.1 and will be removed in 0.3.
 
 The Release contains the [World Editor](./world-editor.md). With `lyracore editor` you can edit
 spawns, items, creatures and spells on your running Realm. A new `lyracore import` removes most of
@@ -379,6 +379,8 @@ steps.
 
 - We changed the plan for 0.2: a 0.1 Realm can move to it and keeps its database. The notes of 0.1.1 said
   that such a Realm cannot move. The move is not built yet. Until 0.2 is out, there is nothing for you to do.
+- 0.2 will make the server faster. Dungeons and raids as Packages, and Packages that add items, creatures and
+  quests, come in 0.3. Lua script files go away in 0.3, one version later than the notes of 0.1.0 said.
 - When 0.2 is out, `lyracore update` offers it after the last 0.1 release, and downloads it only if you type
   `yes` or pass `--yes`. Without a terminal it names 0.2 and changes nothing, so a script that updates your
   Realm goes on working. ([lyracore-cli#153](https://github.com/LyraCoreProject/lyracore-cli/pull/153))
