@@ -7,7 +7,7 @@ diff --git a/src/lib.rs b/src/lib.rs
  use spacetimedb::rt::registry::CallError;
  use spacetimedb::native::{abi, rules, Context, Module, Row, Scan, Table};
  use spacetimedb_lib::db::raw_def::{v10::RawModuleDefV10Builder, v9::btree};
-@@ -18,5 +20,11 @@
+@@ -18,6 +20,13 @@
      "fail",
      "fire",
 +    "forgot",
@@ -19,7 +19,9 @@ diff --git a/src/lib.rs b/src/lib.rs
 +    "notices",
      "panic",
      "put",
-@@ -29,10 +37,11 @@
++    "token",
+     "verify",
+@@ -29,10 +38,11 @@
      let row = [("id", Ty::U64), ("value", Ty::U32)];
      def.build_table_with_new_type("saved", row.clone(), false)
 +        .with_access(spacetimedb_lib::db::raw_def::v9::TableAccess::Private)
@@ -33,7 +35,7 @@ diff --git a/src/lib.rs b/src/lib.rs
 +        .with_auto_inc_primary_key(0u16)
          .with_index(btree(0u16), "live_key", "id")
          .finish();
-@@ -49,7 +58,9 @@
+@@ -49,7 +59,9 @@
          .with_event(true)
          .finish();
 +    query::tables(&mut def);
@@ -43,32 +45,32 @@ diff --git a/src/lib.rs b/src/lib.rs
 +            "native_shard_publish" | "native_shard_start" => ProductType::from([("tables", Ty::array(Ty::String))]),
              "fire" => ProductType::from([("alarm", Ty::Ref(timer))]),
              "put" | "verify" => ProductType::from([("value", Ty::U32)]),
-@@ -63,5 +74,4 @@
+@@ -63,5 +75,4 @@
  #[derive(Clone, Copy, Default)]
  struct Live {
 -    value: Option<u32>,
      alarm: Option<(u64, ScheduleAt)>,
  }
-@@ -74,4 +84,5 @@
+@@ -74,4 +85,5 @@
      event: Table,
      rows: Live,
 +    values: query::Values,
      before: Option<Live>,
      events: Vec<u32>,
-@@ -112,5 +123,5 @@
+@@ -112,5 +124,5 @@
      fn put(&mut self, ctx: &mut Context<'_>, value: u32) {
          self.begin();
 -        self.rows.value = Some(value);
 +        self.values.set(KEY, Some(value));
          self.events.push(value);
          let op = if self.read(ctx).is_some() {
-@@ -178,4 +189,5 @@
+@@ -178,4 +190,5 @@
              event: Table(id(tables, "volatile_notice")?),
              rows: Live::default(),
 +            values: Default::default(),
              before: None,
              events: Vec::new(),
-@@ -187,14 +199,23 @@
+@@ -187,14 +200,27 @@
      fn call(&mut self, ctx: &mut Context<'_>, id: u32, args: &[u8]) -> Result<Option<Vec<u8>>, CallError> {
          self.begin();
 +        let forgot = query::forgot();
@@ -81,6 +83,10 @@ diff --git a/src/lib.rs b/src/lib.rs
 +                }
 +            }
 +            "notices" => self.events.extend([41, 7, 41, 12]),
++            "token" => {
++                let token = std::str::from_utf8(ctx.claims).unwrap();
++                return Err(CallError::User(token.into()));
++            }
              "put" => self.put(ctx, bsatn::from_slice(args).unwrap()),
              "verify" => {
                  let value = bsatn::from_slice(args).unwrap();
@@ -94,14 +100,14 @@ diff --git a/src/lib.rs b/src/lib.rs
 +                assert!(self.values.value().is_none() && self.rows.alarm.is_none());
              }
              "arm" => self.arm(ctx),
-@@ -207,5 +228,5 @@
+@@ -207,5 +233,5 @@
                  assert_eq!(ctx.sender().unwrap(), [0; 32]);
                  assert_eq!(Some(bsatn::from_slice(args).unwrap()), self.rows.alarm);
 -                self.put(ctx, self.rows.value.unwrap_or_default() + 1);
 +                self.put(ctx, self.values.value().unwrap_or_default() + 1);
              }
              failure => {
-@@ -236,12 +257,5 @@
+@@ -236,12 +262,5 @@
      ) -> Result<(), abi::Status> {
          let old = self.before.unwrap_or(self.rows);
 -        if self.rows.value != old.value {
@@ -115,19 +121,19 @@ diff --git a/src/lib.rs b/src/lib.rs
 +        self.values.prepare(|kind, row| emit(self.live, kind, row))?;
          if self.rows.alarm != old.alarm {
              if let Some(row) = old.alarm {
-@@ -263,4 +277,5 @@
+@@ -263,4 +282,5 @@
      fn finish(&mut self) {
          assert!(!self.bad_finish, "finish panic");
 +        self.values.finish();
          self.before = None;
          self.events.clear();
-@@ -269,4 +284,5 @@
+@@ -269,4 +289,5 @@
 
      fn undo(&mut self) {
 +        self.values.undo();
          if let Some(old) = self.before.take() {
              self.rows = old;
-@@ -285,9 +301,5 @@
+@@ -285,9 +306,5 @@
          };
          match Table(scan.table) {
 -            table if table == self.live => {
@@ -138,7 +144,7 @@ diff --git a/src/lib.rs b/src/lib.rs
 +            table if table == self.live => return self.values.scan(scan, visit),
              table if table == self.alarm => {
                  if let Some(row) = self.rows.alarm.filter(|row| matches(row.0)) {
-@@ -302,4 +314,11 @@
+@@ -302,4 +319,11 @@
 
      fn edit(&mut self, kind: u32, scan: &abi::Scan, row: &[u8]) -> Result<(u64, Vec<u8>), abi::Status> {
 +        if Table(scan.table) == self.live {
@@ -150,7 +156,7 @@ diff --git a/src/lib.rs b/src/lib.rs
 +        }
          if Table(scan.table) != self.alarm || kind != abi::DELETE {
              return Err(abi::FAILURE);
-@@ -317,5 +336,5 @@
+@@ -317,5 +341,5 @@
              Ok(0)
          } else if table == self.live {
 -            Ok(self.rows.value.is_some().into())

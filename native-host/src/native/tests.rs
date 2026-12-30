@@ -15,8 +15,9 @@ use crate::host::{
 use crate::module_host_context::ModuleCreationContext;
 use anyhow::{Result, ensure};
 use lyracore_rules_abi as abi;
+use spacetimedb_auth::identity::ConnectionAuthCtx;
 use spacetimedb_client_api_messages::websocket::v2;
-use spacetimedb_lib::{Hash, Identity, bsatn, identity::AuthCtx};
+use spacetimedb_lib::{ConnectionId, Hash, Identity, bsatn, identity::AuthCtx};
 use spacetimedb_sats::bsatn::ToBsatn;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -286,6 +287,42 @@ fn scheduler_invokes_and_removes_a_live_one_shot() -> Result<()> {
     shard.event(&mut rx, 41)?;
     shard.assert_state(41);
     assert_eq!(shard.live_row("volatile_alarm"), None);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires native-module cdylib"]
+fn a_connection_with_a_token_shows_it_to_the_rules() -> Result<()> {
+    let shard = Shard::new()?;
+    let identity = Identity::from_byte_array([9; 32]);
+    let [world, operator] = [1, 2].map(ConnectionId::from_u128);
+    let connect = |id, token: Option<&str>| {
+        let caller = ConnectionAuthCtx {
+            identity,
+            jwt_payload: token.map(Into::into),
+        };
+        shard
+            .runtime
+            .block_on(shard.host.call_identity_connected(caller, id))
+    };
+    // The reducer fails with the token as its message.
+    let shown = |id| {
+        let args = FunctionArgs::Nullary;
+        let call = shard
+            .host
+            .call_reducer(identity, Some(id), None, None, None, "token", args);
+        let outcome = shard.runtime.block_on(call).unwrap().outcome;
+        outcome.into_result().unwrap_err().to_string()
+    };
+    connect(world, None)?;
+    assert_eq!(shown(world), "");
+    connect(operator, Some("claims"))?;
+    assert_eq!(shown(operator), "claims");
+    assert_eq!(shown(world), "");
+    shard
+        .runtime
+        .block_on(shard.host.call_identity_disconnected(identity, operator))?;
+    assert_eq!(shown(operator), "");
     Ok(())
 }
 
