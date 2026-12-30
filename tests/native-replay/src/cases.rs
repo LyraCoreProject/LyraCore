@@ -499,6 +499,12 @@ impl Recording<'_> {
                 .filter(|r| r[1] == 620 && r[2] == 1)
                 .map(|r| r[0])
                 .max(),
+            "$creature" => self
+                .query("game_world_entity", ["guid", "entry", "dead"])?
+                .into_iter()
+                .filter(|r| r[1] == 620 && r[2] == 0)
+                .map(|r| r[0])
+                .max(),
             "$enemy" => self
                 .query("game_world_entity", ["guid", "entry"])?
                 .into_iter()
