@@ -7,6 +7,7 @@ docs/releasing.md says when it runs.
 
 import argparse
 from collections import Counter, namedtuple
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -37,8 +38,10 @@ COMMAND_SECONDS = 900
 LOG_LINES = 60
 # Longer than the minute between two firings of the honor, Instance and Game Event timers.
 IDLE_SECONDS = 65
-# Written into the Realm's data by the update that must fail.
-MARKER = 'written-by-the-failed-update'
+RULES = 'share/rules.so'
+# The Shard Start fails if the setting has a value that is not a number. Only the rules of the update that
+# must fail read the second one.
+BREAK, FAIL = b'ShardStart.Break', b'ShardStart.Fails'
 # These must hold rows, and a restart must not change these columns, or the check would prove nothing.
 OWNED = {'game_account': ('id', 'username', 'salt', 'verifier'),
          'game_character': ('guid', 'account_id', 'name', 'level', 'money'),
@@ -280,33 +283,64 @@ def restlessness(*reads):
             for name in ignored.keys() | WRITTEN_BY_THE_UPDATE.keys()}
 
 
-def failing_copy(release, data):
-    """A copy of an installed Release whose publish succeeds and then reports a failure.
+def failing_copy(release):
+    """A copy of an installed Release whose publish stores its rules and then fails, because their Shard Start
+    fails. Returns it with its version and the SHA-256 of those rules.
 
     An update moves the `lyracore` link to a later version than the link names. This one comes before
     every other prerelease of the same version, so the link stays when the check deletes the copy."""
-    manifest = json.loads((release / 'release.json').read_text())
-    version = manifest['version'].split('-')[0] + '-0.fails'
+    assert BREAK in (release / RULES).read_bytes(), 'the rules do not read the setting that breaks their start'
+    version = json.loads((release / 'release.json').read_text())['version'].split('-')[0] + '-0.fails'
     copy = release.with_name(f'lyracore-{version}-{PLATFORM}')
     shutil.copytree(release, copy, copy_function=os.link)
-    # The copy shares its files with the original, so replace them and never write into one.
-    (copy / 'release.json').unlink()
-    (copy / 'release.json').write_text(json.dumps(manifest | {'version': version}, indent=2) + '\n')
-    tool = copy / 'libexec/spacetime'
-    # It must stay in this folder, where it looks for the Host's program.
-    real = tool.with_name('spacetime-real')
-    tool.rename(real)
-    tool.write_text(f'''#!/bin/sh
-{shlex.quote(str(real))} "$@" || exit
-case " $* " in
-    *" publish "*)
-        : > {shlex.quote(str(data / MARKER))}
-        echo 'The update check reports this publish as failed.' >&2
-        exit 1 ;;
-esac
-''')
-    tool.chmod(0o755)
-    return copy, version
+    write_manifest(copy, version=version)
+    return copy, version, change_rules(copy, lambda rules: rules.replace(BREAK, FAIL))
+
+
+def write_manifest(release, **changes):
+    """The files can be shared with another copy, so this replaces them and never writes into one."""
+    file = release / 'release.json'
+    manifest = json.loads(file.read_text()) | changes
+    file.unlink()
+    file.write_text(json.dumps(manifest, indent=2) + '\n')
+
+
+def change_rules(release, change):
+    """Returns the SHA-256 of the new rules. The Release records it, or `lyracore` takes it for damaged."""
+    file = release / RULES
+    rules = change(file.read_bytes())
+    file.unlink()
+    file.write_bytes(rules)
+    digest = hashlib.sha256(rules).hexdigest()
+    write_manifest(release, rules_sha256=digest)
+    return digest
+
+
+def stand_ins(archive, folder):
+    """No Realm moves to the first Release of a line. Two copies of it with later versions stand in, so that
+    the line's own update is checked before it ships. The second one has other rules for the Host."""
+    major, minor, _ = numbers(version_of(archive))
+    source = folder / 'candidate'
+    source.mkdir()
+    subprocess.run(['tar', '-xzf', archive, '-C', source, '--strip-components=1'], check=True)
+    for patch in (1, 2):
+        name = f'lyracore-{major}.{minor}.{patch}-{PLATFORM}'
+        write_manifest(source, version=f'{major}.{minor}.{patch}')
+        # The loader reads nothing behind the last section of a library.
+        change_rules(source, lambda rules: rules + bytes([patch]))
+        copy = folder / f'{name}.tar.gz'
+        source = source.rename(folder / name)
+        subprocess.run(['tar', '--use-compress-program', 'gzip -1', '-cf', copy, '-C', folder, name], check=True)
+        with copy.open('rb') as file:
+            digest = hashlib.file_digest(file, 'sha256').hexdigest()
+        copy.with_name(copy.name + '.sha256').write_text(f'{digest}  {copy.name}\n')
+        yield copy
+    shutil.rmtree(source)
+
+
+def holds(data, digest):
+    """Whether a file of a Host's data names the rules with this SHA-256."""
+    return any(digest.encode() in path.read_bytes() for path in data.rglob('*') if path.is_file())
 
 
 def step(text):
@@ -333,6 +367,8 @@ def check(realm, old_archive, new_archive):
         realm.call('debug_set_money', [guid, 12345])
     realm.play(guid, visit=earn)
     items = {item for [item] in realm.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {guid}')}
+    realm.sql("INSERT INTO game_package_config (id,package_name,key,value) "
+              f"VALUES (0,'debug','{FAIL.decode()}','yes')")
     old_module = realm.module_hash()
 
     step(f'LyraCore {version_of(new_archive)} is installed beside it')
@@ -345,12 +381,13 @@ def check(realm, old_archive, new_archive):
     realm.require_runs(old)
 
     step('An update that fails after its publish')
-    failing, version = failing_copy(new, realm.state / 'native-data')
+    failing, version, digest = failing_copy(new)
     link = os.readlink(realm.binary)
     code, _ = realm.run(failing / 'bin/lyracore', 'update', '--version', version, cwd=realm.folder)
     assert code != 0, 'the update reported success although its publish failed'
-    assert (realm.state / 'backups/failed/native-data' / MARKER).is_file(), 'the update failed before or in its publish, or did not keep the data that it left'
-    assert not (realm.state / 'native-data' / MARKER).exists(), 'the data of the failed update is still in use'
+    failed = realm.state / 'backups/failed/native-data'
+    assert failed.is_dir() and holds(failed, digest), 'the update failed before its publish, or did not keep the data that it left'
+    assert not holds(realm.state / 'native-data', digest), 'the data of the failed update is still in use'
     assert os.readlink(realm.binary) == link, 'the failed update moved the `lyracore` link'
     shutil.rmtree(failing)
     realm.require_runs(old)
@@ -405,22 +442,26 @@ def main():
     args = parser.parse_args()
     try:
         candidate = version_of(args.candidate)
-        if not args.earlier and begins_a_line(candidate):
-            print(f'LyraCore {candidate} begins a line, so no Realm moves to it. Nothing to check.')
-            return 0
-        require_same_line(version_of(args.earlier or recorded_archive()), candidate)
+        first = not args.earlier and begins_a_line(candidate)
+        if not first:
+            require_same_line(version_of(args.earlier or recorded_archive()), candidate)
         require_free_ports()
         if args.work.exists():
             raise Refused(f'{args.work} exists. Delete it, or give another --work.')
         args.work.mkdir(parents=True)
         work = args.work.resolve()
-        earlier = args.earlier or download_first_release(work)
+        later = args.candidate
+        if first:
+            print(f'LyraCore {candidate} begins a line, so two later copies of it are checked.', flush=True)
+            earlier, later = stand_ins(args.candidate.resolve(), work)
+        else:
+            earlier = args.earlier or download_first_release(work)
     except Refused as error:
         print(f'release_update: {error}', file=sys.stderr)
         return 2
     realm = Realm(work)
     try:
-        check(realm, earlier, args.candidate)
+        check(realm, earlier, later)
     except Exception as error:
         traceback.print_exc(file=sys.stdout)
         realm.print_logs()
