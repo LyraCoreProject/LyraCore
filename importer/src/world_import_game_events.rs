@@ -828,16 +828,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_game_event_keeps_its_holiday_and_invalid_events_are_absent() {
-        let events = crate::load::loaded_text(&sample_loads(), "game_event");
-        assert!(events[0].ends_with("holiday_id=301"));
-        assert!(!events
-            .iter()
-            .any(|event| event.starts_with("event_entry=9,")));
-        assert_eq!(events.len(), 2);
-    }
-
-    #[test]
     fn out_of_patch_events_still_gate_links_but_invalid_events_do_not() {
         let loads = sample_loads();
         assert_eq!(

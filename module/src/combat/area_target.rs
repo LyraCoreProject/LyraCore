@@ -7,7 +7,7 @@ use lyracore_shared::spell::taxonomy::TOTEM_TYPE;
 use spacetimedb::ReducerContext;
 
 use crate::pvp::Combatant;
-use crate::{game_creature_template, game_faction_template, WorldEntity};
+use crate::WorldEntity;
 
 // vmangos ReputationRank.
 const REP_HOSTILE: u8 = 1;
@@ -25,11 +25,7 @@ pub(crate) fn area_may_harm(
     caster: &WorldEntity,
     target: &WorldEntity,
 ) -> bool {
-    if !valid_attack_target(ctx, caster, target) {
-        return false;
-    }
-    !creature_template_blocks_area(ctx, target)
-        && (!is_totem(ctx, target) || crate::duel::opposing_units(ctx, caster, target))
+    AreaAttack::new(ctx, caster).may_harm(target, false)
 }
 
 /// vmangos IsValidAttackTarget without the area spell immunity check.
@@ -38,19 +34,60 @@ pub(crate) fn valid_attack_target(
     caster: &WorldEntity,
     target: &WorldEntity,
 ) -> bool {
-    let by = crate::pvp::affecting_character(ctx, caster);
-    let of = crate::pvp::affecting_character(ctx, target);
-    if !targetable_by(
-        (caster.unit_flags, by.is_some()),
-        (target.unit_flags, of.is_some()),
-    ) || (target.is_player() && !player_allows_harm(ctx, target, true))
-    {
-        return false;
+    AreaAttack::new(ctx, caster).valid_target(target, false)
+}
+
+/// One read-only target selection. A hit can end a Duel or change the caster's controller.
+pub(crate) struct AreaAttack<'a> {
+    ctx: &'a ReducerContext,
+    caster: &'a WorldEntity,
+    by: Option<Combatant>,
+    opponent: std::cell::OnceCell<Option<u64>>,
+}
+
+impl<'a> AreaAttack<'a> {
+    pub(crate) fn new(ctx: &'a ReducerContext, caster: &'a WorldEntity) -> Self {
+        Self {
+            ctx,
+            caster,
+            by: crate::pvp::affecting_character(ctx, caster),
+            opponent: Default::default(),
+        }
     }
-    let pvp_rivals = rivals(ctx, by, of);
-    let to_target = reaction(ctx, (caster, by), (target, of), pvp_rivals);
-    let to_caster = reaction(ctx, (target, of), (caster, by), pvp_rivals);
-    attack_allowed(by, of, to_target, to_caster, pvp_rivals)
+
+    pub(crate) fn may_harm(&self, target: &WorldEntity, hostile_only: bool) -> bool {
+        self.valid_target(target, hostile_only)
+            && !creature_template_blocks_area(self.ctx, target)
+            && (!is_totem(self.ctx, target)
+                || crate::duel::opposing_units(self.ctx, self.caster, target))
+    }
+
+    fn valid_target(&self, target: &WorldEntity, hostile_only: bool) -> bool {
+        let (ctx, caster, by) = (self.ctx, self.caster, self.by);
+        let of = crate::pvp::affecting_character(ctx, target);
+        if !targetable_by(
+            (caster.unit_flags, by.is_some()),
+            (target.unit_flags, of.is_some()),
+        ) {
+            return false;
+        }
+        let rivals = match (by, of) {
+            (Some(a), Some(b)) if a.guid != b.guid => {
+                let opponent = self.opponent.get_or_init(|| {
+                    crate::duel::active_duel_of(ctx, a.guid)
+                        .map(|duel| crate::duel::opponent_in(&duel, a.guid))
+                });
+                *opponent == Some(b.guid) || crate::pvp::ffa_rivals(ctx, a, b)
+            }
+            _ => false,
+        };
+        attack_allowed(by, of, rivals, hostile_only, || {
+            (
+                reaction(ctx, (caster, by), (target, of), rivals),
+                reaction(ctx, (target, of), (caster, by), rivals),
+            )
+        }) && (!target.is_player() || player_allows_harm(ctx, target, true))
+    }
 }
 
 fn player_allows_harm(ctx: &ReducerContext, player: &WorldEntity, area: bool) -> bool {
@@ -146,6 +183,11 @@ pub(crate) fn reaction_to(ctx: &ReducerContext, from: &WorldEntity, to: &WorldEn
     reaction(ctx, (from, by), (to, of), rivals(ctx, by, of))
 }
 
+/// vmangos `WorldObject::IsFriendlyTo`.
+pub(crate) fn is_friendly_to(ctx: &ReducerContext, from: &WorldEntity, to: &WorldEntity) -> bool {
+    reaction_to(ctx, from, to) >= REP_FRIENDLY
+}
+
 /// Two Characters a started Duel or an arena area makes hostile.
 fn rivals(ctx: &ReducerContext, by: Option<Combatant>, of: Option<Combatant>) -> bool {
     matches!(
@@ -187,13 +229,8 @@ pub(crate) fn immune_to_area(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
 }
 
 fn creature_template_blocks_area(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
-    use crate::creatures::catalogue::game_creature_defense;
     !unit.is_player()
-        && ctx
-            .db
-            .game_creature_defense()
-            .entry()
-            .find(unit.entry)
+        && crate::combat::reads::defense(ctx, unit.entry)
             .is_some_and(|defense| defense.immune_to_area)
 }
 
@@ -202,11 +239,7 @@ pub(crate) fn is_totem(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
     !unit.is_player()
         && ((unit.owner_guid != 0
             && crate::creatures::eventai::mobility::totem_slot(ctx, unit.guid).is_some())
-            || ctx
-                .db
-                .game_creature_template()
-                .entry()
-                .find(unit.entry)
+            || crate::combat::reads::creature(ctx, unit.entry)
                 .is_some_and(|template| template.creature_type == TOTEM_TYPE))
 }
 
@@ -255,7 +288,7 @@ pub(crate) fn faction_reaction(
             }
         }
         (None, Some(character)) => {
-            if let Some(template) = ctx.db.game_faction_template().id().find(from) {
+            if let Some(template) = crate::combat::reads::faction_template(ctx, from) {
                 if contested(ctx, character.guid, template.flags) {
                     return REP_HOSTILE;
                 }
@@ -288,7 +321,7 @@ pub(super) fn character_reaction(
     character: u64,
     other_template: u32,
 ) -> Option<u8> {
-    let template = ctx.db.game_faction_template().id().find(other_template)?;
+    let template = crate::combat::reads::faction_template(ctx, other_template)?;
     if let Some(rank) = crate::reputation::ashbringer::forced_rank(ctx, character, template.faction)
     {
         return Some(rank);
@@ -340,15 +373,22 @@ fn template_reaction(hostile: bool, friendly: bool) -> u8 {
 fn attack_allowed(
     by: Option<Combatant>,
     of: Option<Combatant>,
-    to_target: u8,
-    to_caster: u8,
     rivals: bool,
+    hostile_only: bool,
+    reactions: impl FnOnce() -> (u8, u8),
 ) -> bool {
+    if let (Some(by), Some(of)) = (by, of) {
+        if !(rivals || by.flagged && of.flagged) {
+            return false;
+        }
+    }
+    let (to_target, to_caster) = reactions();
+    if hostile_only && to_target > REP_HOSTILE {
+        return false;
+    }
     match (by, of) {
         (None, None) => to_target <= REP_HOSTILE || to_caster <= REP_HOSTILE,
-        _ if to_target > REP_NEUTRAL || to_caster > REP_NEUTRAL => false,
-        (Some(by), Some(of)) => rivals || (by.flagged && of.flagged),
-        _ => true,
+        _ => to_target <= REP_NEUTRAL && to_caster <= REP_NEUTRAL,
     }
 }
 
@@ -396,25 +436,19 @@ mod tests {
     fn a_characters_area_spares_a_neutral_town_guard_when_not_at_war() {
         // Booty Bay and Gadgetzan guards: a reputation faction at Neutral.
         let caster = character(CASTER, false);
-        assert!(!attack_allowed(
-            caster,
-            None,
+        assert!(!attack_allowed(caster, None, false, false, || (
             toward_reputation_faction(false),
-            from_reputation_faction(REP_NEUTRAL, false),
-            false
-        ));
+            from_reputation_faction(REP_NEUTRAL, false)
+        )));
     }
 
     #[test]
     fn a_characters_area_harms_a_reputation_faction_it_is_at_war_with() {
         let caster = character(CASTER, false);
-        assert!(attack_allowed(
-            caster,
-            None,
+        assert!(attack_allowed(caster, None, false, false, || (
             toward_reputation_faction(true),
-            from_reputation_faction(REP_HONORED, true),
-            false
-        ));
+            from_reputation_faction(REP_HONORED, true)
+        )));
     }
 
     #[test]
@@ -422,22 +456,31 @@ mod tests {
         assert!(attack_allowed(
             character(CASTER, false),
             None,
-            neutral(),
-            neutral(),
-            false
+            false,
+            false,
+            || (neutral(), neutral())
         ));
     }
 
     #[test]
     fn a_creatures_area_spares_a_creature_neutral_to_it() {
         // A critter beside a hostile creature's Poison Cloud, or a unit without a faction template.
-        assert!(!attack_allowed(None, None, neutral(), neutral(), false));
+        assert!(!attack_allowed(None, None, false, false, || (
+            neutral(),
+            neutral()
+        )));
     }
 
     #[test]
     fn a_creatures_area_harms_a_creature_hostile_in_either_direction() {
-        assert!(attack_allowed(None, None, hostile(), neutral(), false));
-        assert!(attack_allowed(None, None, neutral(), hostile(), false));
+        assert!(attack_allowed(None, None, false, false, || (
+            hostile(),
+            neutral()
+        )));
+        assert!(attack_allowed(None, None, false, false, || (
+            neutral(),
+            hostile()
+        )));
     }
 
     #[test]
@@ -446,9 +489,9 @@ mod tests {
         assert!(!attack_allowed(
             None,
             character(OTHER, true),
-            neutral(),
-            friendly,
-            false
+            false,
+            false,
+            || (neutral(), friendly)
         ));
     }
 
@@ -457,10 +500,22 @@ mod tests {
         assert!(!attack_allowed(
             character(CASTER, false),
             character(OTHER, true),
-            hostile(),
-            hostile(),
-            false
+            false,
+            false,
+            || (hostile(), hostile())
         ));
+    }
+
+    #[test]
+    fn a_hostile_only_area_checks_the_casters_reaction() {
+        assert!(!attack_allowed(None, None, false, true, || (
+            neutral(),
+            hostile()
+        )));
+        assert!(attack_allowed(None, None, false, true, || (
+            hostile(),
+            neutral()
+        )));
     }
 
     #[test]
@@ -468,9 +523,9 @@ mod tests {
         assert!(attack_allowed(
             character(CASTER, true),
             character(OTHER, true),
-            hostile(),
-            hostile(),
-            false
+            false,
+            false,
+            || (hostile(), hostile())
         ));
     }
 
@@ -541,9 +596,9 @@ mod tests {
         assert!(attack_allowed(
             character(CASTER, false),
             character(OTHER, false),
-            REP_HOSTILE,
-            REP_HOSTILE,
-            true
+            true,
+            false,
+            || (REP_HOSTILE, REP_HOSTILE)
         ));
     }
 }

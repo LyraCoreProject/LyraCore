@@ -20,6 +20,12 @@ symbol = "Creature::Update"
 [real_client]
 status = "unverified"
 
+[[known_gaps]]
+description = "A creature may not reach a player who stands against a wall. At two of eight spots in Northshire and Goldshire a wolf that starts 12 yards away along the wall stays where it is. At one it stands in a wall niche whose walkable cells form a closed pocket. At the other the way round is about 186 yards long, and its search needs more nodes than a chase may use. The Reference Server finds a way at both spots."
+path = "module/src/nav.rs"
+symbol = "pursuit_path"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/PathFinder.cpp#L128-L155"
+
 [[deliberate_deviations]]
 id = "spell_list_injured_friend"
 result = "A Spell List slot aimed at an injured friend (target types 17 and 18) casts on the friend that lacks the largest share of its health, the lowest guid first among equals. The Reference Server casts on the first qualifying unit in its victim's hostile reference list, which is the qualifying friend that took the victim most recently, whatever health it lacks."
@@ -75,6 +81,11 @@ reason = "A player cannot see or hear what is skipped, and a woken patrol walks 
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
 [[tests]]
+path = "module/tests/charge.rs"
+function = "a_creature_chases_past_a_blocked_contact_point_to_the_victims_side"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/creatures/spell_list.rs"
 function = "ironaya_preserves_the_unspent_smash_timer_across_evades"
 rung = "unit"
@@ -121,17 +132,7 @@ rung = "unit"
 
 [[tests]]
 path = "importer/src/eventai_vmangos_scripts.rs"
-function = "enrage_lists_share_the_same_broadcast_script"
-rung = "unit"
-
-[[tests]]
-path = "importer/src/eventai_vmangos_scripts.rs"
 function = "guardian_of_blizzard_overrides_the_broadcast_with_a_yell"
-rung = "unit"
-
-[[tests]]
-path = "importer/src/eventai_vmangos_scripts.rs"
-function = "arugals_curse_addresses_the_selected_unit"
 rung = "unit"
 
 [[tests]]
@@ -4290,6 +4291,76 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/creature_reaction.rs"
 function = "damage_adds_threat_but_only_nonpassive_creatures_retaliate"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_creature_hit_in_melee_by_another_creature_hits_back_without_a_loot_tag"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_creature_hit_by_another_creatures_spell_hits_back_without_a_loot_tag"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_creature_that_fought_back_leaves_combat_when_the_other_creature_dies"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_passive_creature_hit_by_another_creature_gains_threat_but_does_not_attack"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_creature_already_fighting_keeps_its_victim_when_another_creature_hits_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_characters_creature_keeps_no_threat_list_against_another_creature"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_creature_fights_back_when_another_creatures_debuff_lands_without_damage"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_creature_fights_back_when_a_shield_absorbs_another_creatures_whole_spell"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_debuff_between_friendly_creatures_starts_no_fight"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_characters_debuff_lists_it_on_a_neutral_creature_but_not_on_a_friendly_one"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_debuff_that_an_aura_triggers_starts_a_fight_only_when_it_flies"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_creature_fights_back_when_it_is_immune_to_another_creatures_area_spell"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "a_totem_does_not_answer_another_creatures_attack"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_fights_back.rs"
+function = "the_first_swing_of_a_characters_creature_turns_its_target_even_when_it_misses"
 rung = "durable_module"
 
 [[tests]]

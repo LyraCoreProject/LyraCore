@@ -1,5 +1,7 @@
 mod support;
 
+use support::world_entity as entity;
+
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::creature_traits::{
@@ -50,18 +52,7 @@ fn set_template_traits(shard: &Standalone, traits: u32) {
 /// Spawns a passive wolf beside Character 1 from a template carrying `traits`.
 fn wolf_with(shard: &Standalone, traits: u32) -> u64 {
     set_template_traits(shard, traits);
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .map(|row| number::<u64>(row, "guid"))
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(shard, 1, TEST_WOLF_ENTRY, "1.0");
     shard.assert_sql(&format!(
         "DELETE FROM game_creature_ai_state WHERE creature_guid = {wolf}"
     ));
@@ -80,12 +71,6 @@ fn entities(shard: &Standalone, guid: u64) -> Vec<Row> {
     shard.query_rows(&format!(
         "SELECT * FROM game_world_entity WHERE guid = {guid}"
     ))
-}
-
-fn entity(shard: &Standalone, guid: u64) -> Row {
-    entities(shard, guid)
-        .pop()
-        .unwrap_or_else(|| panic!("unit {guid} must be in the world"))
 }
 
 fn health(shard: &Standalone, guid: u64) -> u32 {

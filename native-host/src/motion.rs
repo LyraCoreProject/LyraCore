@@ -20,6 +20,10 @@ pub(super) fn coalescible(opcode: u16) -> bool {
     COALESCIBLE_MOTION_OPCODES.contains(&opcode)
 }
 
+pub(super) fn is_movement(opcode: u32) -> bool {
+    u16::try_from(opcode).is_ok_and(|opcode| CLIENT_MOTION_OPCODES.contains(&opcode))
+}
+
 /// The fields of a client movement message that the Host checks before relaying it.
 #[derive(Clone, Copy)]
 pub(super) struct Pose {

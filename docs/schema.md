@@ -174,8 +174,9 @@ something. The Module keeps the set of quests with a `reward_spell_cast` in memo
 (`module/src/quest/reward_casts.rs`). Each `load_rows` call of the quest family and each apply of
 quest Packages clears the set. A login also reads the set again when the quest import stamp in
 `game_import_meta`, the apply time of the quest Packages in `game_package_import` or the number of
-quests differs from the last read. A SQL `UPDATE` that gives a stored quest its first
-`reward_spell_cast` does none of this, so it takes effect at the next import, apply or restart.
+quests differs from the last read, and after a write by SQL. A Native Host that is older than the
+Module does not report a SQL `UPDATE`. A first `reward_spell_cast` that such an `UPDATE` gives a
+stored quest then takes effect at the next import, apply or restart.
 
 An `E_LEARN_SPELL` effect teaches a Character target its `trigger_spell` and that spell's dependent
 spells, and teaches any other target nothing, as vmangos `Spell::EffectLearnSpell` does. A
@@ -1108,10 +1109,11 @@ Each Shard has its own queue. The Operator reads it and answers on the Shard tha
 Character:
 
 ```sh
-spacetime sql <shard> 'SELECT character_guid, ticket_number, category, message, answer FROM game_gm_ticket'
-spacetime call <shard> complete_gm_ticket '"<name>"' '"<answer>"'
-spacetime call <shard> close_gm_ticket '"<name>"'
-spacetime call <shard> set_gm_ticket_system <enabled> <min level>
+spacetime --config-path .lyracore/native-cli.toml sql -s http://127.0.0.1:3000 <shard> \
+  'SELECT character_guid, ticket_number, category, message, answer FROM game_gm_ticket'
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> complete_gm_ticket '"<name>"' '"<answer>"'
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> close_gm_ticket '"<name>"'
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> set_gm_ticket_system <enabled> <min level>
 ```
 
 `complete_gm_ticket` leaves the ticket in the Character's ticket window with the answer, which can
@@ -2672,8 +2674,10 @@ The visit reads the current state because another cast may have interrupted the 
   or a temporary inability to act, the pet retries after 50 ms, the target world update period.
 - Removing the pet discards its timer and autocast row.
 
-An owner's movement schedules a `game_pet_follow_check` within 100 ms. Reports during that
-window share one check. The optional `game_transport.deck_mesh` holds the display's Detour
+A start, turn or stop schedules a `game_pet_follow_check` within 100 ms. During a straight
+run the pet checks again up to 500 ms later, or up to one second later on legs of two seconds
+or more. Short legs leave 100 ms before landing when possible. Reports share one check.
+The optional `game_transport.deck_mesh` holds the display's Detour
 polygons in deck coordinates, read from `goNNNN.mmtile` during dbc or gameobjects import.
 With no model tile the pet follows a straight leg on the deck.
 

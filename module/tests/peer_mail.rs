@@ -2,7 +2,7 @@ mod support;
 
 use std::time::Duration;
 
-use support::{database_identity, module_bytes, poll_until, Standalone};
+use support::{database_identity, output_text, poll_until, SplitRealm, Standalone};
 
 // The recipient of every Mail in these tests.
 const RECIPIENT: u64 = 9_100;
@@ -18,58 +18,14 @@ struct Mailroom {
 
 impl Mailroom {
     fn start(name: &str) -> Self {
-        let mut shard = Standalone::start_persistent(name);
-        shard.publish_module();
-        let realm = shard.shard_name().to_owned();
-        let sender = format!("{realm}-sender");
-        let receiver = format!("{realm}-receiver");
-        for world in [&sender, &receiver] {
-            shard.publish_named_module_bytes(world, module_bytes());
-        }
+        let split = SplitRealm::publish(name);
+        split.join_worlds();
         let room = Self {
-            shard,
-            realm,
-            sender,
-            receiver,
+            shard: split.shard,
+            realm: split.realm,
+            sender: split.first,
+            receiver: split.second,
         };
-        for database in [&room.realm, &room.sender, &room.receiver] {
-            room.call(database, "claim_operator", &[]);
-        }
-        for world in [&room.sender, &room.receiver] {
-            room.call(
-                &room.realm,
-                "operator_add_peer_shard",
-                &[&room.id(world), r#""world""#],
-            );
-        }
-        room.call(
-            &room.realm,
-            "operator_set_shard_role",
-            &[&format!(
-                r#"{{"some":{{"realm":{}}}}}"#,
-                room.id(&room.sender)
-            )],
-        );
-        room.call(
-            &room.realm,
-            "operator_set_map_owner",
-            &["1", &room.id(&room.receiver)],
-        );
-        for world in [&room.sender, &room.receiver] {
-            room.call(
-                world,
-                "operator_add_peer_shard",
-                &[&room.id(&room.realm), r#""realm""#],
-            );
-            room.call(
-                world,
-                "operator_set_shard_role",
-                &[&format!(
-                    r#"{{"some":{{"world":{}}}}}"#,
-                    room.id(&room.realm)
-                )],
-            );
-        }
         room.hold(&room.receiver.clone());
         room
     }
@@ -201,11 +157,7 @@ impl Mailroom {
             .shard
             .call_database(database, "operator_remove_peer_shard", &[removed]);
         assert!(!output.status.success(), "removal stranded Mail");
-        let text = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let text = output_text(&output);
         assert!(
             text.contains(&format!("{parcels} Mail parcel(s)")),
             "the refusal does not count {parcels} parcels: {text}"

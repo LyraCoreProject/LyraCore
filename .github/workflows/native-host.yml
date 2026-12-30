@@ -55,7 +55,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: spacetimedb-standalone
-          key: native-host-${{ hashFiles('native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
+          key: native-host-bench-${{ hashFiles('native-host/bench/reads.patch', 'native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-host-toolchain
       - if: steps.cache.outputs.cache-hit != 'true'
@@ -67,6 +67,7 @@ jobs:
       - name: Build the native Host
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
+          git -C "$HOST_CHECKOUT" apply "$PWD/native-host/bench/reads.patch"
           python3 native-host/prepare-host.py --checkout "$HOST_CHECKOUT" --build
           cp "$HOST_CHECKOUT/target/release/spacetimedb-standalone" .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -128,13 +129,13 @@ jobs:
       - if: steps.passed.outputs.cache-hit != 'true'
         run: python3 native-host/prepare-host.py --checkout "$HOST_CHECKOUT"
       # One command, because each package selection resolves different features and rebuilds.
-      - name: Check cached compilation, the reload contract, timers, subscriptions, transaction metrics, recovery history retention, Volatile Tables, start schemas, the HTTP port, delivery routing, motion relay, the Module row layouts and row encoding
+      - name: Check cached compilation, the reload contract, timers, subscriptions, transaction metrics, recovery history retention, Volatile Tables, start schemas, the HTTP port, delivery routing, motion relay, the Module row layouts, row encoding and the count of writers
         if: steps.passed.outputs.cache-hit != 'true'
         working-directory: ${{ env.HOST_CHECKOUT }}
         run: |
           cargo +"$HOST_TOOLCHAIN" test --release --locked \
             -p spacetimedb-client-api -p spacetimedb-core -p spacetimedb-datastore -p spacetimedb-engine -p spacetimedb-schema -p spacetimedb-standalone -p spacetimedb-table -p wasmtime-internal-cranelift --lib \
-            -- host::wasmtime::compile_cache::tests body_cache::tests development_reload host::instance_env::test::a_timer host::scheduler::tests subscription::module_subscription_ the_metrics_recorder retention::tests volatile_tests:: ephemeral_tests:: column_aliases http_door:: native_world:: static_layout::
+            -- host::wasmtime::compile_cache::tests body_cache::tests development_reload host::instance_env::test::a_timer host::scheduler::tests subscription::module_subscription_ the_metrics_recorder retention::tests volatile_tests:: ephemeral_tests:: column_aliases http_door:: native_world:: static_layout:: writers::
       - if: steps.passed.outputs.cache-hit != 'true'
         run: touch .native-host-tests-passed
 
@@ -328,11 +329,21 @@ jobs:
             echo "::endgroup::"
             [ "$result" -eq 0 ] || { echo "::error::native checks failed: ${groups[$index]%%|*}"; status=1; }
           done
-          # accept-recovery allows 3 s to exhaust descriptors, so it runs after the parallel load ends.
+          # accept-recovery and client-limits depend on timing, so they run after the parallel load ends.
           python3 native-host/check.py --host "$RUNNER_TEMP/host/spacetimedb-standalone" \
-            --module "$RUNNER_TEMP/module/lyracore_module.wasm" accept-recovery || status=1
+            --module "$RUNNER_TEMP/module/lyracore_module.wasm" accept-recovery client-limits address-limits || status=1
           # Keep the failing lines visible even when the host logs exceed the CI viewer limit.
           if [ "$status" -ne 0 ]; then
             grep -h '^LOCATION ' "$RUNNER_TEMP"/checks-*.log || true
           fi
           exit "$status"
+      - name: Count lookups, empty or repeated reads and rows per action
+        run: >-
+          LYRACORE_CHECK_WASM_CACHE="$RUNNER_TEMP/wasmtime-cache"
+          python3 native-host/unit_bench.py --host "$RUNNER_TEMP/host/spacetimedb-standalone"
+          --module "$RUNNER_TEMP/module/lyracore_module.wasm" --check-lookups
+      # Alone, because a busy machine delays creature rounds.
+      - name: Count the database reads of a move and a creature round
+        run: >-
+          python3 native-host/unit_bench.py --host "$RUNNER_TEMP/host/spacetimedb-standalone"
+          --module "$RUNNER_TEMP/module/lyracore_module.wasm" --check-reads

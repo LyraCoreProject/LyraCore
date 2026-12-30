@@ -4,7 +4,10 @@ use lyracore_shared::terrain::cell_index;
 use support::{number, position, Standalone};
 
 fn realm(name: &str) -> Standalone {
-    let mut shard = Standalone::start(name);
+    realm_on(Standalone::start(name))
+}
+
+fn realm_on(mut shard: Standalone) -> Standalone {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
@@ -126,7 +129,9 @@ fn online_same_map_and_far_teleports_use_the_world_path() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn non_operator_and_unclaimed_operator_cannot_teleport() {
-    let shard = realm("operator-character-authority");
+    let shard = realm_on(Standalone::start_for_strangers(
+        "operator-character-authority",
+    ));
     let before = snapshot(&shard);
     let output = shard.call_anonymous("operator_teleport_character", ARGS);
     assert!(!output.status.success());

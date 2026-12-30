@@ -270,6 +270,7 @@ mod fixture {
         spell.damage_class = 1;
         ctx.db.game_spell().spell_id().delete(2948);
         ctx.db.game_spell().insert(spell);
+        crate::spell::movement::forget(ctx);
         let effects = ctx.db.game_spell_effect();
         for effect in effects.by_spell().filter(&2948u32).collect::<Vec<_>>() {
             effects.id().delete(effect.id);
@@ -608,6 +609,7 @@ mod fixture {
         let spell_id = spell.spell_id;
         ctx.db.game_spell().spell_id().delete(spell_id);
         ctx.db.game_spell().insert(spell);
+        crate::spell::movement::forget(ctx);
         let effects = ctx.db.game_spell_effect();
         for effect in effects.by_spell().filter(&spell_id).collect::<Vec<_>>() {
             effects.id().delete(effect.id);
@@ -670,6 +672,7 @@ mod fixture {
         spell.damage_class = 2;
         ctx.db.game_spell().spell_id().delete(78);
         ctx.db.game_spell().insert(spell);
+        crate::spell::movement::forget(ctx);
         let effects = ctx.db.game_spell_effect();
         for effect in effects.by_spell().filter(&78u32).collect::<Vec<_>>() {
             effects.id().delete(effect.id);
@@ -718,6 +721,7 @@ mod fixture {
         spell.damage_class = 2;
         ctx.db.game_spell().spell_id().delete(12294);
         ctx.db.game_spell().insert(spell);
+        crate::spell::movement::forget(ctx);
         let effects = ctx.db.game_spell_effect();
         for effect in effects.by_spell().filter(&12294u32).collect::<Vec<_>>() {
             effects.id().delete(effect.id);
@@ -785,7 +789,7 @@ mod fixture {
             .find(character_guid)
             .ok_or("roll Character missing")?;
         // Stage a fresh unarmed Unit. Removing the starter sword on a live
-        // Unit clears its base damage, and 50 ms of AP alone rounds to zero.
+        // Unit clears its base damage, and 50 ms of AP alone can round to zero.
         character.main_hand_base_cleared = false;
         character.agility = 100;
         character.health = 1_000_000_000;

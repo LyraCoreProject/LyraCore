@@ -1,11 +1,12 @@
 //! A pass reads each unit's equipped Items, Aura rows and unit row once: ADR 0012 §5 and §11.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use spacetimedb::{ReducerContext, Timestamp};
 
+use crate::creatures::tick::{game_creature_spline, CreatureSpline};
 use crate::items::EquippedSummary;
 use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 
@@ -26,11 +27,23 @@ pub(crate) struct Pass {
     depth: u32,
     opened_at: Timestamp,
     pub(crate) equipped: HashMap<u64, Rc<EquippedSummary>>,
-    auras: HashMap<u64, Rc<[Aura]>>,
+    pub(crate) attacks: HashMap<u64, Option<crate::MeleeAttack>>,
+    pub(crate) missing_quests: HashSet<(u64, u32)>,
+    pub(crate) quest_rules: HashMap<u32, crate::quest::QuestRules>,
+}
+
+#[derive(Default)]
+struct Reads {
     units: HashMap<u64, Rc<WorldEntity>>,
+    auras: HashMap<u64, Rc<[Aura]>>,
+    combat: crate::combat::reads::Catalogue,
+    without_leg: HashSet<u64>,
+    ground_areas: Option<u64>,
+    charms: Option<u64>,
 }
 
 thread_local! {
+    static READS: RefCell<Option<Reads>> = const { RefCell::new(None) };
     static PASS: RefCell<Option<Pass>> = const { RefCell::new(None) };
 }
 
@@ -75,13 +88,16 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                     depth: 1,
                     opened_at: ctx.timestamp,
                     equipped: HashMap::new(),
-                    auras: HashMap::new(),
-                    units: HashMap::new(),
+                    attacks: Default::default(),
+                    missing_quests: Default::default(),
+                    quest_rules: Default::default(),
                 })
             }
         }
     });
+    let _recipients = crate::native::hold_recipients();
     let exit = Exit;
+    let reads = hold_reads();
     let result = body();
     if let Some(casts) = with_open(|pass| {
         if pass.depth == 1 {
@@ -119,6 +135,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
         })
     })
     .flatten();
+    drop(reads);
     drop(exit);
     if let Some((
         departures,
@@ -202,17 +219,93 @@ pub(crate) fn audit<T: PartialEq + std::fmt::Debug>(
     }
 }
 
+/// Movement and spells share the pass's reads without deferring combat or packet delivery.
+pub(crate) fn hold_reads() -> impl Drop {
+    struct Scope(bool);
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            if self.0 {
+                READS.take();
+            }
+        }
+    }
+    READS.with_borrow_mut(|rows| {
+        let first = rows.is_none();
+        rows.get_or_insert_with(Reads::default);
+        Scope(first)
+    })
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Count {
+    GroundAreas,
+    Charms,
+}
+
+impl Count {
+    fn slot(self, reads: &mut Reads) -> &mut Option<u64> {
+        match self {
+            Self::GroundAreas => &mut reads.ground_areas,
+            Self::Charms => &mut reads.charms,
+        }
+    }
+
+    pub(crate) fn read(self, count: impl Fn() -> u64) -> u64 {
+        let n = READS.with_borrow_mut(|held| match held {
+            Some(reads) => *self.slot(reads).get_or_insert_with(&count),
+            None => count(),
+        });
+        audit("camera sources", || n, count);
+        n
+    }
+
+    pub(crate) fn changed(self) {
+        READS.with_borrow_mut(|held| {
+            if let Some(reads) = held {
+                *self.slot(reads) = None;
+            }
+        });
+    }
+}
+
+/// Only a missing leg is shared. A delete or an update cannot turn a miss into a hit.
+pub(crate) fn leg(ctx: &ReducerContext, guid: u64) -> Option<CreatureSpline> {
+    read_leg(guid, || ctx.db.game_creature_spline().guid().find(guid))
+}
+
+fn read_leg(guid: u64, find: impl FnOnce() -> Option<CreatureSpline>) -> Option<CreatureSpline> {
+    READS.with_borrow_mut(|held| {
+        let Some(reads) = held else { return find() };
+        if reads.without_leg.contains(&guid) {
+            audit("absent leg", || true, || find().is_none());
+            return None;
+        }
+        let leg = find();
+        if leg.is_none() {
+            reads.without_leg.insert(guid);
+        }
+        leg
+    })
+}
+
+pub(crate) fn leg_started(guid: u64) {
+    READS.with_borrow_mut(|held| {
+        if let Some(reads) = held {
+            reads.without_leg.remove(&guid);
+        }
+    });
+}
+
 fn scan(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<Item = Aura> {
     ctx.db.game_aura().by_target().filter(unit_guid)
 }
 
+fn read_auras(unit_guid: u64, load: impl FnOnce() -> Rc<[Aura]>) -> Option<Rc<[Aura]>> {
+    with_reads(|rows| rows.auras.entry(unit_guid).or_insert_with(load).clone())
+}
+
 fn unit_auras(ctx: &ReducerContext, unit_guid: u64) -> Option<Rc<[Aura]>> {
-    let held = with_open(|pass| pass.auras.get(&unit_guid).cloned())?;
-    let rows = held.unwrap_or_else(|| {
-        let rows: Rc<[Aura]> = scan(ctx, unit_guid).collect();
-        with_open(|pass| pass.auras.insert(unit_guid, rows.clone()));
-        rows
-    });
+    let rows = read_auras(unit_guid, || scan(ctx, unit_guid).collect())?;
     let encoded = |rows: &mut dyn Iterator<Item = &Aura>| -> Vec<Vec<u8>> {
         rows.map(|aura| spacetimedb::sats::bsatn::to_vec(aura).unwrap_or_default())
             .collect()
@@ -256,26 +349,55 @@ pub(crate) fn auras_on(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<It
     }
 }
 
+/// A moved Aura can be missing from this target's rows. Its ID still finds it.
+pub(crate) fn current_aura(ctx: &ReducerContext, aura: &Aura) -> Option<Aura> {
+    let find = || ctx.db.game_aura().id().find(aura.id);
+    let held = with_reads(|rows| rows.auras.get(&aura.target_guid).cloned()).flatten();
+    let Some(row) = held
+        .as_ref()
+        .and_then(|rows| rows.iter().find(|r| r.id == aura.id))
+    else {
+        return find();
+    };
+    let bytes = |a: &Aura| spacetimedb::sats::bsatn::to_vec(a).unwrap_or_default();
+    audit(
+        "a single Aura",
+        || Some(bytes(row)),
+        || find().as_ref().map(bytes),
+    );
+    Some(row.clone())
+}
+
 /// Drops the held Aura rows of a unit whose Aura rows changed.
 pub(crate) fn forget_auras(unit_guid: u64) {
     #[cfg(feature = "conformance_test_fixture")]
     if KEEP_STALE_AURAS.with(std::cell::Cell::get) {
         return;
     }
-    with_open(|pass| pass.auras.remove(&unit_guid));
+    with_reads(|rows| rows.auras.remove(&unit_guid));
 }
 
-/// The unit's row: held once per pass and read again after a write to it; read outside a pass.
+fn with_reads<T>(f: impl FnOnce(&mut Reads) -> T) -> Option<T> {
+    READS.with_borrow_mut(|rows| rows.as_mut().map(f))
+}
+
+pub(crate) fn with_catalogue<T>(
+    f: impl FnOnce(&mut crate::combat::reads::Catalogue) -> T,
+) -> Option<T> {
+    with_reads(|rows| f(&mut rows.combat))
+}
+
+/// The current unit row, including changes from earlier hits in this pass.
 pub(crate) fn unit(ctx: &ReducerContext, guid: u64) -> Option<Rc<WorldEntity>> {
     let find = || ctx.db.game_world_entity().guid().find(guid);
-    let Some(held) = with_open(|pass| pass.units.get(&guid).cloned()) else {
+    let Some(held) = with_reads(|rows| rows.units.get(&guid).cloned()) else {
         return find().map(Rc::new);
     };
     let row = match held {
         Some(row) => row,
         None => {
             let row = Rc::new(find()?);
-            with_open(|pass| pass.units.insert(guid, row.clone()));
+            with_reads(|rows| rows.units.insert(guid, row.clone()));
             row
         }
     };
@@ -290,18 +412,70 @@ pub(crate) fn unit(ctx: &ReducerContext, guid: u64) -> Option<Rc<WorldEntity>> {
     Some(row)
 }
 
-/// Holds a row a pass has just read, such as one the creature sweep scanned.
-pub(crate) fn hold_unit(row: WorldEntity) {
-    with_open(|pass| pass.units.insert(row.guid, Rc::new(row)));
+pub(crate) fn owned_unit(ctx: &ReducerContext, guid: u64) -> Option<WorldEntity> {
+    if READS.with_borrow(Option::is_some) {
+        unit(ctx, guid).map(Rc::unwrap_or_clone)
+    } else {
+        ctx.db.game_world_entity().guid().find(guid)
+    }
 }
 
-/// Drops the held row of a unit whose row was written.
-pub(crate) fn forget_unit(guid: u64) {
+/// Holds a row a pass has just read or written.
+pub(crate) fn hold_unit(row: WorldEntity) {
+    with_reads(|rows| rows.units.insert(row.guid, Rc::new(row)));
+}
+
+/// Drops the previous row and reports whether the pass was holding it.
+pub(crate) fn forget_unit(guid: u64) -> bool {
     #[cfg(feature = "conformance_test_fixture")]
     if KEEP_STALE_UNITS.with(std::cell::Cell::get) {
-        return;
+        return false;
     }
-    with_open(|pass| pass.units.remove(&guid));
+    with_reads(|rows| rows.units.remove(&guid).is_some()).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cast_resolution_reuses_admission_auras_until_a_write() {
+        let _cast = hold_reads();
+        let rows = read_auras(7, || Rc::from([])).unwrap();
+        {
+            let _resolution = hold_reads();
+            let held = read_auras(7, || panic!("read the caster twice")).unwrap();
+            assert!(Rc::ptr_eq(&rows, &held));
+            forget_auras(7);
+        }
+        let fresh = read_auras(7, || Rc::from([])).unwrap();
+        assert!(!Rc::ptr_eq(&rows, &fresh));
+    }
+
+    #[test]
+    fn starting_a_leg_makes_a_nested_pass_read_it_again() {
+        let _pass = hold_reads();
+        assert!(read_leg(7, || None).is_none());
+        let _nested = hold_reads();
+        leg_started(7);
+        let mut read = false;
+        assert!(read_leg(7, || {
+            read = true;
+            None
+        })
+        .is_none());
+        assert!(read);
+    }
+
+    #[test]
+    fn a_charm_can_start_and_end_in_one_pass() {
+        let _pass = hold_reads();
+        assert_eq!(Count::Charms.read(|| 0), 0);
+        Count::Charms.changed();
+        assert_eq!(Count::Charms.read(|| 1), 1);
+        Count::Charms.changed();
+        assert_eq!(Count::Charms.read(|| 0), 0);
+    }
 }
 
 #[cfg(feature = "conformance_test_fixture")]

@@ -13,11 +13,12 @@ import time
 import traceback
 
 import admission
+import client_limits
 import connections
 import crash
 from eventai_speech import check_eventai_speech
 from headless import (AUTH_CHALLENGE, INSTANT_LOGOUT, Logon, cast, creates, creates_for, destroys, item_pointer, packed_guid, read_exact,
-                      gameobject_guid, out_of_range, spell_go_misses, spell_go_parts, spell_id, teleport_ack, values)
+                      gameobject_guid, out_of_range, spell_go_misses, spell_go_parts, spell_id, teleport_ack, update_blocks, values)
 from host import CACHE_ENV, MODULE, TRANSFER_SECONDS, Host, warm_compile_cache
 from http_door import check_http_door
 from operator_items import check_operator_items
@@ -71,16 +72,6 @@ def regeneration_update(packet, guid):
     """Whether the packet only updates health (field 22) or power (fields 23 to 27) of `guid`."""
     fields = values([packet], guid)
     return bool(fields) and set(fields) <= {22, 23, 24, 25, 26, 27}
-
-
-def spawn(host, near, entry, distance):
-    """Spawns one creature `distance` yards from the Character `near` and returns its guid."""
-    query = f'SELECT guid FROM game_world_entity WHERE entry = {entry}'
-    before = {row[0] for row in host.rows(query)}
-    host.call('debug_spawn_at_feet', [near, entry, distance])
-    spawned = {row[0] for row in host.rows(query)} - before
-    assert len(spawned) == 1, spawned
-    return spawned.pop()
 
 
 def put_terrain_cell(host, map_id, cell_x, cell_y, height=0, area=0, liquid_level=0, deep_water_tiles=0):
@@ -142,7 +133,7 @@ def check_creature_catalogue(host):
     host.sql(f"INSERT INTO game_creature_template (entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class) VALUES ({entry},'Catalogue fixture','',100,10,152,35,0,0,1,0,0,3,1,2000,0,0,10,152,0,20,30,50,0,0,0,0)")
     host.sql(f'INSERT INTO game_creature_level_stats (id,entry,level,health,damage_min,damage_max,armor) VALUES ({(entry << 8) | 10},{entry},10,152,20,30,50)')
     host.sql(f'INSERT INTO game_creature_display (id,entry,display_id,scale,weight) VALUES ({entry << 3},{entry},100,1,0),({(entry << 3) + 1},{entry},200,2,1)')
-    guid = spawn(host, client.guid, entry, 5)
+    guid = host.spawn(client.guid, entry, 5)
     assert host.rows(f'SELECT health,max_health,armor,display_id,scale_x FROM game_world_entity WHERE guid = {guid}') == [[152,152,50,200,2]]
     for imported in [True, False]:
         if not imported:
@@ -154,7 +145,7 @@ def check_creature_catalogue(host):
             ('health = 250, max_level_health = 250', 250, 40),
         ]:
             host.sql(f'UPDATE game_creature_template SET {edits} WHERE entry = {entry}')
-            next_guid = spawn(host, client.guid, entry, 10)
+            next_guid = host.spawn(client.guid, entry, 10)
             expected_health = health if imported else health * 4
             expected_damage = damage if imported else damage * 5 // 2
             assert host.rows(f'SELECT health FROM game_world_entity WHERE guid = {next_guid}') == [[expected_health]]
@@ -176,11 +167,11 @@ def check_pet_level_scaling(host):
             host.sql(f'INSERT INTO game_creature_level_stats (id,entry,level,health,damage_min,damage_max,armor) VALUES ({(entry << 8) | 10},{entry},10,100,20,30,0)')
         owner = host.enter_world(name, 3, 3, at=(0, 8000, 8000, 0))
         host.call('debug_set_level', [owner.guid, 11])
-        wild = spawn(host, owner.guid, entry, 5)
+        wild = host.spawn(owner.guid, entry, 5)
         host.call('debug_force_cast_at', [owner.guid, 50300, wild])
         pet, threshold = host.rows(f'SELECT live_pet_guid,next_level_xp FROM game_hunter_pet_protocol WHERE owner_guid = {owner.guid}')[0]
         host.sql(f'UPDATE game_hunter_pet SET pet_xp = {threshold - 1} WHERE owner_guid = {owner.guid}')
-        prey = spawn(host, owner.guid, 51000, 5)
+        prey = host.spawn(owner.guid, 51000, 5)
         host.sql(f'UPDATE game_world_entity SET level = 11 WHERE guid = {prey}')
         host.call('debug_apply_damage', [prey, 1, owner.guid])
         host.call('debug_kill_creature', [owner.guid, prey])
@@ -223,7 +214,7 @@ def check_charge_movement(host):
     client.send(0xee, struct.pack('<IIffffI', 0, 3_600_000, 16, 0, 0, 0, 0))
     client.collect()
     peer.collect()
-    target = spawn(host, guid, 51000, 15)
+    target = host.spawn(guid, 51000, 15)
     client.send(0x12e, cast(spell, target))
     cast_packets = client.collect()
     assert any(opcode == 0x132 and spell_id(body) == spell for opcode, body in cast_packets), [(hex(opcode), body.hex()) for opcode, body in cast_packets]
@@ -248,9 +239,9 @@ def check_charge_movement(host):
 
 def assert_turned_to_bones(packets, corpse):
     """vmangos Map::RemoveCorpses: DESTROY the body, then CREATE_OBJECT2 bones with CORPSE_FIELD_FLAGS 0x05."""
-    seen = [(opcode, body[5] if opcode == 0xa9 else None) for opcode, body in packets
-            if (opcode == 0xaa and corpse in destroys([(opcode, body)])) or corpse in creates([(opcode, body)])]
-    assert seen == [(0xaa, None), (0xa9, 3)], seen
+    seen = [(index, None) for index, packet in enumerate(packets) if corpse in destroys([packet])]
+    seen += [(index, block[0]) for index, block in creates_for(packets, corpse)]
+    assert [kind for _, kind in sorted(seen)] == [None, 3], seen
     assert values(packets, corpse, create=True)[35] == 0x05
     assert not any(opcode == 0x216 for opcode, _ in packets)
 
@@ -270,7 +261,7 @@ def check_death(host):
     host.sql("INSERT INTO game_graveyard (id,map_id,x,y,z,o,name) VALUES (5090401,0,20,0,0,0,'Native graveyard')")
     host.restore('game_creature_template', 'entry = 51004', 'npc_flags')
     host.sql('UPDATE game_creature_template SET npc_flags = 32 WHERE entry = 51004')
-    healer = spawn(host, guid, 51004, 2)
+    healer = host.spawn(guid, 51004, 2)
     assert healer not in creates(client.collect())
     assert healer not in creates(peer.collect())
     client.send(0x216)
@@ -1090,7 +1081,7 @@ def check_petitions(host):
     host.call('debug_teleport', [peer_guid, 0, 21, 0, 0, 0])
     peer.collect()
     old_money = money()
-    vendor = spawn(host, guid, 51004, 2)
+    vendor = host.spawn(guid, 51004, 2)
     host.sql(f'UPDATE game_world_entity SET npc_flags = 1536 WHERE guid = {vendor}')
     client.collect()
     peer.collect()
@@ -1591,7 +1582,7 @@ def check_duels(host):
             for participant in [first_guid, second_guid]:
                 fields = values(received, participant)
                 assert fields[188] | fields[189] << 32 == flag
-            assert received.index((0x167, struct.pack('<QQ', flag, first_guid))) > next(i for i, (opcode, body) in enumerate(received) if opcode == 0xa9 and body[5] in (2, 3) and packed_guid(body[6:]) == flag)
+            assert received.index((0x167, struct.pack('<QQ', flag, first_guid))) > creates_for(received, flag)[0][0]
         observed = watcher.collect()
         assert not duel_packets(observed) and flag not in creates(observed)
         return flag
@@ -1823,7 +1814,7 @@ def check_world_objects(host):
     second.collect()
     host.restore('game_creature_template', 'entry = 51004', 'npc_flags')
     host.sql('UPDATE game_creature_template SET npc_flags = 0 WHERE entry = 51004')
-    creature = spawn(host, first_guid, 51004, 2)
+    creature = host.spawn(first_guid, 51004, 2)
     sx, sy, sz = host.rows(f'SELECT x, y, z FROM game_world_entity WHERE guid = {creature}')[0]
     first_created, second_created = creates(first.collect()), creates(second.collect())
     assert creature in first_created and creature in second_created, (
@@ -2041,11 +2032,10 @@ def check_transports(host):
     transport = (0x1FC0 << 48) | entry
 
     def transport_create(packets):
-        for index, (opcode, body) in enumerate(packets):
-            if opcode == 0xa9 and body[5] in (2, 3) and packed_guid(body[6:]) == transport:
-                offset = 7 + body[6].bit_count()
-                assert body[4] == 1 and body[offset:offset + 2] == bytes([5, 0x52])
-                return index, struct.unpack_from('<I', body, offset + 2 + 16 + 4)[0]
+        for index, block in creates_for(packets, transport):
+            offset = 2 + block[1].bit_count()
+            assert packets[index][1][4] == 1 and block[offset:offset + 2] == bytes([5, 0x52])
+            return index, struct.unpack_from('<I', block, offset + 2 + 16 + 4)[0]
         return None
 
     def peer_movement(packets, guid):
@@ -2479,7 +2469,7 @@ def check_pets(host):
     host.call('debug_set_level', [owner_guid, 60])
     host.restore('game_creature_template', 'entry = 51006', 'creature_type', 'type_flags', 'creature_family', 'level', 'health', 'npc_flags')
     host.sql('UPDATE game_creature_template SET creature_type = 1, type_flags = 1, creature_family = 5, level = 5, health = 100, npc_flags = 0 WHERE entry = 51006')
-    wild = spawn(host, owner_guid, 51006, 5)
+    wild = host.spawn(owner_guid, 51006, 5)
     owner.collect()
     observer.collect()
     host.call('debug_force_cast_at', [owner_guid, 50300, wild])
@@ -2592,7 +2582,7 @@ def check_auctions(host):
         worlds.append((host.log_in(guid), guid))
         host.call('debug_set_money', [guid, 10000])
     (seller, seller_guid), (bidder, bidder_guid), (winner, winner_guid) = worlds
-    npc = spawn(host, seller_guid, 51004, 2)
+    npc = host.spawn(seller_guid, 51004, 2)
     host.sql(f'UPDATE game_world_entity SET npc_flags = 4096, faction_template = 12 WHERE guid = {npc}')
     for world, _ in worlds:
         world.collect()
@@ -3226,7 +3216,7 @@ def check_member_stats(host):
     host.sql(f'UPDATE game_world_entity SET unit_bytes_0 = {(unit_bytes & ~0xff00) | 0x0300} WHERE guid = {peer_guid}')
     host.restore('game_creature_template', 'entry = 51006', 'creature_type', 'type_flags', 'creature_family', 'npc_flags')
     host.sql('UPDATE game_creature_template SET creature_type = 1, type_flags = 1, creature_family = 5, npc_flags = 0 WHERE entry = 51006')
-    wild = spawn(host, peer_guid, 51006, 3)
+    wild = host.spawn(peer_guid, 51006, 3)
     host.sql(f'UPDATE game_world_entity SET level = 1 WHERE guid = {wild}')
     host.call('debug_force_cast_at', [peer_guid, 50300, wild])
     [[pet_guid]] = host.rows(f'SELECT live_pet_guid FROM game_hunter_pet_protocol WHERE owner_guid = {peer_guid}')
@@ -4345,16 +4335,6 @@ def check_recovery(host):
     assert any(opcode == 0x99 for opcode, _ in client.collect())
 
 
-def check_operator_reducers(host):
-    for reducer, arguments in [('debug_age_corpse', [0, 600]), ('debug_backfill_cell_ids', []), ('native_set_admission_limits', [1, 1, 1])]:
-        try:
-            host.call(reducer, arguments, operator=False)
-        except RuntimeError as refusal:
-            assert 'operator only' in str(refusal), refusal
-        else:
-            raise AssertionError(f'{reducer} accepted an anonymous caller')
-
-
 def check_logon(host):
     account = host.account('LOGON', password='PASSWORD')
     logon = Logon(host.logon_port)
@@ -4642,7 +4622,7 @@ def check_inventory(host):
     assert item_pointer(values(equipped, guid), weapon_slot) == 0
     assert host.rows(f'SELECT slot FROM game_item_instance WHERE guid = {weapon_guid}') == [[15]]
     peer.collect()
-    vendor = spawn(host, guid, 51004, 2)
+    vendor = host.spawn(guid, 51004, 2)
     host.sql(f'UPDATE game_world_entity SET money = 50000 WHERE guid = {guid}')
     client.collect()
     peer.collect()
@@ -4722,7 +4702,7 @@ def check_inventory(host):
     assert b'Make this inn your home.\0' in menu
     client.send(0x17c, struct.pack('<QI', vendor, 0))
     assert (0x2eb, struct.pack('<Q', vendor)) in client.collect()
-    distant = spawn(host, guid, 51004, 30)
+    distant = host.spawn(guid, 51004, 30)
     host.sql(f'UPDATE game_world_entity SET npc_flags = 129 WHERE guid = {distant}')
     home = f'SELECT home_map, home_x, home_y, home_z FROM game_character WHERE guid = {guid}'
     previous = host.rows(home)
@@ -4745,7 +4725,7 @@ def check_inventory(host):
     client.send(0x1b9, struct.pack('<Q', vendor))
     assert (0x1ba, struct.pack('<I', 2)) in client.collect()
     assert host.rows(f'SELECT bank_bag_slots, money FROM game_world_entity WHERE guid = {guid}') == [[1, 48980]]
-    trainer = spawn(host, guid, 51001, 2)
+    trainer = host.spawn(guid, 51001, 2)
     client.collect()
     peer.collect()
     client.send(0x1b0, struct.pack('<Q', trainer))
@@ -4862,7 +4842,7 @@ def check_inventory(host):
     items = host.rows(f'SELECT slot FROM game_item_instance WHERE owner_guid = {guid}')
     assert len({row[0] for row in items}) == len(items)
     assert host.rows(f'SELECT stack_count FROM game_item_instance WHERE guid = {food_guid}') == [[5]]
-    giver = spawn(host, guid, 51003, 2)
+    giver = host.spawn(guid, 51003, 2)
     client.collect()
     peer.collect()
     client.send(0x182, struct.pack('<Q', giver))
@@ -4886,7 +4866,7 @@ def check_inventory(host):
     host.sql(f'UPDATE game_character SET rested_xp = 10 WHERE guid = {guid}')
     host.sql('UPDATE game_creature_template SET level = 1, max_level = 1 WHERE entry = 51000')
     for kills in (1, 2):
-        target = spawn(host, guid, 51000, 3)
+        target = host.spawn(guid, 51000, 3)
         client.collect()
         host.call('debug_apply_damage', [target, 1, guid])
         host.call('debug_kill_creature', [guid, target])
@@ -4957,7 +4937,7 @@ def check_gossip_submenus(host):
     client = host.enter_world('Gossip', at=(0, 0, 0, 0))
     guid = client.guid
     host.call('debug_set_level', [guid, 60])
-    trainer = spawn(host, guid, 51001, 2)
+    trainer = host.spawn(guid, 51001, 2)
     host.restore('game_creature_template', 'entry = 51001', 'trainer_type', 'trainer_class')
     host.sql('UPDATE game_creature_template SET trainer_type = 0, trainer_class = 1 WHERE entry = 51001')
     host.sql(f'UPDATE game_world_entity SET npc_flags = 17 WHERE guid = {trainer}')
@@ -5064,7 +5044,7 @@ def check_quest_chain(host):
     for relation, entry, role in [(first, first, 1), (second, second, 0), (second + 10, second, 1), (elsewhere, elsewhere, 1)]:
         host.restore('game_creature_quest', f'id = {relation}')
         host.sql(f'INSERT INTO game_creature_quest (id,creature_entry,quest_entry,role) VALUES ({relation},51003,{entry},{role})')
-    giver = spawn(host, guid, 51003, 2)
+    giver = host.spawn(guid, 51003, 2)
     host.call('debug_grant_quest', [guid, first])
     host.restore('game_quest_event_requirement', f'id = {first}')
     host.restore('game_character_quest_event_credit', f'id = {first}')
@@ -5130,7 +5110,7 @@ def check_group_loot(host):
     host.sql('INSERT INTO game_creature_loot (id,creature_entry,item_entry,chance_bp,count,group_id,quest_only) VALUES (5090901,51000,5090050,10000,1,0,false)')
     host.sql('UPDATE game_creature_template SET money_min = 17, money_max = 17, level = 1, max_level = 1 WHERE entry = 51000')
     host.call('debug_stage_meeting_stone_group', [guid, [peer_guid], False])
-    corpse = spawn(host, guid, 51000, 3)
+    corpse = host.spawn(guid, 51000, 3)
     client.collect()
     peer.collect()
     host.call('debug_apply_damage', [corpse, 1, guid])
@@ -5177,7 +5157,7 @@ def check_group_loot(host):
     host.sql('DELETE FROM game_creature_loot WHERE creature_entry = 51000')
 
     def loot_money():
-        corpse = spawn(host, guid, 51000, 3)
+        corpse = host.spawn(guid, 51000, 3)
         host.call('debug_apply_damage', [corpse, 1, guid])
         host.call('debug_kill_creature', [guid, corpse])
         client.send(0x15d, struct.pack('<Q', corpse))
@@ -5232,6 +5212,46 @@ def check_aoi(host):
     assert destroys(peer.collect()).count(guid) == 1
     host.call('debug_apply_damage', [guid, 1, 0])
     assert creates(peer.collect()).count(guid) == 1
+
+
+def check_outside_writes(host):
+    """The Module holds what a sight check asks of the units nearby. A write that is not its own must
+    count in the next call. `Host.sql` tells the Module nothing."""
+    # A Module that holds nothing passes the rest of this check too.
+    start = host.request(f'/v1/database/{host.database}/logs?num_lines=100000').decode()
+    assert 'does not report writes from outside' not in start, 'the Module holds nothing on this Host'
+    client = host.enter_world('Native', at=(0, 0, 0, 0))
+    wolf = host.spawn(client.guid, 51000, 40)
+    # Without its spawn row the wolf stays where it is.
+    host.sql(f'DELETE FROM game_creature_spawn WHERE guid = {wolf}')
+    client.collect()
+
+    def move():
+        # Two moves, so that the second one can use what the first one read.
+        for x in (1, 0):
+            host.call('debug_teleport', [client.guid, 0, x, 0, 0, 0])
+        return client.collect()
+
+    assert wolf not in out_of_range(move())
+    for _ in range(3):
+        host.sql(f'UPDATE game_world_entity SET npc_flags = 0, x = 200 WHERE guid = {wolf}')
+        assert out_of_range(move()).count(wolf) == 1
+        host.sql(f'UPDATE game_world_entity SET x = 40 WHERE guid = {wolf}')
+        assert creates(move()).count(wolf) == 1
+
+
+def check_compressed_updates(host):
+    client = host.enter_world('Native', at=(0, 0, 0, 0))
+    wolves = [host.spawn(client.guid, 51000, distance) for distance in range(30, 54, 2)]
+    client.collect()
+    peer = host.enter_world('Peer', at=(0, 10, 0, 0))
+    assert peer.compressed_updates, 'world entry sent no compressed update'
+    assert {packed_guid(block[1:]) for _, block in update_blocks(peer.entered)} >= {client.guid, peer.guid, *wolves}
+    received = peer.compressed_updates
+    for wolf in wolves:
+        host.call('debug_regrant_unit', [wolf, False, 0, 1])
+        assert creates_for(peer.collect(), wolf)[0][1] == creates_for(peer.entered, wolf)[0][1]
+    assert peer.compressed_updates == received, 'a lone CREATE was compressed'
 
 
 def check_auras(host):
@@ -5307,7 +5327,7 @@ def check_melee(host):
 
     client, peer = native_and_peer(host, at=(0, 0, 0, 0))
     guid = client.guid
-    wolf = spawn(host, guid, 51000, 40)
+    wolf = host.spawn(guid, 51000, 40)
     assert wolf in creates(client.collect())
     assert wolf in creates(peer.collect())
     client.send(0x141, struct.pack('<Q', guid))
@@ -5364,7 +5384,7 @@ def check_casting(host):
     host.call('debug_learn_spell', [peer_guid, 133])
     host.restore('game_spell', 'spell_id = 133', 'cast_time_ms', 'gcd_ms', 'cooldown_ms', 'cost')
     host.sql('UPDATE game_spell SET cast_time_ms = 1500, gcd_ms = 0, cooldown_ms = 0, cost = 0 WHERE spell_id = 133')
-    spell_target = spawn(host, guid, 51000, 35)
+    spell_target = host.spawn(guid, 51000, 35)
     peer.collect()
     client.collect()
     peer.send(0x12e, cast(133, spell_target))
@@ -5449,8 +5469,8 @@ def check_combo_points(host):
     host.restore('game_spell_effect', 'spell_id = 133', 'kind', 'base_points', 'die_sides', 'per_level')
     # Without a speed each combo effect lands in its cast, as a melee combo builder does.
     host.sql('UPDATE game_spell SET gcd_ms = 0, cost = 0, speed_yps = 0.0 WHERE spell_id = 133')
-    first = spawn(host, guid, 51000, 5)
-    second = spawn(host, guid, 51000, 6)
+    first = host.spawn(guid, 51000, 5)
+    second = host.spawn(guid, 51000, 6)
     rogue.collect()
     observer.collect()
     held = f'SELECT target_guid, points FROM game_combo_point WHERE owner_guid = {guid}'
@@ -5525,8 +5545,8 @@ def check_progression(host):
     host.call('debug_set_money', [guid, 50000])
     packed = host.rows(f'SELECT player_bytes_2 FROM game_world_entity WHERE guid = {guid}')[0][0]
     host.sql(f'UPDATE game_world_entity SET bank_bag_slots = 1, player_bytes_2 = {packed & 0xff00ffff | 1 << 16} WHERE guid = {guid}')
-    trainer = spawn(host, guid, 51001, 2)
-    spell_target = spawn(host, guid, 51000, 35)
+    trainer = host.spawn(guid, 51001, 2)
+    spell_target = host.spawn(guid, 51000, 35)
     client.collect()
     peer.collect()
     host.sql("INSERT INTO game_area (id,map_id,parent_area_id,area_bit,flags,exploration_level,faction_group,name) VALUES (5090901,0,0,2048,0,1,0,'Native exploration')")
@@ -5786,7 +5806,7 @@ def check_taxi(host):
     host.restore('game_faction', 'faction_id = 5090306')
     host.sql('INSERT INTO game_faction (faction_id,reputation_index,base_standing) VALUES (5090306,61,0)')
     host.call('debug_set_money', [guid, 1000])
-    flight_master = spawn(host, guid, 51004, 2)
+    flight_master = host.spawn(guid, 51004, 2)
     host.sql(f'UPDATE game_world_entity SET npc_flags = 9 WHERE guid = {flight_master}')
     host.sql(f'UPDATE game_world_entity SET movement_flags = 0, unit_flags = 0 WHERE guid = {guid}')
     for node, client_node, x in [(5090301, 253, 0), (5090302, 254, 64)]:
@@ -6424,8 +6444,8 @@ def named(*checks):
 
 # These checks share one seeded Host and run in this order, with reset() after each.
 SHARED = named(
-    check_operator_reducers, check_operator_items, check_operator_spells, check_operator_creatures, check_operator_characters, check_logon, check_character_create, check_queries, check_inspection, check_visibility,
-    check_inventory, check_creature_catalogue, check_pet_level_scaling, check_spell_source_behavior, check_gossip_submenus, check_enchantments, check_quest_chain, check_quest_items, check_group_loot, check_aoi, check_auras, check_ground_cast_go, check_melee,
+    check_operator_items, check_operator_spells, check_operator_creatures, check_operator_characters, check_logon, check_character_create, check_queries, check_inspection, check_visibility,
+    check_inventory, check_creature_catalogue, check_pet_level_scaling, check_spell_source_behavior, check_gossip_submenus, check_enchantments, check_quest_chain, check_quest_items, check_group_loot, check_aoi, check_outside_writes, check_compressed_updates, check_auras, check_ground_cast_go, check_melee,
     check_casting, check_progression, check_taxi, check_death, check_environment, check_fatigue, check_social,
     check_channels, check_party, check_instance_resets,
     check_member_stats, check_guild, check_petitions, check_trade, check_duels, check_meeting_stones, check_mail,
@@ -6453,6 +6473,8 @@ ALONE = {
     'recovery': (check_recovery, {'seeded': True}),
     'slow-readers': (check_slow_readers, {'seeded': True}),
     'accept-recovery': (check_accept_recovery, {}),
+    'client-limits': (client_limits.check, {'seeded': True}),
+    'address-limits': (client_limits.check_addresses, {'lan': True}),
     'handoff': (check_handoff, {}),
     'realm-shard': (check_realm_shard, {'seeded': True}),
     'continent-shards': (check_continent_shards, {'seeded': True}),

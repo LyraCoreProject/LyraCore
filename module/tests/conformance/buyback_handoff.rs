@@ -1,13 +1,10 @@
 use super::*;
+use crate::support::{
+    authenticate_conformance_account, create_warrior, database_identity, spawn_at_feet,
+    CONFORMANCE_PROOF,
+};
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, SCENARIO_VENDOR_ENTRY};
 use std::collections::BTreeMap;
-use std::io::Cursor;
-use wow_world_messages::vanilla::{ClientMessage, CMSG_AUTH_SESSION};
-
-// SHA-1 for CONFORMANCE, client seed 0, server seed 42 and key [0x5a; 40].
-const PROOF: [u8; 20] = [
-    0, 219, 190, 39, 108, 63, 12, 6, 223, 186, 9, 97, 43, 173, 114, 133, 133, 42, 164, 178,
-];
 
 fn account_id(shard: &Standalone) -> u64 {
     shard.query_rows("SELECT id FROM game_account WHERE username = 'CONFORMANCE'")[0]["id"]
@@ -15,62 +12,13 @@ fn account_id(shard: &Standalone) -> u64 {
         .unwrap()
 }
 
-fn session(shard: &Standalone) {
-    let account = account_id(shard).to_string();
-    shard.assert_call(
-        "establish_session",
-        &[
-            &account,
-            &serde_json::to_string(&vec![0x5au8; 40]).unwrap(),
-            r#"{"__identity__":"0x1234"}"#,
-        ],
-    );
-}
-
 fn authenticate(shard: &Standalone, guid: u64) -> ReducerConnection {
-    session(shard);
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    let mut frame = Vec::new();
-    CMSG_AUTH_SESSION {
-        build: 5875,
-        server_id: 0,
-        username: "CONFORMANCE".into(),
-        client_seed: 0,
-        client_proof: PROOF,
-        addon_info: vec![],
-    }
-    .write_unencrypted_client(&mut Cursor::new(&mut frame))
-    .unwrap();
-    connection
-        .call("native_world_receive", json!([0x1ed, &frame[6..]]))
-        .unwrap();
+    let mut connection = authenticate_conformance_account(shard, &account_id(shard).to_string());
     connection
         .call("native_world_receive", json!([0x3d, guid.to_le_bytes()]))
         .unwrap();
     connection.drain_packets();
     connection
-}
-
-fn database_identity(shard: &Standalone) -> String {
-    let decimal =
-        &shard.query_rows("SELECT database_identity FROM st_module")[0]["database_identity"];
-    let mut limbs = [0u64; 4];
-    for digit in decimal.bytes() {
-        let mut carry = u128::from(digit - b'0');
-        for limb in limbs.iter_mut().rev() {
-            let wide = u128::from(*limb) * 10 + carry;
-            *limb = wide as u64;
-            carry = wide >> 64;
-        }
-    }
-    format!(
-        r#"{{"__identity__":"0x{}"}}"#,
-        limbs
-            .iter()
-            .map(|limb| format!("{limb:016x}"))
-            .collect::<String>()
-    )
 }
 
 /// How an Import reaches its target.
@@ -89,7 +37,7 @@ fn identity_bytes(hex: &str) -> Vec<u8> {
 }
 
 fn this_hex(shard: &Standalone) -> String {
-    let json = database_identity(shard);
+    let json = database_identity(shard, shard.shard_name());
     json.split('"').nth(3).unwrap().to_string()
 }
 
@@ -174,7 +122,10 @@ fn receive_handoff_via(
         "SELECT map_id FROM game_character WHERE guid = {guid}"
     ));
     let map = characters.first().map_or("0", |row| row["map_id"].as_str());
-    shard.assert_call("operator_set_map_owner", &[map, &database_identity(shard)]);
+    shard.assert_call(
+        "operator_set_map_owner",
+        &[map, &database_identity(shard, shard.shard_name())],
+    );
     let connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     let args = vec![
         realm,
@@ -184,7 +135,7 @@ fn receive_handoff_via(
         serde_json::to_string(&spacetimedb::sats::bsatn::to_vec(&account).unwrap()).unwrap(),
         serde_json::to_string(&spacetimedb::sats::bsatn::to_vec(&session).unwrap()).unwrap(),
         "0".into(),
-        serde_json::to_string(&PROOF).unwrap(),
+        serde_json::to_string(&CONFORMANCE_PROOF).unwrap(),
         guid.to_string(),
         "1".into(),
         blob.into(),
@@ -204,7 +155,7 @@ fn receive_handoff_via(
             payload.push(0);
             payload.extend(42u32.to_le_bytes());
             payload.extend(0u32.to_le_bytes());
-            bytes_field(&mut payload, &PROOF);
+            bytes_field(&mut payload, &CONFORMANCE_PROOF);
             bytes_field(
                 &mut payload,
                 &spacetimedb::sats::bsatn::to_vec(&session).unwrap(),
@@ -666,23 +617,7 @@ fn handoff_keeps_buyback_ring_state_and_arrival_fields() {
             .all(|(opcode, body)| *opcode != 0xaa || body != &guid.to_le_bytes()));
     }
     assert!(sold_rows(&c.source, c.guid).is_empty());
-    c.destination.assert_call(
-        "debug_spawn_at_feet",
-        &[
-            &c.guid.to_string(),
-            &SCENARIO_VENDOR_ENTRY.to_string(),
-            "2.0",
-        ],
-    );
-    let vendor = c
-        .destination
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {SCENARIO_VENDOR_ENTRY}"
-        ))
-        .iter()
-        .map(|row| row["guid"].parse::<u64>().unwrap())
-        .max()
-        .unwrap();
+    let vendor = spawn_at_feet(&c.destination, c.guid, SCENARIO_VENDOR_ENTRY, "2.0");
     let restored = buyback(&mut c.connection, vendor, 69);
     assert_eq!(values(&restored, first)[&25], 323);
     assert_eq!(values(&restored, first)[&26], 60_000);
@@ -723,23 +658,7 @@ fn repair_after_handoff_keeps_the_current_world_session() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn sale_after_handoff_uses_the_original_login_time_and_current_slot() {
     let mut c = crossing("buyback-handoff-timestamp");
-    c.destination.assert_call(
-        "debug_spawn_at_feet",
-        &[
-            &c.guid.to_string(),
-            &SCENARIO_VENDOR_ENTRY.to_string(),
-            "2.0",
-        ],
-    );
-    let vendor = c
-        .destination
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {SCENARIO_VENDOR_ENTRY}"
-        ))
-        .iter()
-        .map(|row| row["guid"].parse::<u64>().unwrap())
-        .max()
-        .unwrap();
+    let vendor = spawn_at_feet(&c.destination, c.guid, SCENARIO_VENDOR_ENTRY, "2.0");
     let item = grant(&c.destination, c.guid, FIXTURE_BLADE, 1);
     let fields = values(&sell(&mut c.connection, vendor, item, 0), c.guid);
     let row = sold_rows(&c.destination, c.guid)
@@ -767,36 +686,14 @@ fn refuse_conflicting_buyback(location: &str) {
             "UPDATE game_item_instance SET guid = {item} WHERE guid = {duplicate}"
         ));
     } else {
-        destination.assert_call(
-            "create_character",
-            &["1", "\"Other\"", "1", "1", "0", "0", "0", "0", "0", "0"],
-        );
-        let other = destination.query_rows("SELECT guid FROM game_character WHERE name = 'Other'")
-            [0]["guid"]
-            .parse::<u64>()
-            .unwrap();
+        let other = create_warrior(&destination, "1", "Other", "1");
         destination.assert_call("debug_spawn_player_entity", &[&other.to_string()]);
         let duplicate = grant(&destination, other, FIXTURE_BLADE, 1);
         destination.assert_sql(&format!(
             "UPDATE game_item_instance SET guid = {item} WHERE guid = {duplicate}"
         ));
         if location == "buyback" {
-            destination.assert_call(
-                "debug_spawn_at_feet",
-                &[
-                    &other.to_string(),
-                    &SCENARIO_VENDOR_ENTRY.to_string(),
-                    "2.0",
-                ],
-            );
-            let vendor = destination
-                .query_rows(&format!(
-                    "SELECT guid FROM game_world_entity WHERE entry = {SCENARIO_VENDOR_ENTRY}"
-                ))
-                .iter()
-                .map(|row| row["guid"].parse::<u64>().unwrap())
-                .max()
-                .unwrap();
+            let vendor = spawn_at_feet(&destination, other, SCENARIO_VENDOR_ENTRY, "2.0");
             destination.assert_call(
                 "debug_sell_item",
                 &[&other.to_string(), &vendor.to_string(), "23"],
@@ -866,14 +763,7 @@ fn incoming_buyback_guid_conflicts_with_payload() {
 fn transported_buyback_text_is_remapped_and_each_reference_is_released_once() {
     let (source, mut source_connection, guid, vendor) = stage("buyback-text-source");
     let item = grant(&source, guid, FIXTURE_BLADE, 1);
-    source.assert_call(
-        "create_character",
-        &["1", "\"Other\"", "1", "1", "0", "0", "0", "0", "0", "0"],
-    );
-    let other = source.query_rows("SELECT guid FROM game_character WHERE name = 'Other'")[0]
-        ["guid"]
-        .parse::<u64>()
-        .unwrap();
+    let other = create_warrior(&source, "1", "Other", "1");
     source.assert_call("debug_spawn_player_entity", &[&other.to_string()]);
     let kept = grant(&source, other, FIXTURE_BLADE, 1);
     source.insert_row(
@@ -929,18 +819,7 @@ fn transported_buyback_text_is_remapped_and_each_reference_is_released_once() {
         &blob,
         false,
     );
-    destination.assert_call(
-        "debug_spawn_at_feet",
-        &[&guid.to_string(), &SCENARIO_VENDOR_ENTRY.to_string(), "2.0"],
-    );
-    let vendor = destination
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {SCENARIO_VENDOR_ENTRY}"
-        ))
-        .iter()
-        .map(|row| row["guid"].parse::<u64>().unwrap())
-        .max()
-        .unwrap();
+    let vendor = spawn_at_feet(&destination, guid, SCENARIO_VENDOR_ENTRY, "2.0");
     let returned = buyback(&mut connection, vendor, 69);
     assert!(
         returned

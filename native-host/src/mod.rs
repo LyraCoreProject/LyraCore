@@ -1,25 +1,32 @@
 use crate::StandaloneEnv;
 use anyhow::{bail, ensure, Context, Result};
 use spacetimedb::client::{ClientActorId, ClientConfig, ClientConnection, Protocol, WsVersion};
-use spacetimedb::host::{FunctionArgs, ReducerCallError, ReducerOutcome};
+use spacetimedb::host::{FunctionArgs, ReducerCallError, ReducerCallResult};
 use spacetimedb_auth::identity::ConnectionAuthCtx;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
 use spacetimedb_client_api_messages::websocket::v1;
 use spacetimedb_lib::{bsatn, identity::AuthCtx, ser::Serialize, ConnectionId, Identity};
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{oneshot, watch, Semaphore};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use tokio::sync::{oneshot, watch, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use wow_srp::vanilla_header::ProofSeed;
 
 #[path = "native_feed.rs"]
 mod feed;
+#[cfg(test)]
+#[path = "native_http_door_tests.rs"]
+mod http_door_tests;
+#[path = "native_limits.rs"]
+mod limits;
 #[path = "native_motion.rs"]
 mod motion;
 #[path = "native_stop.rs"]
 mod stop;
+#[path = "native_update_object.rs"]
+mod update_object;
 #[path = "native_wire.rs"]
 mod wire;
 
@@ -34,8 +41,12 @@ const AUTH_WAIT_QUEUE: u8 = 0x1b;
 const SILENCE_LIMIT: Duration = Duration::from_secs(90);
 /// The same while the client loads a world, when it sends no ping, and for its first packet.
 const LOADING_LIMIT: Duration = Duration::from_secs(300);
+/// What the system may hold for a client that the Host slows down. The client then has to wait.
+const UNREAD_BYTES: u32 = 64 * 1024;
 /// How long an entry waits for its turn. A Handoff waits 30 s for its adoption.
 const ENTRY_TURN_LIMIT: Duration = Duration::from_secs(10);
+
+static ACCOUNTS: LazyLock<limits::Accounts> = LazyLock::new(limits::Accounts::default);
 
 /// How long the client may still send nothing. Output does not extend it: the system also takes
 /// writes for a peer that is gone.
@@ -98,6 +109,19 @@ struct GamePort {
     listener: TcpListener,
 }
 
+fn listen(address: SocketAddr) -> std::io::Result<TcpListener> {
+    let socket = match address {
+        SocketAddr::V4(_) => TcpSocket::new_v4(),
+        SocketAddr::V6(_) => TcpSocket::new_v6(),
+    }?;
+    #[cfg(unix)]
+    socket.set_reuseaddr(true)?;
+    // Each accepted connection inherits it.
+    socket.set_recv_buffer_size(UNREAD_BYTES)?;
+    socket.bind(address)?;
+    socket.listen(1024)
+}
+
 pub async fn start(ctx: Arc<StandaloneEnv>) -> Result<GamePorts> {
     let stopping = stop::on_signal(ctx).await?;
     let mut ports = Vec::new();
@@ -110,7 +134,7 @@ pub async fn start(ctx: Arc<StandaloneEnv>) -> Result<GamePorts> {
             ports.push(GamePort {
                 kind,
                 database: std::env::var("LYRACORE_NATIVE_DATABASE")?,
-                listener: TcpListener::bind(address).await?,
+                listener: listen(address)?,
             });
         }
     }
@@ -243,9 +267,10 @@ async fn accept(ctx: Arc<StandaloneEnv>, port: GamePort, stopping: stop::Stoppin
         listener,
     } = port;
     let slots = Arc::new(Semaphore::new(4096));
+    let mut addresses = limits::Addresses::default();
     let mut retry = Duration::from_millis(100);
     loop {
-        let (socket, _) = match listener.accept().await {
+        let (socket, peer) = match listener.accept().await {
             Ok(pair) => {
                 retry = Duration::from_millis(100);
                 pair
@@ -260,8 +285,20 @@ async fn accept(ctx: Arc<StandaloneEnv>, port: GamePort, stopping: stop::Stoppin
         let Ok(slot) = slots.clone().try_acquire_owned() else {
             continue;
         };
+        let opening = addresses.open(peer.ip(), Instant::now());
+        if opening.report {
+            log::warn!(
+                "address {} reached its connection limit on the {kind:?} port",
+                peer.ip()
+            );
+        }
+        let limits::Entry::Open(address_slot) = opening.entry else {
+            continue;
+        };
+        let slot = (slot, address_slot);
         let (ctx, database, stopping) = (ctx.clone(), database.clone(), stopping.clone());
         tokio::spawn(async move {
+            tokio::time::sleep(opening.wait).await;
             if let Err(error) = connect(ctx, socket, &database, kind, slot, stopping).await {
                 log::debug!("native {kind:?} connection: {error:#}");
             }
@@ -384,7 +421,7 @@ async fn connect(
     socket: TcpStream,
     database: &str,
     kind: Listener,
-    slot: tokio::sync::OwnedSemaphorePermit,
+    slot: (OwnedSemaphorePermit, Option<OwnedSemaphorePermit>),
     stopping: stop::Stopping,
 ) -> Result<()> {
     admit(&ctx).await?;
@@ -394,7 +431,7 @@ async fn connect(
         .await?
         .context("native database missing")?;
     let connection_id = new_connection_id();
-    // An attach its caller gave up on keeps the listener slot until its Core client disconnects.
+    // An attach its caller gave up on keeps its slots until its Core client disconnects.
     let attaching = tokio::spawn({
         let ctx = ctx.clone();
         async move { (attach(&ctx, database, connection_id).await, slot) }
@@ -419,7 +456,20 @@ async fn request(
     reducer: &str,
     arguments: &impl Serialize,
 ) -> Result<()> {
-    let Err(error) = call(client, reducer, arguments).await?.into_result() else {
+    let mut used = Duration::ZERO;
+    metered_request(client, reducer, arguments, &mut used).await
+}
+
+/// Adds the time that the Module worked on the request to `used`, also when the request fails.
+async fn metered_request(
+    client: &ClientConnection,
+    reducer: &str,
+    arguments: &impl Serialize,
+    used: &mut Duration,
+) -> Result<()> {
+    let result = call(client, reducer, arguments).await?;
+    *used += result.execution_duration;
+    let Err(error) = result.outcome.into_result() else {
         return Ok(());
     };
     let reason = error.to_string();
@@ -434,9 +484,9 @@ async fn request(
     if packets.is_empty() {
         return Ok(());
     }
-    call(client, "native_world_reply", &(packets,))
-        .await?
-        .into_result()
+    let result = call(client, "native_world_reply", &(packets,)).await?;
+    *used += result.execution_duration;
+    result.outcome.into_result()
 }
 
 // Arguments must match the reducer parameters' order and BSATN layout; trailing bytes go unchecked.
@@ -444,7 +494,7 @@ async fn call(
     client: &ClientConnection,
     reducer: &str,
     arguments: &impl Serialize,
-) -> Result<ReducerOutcome> {
+) -> Result<ReducerCallResult> {
     let arguments = FunctionArgs::Bsatn(bsatn::to_vec(arguments)?.into());
     let timer = Instant::now();
     let invoke = || {
@@ -461,7 +511,7 @@ async fn call(
         Err(ReducerCallError::NoSuchModule(_)) => invoke().await,
         result => result,
     };
-    Ok(result?.outcome)
+    Ok(result?)
 }
 
 async fn serve(
@@ -522,6 +572,8 @@ async fn serve(
     // A request that was in flight to the Shard before a Handoff may fail once that Shard lets go.
     let (current, current_rx) = watch::channel((0u64, shard.client.clone(), shard.feed.clone()));
     let mut idle_stopping = stopping.clone();
+    let allowance = ACCOUNTS.allowance(&established.username, Instant::now());
+    let username = established.username.clone();
     let input = async move {
         let mut mover = motion::Mover::default();
         loop {
@@ -530,6 +582,13 @@ async fn serve(
             let (opcode, body) = stop::unless_begun(&mut stopping, packet).await?;
             let now = std::time::Instant::now();
             silence.send_modify(|silence| silence.heard(opcode, now.into()));
+            let slowdown = allowance.lock().receive(motion::is_movement(opcode), now);
+            for limit in slowdown.report {
+                log::warn!("Account {username} reached its {limit}, so the Host slows it down");
+            }
+            if !slowdown.wait.is_zero() {
+                stop::unless_begun(&mut stopping, tokio::time::sleep(slowdown.wait)).await;
+            }
             // The client can stay at the Character list for as long as it likes.
             if opcode == CMSG_PLAYER_LOGIN {
                 admit(ctx).await?;
@@ -543,10 +602,12 @@ async fn serve(
                 mover.skip_time(feed.permitted_mover(), &body);
             }
             let pose = motion::pose(opcode, &body).filter(|pose| mover.follows(pose));
+            let mut used = Duration::ZERO;
             let result = match pose {
                 Some(pose) if feed.relay(pose.opcode(), &body) => {
                     if mover.accept(pose, now) {
-                        request(&client, "native_world_motion", &(opcode, body)).await
+                        metered_request(&client, "native_world_motion", &(opcode, body), &mut used)
+                            .await
                     } else {
                         Ok(())
                     }
@@ -555,9 +616,11 @@ async fn serve(
                     if let Some(pose) = pose {
                         mover.accept(pose, now);
                     }
-                    request(&client, "native_world_receive", &(opcode, body)).await
+                    metered_request(&client, "native_world_receive", &(opcode, body), &mut used)
+                        .await
                 }
             };
+            allowance.lock().used_module(used, Instant::now());
             if result.is_err() && current_rx.borrow().0 == generation {
                 return result;
             }
@@ -650,6 +713,7 @@ async fn serve_logon(
     .await?;
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let mut authenticated = false;
+    let mut allowance = limits::Allowance::logon(Instant::now());
     loop {
         if authenticated {
             deadline = tokio::time::Instant::now() + Duration::from_secs(90);
@@ -657,6 +721,8 @@ async fn serve_logon(
         let exchange = async {
             let frame = wire::read_logon(&mut socket);
             let frame = stop::unless_begun(&mut stopping, frame).await?;
+            let wait = allowance.receive(false, Instant::now()).wait;
+            stop::unless_begun(&mut stopping, tokio::time::sleep(wait)).await;
             if !authenticated {
                 admit(ctx).await?;
             }

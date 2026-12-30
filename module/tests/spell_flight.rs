@@ -1,5 +1,7 @@
 mod support;
 
+use support::entity_health as health;
+
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_protocol::codec;
@@ -302,18 +304,7 @@ fn stage(standalone: &mut Standalone) -> u64 {
     standalone.assert_call("install_guid_range", &["0"]);
     standalone.assert_call("debug_spawn_player_entity", &["1"]);
     standalone.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(standalone, 1, TEST_WOLF_ENTRY, "1.0");
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, armor = 0, level = 1, \
          health = {WOLF_HEALTH}, max_health = {WOLF_HEALTH} WHERE guid = {wolf}"
@@ -394,12 +385,4 @@ fn slow_stacks(standalone: &Standalone, wolf: u64) -> Option<u8> {
         ))
         .first()
         .map(|row| row["stacks"].parse().unwrap())
-}
-
-fn health(standalone: &Standalone, guid: u64) -> u32 {
-    standalone.query_rows(&format!(
-        "SELECT health FROM game_world_entity WHERE guid = {guid}"
-    ))[0]["health"]
-        .parse()
-        .unwrap()
 }

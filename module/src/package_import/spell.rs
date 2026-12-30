@@ -294,6 +294,7 @@ fn in_package_range(row: &TracedRow) -> bool {
 }
 
 fn clear_package_range(ctx: &ReducerContext) {
+    crate::spell::movement::forget(ctx);
     let follow_ups = ctx.db.game_spell_follow_up();
     let stale_follow_ups: Vec<u32> = follow_ups
         .iter()

@@ -1,5 +1,7 @@
 mod support;
 
+use support::world_entity as entity;
+
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -91,18 +93,7 @@ fn mounted_template_with_an_aura(shard: &Standalone) {
 
 /// Spawns a wolf beside Character 1 that reacts to the world as `react_state` says.
 fn wolf_beside(shard: &Standalone, react_state: u8) -> u64 {
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "2"],
-    );
-    let wolf = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .map(|row| number::<u64>(row, "guid"))
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(shard, 1, TEST_WOLF_ENTRY, "2");
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = true, health = 1000, \
          max_health = 1000 WHERE guid = {wolf}"
@@ -119,15 +110,6 @@ fn wolf_beside(shard: &Standalone, react_state: u8) -> u64 {
         ],
     );
     wolf
-}
-
-fn entity(shard: &Standalone, guid: u64) -> Row {
-    shard
-        .query_rows(&format!(
-            "SELECT * FROM game_world_entity WHERE guid = {guid}"
-        ))
-        .pop()
-        .unwrap_or_else(|| panic!("creature {guid} must be in the world"))
 }
 
 /// The stand state, sheath state, emote state and mount a creature shows.
@@ -640,30 +622,11 @@ fn a_periodic_rest_aura_ticks_on_a_creature_that_stays_asleep() {
     );
 }
 
-/// Makes faction template 14 hostile to Character 1's faction template 1.
-fn hostile_factions(shard: &Standalone) {
-    for (id, faction, group, friends, enemies) in [(1, 1, 3, 2, 12), (14, 16, 8, 0, 1)] {
-        shard.assert_sql(&format!(
-            "DELETE FROM game_faction_template WHERE id = {id}"
-        ));
-        shard.insert_row(
-            "game_faction_template",
-            &[
-                ("id", &id),
-                ("faction", &faction),
-                ("faction_group", &group),
-                ("friend_group", &friends),
-                ("enemy_group", &enemies),
-            ],
-        );
-    }
-}
-
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_rest_spell_that_holds_no_aura_is_never_cast() {
     let shard = stage("creature-rest-unheld");
-    hostile_factions(&shard);
+    support::seed_wolf_hostility(&shard);
     for (spell_id, name) in [
         (FIRE_SHIELD, "Fire Shield"),
         (FIRE_SHIELD_PULSE, "Fire Shield pulse"),
@@ -911,7 +874,7 @@ fn a_killed_creature_respawns_inside_its_spawns_range() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_whose_template_does_not_aggro_notices_no_character() {
     let shard = stage("creature-rest-no-aggro");
-    hostile_factions(&shard);
+    support::seed_wolf_hostility(&shard);
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET aggro_range = 20, traits = {IGNORES_SIGHT} \
          WHERE entry = {TEST_WOLF_ENTRY}"
@@ -944,7 +907,6 @@ fn a_creature_whose_template_does_not_aggro_notices_no_character() {
     );
 }
 
-/// One EventAI rule for every Test Wolf, run as it spawns.
 fn on_spawn(shard: &Standalone, instruction: &str) {
     let rules = format!("1,spawn,100,4294967295,once,all,ordinary,{instruction}");
     shard.assert_call(

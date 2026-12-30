@@ -62,9 +62,15 @@ link_packages() {
   done
 }
 
+# Cargo only warns when a version bump leaves a fork in Cargo.toml unused.
+no_unused_patch() {
+  ! grep -A2 -F '[[patch.unused]]' Cargo.lock
+}
+
 stage_fmt() {
   step cargo fmt --all -- --check
   step no_print_macros
+  step no_unused_patch
   step python3 -B -m unittest scripts/tests/test_docs.py scripts/tests/test_glossary.py \
     scripts/tests/test_source_comments.py scripts/tests/test_skills.py scripts/tests/test_check.py
 }
@@ -98,7 +104,11 @@ stage_packages() {
 
 stage_tools() {
   step cargo test -p lyracore-conformance -- --nocapture
-  step cargo test -p lyracore-conformance --example scoreboard --example audit --example run --example baseline
+  step cargo test -p lyracore-conformance --example scoreboard --example run --example baseline
+  # Only `main` publishes the scoreboard, so this keeps a pull request from breaking it unseen.
+  step ./conformance/scoreboard --summary
+  # `audit` compiles the evidence module of `scoreboard`, whose tests ran in the step above.
+  step cargo test -p lyracore-conformance --example audit -- --skip evidence::tests::
   step python3 -B -m unittest discover -s conformance/tests -p 'test_*.py'
   step python3 -B -m unittest discover -s native-host -p 'test_*.py'
   step python3 -B -m unittest discover -s scripts/tests -p 'test_issue_claims.py'

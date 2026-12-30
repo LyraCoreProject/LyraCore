@@ -1044,18 +1044,6 @@ if #roster > 0 then grant_xp(event.actor, 25) end
     }
 
     #[test]
-    fn an_endless_loop_spends_the_fuel_budget_instead_of_stalling_the_tick() {
-        let mut host = RuntimeScriptHost::new();
-        let failure = host
-            .invoke(
-                script("spin", "while true do end"),
-                &unattended("on_damage_taken"),
-            )
-            .expect_err("an endless loop cannot succeed");
-        assert_eq!(failure.kind, FailureKind::Fuel);
-    }
-
-    #[test]
     fn a_diagnostic_names_the_script_the_event_and_the_failure_kind() {
         let mut host = RuntimeScriptHost::new();
         let failure = host

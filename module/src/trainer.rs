@@ -157,9 +157,10 @@ pub(crate) struct Assessment {
     pub gates: OfferingGates,
 }
 
-pub(crate) struct Trainee {
-    guid: u64,
+pub(crate) struct Trainee<'a> {
+    learner: &'a WorldEntity,
     learned: HashSet<u32>,
+    trainable: HashMap<u32, bool>,
     skills: HashMap<u32, u32>,
 }
 
@@ -182,10 +183,12 @@ fn profession_line(kind: u8, p0: i32, p1: i32) -> Option<u32> {
     crate::skill::is_profession_line(line).then_some(line)
 }
 
-impl Trainee {
-    pub(crate) fn load(ctx: &ReducerContext, guid: u64) -> Self {
+impl<'a> Trainee<'a> {
+    pub(crate) fn load(ctx: &ReducerContext, learner: &'a WorldEntity) -> Self {
+        let guid = learner.guid;
         Self {
-            guid,
+            learner,
+            trainable: HashMap::new(),
             learned: ctx
                 .db
                 .game_player_spell()
@@ -204,14 +207,13 @@ impl Trainee {
     }
 
     pub(crate) fn assess(
-        &self,
+        &mut self,
         ctx: &ReducerContext,
-        learner: &WorldEntity,
         offer: &Offer,
     ) -> Result<Assessment, TrainerRefusal> {
         let offered = &offer.row;
         let learn_target = offer.learn_targets[0];
-        if !open_to_learner(ctx, learner, learn_target) {
+        if !open_to_learner(ctx, self.learner, learn_target, &mut self.trainable) {
             return Err(TrainerRefusal::ClosedToCharacter);
         }
         let chain = ctx.db.game_spell_chain().spell_id().find(learn_target);
@@ -254,7 +256,7 @@ impl Trainee {
             .get(&offered.required_skill)
             .map_or(0, |&current| {
                 let (_, permanent) =
-                    crate::skill::skill_bonuses(ctx, self.guid, offered.required_skill);
+                    crate::skill::skill_bonuses(ctx, self.learner.guid, offered.required_skill);
                 u32::try_from(i64::from(current) + i64::from(permanent)).unwrap_or(0)
             });
         let held_primaries = self
@@ -297,7 +299,12 @@ impl Trainee {
 const SKILL_NOT_TRAINABLE: i32 = 0x100;
 
 /// vmangos `Player::IsSpellFitByClassAndRace`: race, class and the skill line's minimum level.
-fn open_to_learner(ctx: &ReducerContext, learner: &WorldEntity, taught_spell: u32) -> bool {
+fn open_to_learner(
+    ctx: &ReducerContext,
+    learner: &WorldEntity,
+    taught_spell: u32,
+    trainable: &mut HashMap<u32, bool>,
+) -> bool {
     let by_spell = ctx.db.game_skill_ability().by_spell();
     let mut abilities = by_spell.filter(taught_spell).peekable();
     if abilities.peek().is_none() {
@@ -305,16 +312,18 @@ fn open_to_learner(ctx: &ReducerContext, learner: &WorldEntity, taught_spell: u3
     }
     let (race, class) = (learner.race(), learner.class());
     admitting_line(abilities, race, class).is_some_and(|line| {
-        !ctx.db
-            .game_skill_availability()
-            .by_skill_line()
-            .filter(line)
-            .any(|info| {
-                (info.flags & SKILL_NOT_TRAINABLE != 0
-                    || i64::from(learner.level) < i64::from(info.min_level))
-                    && mask_admits(info.race_mask, race, ZeroMask::AdmitsNone)
-                    && mask_admits(info.class_mask, class, ZeroMask::AdmitsNone)
-            })
+        *trainable.entry(line).or_insert_with(|| {
+            !ctx.db
+                .game_skill_availability()
+                .by_skill_line()
+                .filter(line)
+                .any(|info| {
+                    (info.flags & SKILL_NOT_TRAINABLE != 0
+                        || i64::from(learner.level) < i64::from(info.min_level))
+                        && mask_admits(info.race_mask, race, ZeroMask::AdmitsNone)
+                        && mask_admits(info.class_mask, class, ZeroMask::AdmitsNone)
+                })
+        })
     })
 }
 
@@ -940,8 +949,8 @@ pub(crate) fn buy(
             )
         })?;
 
-    let assessment = Trainee::load(ctx, caster_guid)
-        .assess(ctx, &caster, &offer)
+    let assessment = Trainee::load(ctx, &caster)
+        .assess(ctx, &offer)
         .map_err(|reason| refused(reason, "offer unavailable to this buyer at this trainer"))?;
     let offered = &offer.row;
     let profession_line = assessment.skill_line;

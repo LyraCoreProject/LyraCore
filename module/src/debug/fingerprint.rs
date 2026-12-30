@@ -37,7 +37,13 @@ fn fold_table<Row: spacetimedb::Serialize>(
         .collect();
     encoded.sort();
     *count += encoded.len() as u64;
-    encoded.hash(hasher);
+    // Vec::hash prefixes each length with a usize. Keep the wasm32 encoding on every target.
+    use std::hash::Hasher;
+    hasher.write_u32(encoded.len() as u32);
+    for row in encoded {
+        hasher.write_u32(row.len() as u32);
+        hasher.write(&row);
+    }
 }
 
 macro_rules! fold_family {

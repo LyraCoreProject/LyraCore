@@ -2,7 +2,7 @@ use spacetimedb::{table, ReducerContext, Table};
 
 use crate::creatures::eventai::movement::{evading, returning_home};
 use crate::creatures::twins;
-use crate::{game_spell, game_spell_effect, game_world_entity, WorldEntity};
+use crate::{game_spell_effect, game_world_entity, WorldEntity};
 use lyracore_shared::spell::taxonomy::A_DAMAGE_SHIELD;
 
 use super::*;
@@ -102,7 +102,7 @@ pub(crate) fn final_damage(
     target_guid: u64,
     post_mitigation: u32,
 ) -> FinalDamage {
-    let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
+    let Some(target) = crate::pass::unit(ctx, target_guid) else {
         return FinalDamage {
             amount: post_mitigation,
             absorbed: 0,
@@ -394,8 +394,8 @@ pub(crate) fn is_killing_blow(
     target: &WorldEntity,
     dmg: u32,
 ) -> bool {
-    let attacker = ctx.db.game_world_entity().guid().find(attacker_guid);
-    let duel = duel_finished_by(ctx, attacker.as_ref(), target, false);
+    let attacker = crate::pass::unit(ctx, attacker_guid);
+    let duel = duel_finished_by(ctx, attacker.as_deref(), target, false);
     damage_result(target.health, dmg, duel, || false) == DamageResult::Dies
 }
 
@@ -422,7 +422,7 @@ pub(crate) fn fold_incoming_damage(
         false,
         |guid| entities.guid().find(guid),
     );
-    let dealt = landed_amount(entities.guid().find(target_guid).as_ref(), dealt);
+    let dealt = landed_amount(crate::pass::unit(ctx, target_guid).as_deref(), dealt);
     (dealt, incoming - dealt)
 }
 
@@ -554,8 +554,7 @@ pub(crate) fn apply_hit(
         killed: false,
         duel_completed: false,
     };
-    let entities = ctx.db.game_world_entity();
-    let Some(mut target) = entities.guid().find(target_guid) else {
+    let Some(mut target) = crate::pass::owned_unit(ctx, target_guid) else {
         return miss;
     };
     // vmangos `DealDamageMods` zeroes damage to an evading creature.
@@ -563,9 +562,9 @@ pub(crate) fn apply_hit(
         return miss;
     }
     let weapon = hit.source.is_weapon();
-    let attacker = entities.guid().find(attacker_guid);
+    let attacker = crate::pass::unit(ctx, attacker_guid);
     let dmg = if matches!(target.entry, 14484 | 14485)
-        && attacker.as_ref().is_some_and(|a| a.entry == 14489)
+        && attacker.as_deref().is_some_and(|a| a.entry == 14489)
     {
         use spacetimedb::rand::Rng;
         ctx.rng().gen_range(80..=105)
@@ -594,7 +593,7 @@ pub(crate) fn apply_hit(
                 .as_ref()
                 .is_some_and(|a| a.is_player() && is_rage_user(a))
         {
-            if let Some(mut fresh) = entities.guid().find(attacker_guid) {
+            if let Some(mut fresh) = crate::pass::owned_unit(ctx, attacker_guid) {
                 let gain = rage_from_damage(fresh.level, credit, true, false);
                 fresh.power = fresh.power.saturating_add(gain).min(fresh.max_power);
                 fresh.update(ctx);
@@ -637,38 +636,43 @@ pub(crate) fn apply_hit(
     let reward_source = crate::loot::tag::controlling_character(ctx, attacker_guid);
     let target_is_player = target.is_player();
     if damage.lethal_prevented && dmg == 0 {
-        super::wear::wear_for_landed_damage(ctx, attacker.as_ref(), target_guid, target_is_player);
+        super::wear::wear_for_landed_damage(
+            ctx,
+            attacker.as_deref(),
+            target_guid,
+            target_is_player,
+        );
         commit_death_prevention(ctx, target_guid, attacker_guid);
         return miss;
     }
     crate::encounter::dungeons::scholomance::damage(ctx, &target, dmg);
     twins::mirror(ctx, &target, twins::Change::Damage(dmg), None);
     crate::creatures::anubisath::damage_taken(ctx, &mut target);
-    if let Some(source) = attacker.as_ref() {
+    if let Some(source) = attacker.as_deref() {
         crate::creatures::training_dummy::hit(ctx, &target, source.guid);
         crate::creatures::minion_casts::damage_taken(ctx, &target);
     }
     crate::creatures::maws::damage_taken(ctx, &target);
     crate::creatures::dire_maul_reactions::damage_taken(ctx, &target);
     crate::creatures::ruins::damage_taken(ctx, &target);
-    crate::creatures::u2_e::damage_taken(ctx, &target, attacker.as_ref());
+    crate::creatures::u2_e::damage_taken(ctx, &target, attacker.as_deref());
     crate::creatures::vekniss::damage_taken(ctx, &target);
     if crate::creatures::tapoke::prevent_damage(ctx, &target, dmg)
-        || crate::creatures::stormwind_duels::prevent_damage(ctx, &target, attacker.as_ref(), dmg)
+        || crate::creatures::stormwind_duels::prevent_damage(ctx, &target, attacker.as_deref(), dmg)
     {
         return miss;
     }
     if crate::instance::molten_core::reactions::prevent_damage(ctx, &mut target, dmg) {
         return miss;
     }
-    let duel = duel_finished_by(ctx, attacker.as_ref(), &target, hit.reflected);
+    let duel = duel_finished_by(ctx, attacker.as_deref(), &target, hit.reflected);
     // resolve_damage has already applied the Lethal Damage Floor.
     let result = damage_result(target.health, dmg, duel, || false);
-    if crate::loot::tag::record_damage(ctx, &target, attacker.as_ref(), dmg, result) {
+    if crate::loot::tag::record_damage(ctx, &target, attacker.as_deref(), dmg, result) {
         // Preserve the tap when this pre-hit snapshot writes the new health.
         target.dynamic_flags |= lyracore_shared::constants::unit_dynamic_flags::TAPPED;
     }
-    crate::honor::damaged(ctx, attacker.as_ref(), &target, dmg);
+    crate::honor::damaged(ctx, attacker.as_deref(), &target, dmg);
     reward_dealt_rage(dmg);
 
     if !target_is_player {
@@ -690,7 +694,12 @@ pub(crate) fn apply_hit(
         if !periodic {
             crate::spell::pushback_on_damage(ctx, target_guid, dealer);
         }
-        super::wear::wear_for_landed_damage(ctx, attacker.as_ref(), target_guid, target_is_player);
+        super::wear::wear_for_landed_damage(
+            ctx,
+            attacker.as_deref(),
+            target_guid,
+            target_is_player,
+        );
         crate::duel::end_duel_fight(
             ctx,
             finish.duel_id,
@@ -719,7 +728,7 @@ pub(crate) fn apply_hit(
                 super::death::kill_creature_by(
                     ctx,
                     target_guid,
-                    attacker.as_ref().map(|_| attacker_guid),
+                    attacker.as_deref().map(|_| attacker_guid),
                     reward_source,
                 );
             }
@@ -737,7 +746,11 @@ pub(crate) fn apply_hit(
             duel_completed: false,
         };
     }
-    let accrues_threat = !target_is_player && reward_source.is_some();
+    let accrues_threat = !target_is_player
+        && (reward_source.is_some()
+            || attacker
+                .as_ref()
+                .is_some_and(|unit| !unit.dead && answers_attack(ctx, unit, &target)));
     if target_is_player && reward_source.is_none() {
         if let Some(attacker) = &attacker {
             crate::spell::proc::practice_attack(ctx, attacker, &target, &hit);
@@ -758,7 +771,7 @@ pub(crate) fn apply_hit(
     {
         super::engage::remember_spell_victim(ctx, attacker_guid, target_guid);
     }
-    super::wear::wear_for_landed_damage(ctx, attacker.as_ref(), target_guid, target_is_player);
+    super::wear::wear_for_landed_damage(ctx, attacker.as_deref(), target_guid, target_is_player);
     if damage.lethal_prevented {
         commit_death_prevention(ctx, target_guid, attacker_guid);
     }
@@ -938,16 +951,13 @@ pub(crate) fn deal_damage(
     school_mask: u8,
     hit: Hit,
 ) -> (u32, u32) {
-    let entities = ctx.db.game_world_entity();
-    let Some(target) = entities.guid().find(target_guid) else {
+    let Some(target) = crate::pass::unit(ctx, target_guid) else {
         return (0, 0);
     };
     if target.dead || target.redemption_killer.is_some() || evading(ctx, target_guid) {
         return (0, 0);
     }
-    if entities
-        .guid()
-        .find(attacker_guid)
+    if crate::pass::unit(ctx, attacker_guid)
         .is_some_and(|attacker| !accepts_damage(ctx, &attacker, &target, &hit))
     {
         return (0, 0);
@@ -979,12 +989,7 @@ pub(crate) fn deal_damage(
 
 fn unit_may_enter_combat_with(ctx: &ReducerContext, attacker_guid: u64, target_guid: u64) -> bool {
     damage_dealer(attacker_guid, target_guid) != target_guid
-        && !ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(target_guid)
-            .is_some_and(|target| target.godmode)
+        && !crate::pass::unit(ctx, target_guid).is_some_and(|target| target.godmode)
 }
 
 /// vmangos `Unit::DealDamage` ShouldEnterCombat: any spell hit, whatever its damage, enters combat
@@ -999,17 +1004,12 @@ pub(crate) fn spell_hit_enters_combat(
     if !unit_may_enter_combat_with(ctx, attacker_guid, target_guid)
         || hit.raised_by_proc
         || hit.source == HitSource::DamageShield
-        || spell_has_damage_shield(ctx, hit.spell_id)
     {
         return false;
     }
-    !is_periodic(ctx, hit)
-        || ctx
-            .db
-            .game_spell()
-            .spell_id()
-            .find(hit.spell_id)
-            .is_some_and(|spell| spell.channelled())
+    (!is_periodic(ctx, hit)
+        || crate::combat::reads::spell(ctx, hit.spell_id).is_some_and(|spell| spell.channelled()))
+        && !spell_has_damage_shield(ctx, hit.spell_id)
 }
 
 const SPELL_ATTR_EX2_NOT_AN_ACTION: u32 = 0x1000_0000;
@@ -1023,15 +1023,10 @@ pub(crate) fn ground_area_enters_combat(
 ) -> bool {
     unit_may_enter_combat_with(ctx, caster_guid, target_guid)
         && !spell_has_damage_shield(ctx, spell_id)
-        && ctx
-            .db
-            .game_spell()
-            .spell_id()
-            .find(spell_id)
-            .is_some_and(|spell| {
-                spell.allows_initial_threat()
-                    && spell.attributes_ex_2 & SPELL_ATTR_EX2_NOT_AN_ACTION == 0
-            })
+        && crate::combat::reads::spell(ctx, spell_id).is_some_and(|spell| {
+            spell.allows_initial_threat()
+                && spell.attributes_ex_2 & SPELL_ATTR_EX2_NOT_AN_ACTION == 0
+        })
 }
 
 fn spell_has_damage_shield(ctx: &ReducerContext, spell_id: u32) -> bool {
@@ -1166,11 +1161,7 @@ fn is_periodic(ctx: &ReducerContext, hit: Hit) -> bool {
     hit.periodic
         || hit.source == HitSource::SplitDamage
         || (hit.spell_id != 0
-            && ctx
-                .db
-                .game_spell()
-                .spell_id()
-                .find(hit.spell_id)
+            && crate::combat::reads::spell(ctx, hit.spell_id)
                 .is_some_and(|spell| spell.attributes_ex_3 & SPELL_ATTR_EX3_TREAT_AS_PERIODIC != 0))
 }
 

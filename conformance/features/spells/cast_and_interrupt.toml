@@ -16,6 +16,11 @@ deliberate_deviations = [
 ]
 prerequisites = []
 [[tests]]
+path = "module/tests/charge.rs"
+function = "charge_lands_in_reach_of_a_target_in_a_wall_margin"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/spell/cast/resolve.rs"
 function = "combat_spell_range_has_a_strict_horizontal_edge_and_no_retry_allowance"
 rung = "unit"
@@ -421,11 +426,6 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/channelled_ground_area.rs"
 function = "a_ground_area_without_a_channel_keeps_ticking_after_its_caster_casts_and_moves"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/channelled_ground_area.rs"
-function = "a_channelled_ground_area_deals_its_last_tick_and_removes_its_dynamic_object_at_expiry"
 rung = "durable_module"
 
 [[tests]]
@@ -1316,11 +1316,6 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/channel_per_second_cost.rs"
 function = "a_channel_pays_as_its_periodic_effect_ticks_between_aura_passes"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/channel_per_second_cost.rs"
-function = "every_unit_holding_the_channel_pays_its_per_second_cost"
 rung = "durable_module"
 
 [[tests]]

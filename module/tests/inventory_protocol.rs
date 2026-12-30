@@ -87,11 +87,7 @@ fn inventory_changes_preserve_accepted_trade_items() {
     ] {
         let result = shard.call(verb, &args);
         assert!(!result.status.success(), "{verb} changed an offered item");
-        let output = format!(
-            "{}{}",
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
-        );
+        let output = support::output_text(&result);
         let expected = if verb == "gw_use_item" {
             "item:item_not_found"
         } else {
@@ -255,11 +251,7 @@ fn insert_jerky_reagent(shard: &Standalone, id: u32) {
 fn assert_refused(shard: &Standalone, verb: &str, args: &[&str], refusal: &str) {
     let before = shard.query_rows("SELECT * FROM game_item_instance");
     let result = shard.call(verb, args);
-    let output = format!(
-        "{}{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
-    );
+    let output = support::output_text(&result);
     assert!(!result.status.success(), "{verb} {args:?} succeeded");
     assert!(output.contains(refusal), "{verb} {args:?}: {output}");
     assert_eq!(shard.query_rows("SELECT * FROM game_item_instance"), before);

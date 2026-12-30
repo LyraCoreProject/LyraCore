@@ -1,8 +1,8 @@
 pub(crate) mod mmap;
 use anyhow::{bail, Context, Result};
 use lyracore_shared::nav::{
-    derive_cell, merge_cells, sub_index, walk_set, NavCellData, OBS_BYTES, OBS_NONE, WALK_BYTES,
-    WALK_DIM, WALK_MARGIN,
+    derive_cell_on, high_floors, merge_cells, raised_grounds, sub_index, walk_set, NavCellData,
+    RaisedGround, OBS_BYTES, OBS_NONE, WALK_BYTES, WALK_DIM, WALK_MARGIN,
 };
 use lyracore_shared::terrain::{cell_index, cell_key, ADT_SIZE, CELL_SIZE};
 use lyracore_shared::vmap::{TriClass, VmapTri};
@@ -616,7 +616,11 @@ fn has_hole(holes: u32, quad_x: usize, quad_y: usize) -> bool {
     holes & (1 << ((quad_x / 2) * 4 + quad_y / 2)) != 0
 }
 
-fn terrain_cell(cell: &crate::terrain::CellRow) -> Option<NavCellData> {
+/// Steep terrain and terrain holes, except where a raised floor lies over them.
+fn terrain_cell(
+    cell: &crate::terrain::CellRow,
+    raised: Option<&RaisedGround>,
+) -> Option<NavCellData> {
     let mut walk = vec![0xFFu8; WALK_BYTES];
     let mut dirty = false;
 
@@ -631,28 +635,39 @@ fn terrain_cell(cell: &crate::terrain::CellRow) -> Option<NavCellData> {
             );
             let rise = a.max(b).max(c).max(d) - a.min(b).min(c).min(d);
             if rise > MAX_QUAD_RISE || has_hole(cell.holes, qi, qj) {
-                dirty = true;
                 for ny in qj * 8..(qj + 1) * 8 {
                     for nx in qi * 8..(qi + 1) * 8 {
-                        walk_set(&mut walk, nx, ny, false);
+                        let floor = (ny + 1) * (WALK_DIM + 2) + nx + 1;
+                        if raised.is_none_or(|ground| ground[floor].is_none()) {
+                            walk_set(&mut walk, nx, ny, false);
+                            dirty = true;
+                        }
                     }
                 }
             }
         }
     }
 
+    let lowest = |heights: &mut dyn Iterator<Item = f32>| heights.fold(f32::MAX, f32::min);
     dirty.then(|| NavCellData {
-        base_z: cell.heights.iter().copied().fold(f32::MAX, f32::min),
+        base_z: match raised {
+            Some(ground) => lowest(&mut ground.iter().flatten().copied()),
+            None => lowest(&mut cell.heights.iter().copied()),
+        },
         walk,
         obs: vec![OBS_NONE; OBS_BYTES],
     })
 }
 
-fn rasterize_cell(cell: &crate::terrain::CellRow, tris: &[VmapTri]) -> Option<NavRow> {
+fn rasterize_cell(
+    cell: &crate::terrain::CellRow,
+    tris: &[VmapTri],
+    raised: Option<&RaisedGround>,
+) -> Option<NavRow> {
     let (cx, cy) = (cell.cell_x, cell.cell_y);
     let data = match (
-        terrain_cell(cell),
-        derive_cell(cx, cy, Some(&cell.heights), tris),
+        terrain_cell(cell, raised),
+        derive_cell_on(cx, cy, Some(&cell.heights), tris, raised),
     ) {
         (Some(terrain), Some(coverage)) => merge_cells(&terrain, &coverage),
         (Some(terrain), None) => terrain,
@@ -1011,15 +1026,19 @@ fn rasterize_slice(
         let transform =
             |t: &Tri| -> Tri { t.map(|v| apply_full(conv, p.rotation, p.scale, pos_w, v)) };
         match &meshes[&p.name] {
-            Mesh::Wmo(rows) => {
-                world_tris.extend(rows.iter().filter(|w| w.liquid.is_none()).map(|w| VmapTri {
-                    verts: transform(&w.tri),
-                    class: TriClass::Wmo {
+            Mesh::Wmo(rows) => world_tris.extend(rows.iter().map(|w| VmapTri {
+                verts: transform(&w.tri),
+                class: match w.liquid {
+                    Some(magma) => TriClass::Liquid {
+                        group_id: w.group_id,
+                        magma,
+                    },
+                    None => TriClass::Wmo {
                         group_id: w.group_id,
                         mogp_flags: w.mogp_flags,
                     },
-                }))
-            }
+                },
+            })),
             Mesh::M2(rows) => world_tris.extend(rows.iter().map(|t| VmapTri {
                 verts: transform(t),
                 class: TriClass::M2,
@@ -1045,14 +1064,28 @@ fn rasterize_slice(
         }
     }
 
+    let cell_tris = |cell: &crate::terrain::CellRow| -> Vec<VmapTri> {
+        by_cell
+            .get(&cell_key(map_id, cell.cell_x, cell.cell_y))
+            .map_or_else(Vec::new, |tris| {
+                tris.iter().map(|&i| world_tris[i]).collect()
+            })
+    };
+    let high_floors = cells
+        .iter()
+        .filter_map(|cell| {
+            let (cx, cy) = (cell.cell_x, cell.cell_y);
+            Some((
+                (cx, cy),
+                high_floors(cx, cy, &cell.heights, &cell_tris(cell))?,
+            ))
+        })
+        .collect();
+    let raised = raised_grounds(high_floors);
     let mut rows: Vec<NavRow> = Vec::new();
     for cell in &cells {
-        let empty = Vec::new();
-        let tri_idx = by_cell
-            .get(&cell_key(map_id, cell.cell_x, cell.cell_y))
-            .unwrap_or(&empty);
-        let tris: Vec<VmapTri> = tri_idx.iter().map(|&i| world_tris[i]).collect();
-        if let Some(row) = rasterize_cell(cell, &tris) {
+        let raised = raised.get(&(cell.cell_x, cell.cell_y));
+        if let Some(row) = rasterize_cell(cell, &cell_tris(cell), raised) {
             rows.push(row);
         }
     }
@@ -1420,7 +1453,7 @@ mod tests {
         let wall_x = sub_center(cx, 32, WALK_DIM);
         let (y0, y1) = (sub_center(cy, 60, WALK_DIM), sub_center(cy, 3, WALK_DIM));
         let wall = wmo_tri([[wall_x, y0, 79.0], [wall_x, y1, 79.0], [wall_x, y0, 92.0]]);
-        let row = rasterize_cell(&cell, &[wall]).expect("a wall dirties the cell");
+        let row = rasterize_cell(&cell, &[wall], None).expect("a wall dirties the cell");
         assert!(!walk_get(&row.walk, 32, 32));
         assert!(!walk_get(&row.walk, 31, 32));
         assert!(!walk_get(&row.walk, 33, 32));
@@ -1435,9 +1468,24 @@ mod tests {
     fn an_asymmetric_terrain_hole_uses_world_coordinate_axes() {
         let mut cell = flat_cell();
         cell.holes = 0x0010;
-        let row = rasterize_cell(&cell, &[]).unwrap();
+        let row = rasterize_cell(&cell, &[], None).unwrap();
         assert!(!walk_get(&row.walk, 24, 8));
         assert!(walk_get(&row.walk, 8, 24));
+    }
+
+    #[test]
+    fn a_terrain_hole_blocks_beside_a_raised_floor_but_not_under_it() {
+        let mut cell = flat_cell();
+        cell.holes = 1;
+        let z = cell.heights[0] + 200.0;
+        let ground: RaisedGround = (0..66 * 66)
+            .map(|node| (node % 66 <= 8).then_some(z))
+            .collect();
+        let far_away = wmo_tri([[0.0, 0.0, z], [1.0, 0.0, z], [0.0, 1.0, z]]);
+        let row = rasterize_cell(&cell, &[far_away], Some(&ground)).expect("the hole blocks");
+        assert!(walk_get(&row.walk, 4, 4), "a floor covers this part");
+        assert!(!walk_get(&row.walk, 12, 4), "nothing covers this part");
+        assert!(row.base_z >= z, "obstruction tops start at the floor");
     }
 
     #[test]
@@ -1445,7 +1493,7 @@ mod tests {
         let mut cell = flat_cell();
         cell.holes = 1;
         assert!(
-            rasterize_cell(&cell, &[]).is_some(),
+            rasterize_cell(&cell, &[], None).is_some(),
             "a hole dirties the cell"
         );
 
@@ -1453,7 +1501,7 @@ mod tests {
         let wall_x = sub_center(cx, 40, WALK_DIM);
         let (y0, y1) = (sub_center(cy, 60, WALK_DIM), sub_center(cy, 30, WALK_DIM));
         let wall = wmo_tri([[wall_x, y0, 79.0], [wall_x, y1, 79.0], [wall_x, y0, 92.0]]);
-        let row = rasterize_cell(&cell, &[wall]).expect("hole + wall");
+        let row = rasterize_cell(&cell, &[wall], None).expect("hole + wall");
         assert!(!walk_get(&row.walk, 8, 8), "the hole survives the merge");
         assert!(!walk_get(&row.walk, 40, 40), "the wall survives the merge");
         assert!(walk_get(&row.walk, 20, 40), "clear ground stays walkable");

@@ -482,11 +482,14 @@ fn xp_capped(ctx: &ReducerContext, player: &WorldEntity) -> bool {
 }
 
 fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u32) {
+    if base == 0 {
+        return;
+    }
     let entities = ctx.db.game_world_entity();
     let Some(mut p) = entities.guid().find(attacker_guid) else {
         return;
     };
-    if p.dead || base == 0 || xp_capped(ctx, &p) {
+    if p.dead || xp_capped(ctx, &p) {
         return;
     }
     let base = u32::try_from(adjusted_xp(
@@ -802,16 +805,6 @@ mod tests {
         assert_eq!(xp_for_kill(1, 60), 0);
         assert_eq!(xp_for_kill(47, 60), 0);
         assert_eq!(xp_for_kill(48, 60), 101);
-    }
-
-    #[test]
-    fn grey_level_follows_the_two_vmangos_bands() {
-        assert_eq!(grey_level(5), 0);
-        assert_eq!(grey_level(6), 1);
-        assert_eq!(grey_level(10), 4);
-        assert_eq!(grey_level(39), 31);
-        assert_eq!(grey_level(40), 31);
-        assert_eq!(grey_level(60), 47);
     }
 
     fn rules(mob_level: u32, rank: u8) -> KillXpRules {

@@ -18,7 +18,10 @@ const FIRING_SLACK_MS: f32 = 250.0;
 const PAST_EDGE_YD: f32 = 4.0;
 
 fn fixture(name: &str) -> (Standalone, String) {
-    let mut shard = Standalone::start(name);
+    fixture_on(Standalone::start(name))
+}
+
+fn fixture_on(mut shard: Standalone) -> (Standalone, String) {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
@@ -93,6 +96,76 @@ fn stealth_revokes_a_grant_and_damage_restores_it() {
     assert!(grants(&shard, &wolf, 0).is_empty());
     shard.assert_call("debug_apply_damage", &[&wolf, "1", "0"]);
     assert_eq!(grants(&shard, &wolf, 0).len(), 1);
+}
+
+/// Both stand five yards apart on one line, so that a Character in stealth is found from the front only.
+#[test]
+#[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
+fn a_turn_on_the_spot_finds_and_loses_a_stealthed_character_by_the_facing_of_the_viewer_alone() {
+    const EAST: f32 = 0.0;
+    const WEST: f32 = std::f32::consts::PI;
+    let mut shard = Standalone::start("aoi-turn");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    let [west, east, open] = [("Western", 0), ("Eastern", 5), ("Open", 7)].map(|(name, x)| {
+        let guid = fan_out::character(&shard, name, 1, 1, x);
+        let id = guid.to_string();
+        shard.assert_call("debug_spawn_player_entity", &[&id]);
+        shard.assert_call("debug_register_aoi_viewer", &[&id]);
+        shard.assert_call("debug_teleport", &[&id, "0", &x.to_string(), "0", "0", "0"]);
+        guid
+    });
+    for guid in [west, east] {
+        shard.assert_call("debug_force_cast", &[&guid.to_string(), "1784"]);
+    }
+    let grant = |viewer: u64, unit: u64| {
+        let rows = shard.query_rows(&format!(
+            "SELECT id FROM game_aoi_grant WHERE viewer_guid = {viewer} AND layer = 0 AND entity_guid = {unit}"
+        ));
+        rows.first().map(|row| number::<u64>(row, "id"))
+    };
+    let in_the_open = [grant(west, open), grant(east, open)];
+    assert!(in_the_open.iter().all(Option::is_some));
+    let turn = |guid: u64, x: &str, facing: f32, time: u32| {
+        let opcode = lyracore_shared::opcodes::movement::MSG_MOVE_SET_FACING;
+        shard.assert_call(
+            "gw_movement_update",
+            &[
+                &support::actor(guid),
+                &opcode.to_string(),
+                "[0,0,0,0]",
+                x,
+                "0",
+                "0",
+                &facing.to_string(),
+                &time.to_string(),
+            ],
+        );
+    };
+    let turns = [
+        (west, WEST),
+        (east, WEST),
+        (west, EAST),
+        (east, EAST),
+        (west, WEST),
+        (west, EAST),
+        (east, WEST),
+    ];
+    let (mut west_faces, mut east_faces) = (EAST, EAST);
+    for (time, (guid, facing)) in (1u32..).zip(turns) {
+        if guid == west {
+            west_faces = facing;
+            turn(west, "0", facing, time * 100);
+        } else {
+            east_faces = facing;
+            turn(east, "5", facing, time * 100);
+        }
+        assert_eq!(grant(west, east).is_some(), west_faces == EAST);
+        assert_eq!(grant(east, west).is_some(), east_faces == WEST);
+    }
+    assert_eq!([grant(west, open), grant(east, open)], in_the_open);
 }
 
 #[test]
@@ -234,7 +307,7 @@ fn a_walking_creature_enters_and_leaves_a_viewers_aoi_in_the_firing_after_it_cro
 #[test]
 #[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
 fn anonymous_call_cannot_replace_a_viewers_grant() {
-    let (shard, wolf) = fixture("aoi-regrant-authority");
+    let (shard, wolf) = fixture_on(Standalone::start_for_strangers("aoi-regrant-authority"));
     let before = number::<u64>(&grants(&shard, &wolf, 0)[0], "id");
     let result = shard.call_anonymous("debug_regrant_unit", &[&wolf, "false", "0", "0"]);
     assert!(!result.status.success());

@@ -1,6 +1,6 @@
 import struct
 
-from headless import creates
+from check_setup import enter_east_character, expect_refusal, log_in, set_sessionless_consent
 from package_groups import enter, package_character, shards
 from realm_guild import roster
 
@@ -13,26 +13,12 @@ def check(host):
                     'Package guild presence did not arrive')
     for shard in (None, *worlds):
         for reducer, args in (('idc_package_guild', [[]]), ('idc_peer_call', [2, [], 0])):
-            try:
+            with expect_refusal('caller is not a Peer Shard', 'untrusted Package guild message was accepted'):
                 host.call(reducer, args, database=shard)
-                raise AssertionError('untrusted Package guild message was accepted')
-            except RuntimeError as error:
-                assert 'caller is not a Peer Shard' in str(error)
 
     account = host.account('GUILDPLAYER')
     host.sql(f'UPDATE game_account SET gm_level = 1 WHERE id = {account.id}')
-    client = host.connect(account.username)
-    assert client.read()[0] == 0x1ee
-    host.call('operator_set_character_start_map', [1, 1, 0])
-    client.send(0x36, b'Guildleader\0' + bytes([1, 1, 0, 0, 0, 0, 0, 0, 0]))
-    assert client.read() == (0x3a, b'\x2e')
-    leader = host.rows("SELECT guid FROM game_character WHERE name = 'Guildleader'", east)[0][0]
-    host.sql(f'UPDATE game_character SET x = 0, y = 0, z = 0 WHERE guid = {leader}', east)
-    client.send(0x3d, struct.pack('<Q', leader))
-    packets = []
-    while leader not in creates(packets):
-        packets.append(client.read())
-    client.collect()
+    client, leader = enter_east_character(host, account, east, 'Guildleader')
     client.send(0x95, struct.pack('<II', 0, 7) + b'.guild create "Package Guild"\0')
     host.wait_until(lambda: host.rows(f'SELECT guild_id FROM game_guild_member WHERE character_guid = {leader}'),
                     'native leader did not create the guild')
@@ -59,18 +45,11 @@ def check(host):
     client.send(0x82, b'Beta\0')
     invitation(west, beta, True)
     members([leader])
-    host.call('debug_set_sessionless_action_consent', [beta, False], database=west)
-    host.wait_until(lambda: host.rows(f'SELECT active FROM game_package_party_authority WHERE guid = {beta}') == [[False]],
-                    'revoked consent did not reach Realm')
-    try:
+    set_sessionless_consent(host, west, beta, False, 'revoked consent did not reach Realm')
+    with expect_refusal('group:action_suppressed', 'guild acceptance ignored revoked consent'):
         action(west, beta, 'accept')
-        raise AssertionError('guild acceptance ignored revoked consent')
-    except RuntimeError as error:
-        assert 'group:action_suppressed' in str(error), str(error)
     members([leader])
-    host.call('debug_set_sessionless_action_consent', [beta, True], database=west)
-    host.wait_until(lambda: host.rows(f'SELECT active FROM game_package_party_authority WHERE guid = {beta}') == [[True]],
-                    'restored consent did not reach Realm')
+    set_sessionless_consent(host, west, beta, True, 'restored consent did not reach Realm')
     # The restart ends an invitation, so the answer has to reach the Realm first.
     host.call('debug_package_guild_action', [beta, 'accept', 0], database=west)
     members([leader, beta])
@@ -85,11 +64,7 @@ def check(host):
 
     client = host.connect(account.username)
     assert client.read()[0] == 0x1ee
-    client.send(0x3d, struct.pack('<Q', leader))
-    packets = []
-    while leader not in creates(packets):
-        packets.append(client.read())
-    client.collect()
+    log_in(client, leader)
     for rank in (3, 2, 1):
         client.send(0x8b, b'Beta\0')
         host.wait_until(lambda: host.rows(f'SELECT rank_id FROM game_guild_member WHERE character_guid = {beta}') == [[rank]],

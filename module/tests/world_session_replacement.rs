@@ -1,17 +1,12 @@
 mod support;
 
-use std::io::Cursor;
 use std::time::Duration;
 
-use serde_json::json;
-use support::{database_identity, module_bytes, poll_until, ReducerConnection, Standalone};
-use wow_world_messages::vanilla::{ClientMessage, CMSG_AUTH_SESSION};
+use support::{
+    authenticate_conformance_account, database_identity, establish_conformance_session,
+    module_bytes, poll_until, provision_conformance_account, Standalone,
+};
 
-// SHA-1 for CONFORMANCE, client seed 0, server seed 42 and key [0x5a; 40].
-const PROOF: [u8; 20] = [
-    0, 219, 190, 39, 108, 63, 12, 6, 223, 186, 9, 97, 43, 173, 114, 133, 133, 42, 164, 178,
-];
-const CMSG_AUTH_SESSION_OPCODE: u32 = 0x1ed;
 const AWAY_CONNECTION: u128 = 5;
 
 /// A Realm Shard and a World Shard that does not yet list the Realm Shard, so it refuses every
@@ -65,7 +60,7 @@ impl Split {
     /// Records a World Session of the Account as away on the World Shard, with the Session that
     /// the Realm Shard keeps for it.
     fn record_away(&self, account: &str) {
-        establish(&self.shard, account);
+        establish_conformance_session(&self.shard, account);
         self.shard.assert_call(
             "debug_native_away",
             &[
@@ -92,60 +87,11 @@ impl Split {
     }
 }
 
-fn provision(shard: &Standalone, database: &str) -> String {
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call_database(
-        database,
-        "provision_account",
-        &["\"CONFORMANCE\"", &credentials, &credentials],
-    );
-    shard.query_database_rows(
-        database,
-        "SELECT id FROM game_account WHERE username = 'CONFORMANCE'",
-    )[0]["id"]
-        .clone()
-}
-
-fn establish(shard: &Standalone, account: &str) {
-    shard.assert_call(
-        "establish_session",
-        &[
-            account,
-            &serde_json::to_string(&vec![0x5au8; 40]).unwrap(),
-            r#"{"__identity__":"0x1234"}"#,
-        ],
-    );
-}
-
-/// Authenticates a new world connection for the CONFORMANCE Account on the Realm Shard.
-fn authenticate(shard: &Standalone, account: &str) -> ReducerConnection {
-    establish(shard, account);
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([42])).unwrap();
-    let mut frame = Vec::new();
-    CMSG_AUTH_SESSION {
-        build: 5875,
-        server_id: 0,
-        username: "CONFORMANCE".into(),
-        client_seed: 0,
-        client_proof: PROOF,
-        addon_info: vec![],
-    }
-    .write_unencrypted_client(&mut Cursor::new(&mut frame))
-    .unwrap();
-    wire.call(
-        "native_world_receive",
-        json!([CMSG_AUTH_SESSION_OPCODE, &frame[6..]]),
-    )
-    .unwrap();
-    wire
-}
-
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_end_its_world_shard_refuses_stays_owed_until_the_world_shard_accepts_it() {
     let split = split("owed-end-accepted");
-    let account = provision(&split.shard, &split.world);
+    let account = provision_conformance_account(&split.shard, &split.world);
     let connection = format!(r#"{{"__connection_id__":{AWAY_CONNECTION}}}"#);
     split
         .shard
@@ -189,10 +135,10 @@ fn an_end_its_world_shard_refuses_stays_owed_until_the_world_shard_accepts_it() 
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_bound_that_passes_while_no_ticket_waits_leaves_the_away_world_session_recorded() {
     let split = split("closed-ticket-keeps-away");
-    let account = provision(&split.shard, split.shard.shard_name());
+    let account = provision_conformance_account(&split.shard, split.shard.shard_name());
     split.record_away(&account);
     let away = split.away_connections();
-    let wire = authenticate(&split.shard, &account);
+    let wire = authenticate_conformance_account(&split.shard, &account);
     assert!(
         poll_until(Duration::from_secs(10), || split
             .realm_rows("game_world_session_end_retry")
@@ -221,7 +167,7 @@ fn a_bound_that_passes_while_no_ticket_waits_leaves_the_away_world_session_recor
 fn an_accepted_end_drops_the_owed_end_and_the_away_record_of_its_arrival() {
     let split = split("accepted-end-drops-away");
     split.accept_the_realm();
-    let account = provision(&split.shard, split.shard.shard_name());
+    let account = provision_conformance_account(&split.shard, split.shard.shard_name());
     split.record_away(&account);
     let connection = format!(r#"{{"__connection_id__":{AWAY_CONNECTION}}}"#);
     split
@@ -240,7 +186,7 @@ fn an_accepted_end_drops_the_owed_end_and_the_away_record_of_its_arrival() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_late_answer_after_the_world_session_came_back_leaves_the_owed_end_and_the_away_record() {
     let split = split("late-end-answer");
-    let account = provision(&split.shard, split.shard.shard_name());
+    let account = provision_conformance_account(&split.shard, split.shard.shard_name());
     split.record_away(&account);
     let connection = format!(r#"{{"__connection_id__":{AWAY_CONNECTION}}}"#);
     split
@@ -268,7 +214,7 @@ fn a_late_answer_after_the_world_session_came_back_leaves_the_owed_end_and_the_a
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn queue_releases_the_next_account_when_an_away_slot_opens() {
     let split = split("away-slot-admission");
-    let account = provision(&split.shard, split.shard.shard_name());
+    let account = provision_conformance_account(&split.shard, split.shard.shard_name());
     let other = (account.parse::<u64>().unwrap() + 1).to_string();
     let connection = AWAY_CONNECTION.to_string();
     split
@@ -278,7 +224,7 @@ fn queue_releases_the_next_account_when_an_away_slot_opens() {
         "debug_native_away",
         &[&other, &connection, &split.world_identity, "1"],
     );
-    let _wire = authenticate(&split.shard, &account);
+    let _wire = authenticate_conformance_account(&split.shard, &account);
     let admitted = || {
         split.shard.query_rows(&format!(
             "SELECT admitted FROM game_native_admission WHERE account_id = {account}"

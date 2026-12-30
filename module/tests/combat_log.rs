@@ -275,18 +275,7 @@ fn a_resisted_spell_lands_none_of_its_effects_and_reports_the_resist() {
     standalone.clear_schedule("game_creature_move_schedule");
     standalone.clear_schedule("game_melee_schedule");
     standalone.assert_call("debug_spawn_player_entity", &[&CHARACTER.to_string()]);
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &[&CHARACTER.to_string(), &TEST_WOLF_ENTRY.to_string(), "5.0"],
-    );
-    let wolf = standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .map(|row| number::<u64>(row, "guid"))
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(&standalone, CHARACTER, TEST_WOLF_ENTRY, "5.0");
     // Level 1 against level 60 misses 99% of the time.
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET level = 1 WHERE guid = {CHARACTER}"

@@ -249,14 +249,7 @@ fn creature_fixture(name: &str, spell_power_type: u8, mana: u32) -> (Standalone,
         &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
     );
     stop_regeneration(&shard);
-    let creature = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned creature must exist");
+    let creature = support::newest_creature(&shard, TEST_WOLF_ENTRY);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET health = 50, max_health = 100 WHERE guid = {creature}"
     ));

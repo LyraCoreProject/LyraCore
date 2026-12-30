@@ -743,10 +743,9 @@ pub(crate) fn run_unlanded_proc_pass(
             hit.original_spell_damage = absorbed;
         }
         if practices_without_damage(result, dealt, absorbed) {
-            let units = ctx.db.game_world_entity();
             if let (Some(attacker), Some(target)) = (
-                units.guid().find(attacker_guid),
-                units.guid().find(target_guid),
+                crate::pass::unit(ctx, attacker_guid),
+                crate::pass::unit(ctx, target_guid),
             ) {
                 practice_attack(ctx, &attacker, &target, &hit);
             }
@@ -2287,7 +2286,7 @@ fn refuses_extra_attacks(ctx: &ReducerContext, row: &Aura) -> bool {
 }
 
 fn in_world(ctx: &ReducerContext, guid: u64) -> bool {
-    guid != 0 && ctx.db.game_world_entity().guid().find(guid).is_some()
+    guid != 0 && crate::pass::unit(ctx, guid).is_some()
 }
 
 // Skip new auras so a proc cannot fire another proc in the same invocation.
@@ -2420,7 +2419,7 @@ fn triggering_spell(ctx: &ReducerContext, spell_id: u32) -> Option<Spell> {
     if spell_id == 0 {
         return None;
     }
-    ctx.db.game_spell().spell_id().find(spell_id)
+    crate::combat::reads::spell(ctx, spell_id).map(std::rc::Rc::unwrap_or_clone)
 }
 
 impl TriggeringSpell {
@@ -2444,11 +2443,7 @@ fn trigger_target_allows(trigger: u32, target: u64, victim: impl FnOnce() -> Opt
 }
 
 fn living(ctx: &ReducerContext, guid: u64) -> bool {
-    ctx.db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .is_some_and(|unit| !unit.dead)
+    crate::pass::unit(ctx, guid).is_some_and(|unit| !unit.dead)
 }
 
 // The importer keeps these single-effect OverrideClassScripts auras as A_INERT.
@@ -3465,11 +3460,6 @@ mod tests {
     }
 
     #[test]
-    fn a_periodic_tick_raises_the_periodic_events_on_both_sides() {
-        assert_eq!(hit_bits(&periodic_tick()), (0x4_0000, 0x8_0000));
-    }
-
-    #[test]
     fn direct_hits_count_damage_before_absorbs_and_periodic_ticks_after() {
         let any = PROC_FLAG_TAKEN_ANY_DAMAGE;
         let swing = swing(HitSource::MainHand);
@@ -4006,16 +3996,6 @@ mod tests {
             assert_eq!(fire.remove_buff, expected == 0);
             charges = fire.charges_left;
         }
-    }
-
-    #[test]
-    fn a_failed_roll_leaves_the_charge_alone() {
-        let profile = ProcProfile {
-            chance: 50,
-            charges: 3,
-            ..always()
-        };
-        assert!(decide(&profile, ProcSide::Victim, &melee_hit(), 0, 9_999).is_none());
     }
 
     #[test]

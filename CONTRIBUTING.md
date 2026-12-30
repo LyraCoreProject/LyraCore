@@ -1,8 +1,8 @@
 # Contributing
 
 LyraCore is a World of Warcraft 1.12.1 server built for developers. A change gets in when it makes
-the server behave more like 1.12.1, fixes a bug, or makes LyraCore easier to build on. It must be one
-small piece, with evidence that it works.
+the server behave more like 1.12.1, fixes a bug, makes LyraCore faster, or makes it easier to build
+on. It must be one small piece, with evidence that it works.
 
 Anyone can open an issue or a pull request. You need a GitHub account and a fork, and no rights in
 this repository. Only maintainers add labels and merge.
@@ -77,13 +77,19 @@ additional terms.
 ### Where the project is going
 
 Core is the engine: the rules that hold for every creature, place and quest. The content of 1.12
-belongs in Packages. Core still holds a lot of code for single bosses, dungeons and quests, and 0.2
+belongs in Packages. Core still holds a lot of code for single bosses, dungeons and quests, and 0.3
 starts to move it out, dungeons and raids first. Please add no more of it.
 
-0.2 also changes how a Package is written. We plan for a Package to describe a boss in TypeScript, and
-later to add and change quests, items and creatures. 0.2 may not run a Realm made with 0.1. Open an
-issue before you start on one of these, so
+0.2 comes first and makes the server faster. A 0.1 Realm will keep its database when it moves to 0.2.
+0.3 also changes how a Package is written. We plan for a Package to describe a boss in TypeScript, and
+later to add and change quests, items and creatures. Open an issue before you start on one of these, so
 that you do not build it twice.
+
+**LyraCore should run faster than any other 1.12.1 server.** With the same players in the same places,
+it should use less CPU and answer sooner. We are not there yet: vMaNGOS, which we measure against, still
+uses less CPU. [#2247](https://github.com/LyraCoreProject/LyraCore/issues/2247) has the numbers and the
+next steps, and [#2257](https://github.com/LyraCoreProject/LyraCore/issues/2257) the larger change that
+could pass it. Speed must not cost correct 1.12.1 behaviour, saved progress or live reload.
 
 ## Making a change
 
@@ -277,8 +283,9 @@ and say why you need it.
 
 Open an issue with the bug template: what you did, what you saw, and your Release version, or the commit
 and `./lyracore doctor` output of a Source Checkout. If you know what 1.12.1 does instead, say so.
-[`SUPPORT.md`](SUPPORT.md) says what is in scope. A coding agent in a Source Checkout can follow
-[`docs/triage.md`](docs/triage.md) to find the cause and draft the report.
+[`SUPPORT.md`](SUPPORT.md) says what is in scope. A coding agent can
+[find the cause and draft the report](SUPPORT.md#let-your-coding-agent-look-into-it), for a Release or a
+Source Checkout.
 
 Never report a security problem in a public issue. [`SECURITY.md`](SECURITY.md) says how to report one.
 

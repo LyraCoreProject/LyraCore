@@ -34,6 +34,7 @@ const PROC_STRIKE_PROC: u32 = 5_153_515;
 const PROC_STRIKE: u32 = 5_153_516;
 const FOOD: u32 = 5_153_517;
 const HOSTILE_STRIKE: u32 = 5_153_518;
+const SECOND_LONG_DOT: u32 = 5_153_519;
 const STRIKE_DAMAGE: i32 = 25;
 // AURA_INTERRUPT_DAMAGE_CANCELS, kept in `aura_interrupt` bit 0.
 const BREAKS_ON_DAMAGE: u16 = 0x1;
@@ -474,6 +475,35 @@ fn a_damage_over_time_aura_ticks_when_each_tick_falls_due() {
     cast(&shard, CHARACTER, LONG_DOT, wolf);
 
     for tick in 1..=(LONG_DURATION_MS / LONG_PERIOD_MS) as usize {
+        shard.assert_call("debug_advance_roll_batch", &[BEFORE_LONG_TICK]);
+        assert_eq!(
+            event_count(&shard, &logs),
+            tick - 1,
+            "tick {tick} is not due yet"
+        );
+        shard.assert_call("debug_advance_roll_batch", &["1"]);
+        assert_eq!(
+            event_count(&shard, &logs),
+            tick,
+            "vmangos Aura::Update deals tick {tick} on the update it falls due"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_tick_of_one_aura_does_not_delay_the_tick_of_another() {
+    let (shard, wolf) = stage("periodic-two-auras-on-time");
+    long_dot(&shard);
+    long_dot_of(&shard, SECOND_LONG_DOT);
+    let logs = spell_events(&shard, SECOND_LONG_DOT, PERIODIC_LOG);
+    shard.assert_call("debug_advance_roll_batch", &[OFF_PASS]);
+    cast(&shard, CHARACTER, LONG_DOT, wolf);
+    // 0.3 s later: the second Aura ticks after the first, and before the next Aura pass.
+    shard.assert_call("debug_advance_roll_batch", &["6"]);
+    cast(&shard, CHARACTER, SECOND_LONG_DOT, wolf);
+
+    for tick in 1..=2 {
         shard.assert_call("debug_advance_roll_batch", &[BEFORE_LONG_TICK]);
         assert_eq!(
             event_count(&shard, &logs),
@@ -980,10 +1010,14 @@ fn dot(shard: &Standalone) {
 }
 
 fn long_dot(shard: &Standalone) {
+    long_dot_of(shard, LONG_DOT);
+}
+
+fn long_dot_of(shard: &Standalone, spell_id: u32) {
     let timing = (LONG_DURATION_MS, LONG_PERIOD_MS);
     timed_periodic_spell(
         shard,
-        LONG_DOT,
+        spell_id,
         0,
         A_PERIODIC_DAMAGE,
         T_TARGET_ENEMY,

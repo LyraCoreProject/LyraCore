@@ -99,8 +99,7 @@ corpse; the `death_and_resurrection` Feature Ledger entry records this gap.
 Each Instance copies its selected source spawn rows and waypoint routes. The copies own their death and
 respawn timers, movement home, and life sequence. Reaping an Instance deletes those copies,
 including dead creatures awaiting respawn. Imported dungeon and battleground source rows stay
-dormant at instance zero. A battleground Instance copies every GameObject of its map, whatever its
-type; see [Battlegrounds](#battlegrounds).
+dormant at instance zero. An Instance copies every GameObject of its map, whatever its type.
 
 Dungeon exits and graveyard release use imported Area Trigger, area, and graveyard metadata.
 On login, the saved run must still match the Character's personal binding or, if none exists,
@@ -407,6 +406,11 @@ warns the raid inside an hour, fifteen and five minutes before. A minute before 
 vmangos does at `RESET_EVENT_INFORM_LAST`, it deletes the map's lockouts and saves, marks its runs
 for reset and sends the Characters inside home. `CMSG_REQUEST_RAID_INFO` and the welcome on
 entering a raid report the seconds to the reset itself.
+
+The row stores its wait as an interval, which SpacetimeDB counts from its beginning again after a
+restart. Shard Start and the repair after a publish therefore set each wait to what is left of it. A
+reset that passed while the Realm was down runs at once, as vmangos does in
+`DungeonResetScheduler::LoadResetTimes`.
 
 On a split Realm each Shard resets its own runs on the same schedule. Lockouts travel with Transfer
 and lapse on read once their reset has passed. The Instance Shard admission runs before they

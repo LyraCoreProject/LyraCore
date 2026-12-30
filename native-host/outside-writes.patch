@@ -1,0 +1,152 @@
+diff --git a/crates/core/src/host/instance_env.rs b/crates/core/src/host/instance_env.rs
+index 8798826..9aec5c7 100644
+--- a/crates/core/src/host/instance_env.rs
++++ b/crates/core/src/host/instance_env.rs
+@@ -866,6 +866,7 @@ impl InstanceEnv {
+         let tx = self
+             .relational_db()
+             .begin_mut_tx(IsolationLevel::Serializable, Workload::Procedure);
++        self.relational_db().writers.count();
+         self.tx.clear_timers();
+         self.tx.set_raw(tx);
+         self.in_anon_tx = true;
+diff --git a/crates/core/src/host/wasmtime/wasmtime_module.rs b/crates/core/src/host/wasmtime/wasmtime_module.rs
+index 75c0b33..b1ebb09 100644
+--- a/crates/core/src/host/wasmtime/wasmtime_module.rs
++++ b/crates/core/src/host/wasmtime/wasmtime_module.rs
+@@ -17,6 +17,7 @@ use crate::subscription::module_subscription_manager::TransactionOffset;
+ use crate::util::string_from_utf8_lossy_owned;
+ use futures_util::FutureExt;
+ use spacetimedb_datastore::locking_tx_datastore::FuncCallType;
++use spacetimedb_engine::writers::LastWriter;
+ use spacetimedb_lib::{bsatn, ConnectionId, Identity, RawModuleDef};
+ use spacetimedb_primitives::errno::HOST_CALL_FAILURE;
+ use spacetimedb_schema::def::ModuleDef;
+@@ -479,6 +480,8 @@ fn instantiate_wasmtime_instance(
+         .data_mut()
+         .set_call_view_exports(call_view.clone(), call_view_anon.clone());
+     let call_http_handler = get_call_http_handler(&mut store, &instance);
++    // Only a LyraCore Module that remembers rows between calls has it.
++    let forget = instance.get_typed_func(&mut store, "lyracore_forget").ok();
+     record_memory_size(&mut store);
+ 
+     Ok(WasmtimeInstance {
+@@ -490,6 +493,8 @@ fn instantiate_wasmtime_instance(
+         call_view_anon,
+         call_http_handler,
+         supports_async,
++        forget,
++        last_writer: LastWriter::default(),
+     })
+ }
+ 
+@@ -693,6 +698,8 @@ pub struct WasmtimeInstance {
+     call_view_anon: Option<CallViewAnonType>,
+     call_http_handler: Option<CallHttpHandlerType>,
+     supports_async: bool,
++    forget: Option<TypedFunc<(), ()>>,
++    last_writer: LastWriter,
+ }
+ 
+ impl module_host_actor::WasmInstance for WasmtimeInstance {
+@@ -732,6 +739,9 @@ impl module_host_actor::WasmInstance for WasmtimeInstance {
+ 
+     #[tracing::instrument(level = "trace", skip_all)]
+     fn call_reducer(&mut self, op: ReducerOp<'_>, budget: FunctionBudget) -> module_host_actor::ReducerExecuteResult {
++        // The caller holds the write lock.
++        let writer = self.replica_ctx().relational_db().writers.count();
++        let missed_a_writer = self.last_writer.missed_one_before(writer);
+         let store = &mut self.store;
+ 
+         prepare_store_for_call(store, budget);
+@@ -749,23 +759,29 @@ impl module_host_actor::WasmInstance for WasmtimeInstance {
+                 .data_mut()
+                 .start_funcall(reducer_name, args_bytes, op.timestamp, op.call_type());
+ 
+-        let call_result = call_sync_typed_func(
+-            &self.call_reducer,
+-            &mut *store,
+-            (
+-                op.id.0,
+-                sender_0,
+-                sender_1,
+-                sender_2,
+-                sender_3,
+-                conn_id_0,
+-                conn_id_1,
+-                op.timestamp.to_micros_since_unix_epoch() as u64,
+-                args_source.0,
+-                errors_sink,
+-            ),
+-            self.supports_async,
+-        );
++        let forgotten = match &self.forget {
++            Some(forget) if missed_a_writer => call_sync_typed_func(forget, &mut *store, (), self.supports_async),
++            _ => Ok(()),
++        };
++        let call_result = forgotten.and_then(|()| {
++            call_sync_typed_func(
++                &self.call_reducer,
++                &mut *store,
++                (
++                    op.id.0,
++                    sender_0,
++                    sender_1,
++                    sender_2,
++                    sender_3,
++                    conn_id_0,
++                    conn_id_1,
++                    op.timestamp.to_micros_since_unix_epoch() as u64,
++                    args_source.0,
++                    errors_sink,
++                ),
++                self.supports_async,
++            )
++        });
+ 
+         let (stats, error) = finish_opcall(store, budget, errors_sink);
+ 
+diff --git a/crates/core/src/sql/execute.rs b/crates/core/src/sql/execute.rs
+index 340d25e..2453ebb 100644
+--- a/crates/core/src/sql/execute.rs
++++ b/crates/core/src/sql/execute.rs
+@@ -150,6 +150,7 @@ fn run_inner<I: WasmInstance>(
+                 return Err(anyhow!("Database environment variables can only be changed by publishing").into());
+             }
+ 
++            db.writers.count();
+             // Evaluate the mutation
+             let (mut tx, _) = db.with_auto_rollback(tx, |tx| execute_dml_stmt(&auth, stmt, tx, &mut metrics))?;
+ 
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 9189079..31e6dc7 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -11,6 +11,7 @@ pub mod update;
+ pub mod util;
+ #[cfg(test)]
+ mod volatile_tests;
++pub mod writers;
+ 
+ use std::sync::Arc;
+ 
+diff --git a/crates/engine/src/relational_db.rs b/crates/engine/src/relational_db.rs
+index 293b86d..7c7af4c 100644
+--- a/crates/engine/src/relational_db.rs
++++ b/crates/engine/src/relational_db.rs
+@@ -104,6 +104,7 @@ pub type ConnectedClients = HashSet<(Identity, ConnectionId)>;
+ pub struct RelationalDB {
+     database_identity: Identity,
+     owner_identity: Identity,
++    pub writers: crate::writers::Writers,
+ 
+     inner: Locking,
+     durability: Option<Arc<Durability>>,
+@@ -172,6 +173,7 @@ impl RelationalDB {
+ 
+             database_identity,
+             owner_identity,
++            writers: Default::default(),
+ 
+             row_count_fn: default_row_count_fn(database_identity),
+             disk_size_fn,

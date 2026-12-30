@@ -106,8 +106,12 @@ fn record_visit(ctx: &ReducerContext, area_id: u64, unit_guid: u64, at_micros: i
     });
 }
 
+pub(crate) fn count(ctx: &ReducerContext) -> u64 {
+    crate::pass::Count::GroundAreas.read(|| ctx.db.game_ground_area().count())
+}
+
 pub(crate) fn any_placed(ctx: &ReducerContext) -> bool {
-    ctx.db.game_ground_area().count() > 0
+    count(ctx) > 0
 }
 
 /// A channelled Ground Area lasts only as long as its caster's channel (vmangos `Spell::cancel`).
@@ -222,6 +226,7 @@ pub(crate) fn place(
         farsight,
         viewing: farsight,
     });
+    crate::pass::Count::GroundAreas.changed();
     crate::DynamicObject {
         guid: dynamic_object_guid(area.id),
         caster_guid,
@@ -241,16 +246,25 @@ pub(crate) fn place(
     }
     if farsight {
         refresh_camera(ctx, caster_guid);
-    } else {
-        Reach::of(ctx, &area).give(ctx, now, true);
+    } else if let Some(caster) = entities.guid().find(caster_guid) {
+        Reach::of(ctx, &area, caster).give(ctx, now, true);
     }
 }
 
 pub(crate) fn focus(ctx: &ReducerContext, guid: u64) -> Option<GroundArea> {
-    ctx.db
-        .game_ground_area()
-        .by_caster()
-        .filter(guid)
+    newest_focus(count(ctx), || {
+        ctx.db.game_ground_area().by_caster().filter(guid)
+    })
+}
+
+fn newest_focus<I: Iterator<Item = GroundArea>>(
+    count: u64,
+    by_caster: impl FnOnce() -> I,
+) -> Option<GroundArea> {
+    if count == 0 {
+        return None;
+    }
+    by_caster()
         .filter(|area| area.farsight)
         .max_by_key(|area| area.id)
 }
@@ -321,6 +335,7 @@ pub(crate) fn end(ctx: &ReducerContext, area: &GroundArea) {
     ctx.db.game_ground_area_aura().by_area().delete(area.id);
     ctx.db.game_ground_area_visit().by_area().delete(area.id);
     ctx.db.game_ground_area().id().delete(area.id);
+    crate::pass::Count::GroundAreas.changed();
     if area.farsight {
         refresh_camera(ctx, area.caster_guid);
     }
@@ -363,6 +378,10 @@ fn aura_end(now: Timestamp, area_end: Timestamp, duration_ms: u32, channelled: b
 
 /// One vmangos `DynamicObject::Update` for every area: leavers, newcomers, due ticks, ended areas.
 pub(crate) fn run_pass(ctx: &ReducerContext) {
+    if !any_placed(ctx) && ctx.db.game_ground_area_aura().count() == 0 {
+        ctx.db.game_ground_area_pass().id().delete(0);
+        return;
+    }
     let now = crate::time::now(ctx);
     let now_micros = now.to_micros_since_unix_epoch();
     let refreshes = crosses_refresh(last_pass_micros(ctx, now_micros), now_micros);
@@ -372,20 +391,14 @@ pub(crate) fn run_pass(ctx: &ReducerContext) {
     let mut areas: Vec<GroundArea> = ctx.db.game_ground_area().iter().collect();
     areas.sort_unstable_by_key(|area| area.id);
     for area in &areas {
-        if ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(area.caster_guid)
-            .is_none()
-        {
+        let Some(caster) = ctx.db.game_world_entity().guid().find(area.caster_guid) else {
             end(ctx, area);
             continue;
-        }
+        };
         if area.farsight {
             continue;
         }
-        let reach = Reach::of(ctx, area);
+        let reach = Reach::of(ctx, area, caster);
         reach.take_from_leavers(ctx);
         reach.give(ctx, now, false);
     }
@@ -467,16 +480,16 @@ fn shed_auras_without_area(ctx: &ReducerContext) {
 /// One area with the rows its pass reads: who it reaches, and what it gives them.
 struct Reach {
     area: GroundArea,
-    caster: Option<WorldEntity>,
+    caster: WorldEntity,
     spell: Option<Spell>,
     effect: Option<SpellEffect>,
 }
 
 impl Reach {
-    fn of(ctx: &ReducerContext, area: &GroundArea) -> Self {
+    fn of(ctx: &ReducerContext, area: &GroundArea, caster: WorldEntity) -> Self {
         let effects = ctx.db.game_spell_effect();
         Self {
-            caster: ctx.db.game_world_entity().guid().find(area.caster_guid),
+            caster,
             spell: ctx.db.game_spell().spell_id().find(area.spell_id),
             effect: effects.id().find(area.effect_id).map(as_ground_area_effect),
             area: area.clone(),
@@ -514,10 +527,10 @@ impl Reach {
 
     /// vmangos `DynamicObjectUpdater::VisitHelper` for each unit; `placing` is the cast's pass.
     fn give(&self, ctx: &ReducerContext, now: Timestamp, placing: bool) {
-        let (Some(caster), Some(spell), Some(effect)) = (&self.caster, &self.spell, &self.effect)
-        else {
+        let (Some(spell), Some(effect)) = (&self.spell, &self.effect) else {
             return;
         };
+        let caster = &self.caster;
         let area = &self.area;
         if area.radius_yd <= 0.0 || (outlasts_leaving(spell) && !placing) {
             return;
@@ -660,6 +673,7 @@ impl Reach {
                 expires: aura_end(now, area.expires_at, spell.duration_ms, spell.channelled()),
                 relays_overflow: false,
                 triggered: false,
+                aura_triggered: false,
             },
         );
         let given = ctx
@@ -811,6 +825,51 @@ pub(crate) fn places_area(effect: &SpellEffect) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ground_area_can_move_the_camera_of_a_standing_character_in_the_same_pass() {
+        use crate::pass::Count::GroundAreas;
+
+        let _pass = crate::pass::hold_reads();
+        let mut player = crate::helpers::tests::entity(4, 0, 0, 0, 0);
+        player.type_mask = lyracore_shared::constants::type_mask::PLAYER_BIT;
+        let body = crate::world::Position::stored(&player);
+        let camera_x = |areas: &[GroundArea]| {
+            let n = GroundAreas.read(|| areas.len() as u64);
+            newest_focus(n, || {
+                assert!(!areas.is_empty());
+                areas
+                    .iter()
+                    .filter(|a| a.caster_guid == player.guid)
+                    .cloned()
+            })
+            .map_or(body.x, |area| area.x)
+        };
+        assert_eq!(camera_x(&[]), body.x);
+        let area = GroundArea {
+            id: 1,
+            spell_id: 1,
+            caster_guid: player.guid,
+            map_id: player.map_id,
+            instance_id: player.instance_id,
+            x: body.x + 5.,
+            y: body.y,
+            z: body.z,
+            radius_yd: 1.,
+            amount: 0,
+            school_mask: 0,
+            period_ms: 0,
+            next_tick_micros: 0,
+            expires_at: Timestamp::UNIX_EPOCH,
+            effect_id: 1,
+            farsight: true,
+            viewing: true,
+        };
+        GroundAreas.changed();
+        assert_eq!(camera_x(&[area]), body.x + 5.);
+        GroundAreas.changed();
+        assert_eq!(camera_x(&[]), body.x);
+    }
 
     #[test]
     fn an_area_gives_every_aura_kind_but_a_channels_periodic_trigger() {

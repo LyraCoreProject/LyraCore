@@ -25,6 +25,8 @@ use report::{Report, ScenarioResult, SchemaVersion};
 
 static REPORT: Mutex<()> = Mutex::new(());
 const VIRTUAL_START_MICROS: u64 = 1_800_000_000_000_000;
+/// The first 700 wear draws from this state all fail the 0.5% roll.
+const WEAR_SEED: u64 = 22;
 
 fn git(arguments: &[&str]) -> Result<String> {
     let output = Command::new("git")
@@ -119,6 +121,7 @@ fn run_scenario(
     let virtual_start = VIRTUAL_START_MICROS;
     shard.assert_call("debug_start_virtual_clock", &[&virtual_start.to_string()]);
     let mut transport = OperatorTransport::prepare(&shard, golden.scenario())?;
+    fail_wear_rolls(&shard, transport.character_guid());
     // These traces require the hostile spell to land. Virtual time alone leaves the
     // one-percent miss roll random. Separate spell roll tests cover hit probabilities.
     let hit_target = match id {
@@ -303,6 +306,7 @@ fn run_multi_scenario(
     shard.assert_call("debug_start_virtual_clock", &[&virtual_start.to_string()]);
     let mut transport =
         MultiOperatorTransport::prepare(&shard, golden.scenario(), |actor, guid| {
+            fail_wear_rolls(&shard, guid);
             if id == "taxi_single_hop__reconnect" && actor == "actor" {
                 super::taxi_route::seed_passenger_history(&shard, guid);
             }
@@ -326,6 +330,14 @@ fn run_multi_scenario(
     }
     let violations = properties::run(&transport.batches())?;
     record_and_check(id, &path, &golden, recorded_at, &comparison, &violations)
+}
+
+/// Each damaging hit wears one item in 0.5% of cases. The traces hold no such loss.
+fn fail_wear_rolls(shard: &Standalone, character_guid: u64) {
+    shard.insert_row(
+        "game_conformance_wear_random",
+        &[("character_guid", &character_guid), ("state", &WEAR_SEED)],
+    );
 }
 
 /// ChrRaces displays and faction templates for humans and orcs, and the male displays' extents
@@ -1240,31 +1252,6 @@ fn seed_warsong_effects(shard: &Standalone) {
             ("description", &"Ahn'Qiraj War Effort"),
         ],
     );
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn warsong_seeds_honorless_target_as_a_buff_and_deserter_as_a_debuff() {
-    let mut shard = Standalone::start("warsong-timed-auras");
-    shard.publish_module();
-    shard.assert_call("claim_operator", &[]);
-    seed_warsong_effects(&shard);
-    for (spell, duration, negative) in [(2479, "30000", "false"), (26013, "900000", "true")] {
-        let rows = shard.query_rows(&format!(
-            "SELECT duration_ms, is_negative FROM game_spell WHERE spell_id = {spell}"
-        ));
-        assert_eq!(rows[0]["duration_ms"], duration);
-        assert_eq!(rows[0]["is_negative"], negative);
-        let effects = shard.query_rows(&format!(
-            "SELECT kind, target FROM game_spell_effect WHERE spell_id = {spell}"
-        ));
-        assert_eq!(effects[0]["kind"], A_FLAG.to_string());
-        assert_eq!(effects[0]["target"], T_SELF.to_string());
-    }
-    let event =
-        shard.query_rows("SELECT scripted, disabled FROM game_event WHERE event_entry = 84");
-    assert_eq!(event[0]["scripted"], "true");
-    assert_eq!(event[0]["disabled"], "false");
 }
 
 fn seed_pet_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {

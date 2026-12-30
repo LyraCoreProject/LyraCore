@@ -982,6 +982,8 @@ fn relocate(
     aboard: Option<crate::transport::Aboard>,
     mode: Relocation,
 ) -> Result<(), crate::actor::ActionRefusal> {
+    let _reads = crate::pass::hold_reads();
+    let _recipients = crate::native::hold_recipients();
     let keep_combat = !matches!(mode, Relocation::Teleport);
     let destination = travel_gate(ctx, player_guid, map_id, instance_id)?;
     crate::corpse::revive_ghost_bound_for_corpse_map(ctx, player_guid, map_id);
@@ -1177,7 +1179,9 @@ pub(crate) fn movement_is_accepted(
     z: f32,
     o: f32,
 ) -> bool {
-    (move_time_ms == 0 || last_move_ms == 0 || (move_time_ms.wrapping_sub(last_move_ms) as i32) > 0)
+    (move_time_ms == 0
+        || last_move_ms == 0
+        || (move_time_ms.wrapping_sub(last_move_ms) as i32) >= 0)
         && movement_flags::valid_position(x, y, z, o)
 }
 
@@ -1215,8 +1219,10 @@ pub(crate) fn apply_movement_update(
     movement: &ClientMovement,
     relay_body: Option<RelayedMotion<'_>>,
 ) -> Result<(), String> {
-    crate::geometry_generation::with_active_generations(|| {
-        apply_movement(ctx, mover, opcode, movement, relay_body, false)
+    crate::vmap::with_query_cache(|| {
+        crate::nav::with_cell_cache(|| {
+            apply_movement(ctx, mover, opcode, movement, relay_body, false)
+        })
     })
 }
 
@@ -1229,8 +1235,10 @@ pub(crate) fn complete_spline(
     movement: &ClientMovement,
     relay: RelayedMotion<'_>,
 ) -> Result<(), String> {
-    crate::geometry_generation::with_active_generations(|| {
-        apply_movement(ctx, mover, opcode, movement, Some(relay), true)
+    crate::vmap::with_query_cache(|| {
+        crate::nav::with_cell_cache(|| {
+            apply_movement(ctx, mover, opcode, movement, Some(relay), true)
+        })
     })
 }
 
@@ -1254,6 +1262,7 @@ fn apply_movement(
     if mover.dead && mover.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
         return Ok(());
     }
+    let _reads = crate::pass::hold_reads();
     // vmangos drops a packet for a mover the server moves.
     if !spline_done && crate::spell::charm::moves_on_its_own(ctx, &mover) {
         return Ok(());
@@ -1303,6 +1312,7 @@ fn apply_movement(
     let [x, y, z, o] = carried.unwrap_or(reported);
     let crossing = mover.place(x, y, z, clock);
     mover.movement_received_micros = crate::time::now_micros(ctx);
+    let turned = mover.orientation != o;
     mover.orientation = o;
     mover.movement_flags = movement_flags::corrected(movement.flags());
     crate::native::movement_orders::remember(
@@ -1320,9 +1330,11 @@ fn apply_movement(
     let fall_dmg = update_fall(ctx, &mover, old_flags, opcode.into(), movement);
     let relocated = (x, y, z) != (old_x, old_y, old_z);
     let unexplored = (mover.level, mover.xp, mover.zone_id);
-    crossing.explore(ctx, &mut mover, relocated);
+    let sampled_area = crossing.explore(ctx, &mut mover, relocated);
     if mover.is_player() && (move_time_ms / 1000 != old_move_ms / 1000) {
-        let area = crate::terrain::area_at_height(ctx, mover.map_id, mover.x, mover.y, mover.z);
+        let area = sampled_area.or_else(|| {
+            crate::terrain::area_at_height(ctx, mover.map_id, mover.x, mover.y, mover.z)
+        });
         if mover.dead {
             crate::pvp::update_area(ctx, &mut mover, area.as_ref());
         } else {
@@ -1439,8 +1451,10 @@ fn apply_movement(
         crate::creatures::cycle::stealth_relocated(ctx, &mover, old_flags);
     }
 
-    if mover.is_player() && (moved || old_flags != mover.movement_flags) {
-        crate::creatures::pet::owner_moved(ctx, mover.guid);
+    let changed_course = old_flags != mover.movement_flags
+        || (turned && mover.movement_flags & movement_flags::MASK_MOVING != 0);
+    if mover.is_player() && (moved || changed_course) {
+        crate::creatures::pet::owner_moved(ctx, mover.guid, changed_course);
     }
     if let Some(relay_body) = relay_body {
         crate::native::visibility::motion(ctx, mover_guid, opcode, &relay_body);
@@ -1580,8 +1594,7 @@ fn set_stand_state(ctx: &ReducerContext, mut actor: WorldEntity, state: u32) {
 
 // The client does not stand itself when hit.
 pub(crate) fn stand_up_on_damage(ctx: &ReducerContext, target_guid: u64) {
-    let entities = ctx.db.game_world_entity();
-    let Some(target) = entities.guid().find(target_guid) else {
+    let Some(target) = crate::pass::owned_unit(ctx, target_guid) else {
         return;
     };
     if !target.is_player() || target.mount_display_id != 0 || target.is_standing_up() {
@@ -2032,7 +2045,7 @@ mod tests {
         assert!(accepted(0, u32::MAX - 10));
         assert!(accepted(u32::MAX - 10, 20));
         assert!(!accepted(20, u32::MAX - 10));
-        assert!(!accepted(20, 20));
+        assert!(accepted(20, 20));
         assert!(!accepted(20, 19));
         assert!(accepted(20, 21));
     }

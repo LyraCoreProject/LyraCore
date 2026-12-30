@@ -49,19 +49,8 @@ const THREE_SECONDS: &str = "60";
 
 // The newest test wolf, spawned at the victim's feet, too tough to die and defensive.
 fn spawn_defensive_wolf(shard: &Standalone) -> String {
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &[VICTIM, &TEST_WOLF_ENTRY.to_string(), "2"],
-    );
-    let wolf = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .into_iter()
-        .map(|row| number::<u64>(&row, "guid"))
-        .max()
-        .unwrap()
-        .to_string();
+    let wolf =
+        support::spawn_at_feet(shard, VICTIM.parse().unwrap(), TEST_WOLF_ENTRY, "2").to_string();
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = true, health = 100000, \
          max_health = 100000 WHERE guid = {wolf}"

@@ -1,0 +1,61 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use spacetimedb::ReducerContext;
+
+use super::tables::SPELL_ATTR_ONLY_OUTDOORS;
+use crate::outside_writes::Remembered;
+use crate::{game_spell, Spell};
+
+/// What a move asks of a spell, held in Module memory between calls.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(crate) struct MovementSpell {
+    pub outdoors_only: bool,
+    pub outdoor_passive: bool,
+    pub breaks_on_move: bool,
+    pub custom_flags: u32,
+    pub cast_flags: u32,
+}
+
+impl MovementSpell {
+    fn of(spell: &Spell) -> Self {
+        Self {
+            outdoors_only: spell.attributes & SPELL_ATTR_ONLY_OUTDOORS != 0,
+            outdoor_passive: spell.outdoor_passive(),
+            breaks_on_move: super::control::breaks_on_move(spell.aura_interrupt),
+            custom_flags: spell.custom_flags,
+            cast_flags: spell.cast_flags,
+        }
+    }
+
+    pub(crate) fn get(ctx: &ReducerContext, id: u32) -> Self {
+        let read = || ctx.db.game_spell().spell_id().find(id);
+        let flags = HELD.with_borrow_mut(|held| {
+            let spells = held.read(ctx.timestamp, HashMap::new);
+            if let Some(&flags) = spells.get(&id) {
+                return flags;
+            }
+            // An unknown id is not kept, so that a new spell needs no `forget`.
+            let Some(spell) = read() else {
+                return Self::default();
+            };
+            *spells.entry(id).or_insert(Self::of(&spell))
+        });
+        #[cfg(feature = "conformance_test_fixture")]
+        assert_eq!(flags, read().as_ref().map(Self::of).unwrap_or_default());
+        flags
+    }
+}
+
+thread_local! {
+    static HELD: RefCell<Remembered<HashMap<u32, MovementSpell>>> = RefCell::default();
+}
+
+/// Every update or delete of a `game_spell` row in the Module calls this.
+pub(crate) fn forget(ctx: &ReducerContext) {
+    HELD.with_borrow_mut(|held| held.forget(ctx.timestamp));
+}
+
+pub(crate) fn start_over() {
+    HELD.take();
+}

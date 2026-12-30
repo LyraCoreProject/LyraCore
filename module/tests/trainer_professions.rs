@@ -148,11 +148,7 @@ fn buy(shard: &Standalone, npc: &str, spell: u32) {
 fn refused_buy(shard: &Standalone, npc: &str, spell: u32, tag: &str) {
     let money_before = money(shard);
     let output = shard.call("gw_trainer_buy", &[&actor("1"), npc, &spell.to_string()]);
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let text = support::output_text(&output);
     assert!(!output.status.success(), "{text}");
     assert!(text.contains(tag), "{text}");
     assert_eq!(money(shard), money_before);
@@ -456,9 +452,7 @@ fn set_money(shard: &Standalone, money: u32) {
 type Listed = (u32, u8, u32, [u32; 3], [u32; 2], u8);
 
 fn open_world(shard: &Standalone) -> support::ReducerConnection {
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([42])).unwrap();
-    wire.call("debug_native_enter_world", json!([1])).unwrap();
+    let mut wire = support::enter_test_character(shard, 1);
     wire.drain_packets();
     wire
 }

@@ -3,7 +3,7 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{E_CHARGE, T_TARGET_ENEMY};
-use support::{leg, leg_point, number, Row, Standalone};
+use support::{actor, leg, leg_point, number, Row, Standalone};
 
 const PLAYER: u64 = 1;
 const CHARGE: u32 = 5_140_001;
@@ -111,7 +111,7 @@ fn stage(name: &str, advance: Advance) -> (Standalone, u64) {
             ("name", &"Charge fixture"),
             ("range_yd", &25),
             ("school_mask", &1),
-            ("is_negative", &true),
+            ("is_negative", &false),
             ("gcd_ms", &0),
             ("cooldown_ms", &0),
         ],
@@ -148,6 +148,80 @@ fn charge(shard: &Standalone, wolf: u64) -> Row {
     leg(shard, &PLAYER.to_string())
 }
 
+fn stand_beside_wall(shard: &Standalone, guid: u64) -> (f32, f32, f32) {
+    use lyracore_shared::nav::{sub_center, walk_set, WALK_BYTES, WALK_DIM};
+    use lyracore_shared::terrain::cell_index;
+    use serde_json::json;
+
+    let row = shard
+        .query_rows(&format!(
+            "SELECT x, y, z FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .remove(0);
+    let [x, y, z] = ["x", "y", "z"].map(|axis| number::<f32>(&row, axis));
+    let [cx, cy] = [x, y].map(|v| cell_index(v).unwrap());
+    let mut cells = Vec::new();
+    let mut ground = Vec::new();
+    for cell_x in cx - 1..=cx + 1 {
+        for cell_y in cy - 1..=cy + 1 {
+            ground.push(support::flat_terrain_cell(cell_x, cell_y, z, 0));
+            let mut walk = vec![255; WALK_BYTES];
+            for nx in 0..WALK_DIM {
+                for ny in 0..WALK_DIM {
+                    let dx = sub_center(cell_x, nx, WALK_DIM) - x;
+                    let dy = sub_center(cell_y, ny, WALK_DIM) - y;
+                    if dx.abs() < 6. && dy > -1. {
+                        walk_set(&mut walk, nx, ny, false);
+                    }
+                }
+            }
+            cells.push(json!({
+                "cell_x": cell_x, "cell_y": cell_y, "base_z": z, "walk": walk, "obs": [],
+            }));
+        }
+    }
+    support::put_terrain_cells(shard, 0, &ground);
+    shard.assert_call(
+        "debug_put_navigation_cells",
+        &["0", &json!(cells).to_string()],
+    );
+    (x, y, z)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn charge_lands_in_reach_of_a_target_in_a_wall_margin() {
+    let (shard, wolf) = stage("charge-wall-margin", Advance::Off);
+    let (x, y, z) = stand_beside_wall(&shard, wolf);
+    let leg = charge(&shard, wolf);
+    let [dx, dy, dz] = ["dx", "dy", "dz"].map(|axis| number::<f32>(&leg, axis));
+    assert!((x - dx).hypot(y - dy) < 5.);
+    assert!((dz - z).abs() < 0.01);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_chases_past_a_blocked_contact_point_to_the_victims_side() {
+    let (shard, wolf) = stage("chase-wall-margin", Advance::On);
+    let (x, y, z) = stand_beside_wall(&shard, PLAYER);
+    // Creatures ignore a Character in god mode.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = false WHERE guid = {PLAYER}"
+    ));
+    shard.assert_call("debug_engage", &[&wolf.to_string(), &PLAYER.to_string()]);
+    // Each creature takes its turn in a pass that spans half a second.
+    for _ in 0..60 {
+        if on_leg(&shard, wolf) {
+            break;
+        }
+        shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
+    }
+    let leg = leg(&shard, &wolf.to_string());
+    let [dx, dy, dz] = ["dx", "dy", "dz"].map(|axis| number::<f32>(&leg, axis));
+    assert!((x - dx).hypot(y - dy) < 5. && dy < y);
+    assert!((dz - z).abs() < 0.01);
+}
+
 /// The Character's stored point, and where its Charge leg drew it when that point was written.
 fn stored_and_drawn(shard: &Standalone, leg: &Row) -> ((f32, f32), (f32, f32)) {
     let row = shard
@@ -166,10 +240,10 @@ fn near(a: (f32, f32), b: (f32, f32)) -> bool {
     (a.0 - b.0).abs() < 0.05 && (a.1 - b.1).abs() < 0.05
 }
 
-fn on_leg(shard: &Standalone) -> bool {
+fn on_leg(shard: &Standalone, guid: u64) -> bool {
     !shard
         .query_rows(&format!(
-            "SELECT guid FROM game_creature_spline WHERE guid = {PLAYER}"
+            "SELECT guid FROM game_creature_spline WHERE guid = {guid}"
         ))
         .is_empty()
 }
@@ -181,7 +255,7 @@ fn a_charging_character_is_stored_where_its_leg_draws_it_at_each_firing_and_at_i
     let leg = charge(&shard, wolf);
     let mut stored = vec![stored_and_drawn(&shard, &leg)];
     for _ in 0..60 {
-        if !on_leg(&shard) {
+        if !on_leg(&shard, PLAYER) {
             break;
         }
         shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
@@ -190,7 +264,10 @@ fn a_charging_character_is_stored_where_its_leg_draws_it_at_each_firing_and_at_i
             stored.push(now);
         }
     }
-    assert!(!on_leg(&shard), "the Charge leg lands and its row goes");
+    assert!(
+        !on_leg(&shard, PLAYER),
+        "the Charge leg lands and its row goes"
+    );
     let (landing, walk) = stored.split_last().unwrap();
     let destination = (number::<f32>(&leg, "dx"), number::<f32>(&leg, "dy"));
     assert!(
@@ -225,7 +302,7 @@ fn a_character_that_logs_out_mid_charge_is_saved_where_its_leg_last_drew_it() {
         }
     }
     let (stored, drawn) = written.expect("a firing writes the charging Character mid-leg");
-    assert!(on_leg(&shard), "the Charge has not landed yet");
+    assert!(on_leg(&shard, PLAYER), "the Charge has not landed yet");
     shard.assert_call("debug_logout_character", &[&PLAYER.to_string()]);
 
     let saved = shard
@@ -256,23 +333,61 @@ fn attack(shard: &Standalone) -> Option<Row> {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_hostile_charge_starts_melee_on_landing_only_if_the_victim_is_still_selected() {
-    for (name, keep) in [("charge-selected", true), ("charge-cleared", false)] {
-        let (shard, wolf) = stage(name, Advance::On);
+    for (name, keep, reported) in [
+        ("charge-selected", true, false),
+        ("charge-cleared", false, false),
+        ("charge-reported", true, true),
+        ("charge-reported-cleared", false, true),
+    ] {
+        // With the creature tick off, only the client's report can end the leg.
+        let advance = if reported { Advance::Off } else { Advance::On };
+        let (shard, wolf) = stage(name, advance);
         shard.assert_sql(&format!(
             "UPDATE game_world_entity SET target_guid = {wolf} WHERE guid = {PLAYER}"
         ));
-        charge(&shard, wolf);
+        let leg = charge(&shard, wolf);
         assert!(attack(&shard).is_none());
         if !keep {
             shard.assert_sql("UPDATE game_world_entity SET target_guid = 0 WHERE guid = 1");
         }
+        if reported {
+            for _ in 0..=number::<i64>(&leg, "dur_ms") * 1_000 / STEP_MICROS {
+                shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
+            }
+            assert!(on_leg(&shard, PLAYER) && attack(&shard).is_none());
+            report_stop_at_landing(&shard, &leg);
+        }
         for _ in 0..60 {
-            if !on_leg(&shard) {
+            if !on_leg(&shard, PLAYER) {
                 break;
             }
             shard.assert_call("debug_advance_virtual_clock", &[&STEP_MICROS.to_string()]);
         }
-        assert!(!on_leg(&shard));
-        assert_eq!(attack(&shard).is_some(), keep);
+        assert!(!on_leg(&shard, PLAYER));
+        assert_eq!(attack(&shard).is_some(), keep, "{name}");
     }
+}
+
+fn report_stop_at_landing(shard: &Standalone, leg: &Row) {
+    let row = shard
+        .query_rows(&format!(
+            "SELECT last_move_ms FROM game_world_entity WHERE guid = {PLAYER}"
+        ))
+        .remove(0);
+    let time_ms = number::<u32>(&row, "last_move_ms").wrapping_add(1_000);
+    let stop = lyracore_shared::opcodes::movement::MSG_MOVE_STOP;
+    let still = "[0,0,0,0]";
+    shard.assert_call(
+        "gw_movement_update",
+        &[
+            &actor(PLAYER.to_string()),
+            &stop.to_string(),
+            still,
+            &leg["dx"],
+            &leg["dy"],
+            &leg["dz"],
+            "0",
+            &time_ms.to_string(),
+        ],
+    );
 }

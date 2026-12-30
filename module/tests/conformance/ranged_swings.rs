@@ -1,17 +1,19 @@
 use std::sync::Barrier;
 use std::time::{Duration, Instant};
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use lyracore_test_support::{NativePacket, ReducerConnection, Standalone};
-use serde_json::json;
 use wire_client::compare::Difference;
-use wire_client::decode::{decode, Packet};
+use wire_client::decode::Packet;
 use wire_client::rolls::PUBLIC_SEEDS;
-use wire_client::scenario::{FixtureVerb, Scenario};
+use wire_client::scenario::Scenario;
 
 use super::ranged_swing_spec::{self as spec, Counts, Flight, RangedSwing};
 use super::rolls::Pose;
-use super::strike_collector::{cast_request, Measurement, Preparation, Sample, CMSG_CAST_SPELL};
+use super::strike_collector::{
+    advance_and_drain, cast_at, decode_strike_packets, prepare_strike_sessions, Measurement,
+    Preparation, Sample, StrikeFixture,
+};
 use super::strike_rolls::{SAMPLES_PER_LEVEL, TARGET_LEVELS};
 use super::transport::{prepare_character, Delivery};
 
@@ -95,16 +97,7 @@ struct Character {
 impl Character {
     fn cast(&mut self, shooter: &Shooter) -> Result<()> {
         self.cast_at = Some(self.counts.trials());
-        self.connection
-            .call(
-                "native_world_receive",
-                json!([
-                    CMSG_CAST_SPELL,
-                    cast_request(shooter.swing.spell, self.target)
-                ]),
-            )
-            .map(|_| ())
-            .map_err(anyhow::Error::msg)
+        cast_at(&mut self.connection, shooter.swing.spell, self.target).map_err(anyhow::Error::msg)
     }
 
     /// Casts an each-shot shooter's next shot once its last one is counted.
@@ -139,23 +132,7 @@ impl Character {
 }
 
 fn own_packets(character: &mut Character, rows: &[NativePacket]) -> Result<Vec<Packet>> {
-    character
-        .delivery
-        .route_rows(rows)?
-        .into_iter()
-        .filter(|packet| matches!(packet.opcode, 0x132 | 0x14a | 0x24b | 0x250))
-        .map(|packet| match packet.opcode {
-            spec::SPELL_LOG_MISS => super::weapon_strike_spec::spell_log_miss(&packet.body),
-            opcode => decode(opcode, &packet.body),
-        })
-        .collect()
-}
-
-fn advance_and_drain(receiver: &mut ReducerConnection, ticks: u32) -> Result<Vec<NativePacket>> {
-    receiver
-        .call("debug_advance_roll_batch", json!([ticks]))
-        .map_err(anyhow::Error::msg)?;
-    Ok(receiver.drain_packets())
+    decode_strike_packets(&character.delivery.route_rows(rows)?)
 }
 
 // Unretained readiness: two shots per Character; one still in flight is counted in the sample.
@@ -207,96 +184,28 @@ fn prepare(
     scenario: &Scenario,
     (seed, level_index, part): (u64, usize, usize),
 ) -> Result<(ReducerConnection, Vec<Character>)> {
-    shard.assert_call_database(shard_name, "claim_operator", &[]);
-    shard.assert_call_database(shard_name, "install_guid_range", &["0"]);
-    super::tier1::seed_home_continents(shard, shard_name);
-    shard.assert_call_database(
+    let (mut receiver, sessions) = prepare_strike_sessions(
+        shard,
         shard_name,
-        "debug_start_virtual_clock",
-        &["1800000000000000"],
-    );
-    shard.insert_row_database(
-        shard_name,
-        "game_creature_template",
-        &[
-            ("entry", &38),
-            ("name", &"Ranged swing target"),
-            ("display_id", &1),
-            ("level", &60),
-            ("health", &1000000000),
-            ("faction_template", &7),
-            ("creature_type", &7),
-            ("scale", &1),
-            ("base_attack_time_ms", &2000),
-            ("max_level", &60),
-            ("max_level_health", &1000000000),
-        ],
-    );
-    let FixtureVerb::Character { at, .. } = &scenario.fixtures[0] else {
-        anyhow::bail!("ranged swing Character fixture")
-    };
-    let mut participants = Vec::new();
-    for (index, name) in super::rolls::NAMES
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| index / 8 == level_index && index % 8 / 4 == part)
-    {
-        let mut at = at.clone();
-        at.y -= index as f32 * 200.0;
-        let fixture = FixtureVerb::Character {
-            name: (*name).into(),
-            race: "human".into(),
-            class: shooter.class.into(),
-            level: 60,
-            at,
-        };
-        let account = format!("{}{index}", shooter.account);
-        let guid = prepare_character(shard, shard_name, &account, &fixture)?;
-        shard.assert_call_database(
-            shard_name,
-            "debug_spawn_at_feet",
-            &[&guid.to_string(), "38", &shooter.distance.to_string()],
-        );
-        let target = shard
-            .query_database_rows(
-                shard_name,
-                "SELECT guid FROM game_world_entity WHERE entry = 38",
-            )
-            .iter()
-            .map(|row| row["guid"].parse::<u64>())
-            .collect::<std::result::Result<Vec<_>, _>>()?
-            .into_iter()
-            .max()
-            .context("ranged swing target")?;
-        participants.push((index, guid, target));
-    }
-    let mut receiver =
-        shard.connect_shard_reducers(shard_name, &["SELECT * FROM game_native_packet"]);
+        scenario,
+        (seed, level_index, part),
+        StrikeFixture {
+            label: "ranged swing",
+            target_name: "Ranged swing target",
+            account: shooter.account,
+            class: shooter.class,
+            distance: shooter.distance,
+            create_character: prepare_character,
+            prepare_reducer: shooter.prepare,
+        },
+    )?;
     let mut characters = Vec::new();
-    for (index, guid, target) in participants {
-        let mut connection = shard.connect_shard_reducers(shard_name, &[]);
-        connection
-            .call("native_world_open", json!([42]))
-            .map_err(anyhow::Error::msg)?;
-        connection
-            .call("debug_native_enter_world", json!([guid]))
-            .map_err(anyhow::Error::msg)?;
-        shard.assert_call_database(
-            shard_name,
-            shooter.prepare,
-            &[
-                &guid.to_string(),
-                &target.to_string(),
-                &TARGET_LEVELS[level_index].to_string(),
-                &seed.to_string(),
-                &(index as u64).to_string(),
-            ],
-        );
+    for session in sessions {
         characters.push(Character {
-            delivery: Delivery::new(connection.connection_id()),
-            connection,
-            guid,
-            target,
+            delivery: session.delivery,
+            connection: session.connection,
+            guid: session.guid,
+            target: session.target,
             flight: Flight::default(),
             counts: Counts::default(),
             cast_at: None,

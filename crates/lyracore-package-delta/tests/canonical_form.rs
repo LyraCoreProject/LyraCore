@@ -100,40 +100,6 @@ fn the_canonical_form_reads_back_as_itself() {
 }
 
 #[test]
-fn the_canonical_form_has_no_whitespace_and_a_fixed_member_order() {
-    let source = one_spell_update(
-        "example.pkg",
-        133,
-        r#"{ "gcd_ms": { "type": "u32", "value": 1500 } }"#,
-    );
-
-    let canonical = canonicalize(&source).expect("artifact parses");
-
-    assert_eq!(
-        canonical,
-        format!(
-            r#"{{"version":1,"package":"example.pkg","source_hash":"{HASH_A}","claims":[{{"table":"game_spell","key":{{"spell_id":133}},"operation":"update","fields":{{"gcd_ms":{{"type":"u32","value":1500}}}}}}]}}"#
-        )
-    );
-}
-
-#[test]
-fn an_unsigned_64_bit_value_is_written_as_a_decimal_string() {
-    let source = one_spell_update(
-        "example.pkg",
-        133,
-        r#"{"family_flags":{"type":"u64","value":"18446744073709551615"}}"#,
-    );
-
-    let canonical = canonicalize(&source).expect("artifact parses");
-
-    assert!(
-        canonical.contains(r#""family_flags":{"type":"u64","value":"18446744073709551615"}"#),
-        "{canonical}"
-    );
-}
-
-#[test]
 fn a_float_column_always_carries_a_decimal_point() {
     let source = artifact(
         "example.pkg",

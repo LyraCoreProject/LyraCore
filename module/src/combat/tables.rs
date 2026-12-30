@@ -12,7 +12,6 @@ pub const DEFAULT_ATTACK_TIME_MS: u32 = 2000;
 
 pub(crate) const CREATURE_MELEE_MIN: u32 = 1;
 pub(crate) const CREATURE_MELEE_MAX: u32 = 3;
-pub(crate) const CRIT_MULT: u32 = 2;
 
 pub(super) const PARRY_BP: u32 = 500;
 pub(super) const BLOCK_BP: u32 = 500;
@@ -156,16 +155,7 @@ pub(crate) fn total_attack_power(base: i32, bonus: i32, multiplier: f32) -> f32 
     base.saturating_add(bonus).max(0) as f32 * (1.0 + multiplier)
 }
 
-fn attack_power_damage(ap: f32, delay_ms: u32) -> u32 {
-    (f64::from(ap) * f64::from(delay_ms) / f64::from(AP_PER_DPS * 1000)) as u32
-}
-
 /// vmangos Player::CalculateMinMaxDamage: natural attacks deal level-based damage at their own speed.
-pub(crate) fn natural_swing_range_ap(ap: f32, level: u32, attack_time_ms: u32) -> (u32, u32) {
-    let [min, max] = natural_sheet_range(ap, level, attack_time_ms);
-    (min as u32, max as u32)
-}
-
 pub(super) fn natural_sheet_range(ap: f32, level: u32, attack_time_ms: u32) -> [f32; 2] {
     let speed = attack_time_ms as f32 / 1000.0;
     let level = level.min(60) as f32;
@@ -188,6 +178,12 @@ pub(super) fn weapon_sheet_range(
 fn strength_elixir_keeps_the_fractional_main_hand_damage() {
     let range = weapon_sheet_range(37.0, Some((1, 3, 1900)), 2000);
     assert_eq!(range.map(f32::to_bits), [1086369675, 1090541510]);
+}
+
+/// The whole points of a damage range. The f32 sum can fall just short of a whole number.
+pub(super) fn whole_points(range: [f32; 2]) -> (u32, u32) {
+    let [min, max] = range.map(|damage| (damage + 0.001) as u32);
+    (min, max)
 }
 
 fn ranged_attack_power_for(class: u8, profile: CombatProfile, agility: u32, level: u32) -> i32 {
@@ -243,21 +239,6 @@ pub(super) fn ammunition_damage(damage_min: f32, damage_max: f32, delay_ms: u32)
     (damage_min + damage_max) / 2.0 * (delay_ms as f32 / 1000.0)
 }
 
-pub(crate) fn player_swing_range_ap(ap: f32, attack_time_ms: u32) -> (u32, u32) {
-    let bonus = attack_power_damage(ap, attack_time_ms);
-    (UNARMED_BASE_MIN + bonus, UNARMED_BASE_MAX + bonus)
-}
-
-pub(crate) fn weapon_swing_range_ap(
-    ap: f32,
-    dmg_min: u32,
-    dmg_max: u32,
-    delay_ms: u32,
-) -> (u32, u32) {
-    let bonus = attack_power_damage(ap, delay_ms);
-    (dmg_min + bonus, dmg_max + bonus)
-}
-
 // vmangos d9173eca Unit.cpp:127 and StatSystem.cpp:372-454. TOTAL_PCT
 // halves the result after the weapon, AP contribution and damage modifiers.
 pub(super) fn offhand_range(
@@ -299,10 +280,9 @@ pub(crate) fn rank_damage_multiplier_permille(rank: u8) -> u32 {
     }
 }
 
-pub(crate) fn scale_swing_for_rank(min: u32, max: u32, rank: u8) -> (u32, u32) {
-    let permille = rank_damage_multiplier_permille(rank);
-    let scale = |d: u32| ((d as u64 * permille as u64) / 1000) as u32;
-    (scale(min), scale(max))
+pub(crate) fn scale_swing_for_rank(min: u32, max: u32, rank: u8) -> [f32; 2] {
+    let scale = rank_damage_multiplier_permille(rank) as f32 / 1000.0;
+    [min as f32 * scale, max as f32 * scale]
 }
 
 /// vmangos `Creature::UpdateAttackPowerAndDamage` counts only stat changes above or below
@@ -321,27 +301,23 @@ pub(super) fn creature_stat_attack_power(
 }
 
 pub(super) fn creature_attack_power_range(
-    (min, max): (u32, u32),
+    range: [f32; 2],
     database: u32,
     bonus: i32,
     multiplier: f32,
-) -> (u32, u32) {
+) -> [f32; 2] {
     if database == 0 {
-        return scale_swing_for_attack_power_multiplier((min, max), multiplier);
+        return scale_swing_for_attack_power_multiplier(range, multiplier);
     }
     let now = total_attack_power(database as i32, bonus, multiplier);
     let scale = 0.7 + 0.3 * now / database as f32;
-    ((min as f32 * scale) as u32, (max as f32 * scale) as u32)
+    range.map(|damage| damage * scale)
 }
 
 /// Authored templates and old imports without class-level AP can only apply percent Auras.
-pub(crate) fn scale_swing_for_attack_power_multiplier(
-    (min, max): (u32, u32),
-    multiplier: f32,
-) -> (u32, u32) {
+fn scale_swing_for_attack_power_multiplier(range: [f32; 2], multiplier: f32) -> [f32; 2] {
     let scale = 1.0 + 0.3 * f64::from(multiplier);
-    let apply = |damage: u32| (f64::from(damage) * scale) as u32;
-    (apply(min), apply(max))
+    range.map(|damage| (f64::from(damage) * scale) as f32)
 }
 
 /// SpellCaster::CalcArmorReducedDamage keeps the fractional rate through subtraction.
@@ -616,7 +592,7 @@ mod tests {
 
     #[test]
     fn attack_power_damage_does_not_lose_a_point_to_rounding() {
-        // Each case is a whole number of damage that f32 division can undershoot.
+        // Each case is a whole number of damage that the f32 sheet range can undershoot.
         for (ap, delay_ms, expected) in [
             (120.0, 2800, 24),
             (15.0, 2800, 3),
@@ -626,18 +602,16 @@ mod tests {
             (100.0, 3500, 25),
             (21.0, 2000, 3),
         ] {
-            assert_eq!(
-                weapon_swing_range_ap(ap, 0, 0, delay_ms),
-                (expected, expected),
-                "{ap} AP over {delay_ms} ms"
-            );
-            assert_eq!(
-                player_swing_range_ap(ap, delay_ms),
-                (UNARMED_BASE_MIN + expected, UNARMED_BASE_MAX + expected),
-                "{ap} AP over {delay_ms} ms unarmed"
-            );
+            for (weapon, [min, max]) in [(Some((0, 0, delay_ms)), [0, 0]), (None, [1, 2])] {
+                assert_eq!(
+                    whole_points(weapon_sheet_range(ap, weapon, delay_ms)),
+                    (min + expected, max + expected),
+                    "{ap} AP over {delay_ms} ms"
+                );
+            }
         }
-        assert_eq!(weapon_swing_range_ap(408.6, 0, 0, 2000), (58, 58));
+        let fractional = weapon_sheet_range(408.6, Some((0, 0, 2000)), 0);
+        assert_eq!(whole_points(fractional), (58, 58));
     }
 
     #[test]
@@ -651,12 +625,12 @@ mod tests {
     #[test]
     fn feral_forms_swing_level_damage_at_their_own_speed() {
         // Level 60: Cat 51-75 per 1.0 s and Bear 127.5-187.5 per 2.5 s, plus AP / 14 per second.
-        assert_eq!(natural_swing_range_ap(0.0, 60, 1000), (51, 75));
-        assert_eq!(natural_swing_range_ap(280.0, 60, 1000), (71, 95));
-        assert_eq!(natural_swing_range_ap(140.0, 60, 2500), (152, 212));
+        assert_eq!(natural_sheet_range(0.0, 60, 1000), [51.0, 75.0]);
+        assert_eq!(natural_sheet_range(280.0, 60, 1000), [71.0, 95.0]);
+        assert_eq!(natural_sheet_range(140.0, 60, 2500), [152.5, 212.5]);
         assert_eq!(
-            natural_swing_range_ap(0.0, 63, 1000),
-            (51, 75),
+            natural_sheet_range(0.0, 63, 1000),
+            [51.0, 75.0],
             "the level caps at 60"
         );
     }
@@ -858,44 +832,18 @@ mod tests {
     }
 
     #[test]
-    fn player_swing_range_scales_with_stats_and_stays_sane() {
-        let unarmed =
-            |str: u32, level: u32, t: u32| player_swing_range_ap(warrior_ap(str, level), t);
-        assert_eq!(unarmed(23, 1, 2000), (5, 6));
-        let (lo, hi) = unarmed(23, 1, 2000);
-        assert_eq!(hi - lo, UNARMED_BASE_MAX - UNARMED_BASE_MIN);
-        let (slo, shi) = unarmed(60, 20, 2000);
-        assert!(slo > lo && shi > hi);
-        let (flo, _) = unarmed(23, 1, 1000);
-        assert!(flo <= lo);
-        assert!(unarmed(0, 1, 2000).0 >= UNARMED_BASE_MIN);
-    }
-
-    #[test]
-    fn ap_explicit_cores_take_stat_derived_ap_and_scale_with_ap() {
-        assert_eq!(player_swing_range_ap(warrior_ap(23, 1), 2000), (5, 6));
-        assert_eq!(weapon_swing_range_ap(warrior_ap(23, 1), 1, 3, 1900), (4, 6));
-        let base_ap = warrior_ap(23, 1);
-        let (lo, hi) = player_swing_range_ap(base_ap, 2000);
-        let (blo, bhi) = player_swing_range_ap(base_ap + 30.0, 2000);
-        assert!(blo > lo && bhi > hi);
-        let (wlo, _) = weapon_swing_range_ap(base_ap, 8, 12, 1900);
-        let (wblo, _) = weapon_swing_range_ap(base_ap + 30.0, 8, 12, 1900);
-        assert!(wblo > wlo);
-    }
-
-    #[test]
-    fn weapon_swing_range_uses_weapon_base_plus_ap_bonus() {
-        let weapon = |str: u32, level: u32, dmin: u32, dmax: u32, delay: u32| {
-            weapon_swing_range_ap(warrior_ap(str, level), dmin, dmax, delay)
-        };
-        assert_eq!(weapon(23, 1, 1, 3, 1900), (4, 6));
-        let (wlo, whi) = weapon(23, 1, 8, 12, 1900);
-        assert!(wlo > 4 && whi > 6);
-        assert_eq!(whi - wlo, 12 - 8);
-        let (slow_lo, _) = weapon(23, 1, 8, 12, 2600);
-        let (fast_lo, _) = weapon(23, 1, 8, 12, 1300);
-        assert!(slow_lo > fast_lo);
+    fn the_main_hand_adds_attack_power_by_weapon_speed_to_the_weapon_damage() {
+        // A level 1 Warrior with 23 Strength has 29 attack power.
+        let main_hand = |weapon| weapon_sheet_range(warrior_ap(23, 1), weapon, 2000);
+        for (weapon, expected) in [
+            (None, [5.142857, 6.142857]),
+            (Some((1, 3, 1900)), [4.935714, 6.935714]),
+            (Some((8, 12, 2600)), [13.385714, 17.385714]),
+        ] {
+            for (damage, expected) in main_hand(weapon).into_iter().zip(expected) {
+                assert!((damage - expected).abs() < 1e-5, "{weapon:?}: {damage}");
+            }
+        }
     }
 
     fn sheet_crit_bp(
@@ -987,10 +935,10 @@ mod tests {
 
         assert_eq!(
             scale_swing_for_rank(CREATURE_MELEE_MIN, CREATURE_MELEE_MAX, 0),
-            (CREATURE_MELEE_MIN, CREATURE_MELEE_MAX)
+            [CREATURE_MELEE_MIN as f32, CREATURE_MELEE_MAX as f32]
         );
-        assert_eq!(scale_swing_for_rank(1, 3, 1), (1, 4));
-        assert_eq!(scale_swing_for_rank(10, 20, 3), (25, 50));
+        assert_eq!(scale_swing_for_rank(1, 3, 1), [1.4, 4.2]);
+        assert_eq!(scale_swing_for_rank(10, 20, 3), [25.0, 50.0]);
     }
 
     #[test]
@@ -1003,13 +951,13 @@ mod tests {
         assert_eq!(delta(CLASS_ROGUE, false), 25);
         assert_eq!(delta(CLASS_ROGUE, true), 15);
         assert_eq!(delta(CLASS_MAGE, false), 10);
-        let swing = |bonus, pct| creature_attack_power_range((100, 200), 100, bonus, pct);
-        assert_eq!(swing(delta(CLASS_WARRIOR, false) - 70, 0.0), (85, 170));
-        assert_eq!(swing(-200, 0.0), (70, 140));
-        assert_eq!(swing(-50, 1.0), (100, 200));
+        let swing = |bonus, pct| creature_attack_power_range([100.0, 200.0], 100, bonus, pct);
+        assert_eq!(swing(delta(CLASS_WARRIOR, false) - 70, 0.0), [85.0, 170.0]);
+        assert_eq!(swing(-200, 0.0), [70.0, 140.0]);
+        assert_eq!(swing(-50, 1.0), [100.0, 200.0]);
         assert_eq!(
-            creature_attack_power_range((100, 200), 0, -50, 0.0),
-            (100, 200)
+            creature_attack_power_range([100.0, 200.0], 0, -50, 0.0),
+            [100.0, 200.0]
         );
     }
 
@@ -1017,20 +965,20 @@ mod tests {
     fn a_percent_attack_power_aura_scales_creature_damage_by_three_tenths_of_the_multiplier() {
         // vmangos: +100% attack power doubles the ratio, so 0.7 + 0.3 * 2 = 1.3.
         assert_eq!(
-            scale_swing_for_attack_power_multiplier((100, 200), 1.0),
-            (130, 260)
+            scale_swing_for_attack_power_multiplier([100.0, 200.0], 1.0),
+            [130.0, 260.0]
         );
         assert_eq!(
-            scale_swing_for_attack_power_multiplier((100, 200), 3.0),
-            (190, 380)
+            scale_swing_for_attack_power_multiplier([100.0, 200.0], 3.0),
+            [190.0, 380.0]
         );
         assert_eq!(
-            scale_swing_for_attack_power_multiplier((100, 200), -0.5),
-            (85, 170)
+            scale_swing_for_attack_power_multiplier([100.0, 200.0], -0.5),
+            [85.0, 170.0]
         );
         assert_eq!(
-            scale_swing_for_attack_power_multiplier((100, 200), 0.0),
-            (100, 200)
+            scale_swing_for_attack_power_multiplier([100.0, 200.0], 0.0),
+            [100.0, 200.0]
         );
     }
 

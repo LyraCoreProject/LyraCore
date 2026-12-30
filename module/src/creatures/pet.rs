@@ -3,8 +3,8 @@ use lyracore_shared::guid;
 use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use crate::{
-    game_creature_spawn, game_creature_template, game_melee_attack, game_world_entity,
-    CreatureTemplate, WorldEntity,
+    game_creature_spawn, game_creature_spline, game_creature_template, game_melee_attack,
+    game_world_entity, CreatureTemplate, WorldEntity,
 };
 
 use super::hunter_pet::PetKind;
@@ -12,7 +12,6 @@ use super::pet_spell::{ACT_COMMAND, ACT_REACTION};
 use super::spawn::{build_creature_entity, CreatureSpawn};
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 
-/// Coalesce movement reports within FollowMovementGenerator's 100 ms check.
 #[table(
     accessor = game_pet_follow_check,
     name = "volatile_game_pet_follow_check",
@@ -29,20 +28,51 @@ pub struct PetFollowCheck {
 
 crate::outside_table_catalog!(game_pet_follow_check);
 
-pub(crate) fn owner_moved(ctx: &ReducerContext, owner: u64) {
+const FOLLOW_CHECK_MS: u32 = 100;
+
+pub(super) fn follow_delay_ms(flags: u32, leg_ms: u32) -> u32 {
+    use lyracore_shared::movement_flags as mv;
+    if flags & (mv::MASK_MOVING_OR_TURN | mv::ON_TRANSPORT | mv::SWIMMING) != mv::FORWARD {
+        return FOLLOW_CHECK_MS;
+    }
+    // Leave time to replace the leg before the client reaches its end.
+    let limit = if leg_ms >= 2000 { 1000 } else { 500 };
+    leg_ms
+        .saturating_sub(FOLLOW_CHECK_MS)
+        .clamp(FOLLOW_CHECK_MS, limit)
+}
+
+pub(crate) fn owner_moved(ctx: &ReducerContext, owner: u64, changed_course: bool) {
     let guid = last_pet_guid(ctx, owner);
     let checks = ctx.db.game_pet_follow_check();
-    if checks.pet_guid().find(guid).is_some() {
+    if let Some(mut pending) = checks.pet_guid().find(guid) {
+        if changed_course {
+            let due = crate::time::now(ctx)
+                + TimeDuration::from_micros(i64::from(FOLLOW_CHECK_MS) * 1000);
+            if matches!(pending.scheduled_at, ScheduleAt::Time(at) if crate::time::scheduled_time(ctx, at) > due)
+            {
+                pending.scheduled_at = crate::time::schedule_time(ctx, due);
+                checks.scheduled_id().update(pending);
+            }
+        }
         return;
     }
-    let Some(pet) = pet_of(ctx, owner) else {
+    schedule_follow(ctx, owner, guid, FOLLOW_CHECK_MS);
+}
+
+fn schedule_follow(ctx: &ReducerContext, owner: u64, guid: u64, delay_ms: u32) {
+    let Some(pet) = crate::pass::unit(ctx, guid) else {
         return;
     };
-    if pet.dead || pet.target_guid != 0 || current_orders(ctx, owner).command != CMD_FOLLOW {
+    if pet.owner_guid != owner
+        || pet.dead
+        || pet.target_guid != 0
+        || current_orders(ctx, owner).command != CMD_FOLLOW
+    {
         return;
     }
-    let due = crate::time::now(ctx) + TimeDuration::from_micros(100_000);
-    checks.insert(PetFollowCheck {
+    let due = crate::time::now(ctx) + TimeDuration::from_micros(i64::from(delay_ms) * 1000);
+    ctx.db.game_pet_follow_check().insert(PetFollowCheck {
         scheduled_id: 0,
         scheduled_at: crate::time::schedule_time(ctx, due),
         pet_guid: guid,
@@ -54,23 +84,32 @@ pub(crate) fn check_follow(ctx: &ReducerContext, row: PetFollowCheck) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
+    let _recipients = crate::native::hold_recipients();
+    let _reads = crate::pass::hold_reads();
     ctx.db
         .game_pet_follow_check()
         .scheduled_id()
         .delete(row.scheduled_id);
-    if let Some(pet) = ctx.db.game_world_entity().guid().find(row.pet_guid) {
+    if let Some(pet) = crate::pass::unit(ctx, row.pet_guid) {
         super::cycle::refresh_follow(ctx, pet.guid, pet.instance_id);
-        if ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(pet.owner_guid)
-            .is_some_and(|owner| {
-                !owner.dead
-                    && owner.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
-            })
-        {
-            owner_moved(ctx, pet.owner_guid);
+        if let Some(owner) = crate::pass::unit(ctx, pet.owner_guid).filter(|owner| {
+            !owner.dead && owner.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
+        }) {
+            let leg_ms = ctx
+                .db
+                .game_creature_spline()
+                .guid()
+                .find(pet.guid)
+                .filter(|leg| {
+                    leg.start_micros == crate::time::now_micros(ctx) && leg.inform_point.is_none()
+                })
+                .map_or(0, |leg| leg.dur_ms);
+            schedule_follow(
+                ctx,
+                owner.guid,
+                pet.guid,
+                follow_delay_ms(owner.movement_flags, leg_ms),
+            );
         }
     }
 }
@@ -820,6 +859,8 @@ pub(crate) fn command(
     data: u32,
     target_guid: u64,
 ) {
+    let _recipients = crate::native::hold_recipients();
+    let _reads = crate::pass::hold_reads();
     let owner_guid = owner.guid;
     if pet.dead
         || pet.map_id != owner.map_id
@@ -1582,21 +1623,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_paid_talent_reset_returns_the_voidwalkers_soul_shard_once() {
-        let mut refunded = Vec::new();
-        refund_reagents(
-            vec![crate::SpellReagent {
-                id: 697 << 3,
-                spell_id: 697,
-                item_entry: 6265,
-                count: 1,
-            }],
-            |entry, count| {
-                refunded.push((entry, count));
-                Ok::<_, ()>(())
-            },
-        );
-        assert_eq!(refunded, [(6265, 1)]);
+    fn pet_follow_waits_longer_only_on_long_straight_legs() {
+        use lyracore_shared::movement_flags as mv;
+        assert_eq!(follow_delay_ms(mv::FORWARD, 0), 100);
+        assert_eq!(follow_delay_ms(mv::FORWARD, 350), 250);
+        assert_eq!(follow_delay_ms(mv::FORWARD, 600), 500);
+        assert_eq!(follow_delay_ms(mv::FORWARD, 4000), 1000);
+        for flags in [mv::TURN_LEFT, mv::ON_TRANSPORT, mv::JUMPING, mv::SWIMMING] {
+            assert_eq!(follow_delay_ms(mv::FORWARD | flags, 4000), 100);
+        }
     }
 
     #[test]

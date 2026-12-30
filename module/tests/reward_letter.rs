@@ -70,11 +70,7 @@ fn a_turn_in_files_one_reward_letter_that_arrives_from_its_quest_giver() {
     assert!(turn_in(&standalone, CARD_QUEST).status.success());
     let by = now_micros();
     let again = turn_in(&standalone, CARD_QUEST);
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&again.stdout),
-        String::from_utf8_lossy(&again.stderr)
-    );
+    let text = support::output_text(&again);
     assert!(
         !again.status.success() && text.contains("quest already turned in"),
         "a quest turns in once: {text}"

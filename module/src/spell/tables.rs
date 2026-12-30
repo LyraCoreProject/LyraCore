@@ -452,6 +452,14 @@ pub(crate) struct FormRequirement {
 
 impl FormRequirement {
     pub(crate) fn of(ctx: &ReducerContext, spell_id: u32, form_id: Option<u32>) -> Self {
+        crate::combat::reads::value(
+            (spell_id, form_id),
+            |c| &mut c.spell_forms,
+            || Self::read(ctx, spell_id, form_id),
+        )
+    }
+
+    fn read(ctx: &ReducerContext, spell_id: u32, form_id: Option<u32>) -> Self {
         let mut requirement = Self::default();
         for row in ctx.db.game_spell_form().by_spell().filter(spell_id) {
             let this = Some(row.form_id) == form_id;
@@ -1099,10 +1107,7 @@ impl Aura {
 
     fn prevents_animation(&self, ctx: &ReducerContext) -> bool {
         const SPELL_ATTR_EX_PREVENTS_ANIM: u32 = 0x0004_0000;
-        ctx.db
-            .game_spell()
-            .spell_id()
-            .find(self.spell_id)
+        crate::combat::reads::spell(ctx, self.spell_id)
             .is_some_and(|spell| spell.attributes_ex & SPELL_ATTR_EX_PREVENTS_ANIM != 0)
     }
 
@@ -1174,9 +1179,8 @@ impl Aura {
 
     /// No caller moves an Aura to another unit today; if one does, both units' held rows drop.
     pub(crate) fn update(self, ctx: &ReducerContext) -> Self {
-        let auras = ctx.db.game_aura();
-        let previous = auras.id().find(self.id);
-        let aura = auras.id().update(self);
+        let previous = crate::pass::current_aura(ctx, &self);
+        let aura = ctx.db.game_aura().id().update(self);
         if let Some(old) = &previous {
             crate::pass::forget_auras(old.target_guid);
             crate::aoi::held::touched(ctx, old.target_guid, None);

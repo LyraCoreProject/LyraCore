@@ -1,5 +1,9 @@
 #![allow(dead_code)]
 
+mod character;
+
+pub use character::{create_warrior, enter_test_character, provision_test_account};
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -10,6 +14,7 @@ use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
 pub use lyracore_test_support::*;
 use serde_json::json;
 use wire_client::decode;
+use wow_world_messages::vanilla::{ClientMessage, CMSG_AUTH_SESSION};
 
 /// Report a fall from above the Character's current position, then land back there.
 pub fn fall(shard: &Standalone, guid: u64, height: f32, duration: u32, time: u32) {
@@ -67,6 +72,50 @@ pub fn database_identity(shard: &Standalone, database: &str) -> String {
     }
     let hex: String = limbs.iter().map(|limb| format!("{limb:016x}")).collect();
     format!(r#"{{"__identity__":"0x{hex}"}}"#)
+}
+
+// SHA-1 for CONFORMANCE, client seed 0, server seed 42 and key [0x5a; 40].
+pub const CONFORMANCE_PROOF: [u8; 20] = [
+    0, 219, 190, 39, 108, 63, 12, 6, 223, 186, 9, 97, 43, 173, 114, 133, 133, 42, 164, 178,
+];
+const CMSG_AUTH_SESSION_OPCODE: u32 = 0x1ed;
+pub fn provision_conformance_account(shard: &Standalone, database: &str) -> String {
+    provision_test_account(shard, database, "CONFORMANCE")
+}
+
+pub fn establish_conformance_session(shard: &Standalone, account: &str) {
+    shard.assert_call(
+        "establish_session",
+        &[
+            account,
+            &serde_json::to_string(&vec![0x5au8; 40]).unwrap(),
+            r#"{"__identity__":"0x1234"}"#,
+        ],
+    );
+}
+
+/// Authenticates a new world connection for the CONFORMANCE Account on the Realm Shard.
+pub fn authenticate_conformance_account(shard: &Standalone, account: &str) -> ReducerConnection {
+    establish_conformance_session(shard, account);
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    let mut frame = Vec::new();
+    CMSG_AUTH_SESSION {
+        build: 5875,
+        server_id: 0,
+        username: "CONFORMANCE".into(),
+        client_seed: 0,
+        client_proof: CONFORMANCE_PROOF,
+        addon_info: vec![],
+    }
+    .write_unencrypted_client(&mut std::io::Cursor::new(&mut frame))
+    .unwrap();
+    wire.call(
+        "native_world_receive",
+        json!([CMSG_AUTH_SESSION_OPCODE, &frame[6..]]),
+    )
+    .unwrap();
+    wire
 }
 
 pub type Row = BTreeMap<String, String>;
@@ -470,14 +519,18 @@ pub fn number<T: std::str::FromStr>(row: &Row, column: &str) -> T {
         .unwrap_or_else(|_| panic!("{column} is not a number in {row:?}"))
 }
 
-#[track_caller]
-pub fn refused(shard: &Standalone, reducer: &str, args: &[&str], tag: &str) {
-    let output = shard.call(reducer, args);
-    let text = format!(
+pub fn output_text(output: &std::process::Output) -> String {
+    format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
-    );
+    )
+}
+
+#[track_caller]
+pub fn refused(shard: &Standalone, reducer: &str, args: &[&str], tag: &str) {
+    let output = shard.call(reducer, args);
+    let text = output_text(&output);
     assert!(
         !output.status.success() && text.contains(tag),
         "{reducer} should refuse with {tag}: {text}"
@@ -530,37 +583,8 @@ fn enter_viewer_at(
     name: &str,
     beside: Option<u64>,
 ) -> (u64, ReducerConnection) {
-    let username = name.to_uppercase();
-    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
-    shard.assert_call(
-        "provision_account",
-        &[&format!("\"{username}\""), &credentials, &credentials],
-    );
-    let account = shard.query_rows(&format!(
-        "SELECT id FROM game_account WHERE username = '{username}'"
-    ))[0]["id"]
-        .clone();
-    shard.assert_call(
-        "create_character",
-        &[
-            &account,
-            &format!("\"{name}\""),
-            "1",
-            "1",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-            "0",
-        ],
-    );
-    let guid: u64 = number(
-        &shard.query_rows(&format!(
-            "SELECT guid FROM game_character WHERE name = '{name}'"
-        ))[0],
-        "guid",
-    );
+    let account = provision_test_account(shard, shard.shard_name(), &name.to_uppercase());
+    let guid = create_warrior(shard, &account, name, "1");
     if let Some(beside) = beside {
         let at = &shard.query_rows(&format!(
             "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {beside}"
@@ -570,12 +594,218 @@ fn enter_viewer_at(
             at["map_id"], at["x"], at["y"], at["z"]
         ));
     }
-    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    connection.call("native_world_open", json!([42])).unwrap();
-    connection
-        .call("debug_native_enter_world", json!([guid]))
-        .unwrap();
+    let connection = enter_test_character(shard, guid);
     (guid, connection)
+}
+
+pub fn entity_position(shard: &Standalone, guid: u64) -> (u32, f32, f32, f32) {
+    let row = shard
+        .query_rows(&format!(
+            "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .remove(0);
+    (
+        number(&row, "map_id"),
+        number(&row, "x"),
+        number(&row, "y"),
+        number(&row, "z"),
+    )
+}
+
+pub fn spawn_character_beside(shard: &Standalone, guid: u64, anchor: u64, offset: f32) {
+    let (map_id, x, y, z) = entity_position(shard, anchor);
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET map_id = {map_id}, x = {}, y = {y}, z = {z} WHERE guid = {guid}",
+        x + offset
+    ));
+    shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+}
+
+pub fn insert_test_group(shard: &Standalone, group: u64, members: &[u64]) {
+    shard.insert_row(
+        "game_group",
+        &[("group_id", &group), ("leader_guid", &members[0])],
+    );
+    let no_identity = format!("0x{}", "00".repeat(32));
+    for (id, character_guid) in (group * 1_000..).zip(members) {
+        shard.insert_row(
+            "game_group_member",
+            &[
+                ("id", &id),
+                ("group_id", &group),
+                ("character_guid", character_guid),
+                ("owner_identity", &no_identity),
+            ],
+        );
+    }
+}
+
+pub fn kill_wolf(shard: &Standalone, killer: u64) {
+    shard.assert_call(
+        "debug_kill_nearest",
+        &[&killer.to_string(), &TEST_WOLF_ENTRY.to_string()],
+    );
+}
+
+pub fn insert_hostile_faction_templates(shard: &Standalone, first: u32, second: u32) {
+    shard.insert_rows(
+        "game_faction_template",
+        &[
+            &[
+                ("id", &first),
+                ("faction", &first),
+                ("faction_group", &1),
+                ("friend_group", &1),
+                ("enemy_group", &2),
+            ],
+            &[
+                ("id", &second),
+                ("faction", &second),
+                ("faction_group", &2),
+                ("friend_group", &2),
+                ("enemy_group", &1),
+            ],
+        ],
+    );
+}
+
+pub fn assign_hostile_factions(shard: &Standalone, first: (u64, u32), second: (u64, u32)) {
+    insert_hostile_faction_templates(shard, first.1, second.1);
+    for (guid, faction) in [first, second] {
+        set_entity_faction(shard, guid, faction);
+    }
+}
+
+pub fn set_entity_faction(shard: &Standalone, guid: u64, faction: u32) {
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
+    ));
+}
+
+pub fn entity_health(shard: &Standalone, guid: u64) -> u32 {
+    number(
+        &shard.query_rows(&format!(
+            "SELECT health FROM game_world_entity WHERE guid = {guid}"
+        ))[0],
+        "health",
+    )
+}
+
+pub fn face_each_other(standalone: &Standalone, caster: u64, target: u64, distance_yd: f32) {
+    let target_row = standalone.query_rows(&format!(
+        "SELECT x, y FROM game_world_entity WHERE guid = {target}"
+    ));
+    let target_x: f32 = target_row[0]["x"].parse().unwrap();
+    let target_y: f32 = target_row[0]["y"].parse().unwrap();
+    standalone.assert_sql(&format!(
+        "UPDATE game_world_entity SET orientation = 0 WHERE guid = {target}"
+    ));
+    standalone.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {}, y = {target_y}, orientation = {} WHERE guid = {caster}",
+        target_x + distance_yd,
+        std::f32::consts::PI
+    ));
+}
+
+pub fn seed_caster(standalone: &Standalone, caster: u64, target: u64, state: u64) {
+    standalone.insert_row(
+        "game_conformance_spell_random",
+        &[
+            ("character_guid", &caster),
+            ("target_guid", &target),
+            ("state", &state),
+        ],
+    );
+}
+
+pub fn reseed_caster(standalone: &Standalone, caster: u64, state: u64) {
+    standalone.assert_sql(&format!(
+        "UPDATE game_conformance_spell_random SET state = {state} WHERE character_guid = {caster}"
+    ));
+}
+
+pub fn newest_creature(shard: &Standalone, entry: u32) -> u64 {
+    shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {entry}"
+        ))
+        .iter()
+        .map(|row| number(row, "guid"))
+        .max()
+        .expect("the spawned creature must exist")
+}
+
+pub fn virtual_clock_player(name: &str) -> Standalone {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard
+}
+
+pub fn seed_wolf_hostility(shard: &Standalone) {
+    for (id, faction, group, friends, enemies) in [(1, 1, 3, 2, 12), (14, 16, 8, 0, 1)] {
+        shard.assert_sql(&format!(
+            "DELETE FROM game_faction_template WHERE id = {id}"
+        ));
+        shard.insert_row(
+            "game_faction_template",
+            &[
+                ("id", &id),
+                ("faction", &faction),
+                ("faction_group", &group),
+                ("friend_group", &friends),
+                ("enemy_group", &enemies),
+            ],
+        );
+    }
+}
+
+pub fn import_entry_script(shard: &Standalone, entry: u32, rules: &str) {
+    let subject = &format!("entry:{entry}");
+    shard.assert_call(
+        "import_creature_ai_definitions",
+        &[&lyracore_shared::eventai::encode_definition(subject, rules)],
+    );
+}
+
+pub fn world_entity(shard: &Standalone, guid: u64) -> Row {
+    shard
+        .query_rows(&format!(
+            "SELECT * FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .pop()
+        .unwrap_or_else(|| panic!("unit {guid} must be in the world"))
+}
+
+pub fn swings_by(events: &TableSubscription, attacker: u64) -> Vec<Row> {
+    event_rows(events, "game_combat_event_live")
+        .into_iter()
+        .filter(|row| row["attacker_guid"] == attacker.to_string())
+        .collect()
+}
+
+pub fn spell_go_row(events: &TableSubscription, spell_id: u32) -> Option<Row> {
+    event_rows(events, "game_spell_cast_event_live")
+        .into_iter()
+        .find(|row| row["spell_id"] == spell_id.to_string() && row["kind"] == "2")
+}
+
+pub fn packets_until(
+    wire: &mut ReducerConnection,
+    timeout: std::time::Duration,
+    matches: impl Fn(&NativePacket) -> bool,
+) -> Vec<NativePacket> {
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + timeout;
+    let mut packets = wire.wait_for_packets(Duration::from_secs(1)).unwrap();
+    while !packets.iter().any(&matches) && Instant::now() < deadline {
+        packets.extend(wire.wait_for_packets(Duration::from_secs(1)).unwrap());
+    }
+    packets
 }
 
 const SMSG_UPDATE_OBJECT: u16 = 0x00a9;
@@ -697,6 +927,14 @@ pub fn creatures_beside(
     guids.iter().map(u64::to_string).collect()
 }
 
+pub fn spawn_at_feet(shard: &Standalone, character: u64, entry: u32, distance: &str) -> u64 {
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[&character.to_string(), &entry.to_string(), distance],
+    );
+    newest_creature(shard, entry)
+}
+
 pub fn lone_wolf(shard: &mut Standalone) -> Row {
     wolves(shard, &[5.0]).remove(0)
 }
@@ -749,7 +987,7 @@ pub fn drawn_at_virtual_now(shard: &Standalone, guid: &str) -> (f32, f32, f32) {
     );
     let legs = shard.query_rows(&format!(
         "SELECT sx, sy, sz, dx, dy, dz, start_micros, dur_ms FROM game_creature_spline \
-         WHERE guid = {guid} AND dur_ms > 0 AND facing = false"
+         WHERE guid = {guid} AND dur_ms > 0"
     ));
     match legs.first() {
         Some(leg) => leg_point(leg, now),
@@ -889,3 +1127,105 @@ pub fn give_active_mana(shard: &Standalone, guid: u64, mana: u32) {
         bytes & 0x00ff_ffff
     ));
 }
+
+/// A split Realm: a Realm Shard and two World Shards on one Host.
+pub struct SplitRealm {
+    pub shard: Standalone,
+    pub realm: String,
+    /// The default World Shard.
+    pub first: String,
+    pub second: String,
+}
+
+impl SplitRealm {
+    /// Publishes the three Shards and claims each one's Operator; none lists another yet.
+    pub fn publish(name: &str) -> Self {
+        let mut shard = Standalone::start_persistent(name);
+        shard.publish_module();
+        let realm = shard.shard_name().to_owned();
+        let first = format!("{realm}-first");
+        let second = format!("{realm}-second");
+        for world in [&first, &second] {
+            shard.publish_named_module_bytes(world, module_bytes());
+        }
+        let split = Self {
+            shard,
+            realm,
+            first,
+            second,
+        };
+        for database in [&split.realm, &split.first, &split.second] {
+            split.call(database, "claim_operator", &[]);
+        }
+        split
+    }
+
+    /// World Shards with the same Characters refuse each other's profiles and never report names.
+    pub fn delete_starting_characters(&self) {
+        for world in [&self.first, &self.second] {
+            for row in self
+                .shard
+                .query_database_rows(world, "SELECT guid FROM game_character")
+            {
+                self.call(world, "debug_delete_character", &[&row["guid"]]);
+            }
+        }
+    }
+
+    /// Lists both World Shards on the Realm Shard and gives it the Realm role.
+    pub fn list_worlds(&self) {
+        for world in [&self.first, &self.second] {
+            self.list_peer(&self.realm, world, "world");
+        }
+        self.set_role(&self.realm, "realm", &self.first);
+    }
+
+    /// Joins both World Shards to the Realm Shard; the second owns map 1.
+    pub fn join_worlds(&self) {
+        self.list_worlds();
+        self.call(
+            &self.realm,
+            "operator_set_map_owner",
+            &["1", &self.id(&self.second)],
+        );
+        for world in [&self.first, &self.second] {
+            self.list_peer(world, &self.realm, "realm");
+            self.set_role(world, "world", &self.realm);
+        }
+    }
+
+    pub fn list_peer(&self, database: &str, peer: &str, name: &str) {
+        self.call(
+            database,
+            "operator_add_peer_shard",
+            &[&self.id(peer), &format!("{name:?}")],
+        );
+    }
+
+    /// `role` is `realm` or `world`; `peer` must already be listed on `database`.
+    pub fn set_role(&self, database: &str, role: &str, peer: &str) {
+        self.call(
+            database,
+            "operator_set_shard_role",
+            &[&format!(r#"{{"some":{{"{role}":{}}}}}"#, self.id(peer))],
+        );
+    }
+
+    pub fn id(&self, database: &str) -> String {
+        database_identity(&self.shard, database)
+    }
+
+    pub fn call(&self, database: &str, reducer: &str, args: &[&str]) {
+        self.shard.assert_call_database(database, reducer, args);
+    }
+
+    pub fn count(&self, database: &str, query: &str) -> usize {
+        self.shard.query_database_rows(database, query).len()
+    }
+}
+
+pub fn named_test_account(shard: &Standalone, name: &str) -> String {
+    provision_test_account(shard, shard.shard_name(), &name.to_uppercase())
+}
+
+pub mod instance;

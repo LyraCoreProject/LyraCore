@@ -2,75 +2,21 @@ mod support;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use support::{database_identity, module_bytes, poll_until, Standalone};
+use support::{poll_until, SplitRealm as Realm};
 
 // The fixture Character who enters; it plays on the first World Shard.
 const DELVER: u64 = 9_600;
 const DEADMINES: u32 = 36;
 const SHADOWFANG_KEEP: u32 = 33;
 
-struct Realm {
-    shard: Standalone,
-    realm: String,
-    // The default World Shard, where the Character plays.
-    first: String,
-    // The World Shard that hosts the Deadmines.
-    second: String,
-}
-
 impl Realm {
     fn start(name: &str) -> Self {
-        let mut shard = Standalone::start_persistent(name);
-        shard.publish_module();
-        let realm = shard.shard_name().to_owned();
-        let first = format!("{realm}-first");
-        let second = format!("{realm}-second");
-        for world in [&first, &second] {
-            shard.publish_named_module_bytes(world, module_bytes());
-        }
-        let realm = Self {
-            shard,
-            realm,
-            first,
-            second,
-        };
-        for database in [&realm.realm, &realm.first, &realm.second] {
-            realm.call(database, "claim_operator", &[]);
-        }
-        for world in [&realm.first, &realm.second] {
-            realm.call(
-                &realm.realm,
-                "operator_add_peer_shard",
-                &[&realm.id(world), r#""world""#],
-            );
-        }
-        realm.call(
-            &realm.realm,
-            "operator_set_shard_role",
-            &[&format!(
-                r#"{{"some":{{"realm":{}}}}}"#,
-                realm.id(&realm.first)
-            )],
-        );
+        let realm = Self::publish(name);
+        realm.list_worlds();
         for (world, other) in [(&realm.first, &realm.second), (&realm.second, &realm.first)] {
-            realm.call(
-                world,
-                "operator_add_peer_shard",
-                &[&realm.id(&realm.realm), r#""realm""#],
-            );
-            realm.call(
-                world,
-                "operator_add_peer_shard",
-                &[&realm.id(other), r#""world""#],
-            );
-            realm.call(
-                world,
-                "operator_set_shard_role",
-                &[&format!(
-                    r#"{{"some":{{"world":{}}}}}"#,
-                    realm.id(&realm.realm)
-                )],
-            );
+            realm.list_peer(world, &realm.realm, "realm");
+            realm.list_peer(world, other, "world");
+            realm.set_role(world, "world", &realm.realm);
         }
         for database in [&realm.realm, &realm.first, &realm.second] {
             realm.call(
@@ -85,14 +31,6 @@ impl Realm {
             &[&DELVER.to_string(), "1", &realm.id(&realm.first)],
         );
         realm
-    }
-
-    fn id(&self, database: &str) -> String {
-        database_identity(&self.shard, database)
-    }
-
-    fn call(&self, database: &str, reducer: &str, args: &[&str]) {
-        self.shard.assert_call_database(database, reducer, args);
     }
 
     fn outage(&self, database: &str) {
@@ -197,13 +135,7 @@ fn an_entry_is_admitted_by_its_instance_host_without_its_facts_on_the_realm_shar
     realm.enter(false);
     realm.settles(&["admitted"]);
     assert_eq!(
-        realm
-            .shard
-            .query_database_rows(
-                &realm.second,
-                &format!("SELECT id FROM game_instance_entry_lease WHERE guid = {DELVER}"),
-            )
-            .len(),
+        realm.leases(),
         1,
         "the Instance host holds no lease for the arrival"
     );

@@ -118,6 +118,7 @@ pub(crate) fn seed_curated_fixtures(ctx: &ReducerContext) {
 }
 
 fn seed_curated(ctx: &ReducerContext, fixtures: bool) {
+    crate::spell::movement::forget(ctx);
     for seed in CURATED_SEEDS {
         if seed.fixture && !fixtures {
             continue;

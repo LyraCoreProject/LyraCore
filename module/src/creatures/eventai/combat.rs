@@ -825,7 +825,7 @@ impl AuthoredCombat {
 }
 
 pub(crate) fn authored_combat(ctx: &ReducerContext, creature_guid: u64) -> AuthoredCombat {
-    composed_definition(ctx, creature_guid).authored
+    composed_definition(ctx, creature_guid, None).authored
 }
 
 pub(crate) fn current_definition_revision(
@@ -836,7 +836,20 @@ pub(crate) fn current_definition_revision(
 }
 
 pub(super) fn definition_for(ctx: &ReducerContext, creature_guid: u64) -> Rc<EventAiDefinition> {
-    composed_definition(ctx, creature_guid).definition
+    composed_definition(ctx, creature_guid, None).definition
+}
+
+pub(super) fn definition_with_state(
+    ctx: &ReducerContext,
+    guid: u64,
+    state: Option<crate::CreatureAiState>,
+) -> (Rc<EventAiDefinition>, super::CreatureState) {
+    let original = state.as_ref().map_or(0, |row| row.original_ai_entry);
+    let definition = composed_definition(ctx, guid, Some(original)).definition;
+    (
+        definition,
+        state.map(super::CreatureState::from).unwrap_or_default(),
+    )
 }
 
 #[derive(Clone)]
@@ -857,6 +870,7 @@ impl ComposedDefinition {
 #[derive(Default)]
 struct DefinitionCache {
     entries: HashMap<u32, Option<EventAiDefinition>>,
+    has_individual_rules: Option<bool>,
     // For a creature without rules of its own: the subject alone tells two of an entry apart, and
     // nothing reads it after the composition.
     shared: HashMap<u32, ComposedDefinition>,
@@ -882,7 +896,11 @@ pub(crate) fn with_definition_cache<T>(body: impl FnOnce() -> T) -> T {
     body()
 }
 
-fn composed_definition(ctx: &ReducerContext, creature_guid: u64) -> ComposedDefinition {
+fn composed_definition(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    original: Option<u32>,
+) -> ComposedDefinition {
     let Some(creature) = crate::pass::unit(ctx, creature_guid) else {
         return ComposedDefinition::of(EventAiDefinition::empty(creature_guid));
     };
@@ -901,13 +919,27 @@ fn composed_definition(ctx: &ReducerContext, creature_guid: u64) -> ComposedDefi
     {
         return ComposedDefinition::of(EventAiDefinition::empty(creature_guid));
     }
+    let entry = || {
+        let original = original.unwrap_or_else(|| {
+            ctx.db
+                .game_creature_ai_state()
+                .creature_guid()
+                .find(creature.guid)
+                .map_or(0, |state| state.original_ai_entry)
+        });
+        if original == 0 {
+            creature.entry
+        } else {
+            original
+        }
+    };
     DEFINITION_CACHE.with(|cache| match cache.borrow_mut().as_mut() {
         Some(cache) => {
             let key = (creature.guid, creature.entry);
             if let Some(composed) = cache.creatures.get(&key) {
                 return composed.clone();
             }
-            let ai_entry = ai_entry(ctx, &creature);
+            let ai_entry = entry();
             let of_entry = cache
                 .entries
                 .entry(ai_entry)
@@ -916,7 +948,26 @@ fn composed_definition(ctx: &ReducerContext, creature_guid: u64) -> ComposedDefi
                 let rows = of_entry.iter().cloned().chain(own).collect();
                 ComposedDefinition::of(EventAiDefinition::compose(creature_guid, rows))
             };
-            let composed = match own_definition(ctx, creature_guid) {
+            // Entry definitions have guid zero. Only an individual definition needs the spawn source.
+            let individual = *cache.has_individual_rules.get_or_insert_with(|| {
+                ctx.db
+                    .game_creature_ai_definition()
+                    .by_guid()
+                    .filter(1u64..)
+                    .next()
+                    .is_some()
+            });
+            let own = if individual || creature_guid == 0 {
+                own_definition(ctx, creature_guid)
+            } else {
+                crate::pass::audit(
+                    "individual AI definition",
+                    || false,
+                    || own_definition(ctx, creature_guid).is_some(),
+                );
+                None
+            };
+            let composed = match own {
                 None => cache
                     .shared
                     .entry(ai_entry)
@@ -928,7 +979,7 @@ fn composed_definition(ctx: &ReducerContext, creature_guid: u64) -> ComposedDefi
             composed
         }
         None => {
-            let rows = entry_definition(ctx, ai_entry(ctx, &creature))
+            let rows = entry_definition(ctx, entry())
                 .into_iter()
                 .chain(own_definition(ctx, creature_guid))
                 .collect();
@@ -971,16 +1022,6 @@ fn restore_definition(
             .filter_map(|rule| rule.restore(ctx, row.definition_revision))
             .collect(),
     }
-}
-
-fn ai_entry(ctx: &ReducerContext, creature: &crate::WorldEntity) -> u32 {
-    ctx.db
-        .game_creature_ai_state()
-        .creature_guid()
-        .find(creature.guid)
-        .map(|state| state.original_ai_entry)
-        .filter(|entry| *entry != 0)
-        .unwrap_or(creature.entry)
 }
 
 /// The definition of this one creature, or of the spawn that it stands for.

@@ -4643,10 +4643,7 @@ pub(crate) fn run_relay_arrival(ctx: &ReducerContext, arrival: RelayArrival) {
                 crate::world::MoveClock::At(crate::time::now_ms_u32(ctx)),
             );
             source.update(ctx);
-            ctx.db
-                .game_creature_spline()
-                .guid()
-                .delete(arrival.source_guid);
+            crate::CreatureSpline::remove(ctx, arrival.source_guid);
         }
     }
     if let Err(error) = start_relay(

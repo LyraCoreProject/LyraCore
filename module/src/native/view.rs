@@ -1,8 +1,7 @@
 use crate::group::game_group;
 use crate::guild::game_guild_member;
 use crate::{
-    game_aura, game_creature_template, game_item_instance, game_item_random_property,
-    game_item_template,
+    game_creature_template, game_item_instance, game_item_random_property, game_item_template,
 };
 use crate::{Character, WorldEntity};
 use lyracore_protocol::codec;
@@ -90,17 +89,27 @@ fn selection_pet(ctx: &ReducerContext, guid: u64, class: u8) -> Option<codec::Se
 /// Derive leadership from the roster the client sees. A transfer or login may rebuild
 /// the Character without a local change to the group.
 pub(super) fn player_flags(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
-    use lyracore_shared::constants::player_flags::GROUP_LEADER;
     if !unit.is_player() {
         return unit.player_flags;
     }
-    let leads = if crate::battleground::raid_of(ctx, unit.guid).is_some() {
+    let leads = if super::visibility::rosters_empty() {
+        false
+    } else if crate::battleground::raid_of(ctx, unit.guid).is_some() {
         crate::battleground::leads_raid(ctx, unit.guid)
     } else {
         crate::group::group_of(ctx, unit.guid)
             .and_then(|member| ctx.db.game_group().group_id().find(member.group_id))
             .is_some_and(|group| group.leader_guid == unit.guid)
     };
+    player_flags_with_leader(ctx, unit, leads)
+}
+
+pub(super) fn player_flags_with_leader(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    leads: bool,
+) -> u32 {
+    use lyracore_shared::constants::player_flags::GROUP_LEADER;
     let mut flags = unit.player_flags | super::aura::fields::ghost(ctx, unit.guid);
     let contested = lyracore_shared::constants::player_flags::CONTESTED_PVP;
     if flags & contested != 0 && crate::pvp::transient_contested(ctx, unit.guid) {
@@ -122,7 +131,10 @@ pub(super) struct VisiblePlayerFlags {
 impl VisiblePlayerFlags {
     pub(super) fn of(ctx: &ReducerContext, unit: &WorldEntity, flags: u32) -> Self {
         let mut raid_mates = Vec::new();
-        if unit.is_player() && flags & lyracore_shared::constants::player_flags::FFA_PVP != 0 {
+        if unit.is_player()
+            && flags & lyracore_shared::constants::player_flags::FFA_PVP != 0
+            && !super::visibility::rosters_empty()
+        {
             let owner = crate::spell::charm::answering_character(ctx, unit);
             raid_mates = crate::battleground::raid_mates(ctx, owner).unwrap_or_else(|| {
                 crate::group::group_of(ctx, owner)
@@ -138,10 +150,14 @@ impl VisiblePlayerFlags {
     }
 
     pub(super) fn to(&self, viewer: u64) -> u32 {
-        if self.raid_mates.contains(&viewer) {
-            self.flags & !lyracore_shared::constants::player_flags::FFA_PVP
+        Self::for_mate(self.flags, self.raid_mates.contains(&viewer))
+    }
+
+    pub(super) fn for_mate(flags: u32, mate: bool) -> u32 {
+        if mate {
+            flags & !lyracore_shared::constants::player_flags::FFA_PVP
         } else {
-            self.flags
+            flags
         }
     }
 }
@@ -193,12 +209,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
             Some(spline)
         });
     let (charm_guid, charmer_guid, owner_guid) = crate::spell::charm::create_fields(ctx, e);
-    let rows = ctx
-        .db
-        .game_aura()
-        .by_target()
-        .filter(e.guid)
-        .collect::<Vec<_>>();
+    let rows = crate::spell::auras_on(ctx, e.guid).collect::<Vec<_>>();
     let fields = super::aura::fields::Fields::read(ctx, e, &rows);
     codec::EntityView {
         guid: e.guid,
@@ -411,9 +422,19 @@ pub(super) fn quest_slot(
     slot: u8,
     projection: QuestProjection,
 ) -> codec::update_mask::QuestLogSlot {
-    use crate::quest::game_quest_objective;
-    let delivery = crate::quest::QuestDelivery::read(ctx, quest);
-    let state = crate::quest::quest_log_state(ctx, quest, &delivery);
+    let view = crate::quest::QuestLogView::read(ctx, quest);
+    project_slot(ctx, quest, slot, projection, &view)
+}
+
+pub(super) fn project_slot(
+    ctx: &ReducerContext,
+    quest: &crate::quest::CharacterQuest,
+    slot: u8,
+    projection: QuestProjection,
+    view: &crate::quest::QuestLogView,
+) -> codec::update_mask::QuestLogSlot {
+    let delivery = &view.delivery;
+    let state = view.state(ctx, quest);
     // Player::FailQuest replaces the absolute expiration time with 1.
     let timer = if quest.failed {
         1
@@ -421,13 +442,7 @@ pub(super) fn quest_slot(
         (quest.deadline_micros / 1_000_000).clamp(0, i64::from(u32::MAX)) as u32
     };
     let mut counts = quest.counts.clone();
-    let source_item = crate::quest::source_item(ctx, quest.quest_entry);
-    for objective in ctx
-        .db
-        .game_quest_objective()
-        .by_quest()
-        .filter(quest.quest_entry)
-    {
+    for objective in &view.objectives {
         let index = usize::from(objective.obj_index);
         let Some(&saved) = quest.counts.get(index) else {
             continue;
@@ -451,7 +466,7 @@ pub(super) fn quest_slot(
         counts[position] = projected_count(
             projection,
             objective.kind,
-            objective.target_entry == source_item,
+            objective.target_entry == view.source_item,
             count,
         );
     }

@@ -2,11 +2,8 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use support::{
-    event_rows, fall, fence_subscription, number, poll_until, subscribe_with_fence, Standalone,
-    TableSubscription, POLL_TIMEOUT,
+    fall, fence_subscription, number, poll_until, subscribe_with_fence, Standalone, POLL_TIMEOUT,
 };
-
-type SqlRow = std::collections::BTreeMap<String, String>;
 
 const PLAYER: u64 = 1;
 const PLAYER_HEALTH: u32 = 10_000;
@@ -119,7 +116,7 @@ fn a_missed_swing_never_wears_even_when_the_roll_would_pick_the_weapon() {
     standalone.assert_call("debug_advance_roll_batch", &["4"]);
     fence_subscription(&standalone, &events);
 
-    let swings = player_swings(&events);
+    let swings = support::swings_by(&events, PLAYER);
     assert_eq!(swings.len(), 1);
     assert_eq!(swings[0]["hit_info"], MISSED_SWING_HIT_INFO);
     assert_eq!(durability(&standalone, MAIN_HAND_SLOT), BLADE_DURABILITY);
@@ -187,7 +184,7 @@ fn a_killing_blow_wears_nothing() {
     standalone.assert_call("debug_advance_roll_batch", &["4"]);
     fence_subscription(&standalone, &events);
 
-    let swings = player_swings(&events);
+    let swings = support::swings_by(&events, PLAYER);
     assert_eq!(swings.len(), 1);
     assert_eq!(swings[0]["killing_blow"], "true");
     assert_eq!(durability(&standalone, MAIN_HAND_SLOT), BLADE_DURABILITY);
@@ -342,18 +339,7 @@ fn stage(standalone: &mut Standalone) -> u64 {
         "UPDATE game_world_entity SET health = {PLAYER_HEALTH}, max_health = {PLAYER_HEALTH} \
          WHERE guid = {PLAYER}"
     ));
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(standalone, 1, TEST_WOLF_ENTRY, "1.0");
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, armor = 0, \
          health = {WOLF_HEALTH}, max_health = {WOLF_HEALTH} WHERE guid = {wolf}"
@@ -437,11 +423,4 @@ fn durability(standalone: &Standalone, slot: u8) -> u32 {
     ))[0]["durability"]
         .parse()
         .unwrap()
-}
-
-fn player_swings(events: &TableSubscription) -> Vec<SqlRow> {
-    event_rows(events, "game_combat_event_live")
-        .into_iter()
-        .filter(|row| row["attacker_guid"] == PLAYER.to_string())
-        .collect()
 }

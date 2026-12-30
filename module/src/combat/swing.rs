@@ -29,20 +29,24 @@ pub fn tick_melee(ctx: &ReducerContext, _schedule: MeleeSchedule) {
 
 fn melee_pass(ctx: &ReducerContext) {
     crate::gameobject::lifecycle::advance_deadlines(ctx);
-    super::inactive_grid::evade_inactive_grids(ctx);
-    leash_pass(ctx);
+    // The grid check needs the same attackers as the following leash pass.
+    let melee = ctx.db.game_melee_attack();
+    let mut attacks: Vec<_> = melee.iter().inspect(MeleeAttack::hold).collect();
+    if super::inactive_grid::evade_inactive_grids(ctx) {
+        attacks = melee.iter().collect();
+    }
+    leash_pass(ctx, attacks);
     ranged_aggro_pass(ctx);
     resolve_swing(ctx);
 }
 
-fn leash_pass(ctx: &ReducerContext) {
-    let melee = ctx.db.game_melee_attack();
+fn leash_pass(ctx: &ReducerContext, mut attacks: Vec<MeleeAttack>) {
     let now_ms = crate::time::now_ms_u32(ctx);
 
     // Refresh the shared clock before testing any peer, independent of melee row order.
     let pulse = now_ms % 3_000 < 100;
     if pulse {
-        let held: Vec<_> = melee
+        let held: Vec<_> = attacks
             .iter()
             .filter(|row| !super::swing_clock::is_character(row.attacker_guid))
             .filter(|row| {
@@ -59,13 +63,21 @@ fn leash_pass(ctx: &ReducerContext) {
         for guid in held {
             super::refresh_leash(ctx, guid);
         }
+        attacks = ctx.db.game_melee_attack().iter().collect();
     }
     let mut decisions = Vec::new();
     let mut chasers = Vec::new();
     let mut routs = Vec::new();
-    for atk in melee.iter() {
+    for atk in attacks {
         // A Character's attack has no leash; its guid says so before any read.
         if super::swing_clock::is_character(atk.attacker_guid) {
+            continue;
+        }
+        if !pulse
+            && atk.rout_ends_ms <= crate::creatures::ROUT_SPENT_MS
+            && !atk.chase_sample.is_some_and(|sample| sample.due(now_ms))
+            && !super::leash::pursuit_due(now_ms, atk.pursuit_ends_ms)
+        {
             continue;
         }
         let Some(attacker) = crate::pass::unit(ctx, atk.attacker_guid) else {
@@ -118,9 +130,7 @@ fn leash_pass(ctx: &ReducerContext) {
     }
     for (creature, victim, deadline, action) in decisions {
         // A peer's evade can already have ended or replaced this fight.
-        if melee
-            .attacker_guid()
-            .find(creature)
+        if MeleeAttack::get(ctx, creature)
             .is_some_and(|row| row.target_guid == victim && row.pursuit_ends_ms == deadline)
         {
             match action {
@@ -133,9 +143,7 @@ fn leash_pass(ctx: &ReducerContext) {
         }
     }
     for (guid, victim, deadline) in routs {
-        if let Some(attack) = melee
-            .attacker_guid()
-            .find(guid)
+        if let Some(attack) = MeleeAttack::get(ctx, guid)
             .filter(|a| a.target_guid == victim && a.rout_ends_ms == deadline)
         {
             update_rout(ctx, attack, now_ms);
@@ -282,15 +290,7 @@ fn within_moving_reach(ctx: &ReducerContext, attacker: &WorldEntity, target: &Wo
 // Unit::AttackerStateUpdate calls AttackedBy even on a miss. Waiting for
 // the next melee tick lets proximity aggro choose a bystander first.
 fn retaliate_to_swing(ctx: &ReducerContext, attacker: &WorldEntity, target: &WorldEntity) {
-    if attacker.is_player()
-        && !target.is_player()
-        && ctx
-            .db
-            .game_melee_attack()
-            .attacker_guid()
-            .find(target.guid)
-            .is_none()
-    {
+    if answers_attack(ctx, attacker, target) && MeleeAttack::get(ctx, target.guid).is_none() {
         engage_passive_creature(ctx, target.guid, attacker.guid);
         arm_creature_engagement(ctx, target.guid, attacker.guid, false);
     }
@@ -336,6 +336,21 @@ pub(crate) fn strike_context(
     }
 }
 
+// A queued strike can use a different school. Only the creature's own magic melee is resisted here.
+fn melee_damage_after_resistance(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    target_guid: u64,
+    school: u8,
+    rolled: u32,
+) -> u32 {
+    if school == SCHOOL_MASK_PHYSICAL || school != attacker.melee_school_mask() {
+        return rolled;
+    }
+    crate::spell::apply_resistance(ctx, target_guid, attacker.guid, school, rolled as i32, 0).max(0)
+        as u32
+}
+
 fn resolve_offhand_swing(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
@@ -346,7 +361,6 @@ fn resolve_offhand_swing(
 ) {
     let attacker_guid = attacker.guid;
     let target_guid = target.guid;
-    let melee = ctx.db.game_melee_attack();
     crate::pvp::harmed(ctx, attacker, target);
 
     let range = offhand_damage(ctx, attacker, weapon);
@@ -371,12 +385,7 @@ fn resolve_offhand_swing(
     crate::spell::break_stealth(ctx, attacker_guid);
 
     let school = attacker.melee_school_mask();
-    let landed = if school == SCHOOL_MASK_PHYSICAL {
-        rolled
-    } else {
-        crate::spell::apply_resistance(ctx, target_guid, attacker_guid, school, rolled as i32, 0)
-            .max(0) as u32
-    };
+    let landed = melee_damage_after_resistance(ctx, attacker, target_guid, school, rolled);
     let damage = resolve_damage(ctx, attacker_guid, target_guid, landed, school, 0)
         .with_avoided_damage(ctx, attacker_guid, avoided);
     let killing_blow = is_killing_blow(ctx, attacker_guid, target, damage.amount());
@@ -459,7 +468,7 @@ fn resolve_offhand_swing(
         );
     }
 
-    if let Some(mut fresh) = melee.attacker_guid().find(attacker_guid) {
+    if let Some(mut fresh) = MeleeAttack::get(ctx, attacker_guid) {
         fresh.swing_error = SWING_ERROR_NONE;
         fresh.stamp_offhand(HandStamp {
             last_ms: now_ms,
@@ -476,8 +485,7 @@ pub(crate) fn offhand_damage(
     weapon: (u32, u32, u32),
 ) -> [f32; 2] {
     if !attacker.is_player() {
-        let (min, max) = swing_range_ctx(ctx, attacker);
-        return [min, max].map(|base| base as f32 * 0.5);
+        return main_hand_damage(ctx, attacker, false).map(|base| base * 0.5);
     }
     super::tables::offhand_range(weapon, melee_attack_power(ctx, attacker), |base| {
         crate::spell::bonuses::weapon_damage(ctx, attacker, crate::items::equip_slot::OFFHAND, base)
@@ -488,6 +496,7 @@ fn integer_bounds([min, max]: [f32; 2]) -> (u32, u32) {
     (min as u32, max.ceil() as u32)
 }
 
+#[cfg(feature = "debug_reducers")]
 pub(crate) fn offhand_swing_range(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
@@ -522,9 +531,16 @@ fn resolve_swing(ctx: &ReducerContext) {
         return;
     }
     // An earlier swing in this pass can hasten its defender and wake its check.
-    let attackers: Vec<_> = melee.iter().map(|attack| attack.attacker_guid).collect();
+    let mut attackers: Vec<_> = melee
+        .iter()
+        .map(|attack| {
+            attack.hold();
+            attack.attacker_guid
+        })
+        .collect();
+    attackers.sort_unstable();
     for guid in attackers {
-        let Some(atk) = melee.attacker_guid().find(guid) else {
+        let Some(atk) = MeleeAttack::get(ctx, guid) else {
             continue;
         };
         if swing_check_due(atk.swing_check_ms, realm_ms) {
@@ -549,15 +565,13 @@ fn resolve_attack(
     ctx: &ReducerContext,
     mut atk: MeleeAttack,
     realm_ms: u64,
-) -> Option<WorldEntity> {
+) -> Option<std::rc::Rc<WorldEntity>> {
     let now_ms = realm_ms as u32;
-    let melee = ctx.db.game_melee_attack();
-    let entities = ctx.db.game_world_entity();
-    let Some(mut attacker) = entities.guid().find(atk.attacker_guid) else {
+    let Some(mut attacker) = crate::pass::unit(ctx, atk.attacker_guid) else {
         crate::MeleeAttack::delete(ctx, atk.attacker_guid);
         return None;
     };
-    let Some(mut target) = entities.guid().find(atk.target_guid) else {
+    let Some(mut target) = crate::pass::unit(ctx, atk.target_guid) else {
         crate::MeleeAttack::delete(ctx, atk.attacker_guid);
         crate::creatures::cycle::pet_lost_victim(ctx, atk.attacker_guid, atk.target_guid);
         return None;
@@ -666,7 +680,7 @@ fn resolve_attack(
                 return None;
             }
             if ranged_due {
-                if let Some(mut fresh) = melee.attacker_guid().find(atk.attacker_guid) {
+                if let Some(mut fresh) = MeleeAttack::get(ctx, atk.attacker_guid) {
                     let interval_ms = ranged_interval_ms(delay);
                     fresh.stamp_swing(HandStamp {
                         last_ms: now_ms
@@ -775,10 +789,10 @@ fn resolve_attack(
         if !spend_extra_attacks(ctx, &attacker, &target, now_ms) {
             return Some(attacker);
         }
-        atk = melee.attacker_guid().find(attacker.guid)?;
+        atk = MeleeAttack::get(ctx, attacker.guid)?;
         // Extra-hit callbacks can interrupt or replace the creature's queued strike.
         if !attacker.is_player() {
-            attacker = entities.guid().find(attacker.guid)?;
+            attacker = crate::pass::unit(ctx, attacker.guid)?;
             if attacker.dead {
                 return None;
             }
@@ -787,7 +801,7 @@ fn resolve_attack(
                 return Some(attacker);
             }
         }
-        target = entities.guid().find(target.guid)?;
+        target = crate::pass::unit(ctx, target.guid)?;
         if target.dead
             || atk.target_guid != target.guid
             || atk.ranged_spell_id != 0
@@ -862,8 +876,7 @@ fn schedule_swing_check(
     attacker: &WorldEntity,
     realm_ms: u64,
 ) {
-    let melee = ctx.db.game_melee_attack();
-    let Some(atk) = melee.attacker_guid().find(attacker_guid) else {
+    let Some(atk) = MeleeAttack::get(ctx, attacker_guid) else {
         return;
     };
     let hands = if has_extra_attacks(ctx, attacker_guid) {
@@ -942,12 +955,8 @@ pub(crate) fn character_moved(ctx: &ReducerContext, old: &WorldEntity, character
     if is_translating(old.movement_flags) || !is_translating(character.movement_flags) {
         return;
     }
-    let auto_repeat = ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(character.guid)
-        .is_some_and(|atk| atk.ranged_spell_id != 0);
+    let auto_repeat =
+        MeleeAttack::get(ctx, character.guid).is_some_and(|atk| atk.ranged_spell_id != 0);
     if auto_repeat {
         crate::MeleeAttack::wake(ctx, character.guid);
     }
@@ -994,12 +1003,7 @@ pub(crate) fn grant_extra_attacks(ctx: &ReducerContext, guid: u64, count: i32) -
         .guid()
         .find(guid)
         .is_some_and(|unit| !unit.dead);
-    let meleeing = ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(guid)
-        .is_some_and(|atk| atk.ranged_spell_id == 0);
+    let meleeing = MeleeAttack::get(ctx, guid).is_some_and(|atk| atk.ranged_spell_id == 0);
     if !alive || !meleeing || count <= 0 || has_extra_attacks(ctx, guid) {
         return false;
     }
@@ -1033,13 +1037,7 @@ fn spend_extra_attacks(
 ) -> bool {
     let held = ctx.db.game_extra_attack();
     let entities = ctx.db.game_world_entity();
-    let meleeing = || {
-        ctx.db
-            .game_melee_attack()
-            .attacker_guid()
-            .find(attacker.guid)
-            .is_some()
-    };
+    let meleeing = || MeleeAttack::get(ctx, attacker.guid).is_some();
     loop {
         if !has_extra_attacks(ctx, attacker.guid) {
             return meleeing();
@@ -1176,11 +1174,7 @@ fn delay_blocked_hands(
         return;
     }
     let delay = retry_delay_ms(realm_ms);
-    let Some(mut fresh) = ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(attacker.guid)
+    let Some(mut fresh) = MeleeAttack::get(ctx, attacker.guid)
         .filter(|row| row.target_guid == atk.target_guid && row.ranged_spell_id == 0)
     else {
         return;
@@ -1247,7 +1241,6 @@ fn roll_daze(
     target_faces_attacker: bool,
 ) {
     use crate::conformance_rolls::{draw, RollStream};
-    use crate::creatures::catalogue::game_creature_defense;
 
     if !can_daze(attacker, damage, target_faces_attacker, || {
         crate::spell::charm::held(ctx, attacker.guid).is_some()
@@ -1255,12 +1248,7 @@ fn roll_daze(
         return;
     }
     let defense = if !target.is_player()
-        && ctx
-            .db
-            .game_creature_defense()
-            .entry()
-            .find(target.entry)
-            .is_some_and(|flags| flags.no_defense)
+        && crate::combat::reads::defense(ctx, target.entry).is_some_and(|flags| flags.no_defense)
     {
         0
     } else {
@@ -1345,9 +1333,13 @@ fn fire_melee_swing(
             }
         }
     }
-    let queued_header = ctx.db.game_spell().spell_id().find(queued_spell);
+    let queued_header = (queued_spell != 0)
+        .then(|| crate::combat::reads::spell(ctx, queued_spell))
+        .flatten();
     let paid_cost = (queued_spell != 0)
-        .then(|| super::queued_strike::charge(ctx, attacker, queued_spell, queued_header.as_ref()))
+        .then(|| {
+            super::queued_strike::charge(ctx, attacker, queued_spell, queued_header.as_deref())
+        })
         .flatten();
     let swing_is_spell = paid_cost.is_some();
     let strike = swing_is_spell.then(|| super::queued_strike::QueuedStrike {
@@ -1356,13 +1348,13 @@ fn fire_melee_swing(
             .map_or_else(Default::default, |strike| {
                 super::queued_strike::damage(ctx, attacker, strike)
             }),
-        spell: DeliveredSpell::queued_strike(queued_header.as_ref()),
+        spell: DeliveredSpell::queued_strike(queued_header.as_deref()),
     });
 
     let roll = roll_swing(ctx, attacker, target, strike, target_faces_attacker);
     let context = swing_context(ctx, attacker, target, &roll);
     let SwingRoll {
-        mut rolled,
+        rolled,
         hit_info,
         blocked,
         avoided,
@@ -1370,15 +1362,15 @@ fn fire_melee_swing(
     } = roll;
     let fired = swing_is_spell.then_some(FiredStrike {
         spell_id: queued_spell,
-        header: queued_header.as_ref(),
+        header: queued_header.as_deref(),
         paid_cost: paid_cost.unwrap_or(0),
     });
     let chained = strike.map_or_else(Vec::new, |strike| {
-        roll_chained_strikes(ctx, attacker, target_guid, queued_header.as_ref(), strike)
+        roll_chained_strikes(ctx, attacker, target_guid, queued_header.as_deref(), strike)
     });
 
     // A queued spell needs its charged modifiers through every roll, including Cleave's chain.
-    if let (Some(strike), Some(header)) = (strike, queued_header.as_ref()) {
+    if let (Some(strike), Some(header)) = (strike, queued_header.as_deref()) {
         crate::spell::ModifierCharges::used_by(ctx, attacker, header, || {
             let reads_crit = |unit: &WorldEntity, outcome| {
                 crate::spell::weapon_reads_crit(outcome, unit.is_player() && !unit.is_standing_up())
@@ -1401,23 +1393,8 @@ fn fire_melee_swing(
     }
 
     let seal = (rolled > 0).then(|| seal_holy_on_swing(ctx, attacker, target_guid));
-    // A creature's magic melee is resisted as vmangos `CalculateDamageAbsorbAndResist` does.
-    let school_mask = attacker.melee_school_mask();
-    let dealt_mask = fired.map_or(school_mask, FiredStrike::school_mask);
-    let mut resisted = 0;
-    if school_mask != SCHOOL_MASK_PHYSICAL && dealt_mask == school_mask {
-        let landed = crate::spell::apply_resistance(
-            ctx,
-            target_guid,
-            attacker_guid,
-            school_mask,
-            rolled as i32,
-            0,
-        )
-        .max(0) as u32;
-        resisted = rolled.saturating_sub(landed);
-        rolled = landed;
-    }
+    let dealt_mask = fired.map_or(attacker.melee_school_mask(), FiredStrike::school_mask);
+    let landed = melee_damage_after_resistance(ctx, attacker, target_guid, dealt_mask, rolled);
 
     if !extra && attacker.is_player() {
         super::queued_strike::clear(ctx, attacker_guid);
@@ -1429,7 +1406,7 @@ fn fire_melee_swing(
         ctx,
         attacker_guid,
         target_guid,
-        rolled,
+        landed,
         dealt_mask,
         if swing_is_spell { queued_spell } else { 0 },
     )
@@ -1437,7 +1414,7 @@ fn fire_melee_swing(
 
     // vmangos reports a queued strike before the damage lands, so a killing blow follows it.
     if swing_is_spell {
-        let cooldown_ms = queued_header.as_ref().map_or(0, |header| {
+        let cooldown_ms = queued_header.as_deref().map_or(0, |header| {
             crate::spell::cast::cooldown::start_strike_recovery(ctx, attacker, header)
         });
         send_strike_go(
@@ -1451,7 +1428,7 @@ fn fire_melee_swing(
                 swing_hit_info: hit_info.wire(),
                 cooldown_ms,
                 blocked_amount: blocked,
-                strike_swing_report: super::queued_strike::swing_report(queued_header.as_ref())
+                strike_swing_report: super::queued_strike::swing_report(queued_header.as_deref())
                     as u8,
                 ..SpellCastEvent::signal_at(ctx, attacker, queued_spell, SpellCastEventKind::Go)
             },
@@ -1459,7 +1436,7 @@ fn fire_melee_swing(
             context,
             &chained,
         );
-        if let Some(header) = queued_header.as_ref() {
+        if let Some(header) = queued_header.as_deref() {
             let hits = std::iter::once((target, hit_info))
                 .chain(chained.iter().map(|hit| (&hit.target, hit.hit_info)));
             super::queued_strike::knock_back(ctx, attacker, target_guid, header, hits);
@@ -1482,7 +1459,7 @@ fn fire_melee_swing(
             blocked_amount: blocked,
             spell_swing: swing_is_spell,
             school: attacker.melee_school,
-            resisted,
+            resisted: rolled.saturating_sub(landed),
             ..CombatEvent::signal_at(ctx, attacker, target_guid)
         },
         WhiteSwing {
@@ -1529,10 +1506,9 @@ fn fire_melee_swing(
 }
 
 fn stamp_main_hand(ctx: &ReducerContext, attacker: &WorldEntity, now_ms: u32) {
-    let melee = ctx.db.game_melee_attack();
     let attacker_guid = attacker.guid;
     // Read the interval after the swing so haste it procs speeds the next one.
-    if let Some(mut fresh) = melee.attacker_guid().find(attacker_guid) {
+    if let Some(mut fresh) = MeleeAttack::get(ctx, attacker_guid) {
         fresh.stamp_swing(HandStamp {
             last_ms: now_ms,
             interval_ms: effective_swing_time(ctx, attacker),
@@ -1804,11 +1780,7 @@ fn land_main_hand(
 
 // Read before the hit lands, since the hit stands the Character up.
 fn seated_character(ctx: &ReducerContext, guid: u64) -> bool {
-    ctx.db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .is_some_and(|unit| unit.is_player() && !unit.is_standing_up())
+    crate::pass::unit(ctx, guid).is_some_and(|unit| unit.is_player() && !unit.is_standing_up())
 }
 
 // vmangos HITINFO_AFFECTS_VICTIM: the swing connected and either dealt damage or was blocked.
@@ -1890,7 +1862,6 @@ fn fire_ranged_shot(
     let (dmin, dmax, delay, subclass) = weapon;
     let attacker_guid = attacker.guid;
     let target_guid = target.guid;
-    let melee = ctx.db.game_melee_attack();
     let launcher = matches!(subclass, ws::BOW | ws::GUN | ws::CROSSBOW);
 
     let ammo_display_id: u32 = if launcher {
@@ -1998,7 +1969,7 @@ fn fire_ranged_shot(
         },
         travel_ms,
     );
-    if let Some(mut fresh) = melee.attacker_guid().find(attacker_guid) {
+    if let Some(mut fresh) = MeleeAttack::get(ctx, attacker_guid) {
         fresh.stamp_swing(HandStamp {
             last_ms: now_ms,
             interval_ms: ranged_swing_interval(ctx, attacker_guid, delay),
@@ -2213,7 +2184,6 @@ pub fn ranged_impact(ctx: &ReducerContext, shot: RangedImpactSchedule) {
     }
     let outcome = damage.land(ctx, shot.attacker_guid, shot.target_guid, hit);
     if strike
-        && attacker.is_player()
         && !outcome.killed
         && ranged_spell.is_some_and(|spell| spell.speed_yps > 0.0 && spell.allows_initial_threat())
     {

@@ -11,7 +11,7 @@ use lyracore_shared::spell::taxonomy::{
 };
 use lyracore_test_support::NativePacket;
 use serde_json::json;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use support::{event_rows, fence_subscription, subscribe_with_fence, Field, Standalone};
 
 const PLAYER: u64 = 1;
@@ -150,7 +150,7 @@ fn a_seal_checks_holy_absorbs_and_immunity_separately_from_the_swing() {
     swing(&standalone);
     fence_subscription(&standalone, &events);
     let logs = event_rows(&events, "game_spell_cast_event_live");
-    assert_eq!(player_swings(&events)[0]["damage"], "0");
+    assert_eq!(support::swings_by(&events, PLAYER)[0]["damage"], "0");
     let holy = logs[0]["damage"].parse::<u32>().unwrap();
     assert!(holy > 0);
     assert_eq!(logs[0]["absorbed"], "0");
@@ -162,14 +162,24 @@ fn a_seal_checks_holy_absorbs_and_immunity_separately_from_the_swing() {
     swing(&standalone);
     fence_subscription(&standalone, &events);
     let logs = event_rows(&events, "game_spell_cast_event_live");
-    assert!(player_swings(&events)[1]["damage"].parse::<u32>().unwrap() > 0);
+    assert!(
+        support::swings_by(&events, PLAYER)[1]["damage"]
+            .parse::<u32>()
+            .unwrap()
+            > 0
+    );
     assert_eq!(logs[1]["damage"], "0");
     assert!(logs[1]["absorbed"].parse::<u32>().unwrap() > 0);
 
     set_template_school_immunity(&standalone, HOLY);
     swing(&standalone);
     fence_subscription(&standalone, &events);
-    assert!(player_swings(&events)[2]["damage"].parse::<u32>().unwrap() > 0);
+    assert!(
+        support::swings_by(&events, PLAYER)[2]["damage"]
+            .parse::<u32>()
+            .unwrap()
+            > 0
+    );
     assert_eq!(event_rows(&events, "game_spell_cast_event_live").len(), 2);
 }
 
@@ -184,7 +194,7 @@ fn a_creature_whose_template_is_immune_to_physical_takes_no_white_swing_damage()
 
     swing(&standalone);
     fence_subscription(&standalone, &events);
-    let swings = player_swings(&events);
+    let swings = support::swings_by(&events, PLAYER);
     assert_eq!(swings.len(), 1);
     assert_eq!(swings[0]["hit_info"], HIT_INFO_IMMUNE);
     assert_eq!(swings[0]["damage"], "0");
@@ -197,7 +207,7 @@ fn a_creature_whose_template_is_immune_to_physical_takes_no_white_swing_damage()
     set_template_school_immunity(&standalone, 0);
     swing(&standalone);
     fence_subscription(&standalone, &events);
-    let swings = player_swings(&events);
+    let swings = support::swings_by(&events, PLAYER);
     assert_eq!(swings.len(), 2);
     assert!(swings[1]["damage"].parse::<u32>().unwrap() > 0);
     assert!(
@@ -424,11 +434,7 @@ fn a_periodic_damage_tick_on_a_creature_that_became_immune_deals_nothing() {
     let reports_immunity = |packet: &NativePacket| {
         packet.opcode == Some(SMSG_SPELLORDAMAGE_IMMUNE) && packet.body.starts_with(&immune)
     };
-    let deadline = Instant::now() + PACKET_WAIT;
-    let mut packets = wire.wait_for_packets(Duration::from_secs(1)).unwrap();
-    while !packets.iter().any(reports_immunity) && Instant::now() < deadline {
-        packets.extend(wire.wait_for_packets(Duration::from_secs(1)).unwrap());
-    }
+    let packets = support::packets_until(&mut wire, PACKET_WAIT, reports_immunity);
     assert!(
         packets.iter().any(reports_immunity),
         "vmangos Aura::PeriodicTick reports the tick with SMSG_SPELLORDAMAGE_IMMUNE"
@@ -545,11 +551,7 @@ fn a_helpful_spell_on_a_unit_immune_to_its_school_is_refused_before_its_cost() {
         "debug_begin_cast",
         &["1", &HEAL_FIXTURE.to_string(), &PLAYER.to_string()],
     );
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let text = support::output_text(&output);
     assert!(
         !output.status.success() && text.contains("is immune to its school"),
         "vmangos Spell::CheckCast refuses it with TARGET_AURASTATE: {text}"
@@ -608,7 +610,7 @@ fn a_queued_strike_on_a_creature_under_a_physical_immunity_aura_deals_nothing() 
     );
     swing(&standalone);
     fence_subscription(&standalone, &events);
-    let swings = player_swings(&events);
+    let swings = support::swings_by(&events, PLAYER);
     assert_eq!(swings.len(), 1);
     assert_eq!(swings[0]["spell_swing"], "true");
     assert_eq!(swings[0]["hit_info"], HIT_INFO_IMMUNE);
@@ -652,7 +654,7 @@ fn a_wand_shot_on_a_creature_whose_template_is_immune_to_the_wands_school_deals_
     let events = subscribe_with_fence(&standalone, &[SWING_EVENTS]);
     swing(&standalone);
     fence_subscription(&standalone, &events);
-    let shots = player_swings(&events);
+    let shots = support::swings_by(&events, PLAYER);
     assert_eq!(shots.len(), 1, "the wand fires once");
     assert_eq!(shots[0]["ranged_spell_id"], SHOOT.to_string());
     assert_eq!(shots[0]["hit_info"], HIT_INFO_IMMUNE);
@@ -1267,18 +1269,7 @@ fn stage(standalone: &mut Standalone) -> u64 {
 }
 
 fn spawn_wolf(standalone: &Standalone) -> u64 {
-    standalone.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), "1.0"],
-    );
-    let wolf = standalone
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .filter_map(|row| row["guid"].parse::<u64>().ok())
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(standalone, 1, TEST_WOLF_ENTRY, "1.0");
     standalone.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, armor = 0, level = 1, \
          health = {WOLF_HEALTH}, max_health = {WOLF_HEALTH} WHERE guid = {wolf}"
@@ -1313,15 +1304,6 @@ fn swing(standalone: &Standalone) {
         .assert_sql("UPDATE game_conformance_swing_random SET state = 1 WHERE character_guid = 1");
     standalone.force_melee_swing(1);
     standalone.assert_call("debug_advance_roll_batch", &["4"]);
-}
-
-fn player_swings(
-    events: &support::TableSubscription,
-) -> Vec<std::collections::BTreeMap<String, String>> {
-    event_rows(events, "game_combat_event_live")
-        .into_iter()
-        .filter(|row| row["attacker_guid"] == PLAYER.to_string())
-        .collect()
 }
 
 fn health(standalone: &Standalone, guid: u64) -> u32 {
@@ -1366,11 +1348,7 @@ fn a_hidden_trigger_against_an_immune_wolf_reports_the_miss_to_its_caster() {
     let expected =
         lyracore_protocol::codec::build_spell_log_miss(PLAYER, FROSTBOLT_FIXTURE, wolf, 7);
     let found = |p: &NativePacket| p.opcode == Some(0x24b) && p.body == expected;
-    let deadline = Instant::now() + PACKET_WAIT;
-    let mut packets = wire.wait_for_packets(Duration::from_secs(1)).unwrap();
-    while !packets.iter().any(found) && Instant::now() < deadline {
-        packets.extend(wire.wait_for_packets(Duration::from_secs(1)).unwrap());
-    }
+    let packets = support::packets_until(&mut wire, PACKET_WAIT, found);
     assert_eq!(packets.iter().filter(|p| found(p)).count(), 1);
     assert_eq!(health(&shard, wolf), WOLF_HEALTH);
 }

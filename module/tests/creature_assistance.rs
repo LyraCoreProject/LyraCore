@@ -49,19 +49,7 @@ fn faction(shard: &Standalone, id: u32, flags: u32) {
 }
 
 fn wolf(shard: &Standalone, offset: f32, faction_template: u32) -> String {
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &TEST_WOLF_ENTRY.to_string(), &offset.to_string()],
-    );
-    let guid = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .into_iter()
-        .map(|row| row["guid"].parse::<u64>().unwrap())
-        .max()
-        .unwrap()
-        .to_string();
+    let guid = support::spawn_at_feet(shard, 1, TEST_WOLF_ENTRY, &offset.to_string()).to_string();
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = true, health = 1000, \
          max_health = 1000, faction_template = {faction_template} WHERE guid = {guid}"

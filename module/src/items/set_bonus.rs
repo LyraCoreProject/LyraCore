@@ -1,9 +1,35 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use spacetimedb::ReducerContext;
 
 use super::tables::{game_item_set_bonus, game_item_set_item, ItemSetBonus};
+use crate::aoi::Index;
 use crate::{game_spell, game_spell_effect, game_world_entity, ItemInstance};
+
+/// The sets that a unit wears, each with its number of Items.
+type Worn = Vec<(u32, u8)>;
+
+thread_local! {
+    /// Held between calls, because every step outdoors asks for them.
+    static WORN: RefCell<Index<u64, Worn>> = RefCell::default();
+}
+
+/// Every write of an Item names its owner here.
+pub(super) fn forget_worn(ctx: &ReducerContext, guid: u64) {
+    WORN.with_borrow_mut(|held| held.changed(ctx.timestamp, guid));
+}
+
+/// Every write of `game_item_set_item` in the Module calls this.
+pub(crate) fn forget_sets(ctx: &ReducerContext) {
+    WORN.with_borrow_mut(|held| held.clear(ctx.timestamp));
+}
+
+/// For [`crate::outside_writes::lyracore_forget`] only.
+pub(crate) fn start_over() {
+    WORN.take();
+}
 
 /// The `ItemSet.dbc` id of `entry`'s set; 0 when the item belongs to none.
 pub(crate) fn item_set_of(ctx: &ReducerContext, entry: u32) -> u32 {
@@ -43,17 +69,24 @@ pub(crate) fn worn_set_spells(ctx: &ReducerContext, guid: u64) -> BTreeSet<u32> 
     qualifying_sets(ctx, guid).into_keys().collect()
 }
 
-fn qualifying_sets(ctx: &ReducerContext, guid: u64) -> BTreeMap<u32, BTreeSet<u32>> {
-    let mut worn = BTreeMap::<u32, u8>::new();
-    for item in super::items_in_slots(ctx, guid, 0..=super::equip::LAST_EQUIPPED_SLOT) {
-        let set_id = item_set_of(ctx, item.entry);
-        if set_id != 0 {
-            let count = worn.entry(set_id).or_default();
-            *count = count.saturating_add(1);
+fn worn_sets(ctx: &ReducerContext, guid: u64) -> Rc<Worn> {
+    let read = || {
+        let mut worn = BTreeMap::<u32, u8>::new();
+        for item in super::items_in_slots(ctx, guid, 0..=super::equip::LAST_EQUIPPED_SLOT) {
+            let set_id = item_set_of(ctx, item.entry);
+            if set_id != 0 {
+                let count = worn.entry(set_id).or_default();
+                *count = count.saturating_add(1);
+            }
         }
-    }
+        worn.into_iter().collect()
+    };
+    WORN.with_borrow_mut(|held| held.read(ctx.timestamp, guid, read, Vec::len))
+}
+
+fn qualifying_sets(ctx: &ReducerContext, guid: u64) -> BTreeMap<u32, BTreeSet<u32>> {
     let mut desired = BTreeMap::new();
-    for (set_id, count) in worn {
+    for &(set_id, count) in worn_sets(ctx, guid).iter() {
         let bonuses = ctx.db.game_item_set_bonus().by_set().filter(set_id);
         add_set_bonuses(&mut desired, count, bonuses, |bonus| {
             skilled(ctx, guid, bonus)

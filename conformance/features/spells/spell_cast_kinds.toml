@@ -1576,7 +1576,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/src/spell/cast/resolve.rs"
-function = "initial_threat_flags_apply_only_on_hit_and_aura_refusals_need_speed"
+function = "initial_threat_flags_apply_only_on_hit_and_aura_casts_need_speed"
 rung = "unit"
 
 [[tests]]
@@ -1643,11 +1643,6 @@ rung = "durable_module"
 path = "module/tests/periodic_ticks.rs"
 function = "a_periodic_damage_tick_raises_the_victims_procs_only_past_the_absorb"
 rung = "durable_module"
-
-[[tests]]
-path = "module/src/spell/proc.rs"
-function = "a_periodic_tick_raises_the_periodic_events_on_both_sides"
-rung = "unit"
 
 [[tests]]
 path = "module/src/spell/proc.rs"

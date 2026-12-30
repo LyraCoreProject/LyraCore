@@ -289,7 +289,8 @@ fn landing_requires_a_long_fall_and_uses_the_highest_accepted_sample() {
     // A heartbeat can raise the peak without moving far enough to persist the world pose.
     sample(falling, 14.0, 6);
     sample(falling, 17.0, 7);
-    sample(falling, 90.0, 6);
+    // Older than the stored client time, so it cannot raise the peak.
+    sample(falling, 90.0, 5);
     sample(falling, 2.0, 8);
     land(1_229, 9);
     assert_eq!(health(&shard), 1_000 - 63);

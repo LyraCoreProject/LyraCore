@@ -1,8 +1,7 @@
 use spacetimedb::ReducerContext;
 
 use crate::{
-    game_creature_template, game_item_template, game_spell, game_spell_effect, game_world_entity,
-    ItemInstance, ItemTemplate, WorldEntity,
+    game_item_template, game_spell, game_spell_effect, ItemInstance, ItemTemplate, WorldEntity,
 };
 
 use super::queued_strike::{QueuedStrike, QueuedStrikeDamage};
@@ -125,9 +124,8 @@ pub(crate) fn react_window_active(until_ms: u64, now_ms: u64) -> bool {
 }
 
 pub(crate) fn arm_react(ctx: &ReducerContext, guid: u64, kind: ReactKind) {
-    let entities = ctx.db.game_world_entity();
     let now_ms = crate::time::now_ms(ctx);
-    if let Some(mut e) = entities.guid().find(guid) {
+    if let Some(mut e) = crate::pass::owned_unit(ctx, guid) {
         kind.arm(&mut e, now_ms);
         e.update(ctx);
     }
@@ -483,57 +481,73 @@ fn removing_a_weapon_clears_base_damage_but_disarm_uses_the_default() {
     );
 }
 
-pub(crate) fn main_hand_sheet(ctx: &ReducerContext, unit: &WorldEntity) -> [f32; 2] {
+/// Main hand damage; `normalized` adds a Character's attack power at its weapon type's fixed speed.
+pub(crate) fn main_hand_damage(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    normalized: bool,
+) -> [f32; 2] {
+    if !unit.is_player() {
+        return with_creature_weapon_bonuses(ctx, unit, creature_range(ctx, unit, false));
+    }
     let profile = crate::form::combat_profile(ctx, unit.guid);
     let ap = melee_attack_power_in(ctx, unit, profile);
-    let range = if let Some(delay) = natural_attack_time(profile) {
-        super::tables::natural_sheet_range(ap, unit.level, delay)
+    let mainhand = crate::items::equip_slot::MAINHAND;
+    let range = if let Some(form_ms) = natural_attack_time(profile) {
+        // vmangos normalizes by the equipped weapon; no 1.12 druid form ability normalizes.
+        let speed_ms = if normalized {
+            NORMALIZED_ONE_HAND_MS
+        } else {
+            form_ms
+        };
+        super::tables::natural_sheet_range(ap, unit.level, speed_ms)
     } else {
+        let speed = |delay| {
+            if normalized {
+                normalized_speed_ms(ctx, unit.guid, mainhand)
+            } else {
+                delay
+            }
+        };
         let weapon = main_hand_range(unit, crate::spell::is_disarmed(ctx, unit.guid), || {
             equipped_weapon_damage(ctx, unit.guid)
-        });
-        super::tables::weapon_sheet_range(ap, weapon, unit.base_attack_time_ms)
+        })
+        .map(|(min, max, delay)| (min, max, speed(delay)));
+        super::tables::weapon_sheet_range(ap, weapon, speed(unit.base_attack_time_ms))
     };
-    range.map(|base| {
-        crate::spell::bonuses::weapon_damage(ctx, unit, crate::items::equip_slot::MAINHAND, base)
-    })
+    range.map(|base| crate::spell::bonuses::weapon_damage(ctx, unit, mainhand, base))
 }
 
+/// `main_hand_damage` in whole points, for a creature's rolls and the debug readout.
 pub(crate) fn swing_range_ctx(ctx: &ReducerContext, attacker: &WorldEntity) -> (u32, u32) {
-    melee_range(ctx, attacker, false)
+    super::tables::whole_points(main_hand_damage(ctx, attacker, false))
 }
 
-fn melee_range(ctx: &ReducerContext, attacker: &WorldEntity, normalized: bool) -> (u32, u32) {
-    with_main_hand_bonuses(ctx, attacker, base_melee_range(ctx, attacker, normalized))
-}
-
-fn with_main_hand_bonuses(
+fn with_creature_weapon_bonuses(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
-    (min, max): (u32, u32),
-) -> (u32, u32) {
-    let apply = |base| {
+    range: [f32; 2],
+) -> [f32; 2] {
+    range.map(|base| {
         crate::spell::bonuses::weapon_damage(
             ctx,
             attacker,
             crate::items::equip_slot::MAINHAND,
-            base as f32,
-        ) as u32
-    };
-    (apply(min), apply(max))
+            base,
+        )
+    })
 }
 
-fn creature_range(ctx: &ReducerContext, attacker: &WorldEntity, ranged: bool) -> (u32, u32) {
-    let disarmed = crate::spell::is_disarmed(ctx, attacker.guid);
+fn creature_range(ctx: &ReducerContext, attacker: &WorldEntity, ranged: bool) -> [f32; 2] {
+    let retained = if crate::spell::is_disarmed(ctx, attacker.guid) {
+        crate::spell::DISARM_SWING_RETAINED_PCT as f32 / 100.0
+    } else {
+        1.0
+    };
     if let Some((min, max)) = crate::creatures::pet_swing_range(ctx, attacker) {
-        let pct = if disarmed {
-            crate::spell::DISARM_SWING_RETAINED_PCT
-        } else {
-            100
-        };
-        return (min * pct / 100, max * pct / 100);
+        return [min as f32 * retained, max as f32 * retained];
     }
-    let tmpl = ctx.db.game_creature_template().entry().find(attacker.entry);
+    let tmpl = crate::combat::reads::creature(ctx, attacker.entry);
     let (base_min, base_max) = match &tmpl {
         Some(t) if t.damage_max > 0 => (t.damage_min, t.damage_max),
         _ => (CREATURE_MELEE_MIN, CREATURE_MELEE_MAX),
@@ -584,48 +598,7 @@ fn creature_range(ctx: &ReducerContext, attacker: &WorldEntity, ranged: bool) ->
         let bonus = crate::modifiers::combat_field_bonus(ctx, attacker.guid, flat);
         (database, bonus.saturating_add(now - create))
     });
-    let (min, max) = creature_attack_power_range(range, database, bonus, multiplier);
-    if disarmed {
-        let pct = crate::spell::DISARM_SWING_RETAINED_PCT;
-        return (min * pct / 100, max * pct / 100);
-    }
-    (min, max)
-}
-
-fn base_melee_range(ctx: &ReducerContext, attacker: &WorldEntity, normalized: bool) -> (u32, u32) {
-    if !attacker.is_player() {
-        return creature_range(ctx, attacker, false);
-    }
-    let disarmed = crate::spell::is_disarmed(ctx, attacker.guid);
-    let profile = crate::form::combat_profile(ctx, attacker.guid);
-    let ap = melee_attack_power_in(ctx, attacker, profile);
-    if let Some(form_ms) = natural_attack_time(profile) {
-        // vmangos normalizes by the equipped weapon; no 1.12 druid form ability normalizes.
-        let speed_ms = if normalized {
-            NORMALIZED_ONE_HAND_MS
-        } else {
-            form_ms
-        };
-        return natural_swing_range_ap(ap, attacker.level, speed_ms);
-    }
-    let mainhand = lyracore_shared::constants::starter_item::MAINHAND_SLOT;
-    let speed = |delay| {
-        if normalized {
-            normalized_speed_ms(ctx, attacker.guid, mainhand)
-        } else {
-            delay
-        }
-    };
-    if let Some((dmin, dmax, delay)) = main_hand_range(attacker, disarmed, || {
-        equipped_weapon_damage(ctx, attacker.guid)
-    }) {
-        // Unit::CalculateDamage uses 0–5 when even the AP contribution is zero.
-        if dmax == 0 && ap == 0.0 {
-            return (0, 5);
-        }
-        return weapon_swing_range_ap(ap, dmin, dmax, speed(delay));
-    }
-    player_swing_range_ap(ap, speed(attacker.base_attack_time_ms))
+    creature_attack_power_range(range, database, bonus, multiplier).map(|damage| damage * retained)
 }
 
 const NORMALIZED_ONE_HAND_MS: u32 = 2400;
@@ -712,39 +685,64 @@ pub(crate) fn weapon_strike_spell_damage(
     crit: bool,
 ) -> u32 {
     let (weapon, bonus, percent) = if strike.flat_percent {
-        (0, strike.bonus.saturating_add_unsigned(strike.percent), 100)
+        (
+            0.0,
+            strike.bonus.saturating_add_unsigned(strike.percent),
+            100,
+        )
     } else {
-        let (min, max) = strike_weapon_range(ctx, attacker, strike);
-        let marked = strike_marked_damage(ctx, attacker, target, strike);
-        let (min, max) = (min + marked, max + marked);
-        let weapon = min + ctx.random::<u32>() % (max.saturating_sub(min) + 1);
+        let range = strike_weapon_range(ctx, attacker, strike);
+        let weapon_draw = ctx.random();
+        let weapon = range.map_or(0.0, |range| sample_damage(range, weapon_draw));
         (weapon, strike.bonus, strike.percent)
     };
     let mods = crate::spell::spell_mod(ctx, attacker.guid, crate::spell::SPELLMOD_OP_DAMAGE, spell);
-    let armor = if spell.school_mask == SCHOOL_MASK_PHYSICAL
-        && spell.custom_flags & lyracore_shared::spell_custom::IGNORE_ARMOR == 0
-    {
-        crate::spell::armor_against(ctx, attacker.guid, target)
-    } else {
-        0
-    };
+    let takes_armor = spell.school_mask & SCHOOL_MASK_PHYSICAL != 0
+        && spell.custom_flags & lyracore_shared::spell_custom::IGNORE_ARMOR == 0;
+    let armor = takes_armor.then(|| {
+        let armor = crate::spell::armor_against(ctx, attacker.guid, target);
+        armor_reduction(armor, attacker.level)
+    });
     let slot = if strike.ranged {
         crate::items::equip_slot::RANGED
     } else {
         crate::items::equip_slot::MAINHAND
     };
     let bonus = crate::spell::bonuses::weapon_strike_bonus(ctx, attacker, slot, bonus as f32);
-    let base = strike_amount(weapon, bonus as i32, percent, (0, 0), false, 0);
-    let versus = creature_bonus(ctx, attacker, target.guid, slot, strike.normalized);
-    let base = crate::spell::apply_spell_mod(versus.apply(base), mods.0, mods.1);
-    let base = crate::spell::bonuses::weapon_spell_damage_taken(ctx, spell, target.guid, base);
-    let damage = if crit {
-        (crate::spell::critical_damage(ctx, attacker.guid, spell, base) as f32
-            * versus.crit_multiplier) as u32
+    let base = strike_amount(weapon, bonus, percent);
+    let marked = if base > 0.0 {
+        strike_marked_damage(ctx, attacker, target, strike)
     } else {
-        base
+        0.0
     };
-    armor_mitigated(damage, armor, attacker.level)
+    let versus = creature_bonus(ctx, attacker, target.guid, slot, strike.normalized);
+    let base = crate::spell::bonuses::weapon_spell_damage_mod(
+        versus.apply_fractional(base + marked),
+        mods,
+    );
+    let base = crate::spell::bonuses::weapon_spell_damage_taken(ctx, spell, target.guid, base);
+    let critical = |damage| {
+        (crate::spell::critical_damage(ctx, attacker.guid, spell, damage) as f32
+            * versus.crit_multiplier) as u32
+    };
+    finish_weapon_strike(base, armor, crit.then_some(critical), || ctx.random())
+}
+
+fn finish_weapon_strike(
+    damage: f32,
+    armor: Option<f32>,
+    crit: Option<impl FnOnce(u32) -> u32>,
+    draw: impl FnOnce() -> u32,
+) -> u32 {
+    if let Some(crit) = crit {
+        return after_armor(crit(damage as u32), armor.unwrap_or(0.0));
+    }
+    if let Some(reduction) = armor {
+        // CalcArmorReducedDamage floors a positive hit at one, even when its input cuts to zero.
+        let damage = (damage as u32).max(u32::from(damage > 0.0));
+        return after_armor(damage, reduction);
+    }
+    round_weapon_damage(damage, draw)
 }
 
 fn predatory_strikes_pct(ctx: &ReducerContext, unit: &WorldEntity, profile: CombatProfile) -> u32 {
@@ -876,26 +874,23 @@ fn chosen_ammunition_damage(
     })
 }
 
-/// A Character's ranged weapon spell takes the victim's attacker bonus at its weapon speed, or at
-/// the normalized speed for a normalized strike, scaled by the ranged percent done.
 fn strike_marked_damage(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
     target: &WorldEntity,
     strike: WeaponStrike,
-) -> u32 {
-    if !strike.ranged || !attacker.is_player() {
-        return 0;
+) -> f32 {
+    if !strike.ranged {
+        return 0.0;
     }
     let bonus = ranged_attacker_ap_bonus(ctx, target.guid);
-    let Some((_, _, delay, _)) = equipped_ranged_weapon(ctx, attacker.guid).filter(|_| bonus != 0)
-    else {
-        return 0;
-    };
-    let speed_ms = if strike.normalized {
+    if bonus == 0 {
+        return 0.0;
+    }
+    let speed_ms = if strike.normalized && attacker.is_player() {
         normalized_speed_ms(ctx, attacker.guid, crate::items::equip_slot::RANGED)
     } else {
-        delay
+        ranged_attack_time(ctx, attacker)
     };
     crate::spell::bonuses::weapon_strike_bonus(
         ctx,
@@ -903,56 +898,44 @@ fn strike_marked_damage(
         crate::items::equip_slot::RANGED,
         attack_power_damage(bonus, speed_ms),
     )
-    .max(0.0) as u32
 }
 
 fn strike_weapon_range(
     ctx: &ReducerContext,
     attacker: &WorldEntity,
     strike: WeaponStrike,
-) -> (u32, u32) {
+) -> Option<[f32; 2]> {
     if !attacker.is_player() {
         let range = if strike.ranged {
-            let range = creature_range(ctx, attacker, true);
-            with_main_hand_bonuses(ctx, attacker, range)
+            with_creature_weapon_bonuses(ctx, attacker, creature_range(ctx, attacker, true))
         } else {
-            swing_range_ctx(ctx, attacker)
+            main_hand_damage(ctx, attacker, false)
         };
-        return crate::creatures::scale_hunter_pet_swing(ctx, attacker.guid, range);
+        let happiness = crate::creatures::pet_care::swing_happiness_scale(ctx, attacker.guid);
+        return Some(range.map(|damage| damage * happiness));
     }
     if !strike.ranged {
-        return melee_range(ctx, attacker, strike.normalized);
+        return Some(main_hand_damage(ctx, attacker, strike.normalized));
     }
-    let Some((dmin, dmax, delay, subclass)) = equipped_ranged_weapon(ctx, attacker.guid) else {
-        return (0, 0);
-    };
+    let (dmin, dmax, delay, subclass) = equipped_ranged_weapon(ctx, attacker.guid)?;
     let delay = if strike.normalized {
         normalized_speed_ms(ctx, attacker.guid, crate::items::equip_slot::RANGED)
     } else {
         delay
     };
     let (_, min, max) = ranged_values(ctx, attacker, Some((dmin, dmax, delay, subclass)));
-    (
-        crate::spell::bonuses::weapon_damage(ctx, attacker, crate::items::equip_slot::RANGED, min)
-            as u32,
-        crate::spell::bonuses::weapon_damage(ctx, attacker, crate::items::equip_slot::RANGED, max)
-            as u32,
-    )
+    Some([min, max].map(|damage| {
+        crate::spell::bonuses::weapon_damage(
+            ctx,
+            attacker,
+            crate::items::equip_slot::RANGED,
+            damage,
+        )
+    }))
 }
 
-fn strike_amount(
-    weapon: u32,
-    bonus: i32,
-    percent: u32,
-    (mod_flat, mod_pct): (i32, i32),
-    crit: bool,
-    mit_pct: u32,
-) -> u32 {
-    let scaled = (i64::from(weapon) + i64::from(bonus)).max(0) * i64::from(percent) / 100;
-    let base =
-        crate::spell::apply_spell_mod(scaled.min(i64::from(u32::MAX)) as u32, mod_flat, mod_pct);
-    let pre_mit = u64::from(base) * if crit { u64::from(CRIT_MULT) } else { 1 };
-    (pre_mit * u64::from(100 - mit_pct.min(100)) / 100).min(u64::from(u32::MAX)) as u32
+fn strike_amount(weapon: f32, bonus: f32, percent: u32) -> f32 {
+    (weapon + bonus).max(0.0) * (percent as f32 / 100.0)
 }
 
 // Spell::TakeAmmo runs before the launch packet. Keep only the last
@@ -1041,41 +1024,98 @@ pub(crate) fn roll_swing(
     strike: Option<QueuedStrike>,
     target_faces_attacker: bool,
 ) -> SwingRoll {
-    let range = crate::creatures::scale_hunter_pet_swing(
-        ctx,
-        attacker.guid,
-        swing_range_ctx(ctx, attacker),
-    );
-    roll_swing_with_range(
-        ctx,
-        attacker,
-        target,
-        MeleeRange::Main(range),
-        strike,
-        target_faces_attacker,
-    )
+    let range = if attacker.is_player() {
+        MeleeRange::MainFractional(main_hand_damage(ctx, attacker, false))
+    } else {
+        MeleeRange::Main(crate::creatures::scale_hunter_pet_swing(
+            ctx,
+            attacker.guid,
+            swing_range_ctx(ctx, attacker),
+        ))
+    };
+    roll_swing_with_range(ctx, attacker, target, range, strike, target_faces_attacker)
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum MeleeRange {
+    /// A creature's main hand, in whole points.
     Main((u32, u32)),
+    /// A Character's main hand.
+    MainFractional([f32; 2]),
     Off([f32; 2]),
 }
 
 impl MeleeRange {
-    fn sample(self, weapon: u32, block: u32) -> u32 {
+    fn sample(self, weapon: u32, dither: u32) -> u32 {
         match self {
             Self::Main((min, max)) => min + weapon % (max - min + 1),
-            Self::Off([a, b]) => {
-                // Unit.cpp:2288-2330,1364-1367: frand on the offhand sheet range,
-                // then rand_dither. White swings never use the partial-block draw.
-                let min = a.min(b).max(0.0);
-                let max = if a.max(b) <= 0.0 { 5.0 } else { a.max(b) };
-                let damage = min + (max - min) * (weapon as f32 / u32::MAX as f32);
-                (f64::from(damage) + f64::from(block) / 10_000.0).floor() as u32
+            Self::MainFractional(range) | Self::Off(range) => {
+                round_weapon_damage(sample_damage(range, weapon), || dither)
             }
         }
     }
+}
+
+fn sample_damage([a, b]: [f32; 2], weapon: u32) -> f32 {
+    let min = a.min(b).max(0.0);
+    let max = if a.max(b) <= 0.0 { 5.0 } else { a.max(b) };
+    min + (max - min) * (weapon as f32 / u32::MAX as f32)
+}
+
+fn round_weapon_damage(damage: f32, draw: impl FnOnce() -> u32) -> u32 {
+    if damage.fract() > 0.0 {
+        (f64::from(damage) + f64::from(draw() % 10_000) / 10_000.0) as u32
+    } else {
+        damage as u32
+    }
+}
+
+#[test]
+fn a_main_hand_hit_averages_the_sheet_damage() {
+    // (attack power, weapon, average): 33 over 2 s adds 4.714, and over 1.9 s adds 4.479.
+    for (ap, weapon, expected) in [
+        (33.0, None, 6.214),
+        (33.0, Some((1, 3, 1900)), 6.479),
+        (0.0, Some((8, 12, 2600)), 10.0),
+    ] {
+        let sheet = super::tables::weapon_sheet_range(ap, weapon, 2000);
+        let range = MeleeRange::MainFractional(sheet);
+        let draws = 100_000u32;
+        let total: u64 = (0..draws)
+            .map(|i| u64::from(range.sample(i * (u32::MAX / draws), i % 10_000)))
+            .sum();
+        let average = total as f64 / f64::from(draws);
+        assert!((average - expected).abs() < 0.01, "{ap} AP: {average}");
+    }
+}
+
+#[test]
+fn a_queued_strikes_block_roll_leaves_its_damage_rounding_alone() {
+    let strike = |weapon| {
+        resolve_swing(
+            AttackOutcome::Normal,
+            500,
+            SwingRolls {
+                weapon,
+                glancing: 1.0,
+                block: 0,
+            },
+            MeleeRange::MainFractional([5.5, 5.5]),
+            Some(QueuedStrikeDamage {
+                bonus: 11,
+                ..Default::default()
+            }),
+            Defender {
+                versus: crate::spell::bonuses::CreatureBonus::NONE,
+                taken: crate::spell::bonuses::WeaponDamageTaken::NONE,
+                reduction: 0.0,
+                block_value: 3,
+            },
+        )
+    };
+    // Block roll 0 blocks 3 points of either 5 + 11 or 6 + 11.
+    assert_eq!((strike(0).rolled, strike(0).blocked), (13, 3));
+    assert_eq!((strike(9_999).rolled, strike(9_999).blocked), (14, 3));
 }
 
 #[test]
@@ -1103,7 +1143,7 @@ pub(super) fn roll_swing_with_range(
     target_faces_attacker: bool,
 ) -> SwingRoll {
     let attack_type = match range {
-        MeleeRange::Main(_) => AttackType::Melee,
+        MeleeRange::Main(_) | MeleeRange::MainFractional(_) => AttackType::Melee,
         MeleeRange::Off(_) => AttackType::OffHand,
     };
     // vmangos RollMeleeOutcomeAgainst and SpellHitResult answer evade before any other outcome.
@@ -1219,7 +1259,13 @@ fn resolve_swing(
     strike: Option<QueuedStrikeDamage>,
     defender: Defender,
 ) -> SwingRoll {
-    let weapon = range.sample(rolls.weapon, rolls.block);
+    // The block draw decides a queued strike's partial block, so its weapon draw also rounds.
+    let dither = if strike.is_some() {
+        rolls.weapon % 10_000
+    } else {
+        rolls.block
+    };
+    let weapon = range.sample(rolls.weapon, dither);
     let base = strike.map_or_else(
         || defender.versus.apply(weapon),
         |strike| {
@@ -1520,22 +1566,72 @@ pub(crate) fn roll_ranged_swing(
 
 #[cfg(test)]
 mod weapon_strike_tests {
-    use super::{normalized_speed_for, strike_amount};
+    use super::{finish_weapon_strike, normalized_speed_for, sample_damage, strike_amount};
 
     #[test]
-    fn a_weapon_percent_scales_the_weapon_roll_and_the_flat_bonus_together() {
-        // vmangos EffectWeaponDmg: (40 weapon + 10 bonus) at Backstab's 150%.
-        assert_eq!(strike_amount(40, 10, 150, (0, 0), false, 0), 75);
+    fn a_weapon_spell_that_skips_armor_preserves_average_damage() {
+        let damage = 40.0 + super::attack_power_damage(33, 2000);
+        for (percent, expected) in [(150, 67.0714), (70, 31.3)] {
+            let weapon = sample_damage([damage; 2], 0);
+            let total: u32 = (0..10_000)
+                .map(|draw| {
+                    finish_weapon_strike(
+                        strike_amount(weapon, 0.0, percent),
+                        None,
+                        None::<fn(u32) -> u32>,
+                        || draw,
+                    )
+                })
+                .sum();
+            let average = f64::from(total) / 10_000.0;
+            assert!((average - expected).abs() < 0.001, "{percent}%: {average}");
+        }
     }
 
     #[test]
-    fn a_strike_crits_for_double_before_armor_mitigates_it() {
-        assert_eq!(strike_amount(40, 10, 100, (0, 0), true, 20), 80);
+    fn a_physical_weapon_spell_cuts_at_crit_and_armor() {
+        let weapon = 40.0 + super::attack_power_damage(33, 2000);
+        let crit = |damage| {
+            let damage = crate::spell::critical_damage_under(damage, 2, (0, 25));
+            (damage as f32 * 1.01) as u32
+        };
+        for (percent, reduction, critical, expected) in [
+            (150, 0.0, false, 67),
+            (70, 0.0, false, 31),
+            (150, 0.25, false, 50),
+            (150, 0.0, true, 151),
+            (150, 0.25, true, 113),
+        ] {
+            let drew = std::cell::Cell::new(false);
+            let damage = finish_weapon_strike(
+                strike_amount(weapon, 0.0, percent),
+                Some(reduction),
+                critical.then_some(crit),
+                || {
+                    drew.set(true);
+                    9_999
+                },
+            );
+            assert_eq!(
+                damage, expected,
+                "{percent}% at {reduction}, crit={critical}"
+            );
+            assert!(!drew.get());
+        }
+    }
+
+    #[test]
+    fn a_weapon_percent_scales_the_weapon_roll_and_the_flat_bonus_together() {
+        assert_eq!(strike_amount(40.25, 10.25, 150), 75.75);
     }
 
     #[test]
     fn a_damage_spell_mod_applies_after_the_weapon_percent() {
-        assert_eq!(strike_amount(40, 10, 100, (5, 10), false, 0), 60);
+        let base = strike_amount(40.25, 10.25, 150);
+        assert_eq!(
+            crate::spell::bonuses::weapon_spell_damage_mod(base, (5, 25)),
+            100.9375
+        );
     }
 
     #[test]

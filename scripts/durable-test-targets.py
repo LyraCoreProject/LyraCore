@@ -10,6 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WEIGHTS = ROOT / ".github/durable-test-seconds.json"
 DEFAULT_TARGET_SECONDS = 20
+# One test of native_conformance that takes about 25 minutes, so the last job runs it alone.
+ROLLS = "white_melee_outcomes"
 
 
 def partition(targets, seconds, job_seconds):
@@ -32,8 +34,11 @@ def main():
     job_seconds = weights["job_seconds"]
     if args.job not in range(len(job_seconds)):
         parser.error(f"job must be below {len(job_seconds)}")
+    if args.job == len(job_seconds) - 1:
+        print(ROLLS)
+        return
     targets = [path.stem for path in (ROOT / "module/tests").glob("*.rs")]
-    jobs, totals = partition(targets, weights["target_seconds"], job_seconds)
+    jobs, totals = partition(targets, weights["target_seconds"], job_seconds[:-1])
     if not all(jobs):
         parser.error("every durable job must select at least one Module target")
     print(f"Estimated job durations in seconds: {totals}", file=sys.stderr)

@@ -90,7 +90,14 @@ already does for the tables behind views.
 | Rollback | As for any table |
 | A table changes between durable and volatile | One table is removed and another added. The publish aborts if the old one holds rows, and rows from old history cannot return in the new one. The Host refuses to rename a table across the prefix |
 
-An `auto_inc` sequence stays durable, so a restart does not reuse an id. The log also keeps the name
+An `auto_inc` sequence stays durable, so a restart does not reuse an id.
+[`volatile-sequences.patch`](../../native-host/volatile-sequences.patch) reserves IDs for a Volatile
+Table's `u64` sequence up to the next multiple of 4,096. The first allocation in the block writes
+that exclusive end to `st_sequence` in the same transaction as the other changes. A rollback drops
+the transaction's cursor and any new reservation. After a restart, either Host resumes at the stored
+end. A schema change also discards unused IDs. An ID can have gaps, as before.
+
+The log also keeps the name
 and arguments of each reducer call that changed a durable row, so volatile data passed as an
 argument still reaches it.
 
@@ -147,8 +154,8 @@ It does the following, in this order:
 7. Run the Game Event calendar, which decides which creatures and GameObjects show.
 8. Place the creatures of the open world (§5).
 9. Start what else counts from a restart: the Realm list and its statistics, the ticket queue, the
-   ranks of Guilds, the absence of Group leaders, mail in transit and world PvP. Until stage 3 the
-   reducer `native_vendor_stock_runtime` did a part of this when the first player connected.
+   ranks of Guilds, the absence of Group leaders, mail in transit, raid resets and world PvP. Until
+   stage 3 the reducer `native_vendor_stock_runtime` did a part of this when the first player connected.
 10. Call the Package hook `on_shard_start`, where a Package settles its own references.
 
 **`init` writes no live state.** It writes the spawn rows of its creatures, and Shard Start places

@@ -42,11 +42,6 @@ function = "a_feral_druid_swings_level_damage_instead_of_its_weapon"
 rung = "durable_module"
 
 [[tests]]
-path = "module/tests/white_melee.rs"
-function = "a_shapeshift_refreshes_the_sheet_attack_power_and_damage"
-rung = "durable_module"
-
-[[tests]]
 path = "module/src/combat/tables.rs"
 function = "feral_forms_swing_level_damage_at_their_own_speed"
 rung = "unit"

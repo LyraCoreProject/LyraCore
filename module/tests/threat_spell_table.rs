@@ -40,18 +40,7 @@ fn stage(name: &str) -> Standalone {
 }
 
 fn wolf(shard: &Standalone) -> u64 {
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &[&PLAYER.to_string(), &TEST_WOLF_ENTRY.to_string(), "2"],
-    );
-    let wolf = shard
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .iter()
-        .map(|row| number::<u64>(row, "guid"))
-        .max()
-        .expect("the spawned wolf must exist");
+    let wolf = support::spawn_at_feet(shard, PLAYER, TEST_WOLF_ENTRY, "2");
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, health = 100000, \
          max_health = 100000 WHERE guid = {wolf}"

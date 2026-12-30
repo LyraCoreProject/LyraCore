@@ -5,9 +5,10 @@ real debugging time at least once. A change that breaks a rule in §1 needs a hu
 it ships, whoever wrote it.
 
 A patch release, such as 0.1.1, must take over the Realm that an earlier release of its line made,
-so each change to it follows [Changes inside a release line](#changes-inside-a-release-line). A new
-line, such as 0.2, may need a fresh database and a World import. A Realm from before 0.1.0 needs
-both. Then use a new database name and keep the old database intact.
+so each change to it follows [Changes inside a release line](#changes-inside-a-release-line). 0.2 takes
+over the database of a Realm that runs the last 0.1 release. So a change in 0.2 to a stored table needs a
+rule for the old rows. A Realm from before 0.1.0 needs a new database and an import. Then use a new
+database name and keep the old database intact.
 
 The migration notes below record what each change did, and "this release" in a note means the
 release that carried the change. Most notes are from before 0.1.0, when a new release needed a new
@@ -809,7 +810,7 @@ SELECT id, money, cod, item_entry FROM game_mail WHERE recipient_guid = N;
 ```
 
 ```
-spacetime call <shard> operator_delete_oldest_mail 'N' <count> false
+spacetime --config-path .lyracore/native-cli.toml call -s http://127.0.0.1:3000 <shard> operator_delete_oldest_mail 'N' <count> false
 ```
 
 With `false` it deletes only plain letters, oldest first, each with its Mail Timer and Item Text,
@@ -2164,10 +2165,18 @@ table changes, so World Sessions stay connected.
 - **`spacetime sql`:** no `ORDER BY`, no `IN` or subqueries, no `Timestamp` or `Identity`
   literal. On 2.5 a range filter on a single column could wrongly return 0 rows; use a histogram
   or `COUNT`. To load a `Timestamp` column, go through a reducer that stamps `ctx.timestamp`.
-- **A raw SQL edit of a unit, a leg or an Aura shows late.** The Module holds what a sight check asks
-  of the units near players (`module/src/aoi/held.rs`) and does not see the edit. It reads the rows
-  again within 10 seconds, and shows the change at the next move of a player or the unit. Tests that
-  edit these rows call `debug_forget_sight`; `Standalone::assert_sql` and `Host.sql` do so.
+- **A raw SQL edit of a unit, a leg or an Aura shows at the next move of a player or the unit.** The
+  Module holds what a sight check asks of the units near players (`module/src/aoi/held.rs`). After an
+  SQL edit the Native Host calls `lyracore_forget` in the Module before the next reducer, and the
+  Module reads the rows again. The upstream SpacetimeDB server does not do this, so a Module on it
+  holds nothing between two calls.
+- **A raw SQL edit of a position moves only the position.** `cell` in `game_world_entity` and in
+  `game_aoi_viewer` keeps its old value, so players can keep seeing the unit at its old place. Move a
+  Character with `debug_teleport`.
+- **Update the Native Host first, or together with the Module.** An older Host does not call
+  `lyracore_forget`. Sight then stays correct but costs more CPU, and each Shard Start logs a warning.
+  A SQL edit of a waypoint or of a quest's `reward_spell_cast` can wait for the next restart. This also happens when only the Host goes back to an older version. An older Module
+  runs unchanged on a newer Host.
 - **`spacetime sql` prints whole floats without a decimal point.** A regex that reads a coordinate
   back needs `-?[0-9]+(\.[0-9]+)?`, or a Character parked at exactly `x=-8890.0` fails every
   "did it arrive" poll.
@@ -2265,6 +2274,10 @@ sudo systemctl status spacetimedb-standalone
 sudo journalctl -u spacetimedb-standalone --no-pager -n 100
 sudo tail -n 100 /var/log/lyracore/spacetimedb-standalone.log
 ```
+
+`lyracore` commands that use the Realm, such as `sql`, `account` and `import`, refuse a node that runs as
+another user, and this unit runs as `lyracore`.
+[Publish and restart](native-operations.md#publish-and-restart) says what to use instead.
 
 After you replace the binary, restart the unit and repeat those checks. Never delete
 `/var/lib/lyracore/spacetimedb` during an upgrade: it is the node's database state. The unit binds

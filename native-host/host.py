@@ -1,5 +1,5 @@
 from collections import namedtuple
-from sql_defaults import in_table_order, published_columns, section
+from sql_defaults import in_table_order, published_columns
 
 import json
 import os
@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parent.parent
 MODULE = ROOT / 'target/wasm32-unknown-unknown/release/lyracore_module.wasm'
 
 Account = namedtuple('Account', 'id username identity')
-Schema = namedtuple('Schema', 'tables forgets_sight')
 SETTLE_SECONDS = 30
 PUBLISH_SECONDS = 600
 # A Host that has the Module only as a development reload, or has lost its cache, compiles it at its start.
@@ -37,20 +36,30 @@ def free_port():
         return listener.getsockname()[1]
 
 
+def lan_address():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.connect(('10.255.255.255', 9))  # Selects the outgoing address and sends nothing.
+        address = probe.getsockname()[0]
+    assert not address.startswith('127.'), 'this machine has no address other than loopback'
+    return address
+
+
 class Host:
     """A Native Host on free local ports with its own data directory, the Module published and
     the Operator claimed. Use it as a context manager; it stops the process and deletes the data
     on exit. A Host that compiles the Module the same way shares the compiled code through `CACHE_ENV`.
     A development Host, or one with `own_cache`, keeps an empty cache of its own, for checks that depend
-    on compiling or on losing the compiled code."""
+    on compiling or on losing the compiled code. With `lan` the game ports are on this machine's own
+    address, because the Host does not limit the connections of loopback."""
 
-    def __init__(self, binary, module=MODULE, dev=False, seeded=False, config='', own_cache=False):
+    def __init__(self, binary, module=MODULE, dev=False, seeded=False, config='', own_cache=False, lan=False):
         self.binary = Path(binary)
         self.module = Path(module)
         self.dev = dev
         self.seeded = seeded
         self.config = config
         self.own_cache = own_cache
+        self.game_address = lan_address() if lan else '127.0.0.1'
         self.clients = []
         self.restorations = []
         self.identities = 0
@@ -146,8 +155,8 @@ class Host:
         self.directory.cleanup()
 
     def start(self):
-        env = dict(os.environ, LYRACORE_NATIVE_WORLD_ADDR=f'127.0.0.1:{self.world_port}',
-            LYRACORE_NATIVE_LOGON_ADDR=f'127.0.0.1:{self.logon_port}', LYRACORE_NATIVE_DATABASE=self.database,
+        env = dict(os.environ, LYRACORE_NATIVE_WORLD_ADDR=f'{self.game_address}:{self.world_port}',
+            LYRACORE_NATIVE_LOGON_ADDR=f'{self.game_address}:{self.logon_port}', LYRACORE_NATIVE_DATABASE=self.database,
             LYRACORE_NATIVE_OPERATOR_TOKEN=str(self.operator_token))
         if self.dev:
             env['LYRACORE_NATIVE_DEV'] = '1'
@@ -187,9 +196,9 @@ class Host:
         self.log.flush()
         return self.log_path.read_text()
 
-    def request(self, path, body=None, method='GET', content_type='application/json', authenticated=True, timeout=120):
+    def request(self, path, body=None, method='GET', content_type='application/json', timeout=120):
         headers = {'Content-Type': content_type}
-        if self.token and authenticated:
+        if self.token:
             headers['Authorization'] = 'Bearer ' + self.token
         request = urllib.request.Request(f'http://127.0.0.1:{self.http_port}{path}', body, headers, method=method)
         try:
@@ -235,37 +244,41 @@ class Host:
         identity = self.request(f'/v1/database/{database or self.database}/identity').decode().strip('"')
         return {'__identity__': '0x' + identity.removeprefix('0x')}
 
-    def call(self, reducer, args=(), operator=True, database=None):
-        """Calls a reducer as the Operator, or anonymously. Raises RuntimeError when the call fails."""
+    def call(self, reducer, args=(), database=None):
+        """Calls a reducer as the Operator. Raises RuntimeError when the call fails."""
         return self.request(f'/v1/database/{database or self.database}/call/{reducer}',
-            json.dumps(list(args)).encode(), 'POST', authenticated=operator)
+            json.dumps(list(args)).encode(), 'POST')
 
     def sql(self, query, database=None):
         database = database or self.database
         query = in_table_order(query, lambda table: self.columns(table, database))
-        answer = json.loads(self.request(f'/v1/database/{database}/sql', query.encode(), 'POST', 'text/plain'))
-        if not query.lstrip().upper().startswith('SELECT') and self.schema(database).forgets_sight:
-            # The Module does not see an edit by SQL, so it drops what it holds of the units.
-            self.call('debug_forget_sight', database=database)
-        return answer
+        return json.loads(self.request(f'/v1/database/{database}/sql', query.encode(), 'POST', 'text/plain'))
 
-    def schema(self, database):
-        """What the published Module declares, read once per database and publish."""
+    def tables(self, database):
+        """The tables of the published Module, read once per database and publish."""
         if database not in self.schemas:
             definition = json.loads(self.request(f'/v1/database/{database}/schema?version=10'))
-            reducers = {reducer['source_name'] for reducer in section(definition, 'Reducers')}
-            self.schemas[database] = Schema(published_columns(definition), 'debug_forget_sight' in reducers)
+            self.schemas[database] = published_columns(definition)
         return self.schemas[database]
 
     def columns(self, table, database):
         """The published (name, default) columns of `table`."""
-        tables = self.schema(database).tables
+        tables = self.tables(database)
         if table not in tables:
             raise ValueError(f'the published Module has no table `{table}`')
         return tables[table]
 
     def rows(self, query, database=None):
         return self.sql(query, database)[0]['rows']
+
+    def spawn(self, near, entry, distance, database=None, reducer='debug_spawn_at_feet'):
+        """Puts a creature `distance` yards from the Character `near` and returns its guid."""
+        # A dead creature keeps its spawn row, so one that comes back now does not count as new.
+        query = f'SELECT guid FROM game_creature_spawn WHERE entry = {entry}'
+        before = self.rows(query, database)
+        self.call(reducer, [near, entry, distance], database=database)
+        [[guid]] = [row for row in self.rows(query, database) if row not in before]
+        return guid
 
     def rest_for_logout(self, guid, database=None):
         """Set only RESTING on the live Character so logout completes immediately."""

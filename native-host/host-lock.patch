@@ -20,7 +20,15 @@ index 24f385f..a8c29d6 100644
  [[package]]
  name = "sha1"
  version = "0.10.6"
-@@ -9074,6 +9085,7 @@ dependencies = [
+@@ -9064,6 +9075,7 @@ dependencies = [
+  "async-trait",
+  "axum",
+  "clap 4.5.50",
++ "flate2",
+  "http",
+  "log",
+  "netstat2",
+@@ -9074,6 +9086,7 @@ dependencies = [
   "serde_json",
   "sled",
   "socket2 0.5.10",
@@ -28,7 +36,7 @@ index 24f385f..a8c29d6 100644
   "spacetimedb-client-api",
   "spacetimedb-client-api-messages",
   "spacetimedb-core",
-@@ -9088,6 +9100,7 @@ dependencies = [
+@@ -9088,6 +9101,7 @@ dependencies = [
   "tikv-jemallocator",
   "tokio",
   "toml 0.8.23",
@@ -36,7 +44,7 @@ index 24f385f..a8c29d6 100644
  ]
  
  [[package]]
-@@ -11734,6 +11747,18 @@ dependencies = [
+@@ -11734,6 +11748,18 @@ dependencies = [
   "wasmparser",
  ]
  

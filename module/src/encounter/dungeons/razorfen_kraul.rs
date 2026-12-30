@@ -40,6 +40,7 @@ fn ensure_route(ctx: &ReducerContext, unit: &WorldEntity) {
             spacetimedb::log::error!("Agathelos waypoint IDs exhausted");
             return;
         };
+        crate::creatures::patrol::forget_imported(ctx.timestamp);
         for (id, row) in (last + 1..=end).zip(route) {
             points.insert(CreatureWaypoint {
                 id,

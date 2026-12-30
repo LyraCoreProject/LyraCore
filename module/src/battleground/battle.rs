@@ -1,5 +1,8 @@
 //! One battleground from creation to its last Character's return, as vmangos `BattleGround`.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use lyracore_protocol::codec::{
     BattlefieldStatus, BattlegroundChat, BattlegroundScore as ScoreRow,
 };
@@ -20,7 +23,7 @@ use super::tables::{
 use super::{elapsed_ms, now_micros, queue};
 use crate::corpse::{corpse_guid_for, game_corpse};
 use crate::creatures::hunter_pet::PetPresence;
-use crate::gameobject::{game_gameobject, game_gameobject_trap};
+use crate::gameobject::{game_gameobject, game_gameobject_trap, GameObject, GameObjectTrap};
 use crate::native::battleground as notify;
 use crate::{
     game_character, game_creature_spawn, game_creature_template, game_graveyard, game_group,
@@ -579,6 +582,7 @@ fn roster(ctx: &ReducerContext, instance_id: u64, side: u8) -> RosterPayload {
         .collect();
     members.sort_unstable_by_key(|player| (player.entered_micros, player.character_guid));
     let leader = members.iter().find(|m| m.raid_leader).or(members.first());
+    let name = crate::native::realm_party::names(ctx);
     let raid = members
         .first()
         .and_then(|member| ctx.db.game_group().group_id().find(member.raid_id));
@@ -595,8 +599,7 @@ fn roster(ctx: &ReducerContext, instance_id: u64, side: u8) -> RosterPayload {
             .iter()
             .map(|member| RosterMember {
                 guid: member.character_guid,
-                name: crate::native::realm_party::name(ctx, member.character_guid)
-                    .unwrap_or_default(),
+                name: name(member.character_guid).unwrap_or_default(),
                 slot: RaidSlot::from_wire_or_default(member.raid_slot),
             })
             .collect(),
@@ -607,10 +610,7 @@ fn roster(ctx: &ReducerContext, instance_id: u64, side: u8) -> RosterPayload {
 }
 
 pub(super) fn send_rosters(ctx: &ReducerContext, instance_id: u64, side: u8) {
-    let roster = roster(ctx, instance_id, side);
-    for member in &roster.members {
-        notify::roster(ctx, member.guid, &roster);
-    }
+    notify::roster(ctx, roster(ctx, instance_id, side));
 }
 
 /// vmangos `BattleGround::AddPlayer`; does nothing until the Character stands inside.
@@ -1608,49 +1608,89 @@ fn crosses_buff(from: [f32; 3], to: [f32; 3], center: [f32; 3], reach: f32) -> b
     (x - t * dx).powi(2) + (y - t * dy).powi(2) + (z - t * dz).powi(2) < reach * reach
 }
 
-/// vmangos runs this from the trap GameObject's update; a taken buff hides until its respawn.
-fn take_buffs(ctx: &ReducerContext, instance_id: u64, unit: &WorldEntity, from: Option<[f32; 3]>) {
+#[derive(Default)]
+pub(super) struct Buffs {
+    copies: Option<Rc<[u64]>>,
+    available: HashMap<u64, Option<(GameObject, u32)>>,
+    spells: BuffSpells,
+}
+
+impl Buffs {
+    // Only the imported trap templates stay fixed across casts and Instances.
+    fn clear_objects(&mut self) {
+        self.copies = None;
+        self.available.clear();
+    }
+}
+
+#[derive(Default)]
+struct BuffSpells(HashMap<u32, Option<u32>>);
+
+impl BuffSpells {
+    fn get(&mut self, entry: u32, read: impl FnOnce() -> Option<GameObjectTrap>) -> Option<u32> {
+        *self.0.entry(entry).or_insert_with(|| {
+            // A battleground trap uses its cooldown as its radius.
+            read()
+                .filter(|trap| trap.cooldown_secs == 3)
+                .map(|trap| trap.spell_id)
+        })
+    }
+
+    fn available_buff(&mut self, ctx: &ReducerContext, guid: u64) -> Option<(GameObject, u32)> {
+        let buff = ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(guid)
+            .filter(|buff| !buff.despawned)?;
+        let entry = buff.template_entry;
+        let spell = self.get(entry, || ctx.db.game_gameobject_trap().entry().find(entry))?;
+        Some((buff, spell))
+    }
+}
+
+fn take_buffs(
+    ctx: &ReducerContext,
+    instance_id: u64,
+    unit: &WorldEntity,
+    from: Option<[f32; 3]>,
+    buffs: &mut Buffs,
+) {
     if unit.dead || !unit.is_player() {
         return;
     }
     let stands = crate::world::position(ctx, unit);
     let to = [stands.x, stands.y, stands.z];
-    for object in event_objects(ctx, instance_id, event::NONE) {
-        if !object.is_gameobject {
-            continue;
-        }
-        let Some(mut buff) = ctx
-            .db
-            .game_gameobject()
-            .guid()
-            .find(object.copy)
-            .filter(|buff| !buff.despawned)
-        else {
+    let reach = std::cell::LazyCell::new(|| {
+        3.0 + (DEFAULT_WORLD_OBJECT_SIZE + crate::combat::reach::bounding_radius(ctx, unit))
+    });
+    let copies = buffs
+        .copies
+        .get_or_insert_with(|| {
+            event_objects(ctx, instance_id, event::NONE)
+                .into_iter()
+                .filter(|object| object.is_gameobject)
+                .map(|object| object.copy)
+                .collect()
+        })
+        .clone();
+    for &guid in copies.iter() {
+        let candidate = buffs
+            .available
+            .entry(guid)
+            .or_insert_with(|| buffs.spells.available_buff(ctx, guid));
+        let Some((mut buff, spell_id)) = candidate.take_if(|(buff, _)| {
+            crosses_buff(from.unwrap_or(to), to, [buff.x, buff.y, buff.z], *reach)
+        }) else {
             continue;
         };
-        let Some(trap) = ctx
-            .db
-            .game_gameobject_trap()
-            .entry()
-            .find(buff.template_entry)
-        else {
-            continue;
-        };
-        // A battleground trap has no radius of its own; vmangos reads its cooldown as one.
-        if trap.cooldown_secs != 3 {
-            continue;
-        }
-        // AnyPlayerInObjectRangeCheck uses IsWithinDistInMap with both bounding radii.
-        let reach =
-            3.0 + (DEFAULT_WORLD_OBJECT_SIZE + crate::combat::reach::bounding_radius(ctx, unit));
-        if !crosses_buff(from.unwrap_or(to), to, [buff.x, buff.y, buff.z], reach) {
-            continue;
-        }
+        // The cast and the battleground rules can change more than the selected buff.
+        buffs.clear_objects();
         let level = unit.level.min(255) as u8;
         if let Err(refusal) =
-            crate::spell::cast_triggered(ctx, unit.guid, trap.spell_id, level, unit.guid)
+            crate::spell::cast_triggered(ctx, unit.guid, spell_id, level, unit.guid)
         {
-            spacetimedb::log::warn!("battleground buff {} not applied: {refusal}", trap.spell_id);
+            spacetimedb::log::warn!("battleground buff {spell_id} not applied: {refusal}");
         }
         let respawn_secs = match buff.respawn_min_secs {
             0 => BUFF_RESPAWN_SECS,
@@ -1675,7 +1715,13 @@ pub(crate) fn moved(ctx: &ReducerContext, unit: &WorldEntity, from: [f32; 3]) {
     if unit.instance_id == 0 || shared::kind_of_map(unit.map_id).is_none() {
         return;
     }
-    take_buffs(ctx, unit.instance_id, unit, Some(from));
+    take_buffs(
+        ctx,
+        unit.instance_id,
+        unit,
+        Some(from),
+        &mut Buffs::default(),
+    );
 }
 
 /// The Instance and side of the Battleground Raid the Character is in.
@@ -1708,7 +1754,19 @@ pub(crate) fn raid_mates(ctx: &ReducerContext, character_guid: u64) -> Option<Ve
 pub(crate) fn leads_raid(ctx: &ReducerContext, character_guid: u64) -> bool {
     super::player(ctx, character_guid)
         .filter(|player| player.entered)
-        .is_some_and(|player| roster(ctx, player.instance_id, player.side).leader == character_guid)
+        .is_some_and(|player| {
+            // Older instances can still have seats without a raid.
+            let leader = ctx
+                .db
+                .game_group()
+                .group_id()
+                .find(player.raid_id)
+                .map_or_else(
+                    || roster(ctx, player.instance_id, player.side).leader,
+                    |raid| raid.leader_guid,
+                );
+            leader == character_guid
+        })
 }
 
 /// Who hears the Character's battleground chat; `None` when it may not speak there.
@@ -1978,7 +2036,12 @@ fn gates_due(battleground: &Battleground, now: i64) -> bool {
 }
 
 /// vmangos `BattleGround::Update`, once a second.
-pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i64) {
+pub(super) fn tick(
+    ctx: &ReducerContext,
+    mut battleground: Battleground,
+    now: i64,
+    buffs: &mut Buffs,
+) {
     let instance_id = battleground.instance_id;
     let inside = players(ctx, instance_id);
     if inside.is_empty() {
@@ -2058,6 +2121,7 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
             .instance_id()
             .update(battleground);
     }
+    buffs.clear_objects();
     for player in entered(ctx, instance_id) {
         if let Some(unit) = ctx
             .db
@@ -2065,7 +2129,7 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
             .guid()
             .find(player.character_guid)
         {
-            take_buffs(ctx, instance_id, &unit, None);
+            take_buffs(ctx, instance_id, &unit, None, buffs);
         }
     }
 }
@@ -2104,6 +2168,32 @@ mod tests {
         guide.dead = false;
         guide.instance_id = 0;
         assert_eq!(guide_side(&guide), None);
+    }
+
+    #[test]
+    fn a_score_tick_reuses_trap_templates_but_drops_objects_after_a_pickup() {
+        let mut buffs = Buffs {
+            copies: Some(Rc::from([4, 7])),
+            ..Buffs::default()
+        };
+        buffs.available.insert(4, None);
+        let read = || {
+            Some(GameObjectTrap {
+                entry: 5,
+                spell_id: 9,
+                cooldown_secs: 3,
+            })
+        };
+        assert_eq!(buffs.spells.get(5, read), Some(9));
+        assert_eq!(buffs.spells.get(6, || None), None);
+        buffs.clear_objects();
+        assert!(buffs.copies.is_none() && buffs.available.is_empty());
+        assert_eq!(buffs.spells.get(5, || panic!("reread a template")), Some(9));
+        assert_eq!(
+            buffs.spells.get(6, || panic!("retried a missing template")),
+            None
+        );
+        assert_eq!(Buffs::default().spells.get(5, || None), None);
     }
 
     #[test]

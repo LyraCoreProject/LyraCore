@@ -106,10 +106,7 @@ fn spawned(name: &str) -> Standalone {
     let shard = fixture(name);
     shard.assert_call("debug_spawn_player_entity", &[WARRIOR]);
     shard.assert_call("debug_set_level", &[WARRIOR, "20"]);
-    shard.assert_call(
-        "debug_shed_spell_auras",
-        &[WARRIOR, &BATTLE_STANCE.to_string()],
-    );
+    shed(&shard, BATTLE_STANCE);
     shard
 }
 
@@ -321,18 +318,12 @@ fn a_stance_cannot_be_cancelled() {
         &[(A_FLAG, 0, 0, P_FLAG)],
     );
     cast(&shard, BUFF);
-    let cancel = |wire: &mut ReducerConnection, spell: u32| {
-        let _ = wire.call(
-            "native_world_receive",
-            json!([0x136u32, spell.to_le_bytes().to_vec()]),
-        );
-    };
-    cancel(&mut wire, BUFF);
+    cancel_aura(&mut wire, BUFF);
     assert!(
         !aura_spells(&shard).contains(&BUFF),
         "the request cancels an ordinary buff"
     );
-    cancel(&mut wire, BATTLE_STANCE);
+    cancel_aura(&mut wire, BATTLE_STANCE);
     assert_eq!(shapeshift_spells(&shard), vec![BATTLE_STANCE]);
     assert!(aura_spells(&shard).contains(&BATTLE_PASSIVE));
 }
@@ -413,10 +404,7 @@ fn defensive_and_berserker_stance_change_damage_taken_and_done() {
     let dealt_max = || -> u32 { number(&warrior(&shard), "sheet_dmg_max") };
     shard.assert_sql("UPDATE game_world_entity SET strength = 2000 WHERE guid = 1");
     enter(&shard, BATTLE_STANCE);
-    shard.assert_call(
-        "debug_shed_spell_auras",
-        &[WARRIOR, &BATTLE_STANCE.to_string()],
-    );
+    shed(&shard, BATTLE_STANCE);
     let unshifted = dealt_max();
     assert!(
         unshifted >= 100,
@@ -637,10 +625,7 @@ fn a_package_form_projects_its_passives_and_gates_its_spells() {
     assert_eq!(rage(&shard), 0, "the Form's power rule zeroes rage");
     assert!(casts(PACKAGE_ABILITY));
 
-    shard.assert_call(
-        "debug_shed_spell_auras",
-        &[WARRIOR, &PACKAGE_SHIFT.to_string()],
-    );
+    shed(&shard, PACKAGE_SHIFT);
     assert!(shapeshift_spells(&shard).is_empty());
     assert_eq!(client_form(&shard), 0);
     assert!(!aura_spells(&shard).contains(&PACKAGE_PASSIVE));
@@ -1022,15 +1007,7 @@ fn an_equipment_aura_bound_to_a_form_stays_with_the_equipment() {
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET spellid_1 = {GUARD}, spelltrigger_1 = 1 WHERE entry = {RECRUITS_TUNIC}"
     ));
-    shard.assert_call(
-        "debug_grant_item",
-        &[WARRIOR, &RECRUITS_TUNIC.to_string(), "1"],
-    );
-    let slot = shard.query_rows(&format!(
-        "SELECT slot FROM game_item_instance WHERE owner_guid = 1 AND entry = {RECRUITS_TUNIC}"
-    ))[0]["slot"]
-        .clone();
-    shard.assert_call("debug_equip_item", &[WARRIOR, &slot]);
+    equip_tunic(&shard);
     enter(&shard, DEFENSIVE_STANCE);
     let aura = || {
         shard.query_rows(&format!(
@@ -1109,7 +1086,7 @@ fn a_druid_learns_a_talent_passive_bound_to_a_druid_form() {
         &[WARRIOR, &SHARPENED_CLAWS.to_string()],
     );
     assert!(aura_spells(&shard).contains(&SHARPENED_CLAWS));
-    leave(&shard, CAT_FORM);
+    shed(&shard, CAT_FORM);
     assert!(
         !aura_spells(&shard).contains(&SHARPENED_CLAWS),
         "the talent needs a feral Form"
@@ -1504,13 +1481,6 @@ const CAT_PASSIVE: u32 = 3025;
 const BEAR_PASSIVES: [u32; 2] = [1178, 21178];
 const ENERGY: u8 = 3;
 
-fn leave(shard: &Standalone, form_spell: u32) {
-    shard.assert_call(
-        "debug_shed_spell_auras",
-        &[DRUID_GUID, &form_spell.to_string()],
-    );
-}
-
 /// The 1.12 client's `CMSG_CANCEL_AURA`.
 fn cancel_aura(wire: &mut ReducerConnection, spell: u32) {
     let _ = wire.call(
@@ -1600,15 +1570,7 @@ fn bear_and_dire_bear_forms_multiply_the_armor_from_items_and_nothing_else() {
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET stat_armor = 100 WHERE entry = {RECRUITS_TUNIC}"
     ));
-    shard.assert_call(
-        "debug_grant_item",
-        &[DRUID_GUID, &RECRUITS_TUNIC.to_string(), "1"],
-    );
-    let slot = shard.query_rows(&format!(
-        "SELECT slot FROM game_item_instance WHERE owner_guid = 1 AND entry = {RECRUITS_TUNIC}"
-    ))[0]["slot"]
-        .clone();
-    shard.assert_call("debug_equip_item", &[DRUID_GUID, &slot]);
+    equip_tunic(&shard);
     shard.assert_sql("UPDATE game_world_entity SET agility = 20 WHERE guid = 1");
     add_armor_effect(&shard, 1178, 1, 180, RESISTANCE_BASE_PCT);
     add_armor_effect(&shard, 1178, 2, 30, RESISTANCE_TOTAL_VALUE);
@@ -1622,11 +1584,23 @@ fn bear_and_dire_bear_forms_multiply_the_armor_from_items_and_nothing_else() {
 
     enter(&shard, BEAR_FORM);
     assert_eq!(druid_armor(&shard), 40 + 100 * 28 / 10 + 30);
-    leave(&shard, BEAR_FORM);
+    shed(&shard, BEAR_FORM);
     enter(&shard, DIRE_BEAR_FORM);
     assert_eq!(druid_armor(&shard), 40 + 100 * 46 / 10 + 30);
-    leave(&shard, DIRE_BEAR_FORM);
+    shed(&shard, DIRE_BEAR_FORM);
     assert_eq!(druid_armor(&shard), 140);
+}
+
+fn equip_tunic(shard: &Standalone) {
+    shard.assert_call(
+        "debug_grant_item",
+        &[WARRIOR, &RECRUITS_TUNIC.to_string(), "1"],
+    );
+    let slot = shard.query_rows(&format!(
+        "SELECT slot FROM game_item_instance WHERE owner_guid = 1 AND entry = {RECRUITS_TUNIC}"
+    ))[0]["slot"]
+        .clone();
+    shard.assert_call("debug_equip_item", &[WARRIOR, &slot]);
 }
 
 fn shed(shard: &Standalone, spell: u32) {
@@ -1702,15 +1676,7 @@ fn agility_from_auras_and_items_adds_two_armor_per_point() {
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET stat_armor = 0, stat_agility = 5 WHERE entry = {RECRUITS_TUNIC}"
     ));
-    shard.assert_call(
-        "debug_grant_item",
-        &[DRUID_GUID, &RECRUITS_TUNIC.to_string(), "1"],
-    );
-    let slot = shard.query_rows(&format!(
-        "SELECT slot FROM game_item_instance WHERE owner_guid = 1 AND entry = {RECRUITS_TUNIC}"
-    ))[0]["slot"]
-        .clone();
-    shard.assert_call("debug_equip_item", &[DRUID_GUID, &slot]);
+    equip_tunic(&shard);
     assert_eq!(druid_armor(&shard), 88, "44 Agility with gear");
 
     shed(&shard, AGILITY_BUFF);
@@ -1796,15 +1762,7 @@ fn arcane_resilience_adds_half_the_intellect_as_armor_and_follows_it() {
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET stat_armor = 0, stat_intellect = 10 WHERE entry = {RECRUITS_TUNIC}"
     ));
-    shard.assert_call(
-        "debug_grant_item",
-        &[DRUID_GUID, &RECRUITS_TUNIC.to_string(), "1"],
-    );
-    let slot = shard.query_rows(&format!(
-        "SELECT slot FROM game_item_instance WHERE owner_guid = 1 AND entry = {RECRUITS_TUNIC}"
-    ))[0]["slot"]
-        .clone();
-    shard.assert_call("debug_equip_item", &[DRUID_GUID, &slot]);
+    equip_tunic(&shard);
     assert_eq!(druid_armor(&shard), 40 + 65, "130 Intellect with gear");
 
     shed(&shard, INTELLECT_BUFF);
@@ -1888,7 +1846,7 @@ fn a_feral_form_frees_the_druid_from_roots_and_snares_as_it_comes_and_goes() {
     );
     cast(&shard, ROOT);
     cast(&shard, SNARE);
-    leave(&shard, BEAR_FORM);
+    shed(&shard, BEAR_FORM);
     assert_eq!(
         hindered(),
         [false, false, true, true],
@@ -2229,10 +2187,7 @@ fn moonkin_form_keeps_its_unit_from_mounting() {
     };
     enter(&shard, MOONKIN_FORM);
     assert!(!mounts(), "in Moonkin Form");
-    shard.assert_call(
-        "debug_shed_spell_auras",
-        &[WARRIOR, &MOONKIN_FORM.to_string()],
-    );
+    shed(&shard, MOONKIN_FORM);
     assert!(mounts(), "out of it");
 }
 
@@ -2305,7 +2260,7 @@ fn leaving_a_form_restores_the_native_model_and_scale() {
         let native = model(&shard);
         enter(&shard, CAT_FORM);
         assert_ne!(model(&shard).0, native.0);
-        leave(&shard, CAT_FORM);
+        shed(&shard, CAT_FORM);
         let (shown, native_display, scale) = model(&shard);
         assert_eq!((shown, native_display), (native.0, native.1), "race {race}");
         assert_scale(scale, native.2);
@@ -2343,10 +2298,7 @@ fn a_transform_during_a_form_wins_and_the_form_model_returns_when_it_ends() {
     let (shown, _, scale) = model(&shard);
     assert_eq!(shown, WOLF_MODEL, "the transform wins over Cat Form");
     assert_scale(scale, WOLF_SCALE);
-    shard.assert_call(
-        "debug_shed_spell_auras",
-        &[WARRIOR, &WOLF_TRANSFORM.to_string()],
-    );
+    shed(&shard, WOLF_TRANSFORM);
     let (shown, _, scale) = model(&shard);
     assert_eq!(shown, 892, "Cat Form's model returns");
     assert_scale(scale, 0.8);
@@ -2391,13 +2343,13 @@ fn leader_of_the_pack_comes_with_each_feral_form_for_a_druid_who_knows_it() {
         !aura_spells(&shard).contains(&LEADER_OF_THE_PACK),
         "vmangos HandleShapeshiftBoosts casts 24932 only when the druid HasSpell(17007)"
     );
-    leave(&shard, CAT_FORM);
+    shed(&shard, CAT_FORM);
 
     learn_leader_of_the_pack(&shard);
     for form in [CAT_FORM, BEAR_FORM, DIRE_BEAR_FORM] {
         enter(&shard, form);
         assert!(aura_spells(&shard).contains(&LEADER_OF_THE_PACK), "{form}");
-        leave(&shard, form);
+        shed(&shard, form);
         assert!(!aura_spells(&shard).contains(&LEADER_OF_THE_PACK), "{form}");
     }
 }
@@ -2475,7 +2427,7 @@ fn leader_of_the_pack_reaches_a_party_member_and_leaves_them_with_the_form() {
         "vmangos AreaAura::Update gives the Subgroup member the druid's 24932"
     );
 
-    leave(&shard, CAT_FORM);
+    shed(&shard, CAT_FORM);
     assert_eq!(druid_amount(&shard, LEADER_OF_THE_PACK), None);
     assert_eq!(
         amount_on(&shard, member, LEADER_OF_THE_PACK),
@@ -2524,7 +2476,7 @@ fn a_druid_holding_another_druids_leader_of_the_pack_takes_its_own_in_cat_form()
         vec![other],
         "vmangos AreaAura::Update gives no copy to a unit that holds 24932"
     );
-    leave(&shard, CAT_FORM);
+    shed(&shard, CAT_FORM);
     assert_eq!(leader_of_the_pack_casters(&shard, other), vec![other]);
 }
 
@@ -2603,12 +2555,12 @@ fn heart_of_the_wild_gives_cat_strength_and_bear_stamina_at_the_talent_ranks_amo
         (Some(12), None),
         "vmangos casts 24900 with CastCustomSpell at rank 3's 12 percent"
     );
-    leave(&shard, CAT_FORM);
+    shed(&shard, CAT_FORM);
     assert_eq!(bonuses(&shard), (None, None));
     for form in [BEAR_FORM, DIRE_BEAR_FORM] {
         enter(&shard, form);
         assert_eq!(bonuses(&shard), (None, Some(12)), "{form}");
-        leave(&shard, form);
+        shed(&shard, form);
         assert_eq!(bonuses(&shard), (None, None), "{form}");
     }
 }
@@ -2700,7 +2652,7 @@ fn a_unit_in_a_shapeshifted_form_refuses_an_aura_that_shapeshifting_cancels() {
     assert!(!aura_spells(&shard).contains(&CANCELLED_BY_SHAPESHIFT));
     assert!(casts_succeed(&shard, KEPT_BY_SHAPESHIFT));
 
-    leave(&shard, BEAR_FORM);
+    shed(&shard, BEAR_FORM);
     assert!(casts_succeed(&shard, CANCELLED_BY_SHAPESHIFT));
     assert!(aura_spells(&shard).contains(&CANCELLED_BY_SHAPESHIFT));
 }
@@ -2716,10 +2668,7 @@ fn entering_a_stance_keeps_the_auras_that_shapeshifting_cancels() {
     assert!(held.contains(&CANCELLED_BY_SHAPESHIFT));
     assert!(held.contains(&KEPT_BY_SHAPESHIFT));
 
-    shard.assert_call(
-        "debug_shed_spell_auras",
-        &[WARRIOR, &CANCELLED_BY_SHAPESHIFT.to_string()],
-    );
+    shed(&shard, CANCELLED_BY_SHAPESHIFT);
     assert!(
         casts_succeed(&shard, CANCELLED_BY_SHAPESHIFT),
         "a stance is not shapeshifted"
@@ -2752,7 +2701,7 @@ fn feline_grace_shortens_a_fall_only_in_cat_form() {
     assert_eq!(health_lost_in_a_fall(&shard, &mut wire, 1_000), 148);
     enter(&shard, CAT_FORM);
     assert_eq!(health_lost_in_a_fall(&shard, &mut wire, 2_000), 0);
-    leave(&shard, CAT_FORM);
+    shed(&shard, CAT_FORM);
     assert_eq!(health_lost_in_a_fall(&shard, &mut wire, 3_000), 148);
 }
 
@@ -2856,7 +2805,7 @@ fn feral_passives_scale_attack_power_from_spell_level_up_to_their_own_cap() {
             }
         }
         assert_eq!(mods.last(), Some(&expected), "form {form}");
-        leave(&shard, form);
+        shed(&shard, form);
     }
 }
 

@@ -1,3 +1,15 @@
+diff --git i/crates/client-api/src/auth.rs w/crates/client-api/src/auth.rs
+--- i/crates/client-api/src/auth.rs
++++ w/crates/client-api/src/auth.rs
+@@ -60,7 +60,7 @@ impl SpacetimeCreds {
+     }
+ 
+     /// Extract credentials from the headers or else query string of a request.
+-    fn from_request_parts(parts: &request::Parts) -> Result<Option<Self>, headers::Error> {
++    pub(crate) fn from_request_parts(parts: &request::Parts) -> Result<Option<Self>, headers::Error> {
+         let header = parts
+             .headers
+             .typed_try_get::<headers::Authorization<authorization::Bearer>>()?;
 diff --git i/crates/client-api/src/lib.rs w/crates/client-api/src/lib.rs
 index 0480f66..8a952a8 100644
 --- i/crates/client-api/src/lib.rs
@@ -10,67 +22,6 @@ index 0480f66..8a952a8 100644
  pub mod routes;
  pub mod util;
  
-diff --git i/crates/client-api/src/routes/database.rs w/crates/client-api/src/routes/database.rs
-index ebd2e56..b0ae5cb 100644
---- i/crates/client-api/src/routes/database.rs
-+++ w/crates/client-api/src/routes/database.rs
-@@ -3,15 +3,16 @@ use spacetimedb_lib::environment::{EnvironmentMap, EnvironmentRemove, Environmen
- 
- use std::borrow::Cow;
- use std::future::Future;
-+use std::io;
- use std::num::NonZeroU8;
- use std::str::FromStr;
- use std::time::Duration;
--use std::{env, io};
- 
- use crate::auth::{
-     anon_auth_middleware, IdcCallerIdentity, SpacetimeAuth, SpacetimeEnergyUsed, SpacetimeExecutionDurationMicros,
-     SpacetimeIdentity, SpacetimeIdentityToken,
- };
-+use crate::http_door::allow_creation;
- use crate::routes::subscribe::generate_random_connection_id;
- use crate::util::serde::humantime_duration;
- pub use crate::util::{ByteStringBody, NameOrIdentity};
-@@ -65,38 +66,6 @@ use tokio::time::timeout;
- 
- use super::subscribe::{handle_websocket, HasWebSocketOptions};
- 
--fn require_spacetime_auth_for_creation() -> Option<String> {
--    // If the string is a non-empty value, return the string to be used as the required issuer
--    // TODO(cloutiertyler): This env var replaces TEMP_REQUIRE_SPACETIME_AUTH,
--    // we should remove that one in the future. We may eventually remove
--    // the below restriction entirely as well in Maincloud.
--    match env::var("TEMP_SPACETIMEAUTH_ISSUER_REQUIRED_TO_PUBLISH") {
--        Ok(v) if !v.is_empty() => Some(v),
--        _ => None,
--    }
--}
--
--// A hacky function to let us restrict database creation on maincloud.
--fn allow_creation(auth: &SpacetimeAuth) -> Result<(), ErrorResponse> {
--    let Some(required_issuer) = require_spacetime_auth_for_creation() else {
--        return Ok(());
--    };
--    let issuer = auth.claims.issuer.trim_end_matches('/');
--    if issuer == required_issuer {
--        Ok(())
--    } else {
--        log::trace!(
--            "Rejecting creation request because auth issuer is {} and required issuer is {}",
--            auth.claims.issuer,
--            required_issuer
--        );
--        Err((
--            StatusCode::UNAUTHORIZED,
--            "To create a database, you must be logged in with a SpacetimeDB account.",
--        )
--            .into())
--    }
--}
- #[derive(Deserialize)]
- pub struct CallParams {
-     reducer: String,
 diff --git i/crates/standalone/src/subcommands/start.rs w/crates/standalone/src/subcommands/start.rs
 index b17d169..4376d15 100644
 --- i/crates/standalone/src/subcommands/start.rs
@@ -95,8 +46,8 @@ index b17d169..4376d15 100644
      ))?;
      socket2::SockRef::from(&tcp).set_nodelay(true)?;
      let local_addr = tcp.local_addr()?;
-+    let refuse_other_sites = axum::middleware::from_fn_with_state(local_addr.ip(), http_door::refuse_other_sites);
-+    let service = service.layer(refuse_other_sites);
++    // This stays the last layer, because a route that is added after it answers everyone.
++    let service = http_door::guard(service, ctx.clone(), local_addr.ip());
      ctx.configure_idc(local_addr.port())?;
      game_ports.open_shards_and_serve(ctx.clone(), process_start);
      log::info!("Starting SpacetimeDB listening on {local_addr}");

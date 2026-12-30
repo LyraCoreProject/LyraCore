@@ -6,7 +6,10 @@ use support::Standalone;
 const NEW_SPELL: u32 = 60_000;
 
 fn realm(name: &str) -> Standalone {
-    let mut shard = Standalone::start(name);
+    realm_on(Standalone::start(name))
+}
+
+fn realm_on(mut shard: Standalone) -> Standalone {
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
@@ -69,7 +72,7 @@ fn refusal(shard: &Standalone, edits: Value, expected: &str) {
 #[test]
 #[ignore = "requires the SpacetimeDB CLI and Wasm toolchain"]
 fn spell_edits_require_the_operator_even_for_empty_batches() {
-    let shard = realm("operator-spells-authority");
+    let shard = realm_on(Standalone::start_for_strangers("operator-spells-authority"));
     assert!(!shard
         .call_anonymous("operator_apply_spell_edits", &["[]"])
         .status

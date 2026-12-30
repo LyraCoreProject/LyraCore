@@ -1,19 +1,12 @@
 mod support;
 
-use std::io::Cursor;
 use std::time::Duration;
 
 use serde_json::json;
 use support::{database_identity, module_bytes, poll_until, ReducerConnection, Standalone};
-use wow_world_messages::vanilla::{ClientMessage, CMSG_AUTH_SESSION};
 
-// SHA-1 for CONFORMANCE, client seed 0, server seed 42 and key [0x5a; 40].
-const PROOF: [u8; 20] = [
-    0, 219, 190, 39, 108, 63, 12, 6, 223, 186, 9, 97, 43, 173, 114, 133, 133, 42, 164, 178,
-];
 const KEY: u8 = 0x5a;
 const SERVER_SEED: u32 = 42;
-const CMSG_AUTH_SESSION_OPCODE: u32 = 0x1ed;
 const CMSG_PING_OPCODE: u32 = 0x1dc;
 const BOUND_IDENTITY: &str = r#"{"__identity__":"0x1234"}"#;
 
@@ -54,33 +47,13 @@ fn start(name: &str) -> (Standalone, String) {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
-    let account = provision(&shard, shard.shard_name(), "CONFORMANCE");
+    let account = support::provision_conformance_account(&shard, shard.shard_name());
     (shard, account)
 }
 
 /// An established World Session of CONFORMANCE at Character selection, past one request.
 fn established(shard: &Standalone, account: &str) -> ReducerConnection {
-    establish(shard, shard.shard_name(), account, KEY);
-    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
-    wire.call("native_world_open", json!([SERVER_SEED]))
-        .unwrap();
-    let mut frame = Vec::new();
-    CMSG_AUTH_SESSION {
-        build: 5875,
-        server_id: 0,
-        username: "CONFORMANCE".into(),
-        client_seed: 0,
-        client_proof: PROOF,
-        addon_info: vec![],
-    }
-    .write_unencrypted_client(&mut Cursor::new(&mut frame))
-    .unwrap();
-    // A client frame is a two-byte size and a four-byte opcode before the body.
-    wire.call(
-        "native_world_receive",
-        json!([CMSG_AUTH_SESSION_OPCODE, &frame[6..]]),
-    )
-    .unwrap();
+    let mut wire = support::authenticate_conformance_account(shard, account);
     ping(&mut wire).expect("an authenticated World Session answers a ping");
     wire
 }
@@ -130,7 +103,7 @@ fn an_established_world_session_continues_past_session_expiry_and_the_reaper() {
     let (shard, account) = start("world-session-gate-expiry");
     let mut wire = established(&shard, &account);
     let idle = provision(&shard, shard.shard_name(), "IDLE");
-    establish(&shard, shard.shard_name(), &idle, KEY);
+    establish(&shard, shard.shard_name(), &idle, 0x5a);
     shard.assert_call("debug_expire_session", &[&account]);
     shard.assert_call("debug_expire_session", &[&idle]);
     shard.assert_call("debug_accelerate_session_reaper", &[]);
@@ -190,8 +163,8 @@ fn split(name: &str) -> Split {
     );
     let account = provision(&shard, &realm, "CONFORMANCE");
     assert_eq!(provision(&shard, &world, "CONFORMANCE"), account);
-    establish(&shard, &realm, &account, KEY);
-    establish(&shard, &world, &account, KEY);
+    establish(&shard, &realm, &account, 0x5a);
+    establish(&shard, &world, &account, 0x5a);
 
     let mut wire = shard.connect_shard_reducers(&world, &["SELECT * FROM game_native_packet"]);
     let connection = wire.connection_id();
@@ -203,7 +176,7 @@ fn split(name: &str) -> Split {
             &SERVER_SEED.to_string(),
             "\"CONFORMANCE\"",
             "0",
-            &serde_json::to_string(&PROOF).unwrap(),
+            &serde_json::to_string(&support::CONFORMANCE_PROOF).unwrap(),
         ],
     );
     wire.call("native_world_adopt", json!([])).unwrap();
@@ -340,7 +313,7 @@ fn a_world_shard_ends_an_away_world_session_whose_session_the_realm_shard_delete
 fn an_away_world_session_continues_past_session_expiry_and_the_realm_shards_reaper() {
     let mut split = split("world-session-gate-split-expiry");
     let idle = provision(&split.shard, &split.realm, "IDLE");
-    establish(&split.shard, &split.realm, &idle, KEY);
+    establish(&split.shard, &split.realm, &idle, 0x5a);
     split
         .shard
         .assert_call("debug_expire_session", &[&split.account]);

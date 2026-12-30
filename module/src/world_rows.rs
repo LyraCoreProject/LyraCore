@@ -49,9 +49,30 @@ pub fn load_rows(
     require_operator(ctx)?;
     let replaced_spell_rows =
         family == lyracore_package_delta::SPELL_FAMILY && mode != LoadMode::Insert;
+    if matches!(
+        table.as_str(),
+        "game_creature_waypoint" | "game_creature_formation"
+    ) {
+        crate::creatures::patrol::forget_imported(ctx.timestamp);
+    }
+    if table == "game_creature_waypoint" && mode != LoadMode::Insert {
+        crate::creatures::patrol::end_walks(ctx);
+    }
     base_import::load(ctx, &family, &table, mode, &rows)?;
     crate::creatures::patrol_sleep::forget_imported();
     crate::aoi::held::forget(ctx);
+    if matches!(
+        table.as_str(),
+        "game_area_trigger" | "game_tavern_area_trigger"
+    ) {
+        crate::rest::forget_taverns(ctx);
+    }
+    if table == "game_spell" {
+        crate::spell::movement::forget(ctx);
+    }
+    if table == "game_item_set_item" {
+        crate::items::forget_sets(ctx);
+    }
     if family == lyracore_package_delta::QUEST_FAMILY {
         crate::quest::reward_casts::forget();
     }

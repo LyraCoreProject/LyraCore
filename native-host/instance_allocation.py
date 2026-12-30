@@ -1,22 +1,12 @@
 import struct
 
-from headless import creates
+from check_setup import create_character, cross_instance_portal, install_instance_portals, log_in, register_worlds
 
 
 def check(host):
     continent, first, second = [host.add_database(guid_base=base) for base in (1_000_000_000, 2_000_000_000, 3_000_000_000)]
     worlds = (continent, first, second)
-    for shard in worlds:
-        host.call('debug_seed_scenario_fixtures', database=shard)
-        host.sql('DELETE FROM game_character WHERE guid = 1', shard)
-        host.call('operator_add_peer_shard', [host.identity(shard), shard])
-        host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=shard)
-    host.call('operator_set_shard_role', [{'some': {'realm': host.identity(continent)}}])
-    for shard in worlds:
-        host.call('operator_set_shard_role', [{'some': {'world': host.identity()}}], database=shard)
-        for peer in worlds:
-            if peer != shard:
-                host.call('operator_add_peer_shard', [host.identity(peer), peer], database=shard)
+    register_worlds(host, worlds)
     for owner in (None, *worlds):
         for map_id, shard in ((0, continent), (36, first), (43, first)):
             host.call('operator_set_map_owner', [map_id, host.identity(shard)], database=owner)
@@ -27,12 +17,7 @@ def check(host):
     host.wait_until(lambda: len(host.rows('SELECT world FROM game_character_names_ready')) == 3,
                     'World names did not arrive')
     entrance, leave, inside, side_exit, rejoin = 5090632, 5090633, 5090634, 5090635, 5090636
-    for shard in worlds:
-        for trigger, origin, target in ((entrance, 0, 36), (leave, 36, 0), (inside, 36, 43), (side_exit, 43, 0), (rejoin, 36, 36)):
-            host.sql(f'INSERT INTO game_area_trigger (id,map_id,x,y,z,radius,box_length,box_width,box_height,box_yaw) '
-                     f'VALUES ({trigger},{origin},1000,1000,0,10,0,0,0,0)', shard)
-            host.sql(f"INSERT INTO game_areatrigger_teleport (trigger_id,target_map,x,y,z,o,name) "
-                     f"VALUES ({trigger},{target},1000,1000,0,0,'Instance allocation check')", shard)
+    install_instance_portals(host, worlds, ((entrance, 0, 36), (leave, 36, 0), (inside, 36, 43), (side_exit, 43, 0), (rejoin, 36, 36)), 'Instance allocation check')
 
     def wait_for_packets(client, arrived, message):
         packets = []
@@ -46,34 +31,18 @@ def check(host):
         packets = wait_for_packets(client, lambda packets: any(op == opcode for op, _ in packets), f'missing packet {opcode:#x}')
         return [body for op, body in packets if op == opcode]
 
-    def login(client, guid):
-        client.send(0x3d, struct.pack('<Q', guid))
-        packets = []
-        while guid not in creates(packets):
-            packets.append(client.read())
-        client.collect()
-
     def character(name):
         host.account(name.upper())
         client = host.connect(name.upper())
         assert client.read()[0] == 0x1ee
-        client.send(0x36, name.encode() + b'\0' + bytes([1, 1, 0, 0, 0, 0, 0, 0, 0]))
-        assert client.read() == (0x3a, b'\x2e')
-        guid = host.rows(f"SELECT guid FROM game_character WHERE name = '{name}'", continent)[0][0]
+        guid = create_character(host, client, continent, name)
         host.sql(f'UPDATE game_character SET first_login = false, x = 1000, y = 1000, z = 0 WHERE guid = {guid}', continent)
-        login(client, guid)
+        log_in(client, guid)
         return client, guid
 
     def cross(client, guid, target, trigger):
         client.collect()
-        client.send(0xb4, struct.pack('<I', trigger))
-        packets = []
-        while guid not in creates(packets):
-            packet = client.read()
-            packets.append(packet)
-            if packet[0] == 0x3e:
-                client.send(0xdc)
-        client.collect()
+        cross_instance_portal(client, guid, trigger)
         host.wait_until(lambda: host.rows(f'SELECT character_guid FROM game_native_player WHERE character_guid = {guid}', target),
                         'Instance placement did not adopt the Character')
         return host.rows(f'SELECT instance_id FROM game_world_entity WHERE guid = {guid}', target)[0][0]
@@ -97,7 +66,7 @@ def check(host):
 
     solo.send(0x4b)
     received(solo, 0x4d)
-    login(solo, solo_guid)
+    log_in(solo, solo_guid)
     assert host.rows(f'SELECT instance_id FROM game_world_entity WHERE guid = {solo_guid}', second) == [[solo_run]]
     side_run = cross(solo, solo_guid, first, inside)
     assert side_run != party_run
@@ -133,7 +102,7 @@ def check(host):
         host.sql(f'UPDATE game_party_character SET online = true, revision = {reported} WHERE guid = {member_guid}', shard)
     member.send(0x4b)
     received(member, 0x4d)
-    login(member, member_guid)
+    log_in(member, member_guid)
     host.wait_until(lambda: reported_where_held(member_guid), 'the member did not report from the continent')
     if host.rows(f'SELECT instance_id FROM game_instance WHERE instance_id = {party_run}', first):
         host.call('debug_reap_instance', [party_run], database=first)

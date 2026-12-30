@@ -2,6 +2,7 @@
 //! The named spell list owns priority and the shared cooldown. Only the actions
 //! needing the attackers' bounding radii come back here during that pass.
 use super::TickScope;
+use crate::creatures::cycle::sparse;
 use crate::{
     combat::{self, reach::bounding_radius},
     encounter::dungeons::dialogue,
@@ -56,18 +57,21 @@ pub(super) fn aggro(ctx: &ReducerContext, unit: &WorldEntity) {
     if rows.creature_guid().find(unit.guid).is_some() {
         return;
     }
-    rows.insert(AlteracCommand {
-        creature_guid: unit.guid,
-        instance_id: unit.instance_id,
-        entry: unit.entry,
-        special_ms: if unit.entry == BALINDA {
-            time::now_ms(ctx) + 2000
-        } else {
-            0
-        },
-        root_until_ms: 0,
-        spoken: 0,
-    });
+    sparse::insert!(
+        rows,
+        AlteracCommand {
+            creature_guid: unit.guid,
+            instance_id: unit.instance_id,
+            entry: unit.entry,
+            special_ms: if unit.entry == BALINDA {
+                time::now_ms(ctx) + 2000
+            } else {
+                0
+            },
+            root_until_ms: 0,
+            spoken: 0,
+        }
+    );
     let text = match unit.entry {
         DREK => 10245,
         VANNDAR => 10243,
@@ -184,10 +188,7 @@ pub(super) fn noticed(ctx: &ReducerContext, guid: u64, victim: u64) {
 }
 
 pub(super) fn rooted(ctx: &ReducerContext, guid: u64) -> bool {
-    ctx.db
-        .game_alterac_command()
-        .creature_guid()
-        .find(guid)
+    sparse::find!(ctx.db.game_alterac_command(), guid)
         .is_some_and(|row| row.root_until_ms > time::now_ms(ctx))
 }
 

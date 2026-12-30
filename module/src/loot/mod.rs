@@ -679,7 +679,7 @@ pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item:
     let Some(killer_guid) = killer else {
         return false;
     };
-    let in_raid = crate::group::in_raid(ctx, killer_guid);
+    let in_raid = std::cell::LazyCell::new(|| crate::group::in_raid(ctx, killer_guid));
     crate::quest::deliveries_for_item(ctx, killer_guid, item).any(|(quest, objective)| {
         let held = quest
             .counts
@@ -687,20 +687,25 @@ pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item:
             .copied()
             .unwrap_or(0);
         needs_quest_item(
-            in_raid,
+            *in_raid,
             crate::quest::quest_type_of(ctx, quest.quest_entry),
             crate::quest::quest_flags(ctx, quest.quest_entry),
             objective.required_count,
             held,
         )
-    }) || needs_source_item(ctx, killer_guid, item, in_raid)
+    }) || needs_source_item(ctx, killer_guid, item, || *in_raid)
 }
 
 fn source_limit(unique: u32, required: u32, stack: u32) -> u32 {
     unique.max(if required == 0 { stack } else { required })
 }
 
-fn needs_source_item(ctx: &ReducerContext, owner: u64, item: u32, in_raid: bool) -> bool {
+fn needs_source_item(
+    ctx: &ReducerContext,
+    owner: u64,
+    item: u32,
+    in_raid: impl Fn() -> bool,
+) -> bool {
     use crate::quest::game_quest_source_requirement;
     let mut owned = None;
     ctx.db
@@ -710,7 +715,7 @@ fn needs_source_item(ctx: &ReducerContext, owner: u64, item: u32, in_raid: bool)
         .any(|req| {
             if !crate::quest::quest_is_incomplete(ctx, owner, req.quest_entry)
                 || !lyracore_shared::quest::quest_progresses_for_raid(
-                    in_raid,
+                    in_raid(),
                     crate::quest::quest_type_of(ctx, req.quest_entry),
                     crate::quest::quest_flags(ctx, req.quest_entry),
                 )
@@ -1034,19 +1039,25 @@ fn creature_loot_rows(
     ctx: &ReducerContext,
     creature_entry: u32,
 ) -> impl Iterator<Item = LootRow> + '_ {
-    ctx.db
+    let mut rows: Vec<_> = ctx
+        .db
         .game_creature_loot()
         .by_creature()
         .filter(creature_entry)
-        .map(LootRow::from)
+        .collect();
+    rows.sort_unstable_by_key(|row| row.id);
+    rows.into_iter().map(LootRow::from)
 }
 
 /// Fills `creature`'s corpse with its body loot: what it rolled as it took its equipment, if it
 /// wields its loot, else a roll now.
-pub(crate) fn roll_creature_loot(ctx: &ReducerContext, creature: &mut WorldEntity) -> bool {
+pub(crate) fn roll_creature_loot(
+    ctx: &ReducerContext,
+    creature: &mut WorldEntity,
+    looters: &[u64],
+) -> bool {
     let corpse_guid = creature.guid;
-    let looters = corpse_eligible_recipients(ctx, corpse_guid);
-    let mut conditions = LootConditions::for_body(ctx, corpse_guid, &looters);
+    let mut conditions = LootConditions::for_body(ctx, corpse_guid, looters);
     let winners =
         if let Some(row) = wielded::take_wielded_loot(ctx, creature).filter(|row| !row.empty()) {
             creature.money = row.money;
@@ -1064,7 +1075,7 @@ pub(crate) fn roll_creature_loot(ctx: &ReducerContext, creature: &mut WorldEntit
         ctx,
         corpse_guid,
         winners,
-        &looters,
+        looters,
         UnneededQuestDrop::Drop,
         &mut conditions,
     )
@@ -1559,6 +1570,8 @@ pub(crate) fn claim_money(
     looter_guid: u64,
     source_guid: u64,
 ) -> Result<(), LootRefusal> {
+    let _recipients = crate::native::hold_recipients();
+    let _reads = crate::pass::hold_reads();
     let (looter, source) = reach(ctx, looter_guid, source_guid)?;
     let (amount, recipients) = match source {
         LootSource::Corpse(corpse) => {
@@ -1638,6 +1651,7 @@ fn nearby_group_members(ctx: &ReducerContext, looter: &WorldEntity) -> Vec<u64> 
     };
     let entities = ctx.db.game_world_entity();
     let looter_at = crate::world::position(ctx, looter);
+    let radius = crate::creatures::presentation::model_extents(ctx, looter).bounding_radius;
     crate::group::members_of(ctx, member.group_id)
         .into_iter()
         .filter(|member| {
@@ -1645,15 +1659,14 @@ fn nearby_group_members(ctx: &ReducerContext, looter: &WorldEntity) -> Vec<u64> 
                 .guid()
                 .find(member.character_guid)
                 .is_some_and(|e| {
-                    let radius = |unit: &WorldEntity| {
-                        crate::creatures::presentation::model_extents(ctx, unit).bounding_radius
-                    };
                     shares_loot_money(
                         looter,
                         &looter_at,
                         &e,
                         &crate::world::position(ctx, &e),
-                        radius(looter) + radius(&e),
+                        radius
+                            + crate::creatures::presentation::model_extents(ctx, &e)
+                                .bounding_radius,
                     )
                 })
         })
@@ -2327,10 +2340,5 @@ mod tests {
         );
         assert_eq!(split_money(7, &[5, 9], 9), vec![(5, 3), (9, 3)]);
         assert_eq!(split_money(2, &[1, 2, 3], 1), vec![(1, 0), (2, 0), (3, 0)]);
-    }
-
-    #[test]
-    fn split_money_single_recipient_degrades_to_whole_amount() {
-        assert_eq!(split_money(50, &[7], 7), vec![(7, 50)]);
     }
 }

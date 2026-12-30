@@ -1,5 +1,7 @@
 mod support;
 
+use support::entity_health as health;
+
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
@@ -985,30 +987,7 @@ fn stage(name: &str) -> (Standalone, u64) {
 
 // An enemy spell picks only hostile units, and the bare Standalone has no faction rows.
 fn hostile_factions(shard: &Standalone, wolf: u64) {
-    shard.insert_rows(
-        "game_faction_template",
-        &[
-            &[
-                ("id", &CHARACTER_FACTION),
-                ("faction", &CHARACTER_FACTION),
-                ("faction_group", &1),
-                ("friend_group", &1),
-                ("enemy_group", &2),
-            ],
-            &[
-                ("id", &WOLF_FACTION),
-                ("faction", &WOLF_FACTION),
-                ("faction_group", &2),
-                ("friend_group", &2),
-                ("enemy_group", &1),
-            ],
-        ],
-    );
-    for (guid, faction) in [(CHARACTER, CHARACTER_FACTION), (wolf, WOLF_FACTION)] {
-        shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
-        ));
-    }
+    support::assign_hostile_factions(shard, (CHARACTER, CHARACTER_FACTION), (wolf, WOLF_FACTION));
 }
 
 // A zero range skips the range check, and without a speed a direct hit lands in its cast.
@@ -1220,15 +1199,6 @@ fn timestamp(value: &str) -> i64 {
     Timestamp::parse_from_rfc3339(value)
         .unwrap_or_else(|error| panic!("invalid durable timestamp {value:?}: {error}"))
         .to_micros_since_unix_epoch()
-}
-
-fn health(shard: &Standalone, guid: u64) -> u32 {
-    number(
-        &shard.query_rows(&format!(
-            "SELECT health FROM game_world_entity WHERE guid = {guid}"
-        ))[0],
-        "health",
-    )
 }
 
 fn areas(shard: &Standalone) -> Vec<Row> {

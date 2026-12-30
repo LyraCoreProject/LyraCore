@@ -2,6 +2,7 @@ pub mod polygon;
 use crate::spatial::MAP_COORD_MAX;
 use crate::terrain::{interpolate, CELL_SIZE};
 use crate::vmap::{TriClass, VmapTri};
+use std::collections::{HashMap, HashSet};
 
 // 64 walk cells per terrain-cell axis, about 0.5208 yards each.
 pub const WALK_DIM: usize = 64;
@@ -238,6 +239,8 @@ pub fn step_hit(
 pub const NAV_RES: f32 = CELL_SIZE / WALK_DIM as f32;
 // How far from a target off walkable ground a range search looks for a point to approach.
 const APPROACH_SEARCH_YD: f32 = 20.0;
+// Beside one wall the nearest node is on the walker's own side, so few collision checks suffice.
+const MAX_CLEAR_CHECKS: usize = 16;
 
 // Classify before f32 rounding can move the coordinate across a cell edge.
 fn grid_coord(coord: f32) -> Option<u32> {
@@ -428,6 +431,64 @@ pub fn walkable_prefix(
         candidate = next;
     }
     from
+}
+
+/// The end of `walkable_prefix`, or from blocked ground the nearest `clear` node within `radius`.
+pub fn walkable_spot(
+    fetch: &mut impl FnMut(u16, u16) -> Option<NavCellData>,
+    from: (f32, f32),
+    attempted: (f32, f32),
+    radius: f32,
+    mut clear: impl FnMut((f32, f32)) -> bool,
+) -> (f32, f32) {
+    let end = walkable_prefix(fetch, from, attempted);
+    let (Some(x), Some(y)) = (grid_coord(end.0), grid_coord(end.1)) else {
+        return end;
+    };
+    let mut cache = Cache::new(fetch);
+    if grid_walkable(&mut cache, x, y) {
+        return end;
+    }
+    nearby(&mut cache, from, (x, y), radius, |node| {
+        clear(node).then_some(node)
+    })
+    .unwrap_or(end)
+}
+
+/// Test at most 16 walkable nodes, nearest first. The caller checks the floor and collision.
+pub fn nearby_walkable<T>(
+    fetch: &mut impl FnMut(u16, u16) -> Option<NavCellData>,
+    from: (f32, f32),
+    radius: f32,
+    check: impl FnMut((f32, f32)) -> Option<T>,
+) -> Option<T> {
+    let center = (grid_coord(from.0)?, grid_coord(from.1)?);
+    nearby(&mut Cache::new(fetch), from, center, radius, check)
+}
+
+fn nearby<T>(
+    cache: &mut Cache<impl FnMut(u16, u16) -> Option<NavCellData>>,
+    from: (f32, f32),
+    (x, y): (u32, u32),
+    radius: f32,
+    mut check: impl FnMut((f32, f32)) -> Option<T>,
+) -> Option<T> {
+    let reach = (radius / NAV_RES).ceil() as u32 + 1;
+    let mut nodes: Vec<(f32, (f32, f32))> = Vec::new();
+    for ny in y.saturating_sub(reach)..=y + reach {
+        for nx in x.saturating_sub(reach)..=x + reach {
+            let node = (grid_to_world(nx), grid_to_world(ny));
+            let distance = (node.0 - from.0).hypot(node.1 - from.1);
+            if distance <= radius && grid_walkable(cache, nx, ny) {
+                nodes.push((distance, node));
+            }
+        }
+    }
+    nodes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    nodes
+        .into_iter()
+        .take(MAX_CLEAR_CHECKS)
+        .find_map(|(_, node)| check(node))
 }
 
 /// Returns (waypoints, expansions, reached_goal); `None` means no usable leg.
@@ -1202,6 +1263,31 @@ mod runtime_tests {
     }
 
     #[test]
+    fn a_walkable_spot_leaves_a_blocked_start_for_the_nearest_walkable_node() {
+        let ((cx, cy), mut cell) = walled_cell();
+        cell.walk.fill(0);
+        for nx in 0..WALK_DIM {
+            for ny in 36..=40 {
+                walk_set(&mut cell.walk, nx, ny, true);
+            }
+        }
+        let mut fetch = |x, y| (x == cx && y == cy).then(|| cell.clone());
+        for (from, to, expected) in [
+            (at(20, 38), at(24, 38), at(24, 38)),
+            (at(20, 42), at(20, 47), at(20, 40)),
+        ] {
+            let spot = walkable_spot(&mut fetch, from, to, 4.0, |_| true);
+            assert!((spot.0 - expected.0).hypot(spot.1 - expected.1) < 0.01);
+        }
+
+        let (from, to) = (at(20, 42), at(20, 47));
+        for (radius, clear) in [(4.0, false), (NAV_RES, true)] {
+            let spot = walkable_spot(&mut fetch, from, to, radius, |_| clear);
+            assert!((spot.0 - from.0).hypot(spot.1 - from.1) < NAV_RES);
+        }
+    }
+
+    #[test]
     fn a_range_search_with_no_walkable_ground_near_the_target_is_blocked() {
         let ((cx, cy), mut cell) = walled_cell();
         let mut sealed = cell.clone();
@@ -1319,10 +1405,18 @@ const OBS_GAP: f32 = 0.75;
 // Transformed coplanar floors may differ by this many yards.
 const FLOOR_EPSILON_YD: f32 = 0.01;
 
+// Terrain with no model this close above it can lie buried under a raised city.
+const BURIED_DEPTH_YD: f32 = 10.0;
+// A smaller part of the cell than one in this many is a lone platform, not a city.
+const RAISED_SHARE: usize = 5;
+// One flat cell can be a beach; the plate under a city has more.
+const MIN_PLATE_CELLS: usize = 2;
+
 struct WorldTri {
     lo: [f32; 3],
     hi: [f32; 3],
     is_wmo: bool,
+    is_liquid: bool,
     v: [[f32; 3]; 3],
     // Plane equation n.p = d; near-vertical planes use the full z range.
     n: [f32; 3],
@@ -1351,10 +1445,15 @@ impl WorldTri {
             lo,
             hi,
             is_wmo: matches!(t.class, TriClass::Wmo { .. }),
+            is_liquid: matches!(t.class, TriClass::Liquid { .. }),
             v,
             n,
             d,
         }
+    }
+
+    fn is_floor(&self) -> bool {
+        self.is_wmo && crate::vmap::supports_walking(self.n, [0.0, 0.0, 1.0])
     }
 
     fn z_at(&self, x: f32, y: f32, margin: f32) -> Option<(f32, f32)> {
@@ -1411,6 +1510,265 @@ fn clamp_axis(lo_c: f32, hi_c: f32, cell_i: u16, dim: usize) -> Option<(usize, u
     Some((index(lo_local), index(hi_local)))
 }
 
+fn node_center(cell: u16, i: usize, dim: usize) -> f32 {
+    let resolution = CELL_SIZE / dim as f32;
+    match i {
+        0 => sub_center(cell, 0, dim) + resolution,
+        i if i > dim => sub_center(cell, dim - 1, dim) - resolution,
+        i => sub_center(cell, i - 1, dim),
+    }
+}
+
+/// Calls `visit` with the node index and height of each triangle over a node.
+fn for_each_height<'a>(
+    cell_x: u16,
+    cell_y: u16,
+    dim: usize,
+    triangles: impl Iterator<Item = &'a WorldTri>,
+    mut visit: impl FnMut(usize, f32),
+) {
+    let side = dim + 2;
+    for t in triangles {
+        for ny in 0..side {
+            let y = node_center(cell_y, ny, dim);
+            if y < t.lo[1] || y > t.hi[1] {
+                continue;
+            }
+            for nx in 0..side {
+                let x = node_center(cell_x, nx, dim);
+                if x < t.lo[0] || x > t.hi[0] {
+                    continue;
+                }
+                if let Some((z, _)) = t.z_at(x, y, 0.0) {
+                    visit(ny * side + nx, z);
+                }
+            }
+        }
+    }
+}
+
+fn neighbors(index: usize, side: usize) -> impl Iterator<Item = usize> {
+    let (x, y) = (index % side, index / side);
+    [(1isize, 0isize), (-1, 0), (0, 1), (0, -1)]
+        .into_iter()
+        .filter_map(move |(dx, dy)| {
+            let nx = x.checked_add_signed(dx).filter(|x| *x < side)?;
+            let ny = y.checked_add_signed(dy).filter(|y| *y < side)?;
+            Some(ny * side + nx)
+        })
+}
+
+struct HighFloor {
+    z: f32,
+    submerged: bool,
+    /// The number of floors in the city that a walker reaches from this one without a jump.
+    extent: usize,
+}
+
+/// The model floors of a cell whose terrain can lie buried under a raised city, lowest first at
+/// each walk node. See "Raised cities" in docs/data-ingestion.md.
+pub struct HighFloors {
+    flat_terrain: bool,
+    nodes: Vec<Vec<HighFloor>>,
+}
+
+/// The model floor under each walk node of a raised cell, with a one-node collar.
+pub type RaisedGround = Vec<Option<f32>>;
+
+/// `None` means that the terrain is in use, or that the floors above it are too small.
+pub fn high_floors(
+    cell_x: u16,
+    cell_y: u16,
+    heights: &[f32],
+    tris: &[VmapTri],
+) -> Option<HighFloors> {
+    if tris.is_empty() || heights.len() != 145 {
+        return None;
+    }
+    let low = heights.iter().copied().fold(f32::MAX, f32::min);
+    let high = heights.iter().copied().fold(f32::MIN, f32::max);
+    let (liquids, triangles) = split_liquids(tris);
+    let near_terrain = |t: &WorldTri| {
+        t.hi[2] >= low
+            && t.lo[2] <= high + BURIED_DEPTH_YD
+            && clamp_axis(t.lo[0], t.hi[0], cell_x, WALK_DIM).is_some()
+            && clamp_axis(t.lo[1], t.hi[1], cell_y, WALK_DIM).is_some()
+    };
+    if triangles.iter().any(near_terrain) {
+        return None;
+    }
+    let side = WALK_DIM + 2;
+    let mut water = vec![f32::NEG_INFINITY; side * side];
+    for_each_height(cell_x, cell_y, WALK_DIM, liquids.iter(), |index, z| {
+        water[index] = water[index].max(z);
+    });
+    let mut levels = vec![Vec::new(); side * side];
+    for t in triangles.iter().filter(|t| t.is_floor()) {
+        // A face that looks down is a ceiling or the underside of a floor.
+        let faces_up = t.n[2] > 0.0;
+        for_each_height(cell_x, cell_y, WALK_DIM, std::iter::once(t), |index, z| {
+            if z > high {
+                levels[index].push((z, faces_up));
+            }
+        });
+    }
+    let nodes: Vec<Vec<HighFloor>> = (0..WALK_DIM * WALK_DIM)
+        .map(|node| {
+            let index = collar_index(node % WALK_DIM + 1, node / WALK_DIM + 1);
+            let levels = &mut levels[index];
+            levels.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            let mut floors: Vec<_> = levels
+                .iter()
+                .enumerate()
+                .filter(|&(i, &(z, faces_up))| {
+                    // The back of a two-sided floor takes no standing room from it.
+                    let blocks =
+                        |above: &f32| *above > z + FLOOR_EPSILON_YD && *above < z + WALK_HEIGHT;
+                    faces_up && !levels[i + 1..].iter().any(|(above, _)| blocks(above))
+                })
+                .map(|(_, &(z, _))| HighFloor {
+                    z,
+                    submerged: water[index] > z + WALK_HEIGHT,
+                    extent: 0,
+                })
+                .collect();
+            floors.dedup_by(|a, b| a.z - b.z <= FLOOR_EPSILON_YD);
+            floors
+        })
+        .collect();
+    let covered = nodes.iter().filter(|floors| !floors.is_empty()).count();
+    (covered * RAISED_SHARE >= nodes.len()).then_some(HighFloors {
+        flat_terrain: high - low <= FLOOR_EPSILON_YD,
+        nodes,
+    })
+}
+
+/// Chooses the ground of every raised cell of a map from its high floors.
+pub fn raised_grounds(
+    mut cells: HashMap<(u16, u16), HighFloors>,
+) -> HashMap<(u16, u16), RaisedGround> {
+    retain_cities(&mut cells);
+    let (keys, mut cells): (Vec<_>, Vec<_>) = cells.into_iter().unzip();
+    let index: HashMap<_, _> = keys.iter().enumerate().map(|(i, key)| (*key, i)).collect();
+    // The node beside `node` of a cell, if that lies in a raised cell.
+    let beside = |cell: usize, node: usize, (dx, dy): (i32, i32)| {
+        let (dim, (cell_x, cell_y)) = (WALK_DIM as i32, keys[cell]);
+        let x = i32::from(cell_x) * dim + (node % WALK_DIM) as i32 + dx;
+        let y = i32::from(cell_y) * dim + (node / WALK_DIM) as i32 + dy;
+        let key = (
+            u16::try_from(x.div_euclid(dim)).ok()?,
+            u16::try_from(y.div_euclid(dim)).ok()?,
+        );
+        let node = y.rem_euclid(dim) * dim + x.rem_euclid(dim);
+        Some((*index.get(&key)?, node as usize))
+    };
+    measure_extents(&mut cells, beside);
+    let ground: Vec<Vec<Option<f32>>> = cells
+        .iter()
+        .map(|cell| cell.nodes.iter().map(|floors| widest(floors)).collect())
+        .collect();
+    let with_collar = |cell: usize| {
+        (0..(WALK_DIM + 2) * (WALK_DIM + 2))
+            .map(|i| {
+                let (x, y) = (i % (WALK_DIM + 2), i / (WALK_DIM + 2));
+                let (edge_x, edge_y) = (x.clamp(1, WALK_DIM), y.clamp(1, WALK_DIM));
+                let node = (edge_y - 1) * WALK_DIM + edge_x - 1;
+                let step = (x as i32 - edge_x as i32, y as i32 - edge_y as i32);
+                beside(cell, node, step)
+                    .map_or(ground[cell][node], |(cell, node)| ground[cell][node])
+            })
+            .collect()
+    };
+    keys.iter()
+        .enumerate()
+        .map(|(cell, key)| (*key, with_collar(cell)))
+        .collect()
+}
+
+/// Keeps each group of touching cells that holds the flat plate of a city.
+fn retain_cities(cells: &mut HashMap<(u16, u16), HighFloors>) {
+    let mut seen = HashSet::new();
+    let mut cities = HashSet::new();
+    for &start in cells.keys() {
+        if !seen.insert(start) {
+            continue;
+        }
+        let mut group = vec![start];
+        let mut next = 0;
+        while let Some(&(x, y)) = group.get(next) {
+            next += 1;
+            for nx in x.saturating_sub(1)..=x.saturating_add(1) {
+                for ny in y.saturating_sub(1)..=y.saturating_add(1) {
+                    if cells.contains_key(&(nx, ny)) && seen.insert((nx, ny)) {
+                        group.push((nx, ny));
+                    }
+                }
+            }
+        }
+        let flat = group.iter().filter(|cell| cells[cell].flat_terrain).count();
+        if flat >= MIN_PLATE_CELLS {
+            cities.extend(group);
+        }
+    }
+    cells.retain(|cell, _| cities.contains(cell));
+}
+
+fn measure_extents(
+    cells: &mut [HighFloors],
+    beside: impl Fn(usize, usize, (i32, i32)) -> Option<(usize, usize)>,
+) {
+    for cell in 0..cells.len() {
+        for node in 0..cells[cell].nodes.len() {
+            for layer in 0..cells[cell].nodes[node].len() {
+                if cells[cell].nodes[node][layer].extent > 0 {
+                    continue;
+                }
+                cells[cell].nodes[node][layer].extent = 1;
+                let mut surface = vec![(cell, node, layer)];
+                let mut next = 0;
+                while let Some(&(cell, node, layer)) = surface.get(next) {
+                    next += 1;
+                    let HighFloor { z, submerged, .. } = cells[cell].nodes[node][layer];
+                    for step in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let Some((cell, node)) = beside(cell, node, step) else {
+                            continue;
+                        };
+                        for (layer, floor) in cells[cell].nodes[node].iter_mut().enumerate() {
+                            // A canal bed belongs to no street.
+                            if floor.extent == 0
+                                && floor.submerged == submerged
+                                && (floor.z - z).abs() <= WALK_STEP_UP
+                            {
+                                floor.extent = 1;
+                                surface.push((cell, node, layer));
+                            }
+                        }
+                    }
+                }
+                for &(cell, node, layer) in &surface {
+                    cells[cell].nodes[node][layer].extent = surface.len();
+                }
+            }
+        }
+    }
+}
+
+/// The floor on the largest surface; the lowest of equals keeps a street under its overpass.
+fn widest(floors: &[HighFloor]) -> Option<f32> {
+    floors
+        .iter()
+        .reduce(|low, high| if high.extent > low.extent { high } else { low })
+        .map(|floor| floor.z)
+}
+
+fn split_liquids(tris: &[VmapTri]) -> (Vec<WorldTri>, Vec<WorldTri>) {
+    tris.iter().map(WorldTri::new).partition(|t| t.is_liquid)
+}
+
+fn collar_index(x: usize, y: usize) -> usize {
+    y * (WALK_DIM + 2) + x
+}
+
 fn standing_heights(
     cell_x: u16,
     cell_y: u16,
@@ -1419,48 +1777,24 @@ fn standing_heights(
     triangles: &[WorldTri],
 ) -> Vec<f32> {
     let side = dim + 2;
-    let resolution = CELL_SIZE / dim as f32;
-    let center = |cell, i: usize| match i {
-        0 => sub_center(cell, 0, dim) + resolution,
-        i if i > dim => sub_center(cell, dim - 1, dim) - resolution,
-        i => sub_center(cell, i - 1, dim),
-    };
     // Continue terrain into the collar; binned geometry already includes the body radius.
     let mut ground: Vec<_> = (0..side)
         .flat_map(|ny| {
             (0..side).map(move |nx| {
                 terrain(
-                    center(cell_x, nx.clamp(1, dim)),
-                    center(cell_y, ny.clamp(1, dim)),
+                    node_center(cell_x, nx.clamp(1, dim), dim),
+                    node_center(cell_y, ny.clamp(1, dim), dim),
                 )
             })
         })
         .collect();
     let mut floor = vec![f32::INFINITY; side * side];
-    for t in triangles {
-        if !t.is_wmo || !crate::vmap::supports_walking(t.n, [0.0, 0.0, 1.0]) {
-            continue;
+    let walkable = triangles.iter().filter(|t| t.is_floor());
+    for_each_height(cell_x, cell_y, dim, walkable, |index, z| {
+        if z >= ground[index] {
+            floor[index] = floor[index].min(z);
         }
-        for ny in 0..side {
-            let y = center(cell_y, ny);
-            if y < t.lo[1] || y > t.hi[1] {
-                continue;
-            }
-            for nx in 0..side {
-                let x = center(cell_x, nx);
-                if x < t.lo[0] || x > t.hi[0] {
-                    continue;
-                }
-                let index = ny * side + nx;
-                let Some((z, _)) = t.z_at(x, y, 0.0) else {
-                    continue;
-                };
-                if z >= ground[index] {
-                    floor[index] = floor[index].min(z);
-                }
-            }
-        }
-    }
+    });
     // The lowest surface above terrain prevents a low ceiling from becoming the floor.
     let mut pending = Vec::new();
     for index in 0..ground.len() {
@@ -1472,16 +1806,7 @@ fn standing_heights(
     }
     // Continue connected ramps beyond the terrain-relative selection band.
     while let Some(index) = pending.pop() {
-        let x = index % side;
-        let y = index / side;
-        for (dx, dy) in [(1isize, 0isize), (-1, 0), (0, 1), (0, -1)] {
-            let Some(nx) = x.checked_add_signed(dx).filter(|x| *x < side) else {
-                continue;
-            };
-            let Some(ny) = y.checked_add_signed(dy).filter(|y| *y < side) else {
-                continue;
-            };
-            let neighbor = ny * side + nx;
+        for neighbor in neighbors(index, side) {
             if floor[neighbor].is_finite()
                 && (floor[neighbor] - ground[index]).abs() <= WALK_STEP_UP
             {
@@ -1500,6 +1825,17 @@ pub fn derive_cell(
     heights: Option<&[f32]>,
     tris: &[VmapTri],
 ) -> Option<NavCellData> {
+    derive_cell_on(cell_x, cell_y, heights, tris, None)
+}
+
+/// [`derive_cell`] with the ground that [`raised_grounds`] chose for the cell.
+pub fn derive_cell_on(
+    cell_x: u16,
+    cell_y: u16,
+    heights: Option<&[f32]>,
+    tris: &[VmapTri],
+    raised: Option<&RaisedGround>,
+) -> Option<NavCellData> {
     if tris.is_empty() {
         return None;
     }
@@ -1517,13 +1853,36 @@ pub fn derive_cell(
             .unwrap_or(base_z)
     };
 
-    let triangles: Vec<_> = tris
-        .iter()
-        .filter(|t| !matches!(t.class, TriClass::Liquid { .. }))
-        .map(WorldTri::new)
-        .collect();
-    let walk_ground = standing_heights(cell_x, cell_y, WALK_DIM, &ground, &triangles);
-    let obs_ground = standing_heights(cell_x, cell_y, OBS_DIM, &ground, &triangles);
+    let (_, triangles) = split_liquids(tris);
+    if raised.is_none() && triangles.is_empty() {
+        return None;
+    }
+    // Obstruction tops reach only 127 yards above `base_z`, so it follows a raised floor.
+    let (base_z, walk_ground, obs_ground) = if let Some(floors) = raised {
+        let floor = floors.iter().flatten().copied().fold(f32::MAX, f32::min);
+        let (side, obs_side) = (WALK_DIM + 2, OBS_DIM + 2);
+        let terrain = |i: usize| {
+            ground(
+                node_center(cell_x, (i % side).clamp(1, WALK_DIM), WALK_DIM),
+                node_center(cell_y, (i / side).clamp(1, WALK_DIM), WALK_DIM),
+            )
+        };
+        let walk_ground: Vec<_> = (floors.iter().enumerate())
+            .map(|(i, z)| z.unwrap_or_else(|| terrain(i)))
+            .collect();
+        // Each obstruction column takes the floor of a walk node inside it.
+        let node = |i: usize| (2 * i).saturating_sub(1);
+        let obs_ground = (0..obs_side * obs_side)
+            .map(|i| walk_ground[node(i / obs_side) * side + node(i % obs_side)])
+            .collect();
+        (floor, walk_ground, obs_ground)
+    } else {
+        (
+            base_z,
+            standing_heights(cell_x, cell_y, WALK_DIM, &ground, &triangles),
+            standing_heights(cell_x, cell_y, OBS_DIM, &ground, &triangles),
+        )
+    };
 
     let mut walk = vec![0xFFu8; WALK_BYTES];
     let mut obs = vec![OBS_NONE; OBS_BYTES];
@@ -2032,6 +2391,57 @@ mod derive_tests {
         assert!(obs_top(&cell.obs, cell.base_z, 16, 16).is_some());
         assert!(obs_top(&cell.obs, cell.base_z, 15, 16).is_none());
         assert!(obs_top(&cell.obs, cell.base_z, 17, 16).is_none());
+    }
+
+    /// Two parallel walls 1.4 yd apart and 0.4 yd thick that run the length of the cell.
+    fn narrow_corridor(cx: u16, cy: u16, middle: f32) -> (NavCellData, Vec<VmapTri>) {
+        let (y0, y1) = (sub_center(cy, 0, WALK_DIM), sub_center(cy, 63, WALK_DIM));
+        let (lo, hi) = (GROUND_Z - 1.0, GROUND_Z + 10.0);
+        let tris: Vec<VmapTri> = [-1.1, -0.7, 0.7, 1.1]
+            .into_iter()
+            .flat_map(|side| {
+                let x = middle + side;
+                [
+                    [[x, y0, lo], [x, y1, lo], [x, y1, hi]],
+                    [[x, y0, lo], [x, y1, hi], [x, y0, hi]],
+                ]
+            })
+            .map(|verts| VmapTri {
+                verts,
+                class: wmo(),
+            })
+            .collect();
+        let cell = derive_cell(cx, cy, Some(&flat_heights()), &tris).expect("walls block");
+        (cell, tris)
+    }
+
+    #[test]
+    fn a_walkable_spot_in_a_narrow_corridor_is_never_in_the_room_behind_its_wall() {
+        let (cx, cy) = test_cell();
+        for step in 0..21 {
+            let owner = (at(32, 32).0 + step as f32 * 0.05, at(32, 32).1);
+            let (cell, tris) = narrow_corridor(cx, cy, owner.0);
+            let mut fetch = |x, y| (x == cx && y == cy).then(|| cell.clone());
+            let mut grid = |x, y| (x == cx && y == cy).then(|| cell.clone());
+            let from = (owner.0, owner.1, GROUND_Z);
+            for side in [-3.0, 3.0] {
+                let to = (owner.0 + side, owner.1);
+                let by_grid = walkable_spot(&mut fetch, owner, to, 4.0, |node| {
+                    has_los(&mut grid, from, (node.0, node.1, GROUND_Z))
+                });
+                let by_ray = walkable_spot(&mut fetch, owner, to, 4.0, |node| {
+                    let z = GROUND_Z + WALK_STEP_UP;
+                    let (a, b) = ([owner.0, owner.1, z], [node.0, node.1, z]);
+                    cast_ray(&mut |_, _| Some(&tris), a, b, RayFlavor::Collision).is_none()
+                });
+                for spot in [by_grid, by_ray] {
+                    assert!(
+                        (spot.0 - owner.0).abs() < 0.7,
+                        "step {step}: {owner:?} -> {spot:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

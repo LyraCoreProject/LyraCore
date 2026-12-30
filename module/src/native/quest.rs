@@ -316,6 +316,7 @@ fn details(ctx: &ReducerContext, giver: u64, quest: u32, guid: u64) -> Vec<Packe
         .collect()
 }
 
+// vmangos 2e863f99e opens the follow-up only when `Player::CanTakeQuest` passes.
 fn next_in_chain(ctx: &ReducerContext, giver: u64, guid: u64, quest: u32) -> Option<u32> {
     let next = ctx
         .db
@@ -324,11 +325,13 @@ fn next_in_chain(ctx: &ReducerContext, giver: u64, guid: u64, quest: u32) -> Opt
         .find(quest)?
         .next_quest_id;
     let actor = ctx.db.game_world_entity().guid().find(guid)?;
-    giver_relations(ctx, giver, &actor)?
-        .contains(&QuestRelation {
-            quest_entry: next,
-            role: quest_role::START,
-        })
+    let starts = giver_relations(ctx, giver, &actor)?
+        .into_iter()
+        .filter(|relation| relation.quest_entry == next && relation.role == quest_role::START)
+        .collect();
+    evaluate_relations(ctx, &actor, starts)
+        .iter()
+        .any(|quest| quest.startable)
         .then_some(next)
 }
 
@@ -978,9 +981,9 @@ pub(super) fn receive(
                 return Ok(());
             }
             let before = super::view::quests(ctx, guid, super::view::QuestProjection::Live);
-            let mut entries = quest_log_entries(ctx, guid);
-            entries.swap(usize::from(q.slot1), usize::from(q.slot2));
-            save_quest_log(ctx, guid, entries);
+            edit_quest_log(ctx, guid, |entries| {
+                entries.swap(usize::from(q.slot1), usize::from(q.slot2));
+            });
             send_log_changes(
                 ctx,
                 guid,
@@ -1112,6 +1115,7 @@ pub(crate) fn changed(
     new: Option<&CharacterQuest>,
     slot: u8,
     target_guid: u64,
+    chests: &mut super::object::QuestChests,
 ) {
     let Some(row) = new.or(old) else {
         return;
@@ -1122,6 +1126,7 @@ pub(crate) fn changed(
     {
         return;
     }
+    let view = std::cell::LazyCell::new(|| QuestLogView::read(ctx, row));
     if let Some((old, row)) = old.zip(new) {
         if old.counts == row.counts
             && old.rewarded == row.rewarded
@@ -1130,11 +1135,9 @@ pub(crate) fn changed(
         {
             return;
         }
-        let mut objectives: Vec<_> = ctx
-            .db
-            .game_quest_objective()
-            .by_quest()
-            .filter(row.quest_entry)
+        let mut objectives: Vec<_> = view
+            .objectives
+            .iter()
             .map(|o| (o.kind, o.obj_index, o.target_entry, o.required_count))
             .collect();
         objectives.sort_unstable_by_key(|obj| obj.1);
@@ -1170,7 +1173,14 @@ pub(crate) fn changed(
         quest
             .filter(|quest| !quest.rewarded && usize::from(slot) < MAX_QUEST_LOG_SIZE)
             .map(|quest| {
-                super::view::quest_slot(ctx, quest, slot, super::view::QuestProjection::Live)
+                let projection = super::view::QuestProjection::Live;
+                if quest.quest_entry == row.quest_entry
+                    && quest.character_guid == row.character_guid
+                {
+                    super::view::project_slot(ctx, quest, slot, projection, &view)
+                } else {
+                    super::view::quest_slot(ctx, quest, slot, projection)
+                }
             })
     };
     let before: Vec<_> = in_slot(old).into_iter().collect();
@@ -1208,7 +1218,7 @@ pub(crate) fn changed(
         &after,
         crate::gameobject::is_gameobject_guid(target_guid),
     );
-    super::object::refresh_quest_chests(ctx, row.character_guid);
+    chests.refresh(ctx, row.character_guid);
 }
 
 fn send_log_fields(ctx: &ReducerContext, guid: u64, fields: &codec::update_mask::UpdateMaskValues) {
@@ -1339,19 +1349,41 @@ pub(crate) fn party_joined(ctx: &ReducerContext, joiner: u64) {
     }
 }
 
-pub(super) fn party_log_ids(ctx: &ReducerContext, owner: u64, viewer: u64) -> Vec<(u16, u32)> {
-    if owner != viewer && crate::group::same_group(ctx, owner, viewer) {
-        log_ids(ctx, owner)
-    } else {
-        Vec::new()
-    }
+/// The quest ids that follow a CREATE of a Group member.
+pub(super) struct PartyLog {
+    owner: u64,
+    group: u64,
+    ids: std::cell::OnceCell<Vec<(u16, u32)>>,
 }
 
-/// The quest ids that follow a CREATE of a Group member.
-pub(super) fn show_party_log(ctx: &ReducerContext, owner: u64, viewer: u64) {
-    let ids = party_log_ids(ctx, owner, viewer);
-    if !ids.is_empty() {
-        send_log_ids(ctx, owner, viewer, &ids);
+impl PartyLog {
+    pub(super) fn of(ctx: &ReducerContext, unit: &crate::WorldEntity) -> Option<Self> {
+        if !unit.is_player() {
+            return None;
+        }
+        Some(Self {
+            owner: unit.guid,
+            group: crate::group::active_group_of(ctx, unit.guid)?.group_id,
+            ids: std::cell::OnceCell::new(),
+        })
+    }
+
+    pub(super) fn visible_to(&self, ctx: &ReducerContext, viewer: u64) -> &[(u16, u32)] {
+        if viewer != self.owner
+            && crate::group::active_group_of(ctx, viewer)
+                .is_some_and(|mate| mate.group_id == self.group)
+        {
+            self.ids.get_or_init(|| log_ids(ctx, self.owner))
+        } else {
+            &[]
+        }
+    }
+
+    pub(super) fn show(&self, ctx: &ReducerContext, viewer: u64) {
+        let ids = self.visible_to(ctx, viewer);
+        if !ids.is_empty() {
+            send_log_ids(ctx, self.owner, viewer, ids);
+        }
     }
 }
 
