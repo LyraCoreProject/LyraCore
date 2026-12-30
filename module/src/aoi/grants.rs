@@ -10,8 +10,12 @@ use spacetimedb::Timestamp;
 use super::*;
 
 type SubjectKey = (u8, u64);
-/// The map, the Instance and one grid column.
-pub(super) type ColumnKey = (u32, u64, i32);
+/// The map, the Instance and a strip of four grid columns.
+pub(super) type StripKey = (u32, u64, i32);
+
+pub(super) fn strip_of(column: i32) -> i32 {
+    column >> 2
+}
 
 const MAX_KEYS: usize = 8_192;
 const MAX_ROWS: usize = 262_144;
@@ -268,7 +272,7 @@ impl ViewerLists {
 struct Grants {
     of_viewers: ViewerLists,
     by_subject: Index<SubjectKey, List<u64>>,
-    columns: Index<ColumnKey, Vec<AoiViewer>>,
+    strips: Index<StripKey, Vec<AoiViewer>>,
     cameras: Index<u64, Option<AoiViewer>>,
     self_grants: Index<u64, bool>,
     unwatched: Option<(u32, u64)>,
@@ -286,7 +290,7 @@ pub(super) fn forget(now: Timestamp) {
     GRANTS.with_borrow_mut(|rows| {
         rows.unwatched = None;
         rows.by_subject.clear(now);
-        rows.columns.clear(now);
+        rows.strips.clear(now);
         rows.cameras.clear(now);
         rows.self_grants.clear(now);
     });
@@ -386,8 +390,9 @@ impl AoiGrant {
 }
 
 impl AoiViewer {
-    fn column(&self) -> ColumnKey {
-        (self.map_id, self.instance_id, grid_cell_of_id(self.cell).0)
+    fn strip(&self) -> StripKey {
+        let (x, _) = grid_cell_of_id(self.cell);
+        (self.map_id, self.instance_id, strip_of(x))
     }
 
     fn changed(&self, now: Timestamp, previous: Option<&Self>) {
@@ -397,7 +402,7 @@ impl AoiViewer {
                 rows.unwatched = None;
             }
             for viewer in previous.into_iter().chain([self]) {
-                rows.columns.changed(now, viewer.column());
+                rows.strips.changed(now, viewer.strip());
             }
         });
     }
@@ -466,21 +471,21 @@ pub(super) fn by_subject(ctx: &ReducerContext, layer: u8, guid: u64) -> Rc<List<
     })
 }
 
-pub(super) fn viewers_in_column(
-    ctx: &ReducerContext,
-    map_id: u32,
-    instance_id: u64,
-    x: i32,
-) -> Rc<Vec<AoiViewer>> {
+/// The viewers of a strip, column by column.
+pub(super) fn viewers_in_strip(ctx: &ReducerContext, key: StripKey) -> Rc<Vec<AoiViewer>> {
+    let (map_id, instance_id, strip) = key;
     let load = || {
-        // Row -1 has the highest id of a column.
-        let cells = grid_cell_id(x, 0)..=grid_cell_id(x, -1);
         let viewers = ctx.db.game_aoi_viewer();
-        let column = viewers.by_cell().filter((map_id, instance_id, cells));
-        column.collect()
+        let columns = strip * 4..strip * 4 + 4;
+        columns
+            .flat_map(|x| {
+                // Row -1 has the highest id of a column.
+                let cells = grid_cell_id(x, 0)..=grid_cell_id(x, -1);
+                viewers.by_cell().filter((map_id, instance_id, cells))
+            })
+            .collect()
     };
-    let key = (map_id, instance_id, x);
-    GRANTS.with_borrow_mut(|rows| rows.columns.read(ctx.timestamp, key, load, Vec::len))
+    GRANTS.with_borrow_mut(|rows| rows.strips.read(ctx.timestamp, key, load, Vec::len))
 }
 
 #[cfg(test)]

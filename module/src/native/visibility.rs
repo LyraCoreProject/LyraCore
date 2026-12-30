@@ -679,7 +679,7 @@ fn recipient_packet(
     };
     ctx.db
         .game_native_packet()
-        .insert(NativePacket {
+        .insert_shared(NativePacket {
             id: 0,
             audience: if create {
                 NativeAudience::Grant(recipient)

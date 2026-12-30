@@ -16,7 +16,7 @@ use std::collections::{BTreeSet, HashMap};
 use rustc_hash::FxHashMap;
 use spacetimedb::Timestamp;
 
-use super::blocks::{block_of, columns_of, covering, BlockKey};
+use super::blocks::{block_of, covering, BlockKey, Cells};
 use super::*;
 use crate::creatures::tick::CreatureSpline;
 
@@ -29,6 +29,7 @@ pub(super) struct Footprint {
     pub(super) guid: u64,
     pub(super) x: f32,
     pub(super) y: f32,
+    /// Of the body. For a `far` unit, how far it is seen.
     radius: f32,
     /// A circle around the whole leg.
     leg: Option<(f32, f32, f32)>,
@@ -36,12 +37,36 @@ pub(super) struct Footprint {
     open: bool,
     /// The cell in its block, as [`block_of`] numbers it.
     cell: u8,
+    /// The unit has a sight range of its own.
+    far: bool,
 }
+
+/// The id of the block that holds the `far` units of an Instance, wherever they stand.
+const FAR: i64 = i64::MIN;
 
 /// The units of neighbouring cells lie next to each other, because every move scans them.
 struct Block {
     read_at: Timestamp,
+    /// The cells that were read. The first scan of a new area reads no more than it covers.
+    cells: Cells,
     units: Vec<Footprint>,
+    /// The cell of each unit. A scan reads these first, and then the units of its cells only.
+    cell_of: Vec<u8>,
+}
+
+impl Block {
+    fn push(&mut self, unit: Footprint) -> usize {
+        self.units.push(unit);
+        self.cell_of.push(unit.cell);
+        self.units.len() - 1
+    }
+
+    fn units_in(&self, cells: Cells) -> impl Iterator<Item = &Footprint> {
+        let units = self.cell_of.iter().zip(&self.units);
+        units
+            .filter(move |(cell, _)| cells.hold(**cell))
+            .map(|(_, unit)| unit)
+    }
 }
 
 /// Calls are told apart by their timestamps. Two calls can share one, and a queued call can carry
@@ -83,6 +108,20 @@ impl Footprint {
             open: !may_hide(unit)
                 && !crate::spell::auras_on(ctx, unit.guid).any(|aura| aura.veils()),
             cell: block_of(unit.map_id, unit.instance_id, unit.cell).1,
+            far: false,
+        }
+    }
+
+    fn far(unit: &WorldEntity) -> Self {
+        Self {
+            guid: unit.guid,
+            x: unit.x,
+            y: unit.y,
+            radius: creature_range(unit.map_id, unit.visibility_milliyards, true),
+            leg: None,
+            open: false,
+            cell: 0,
+            far: true,
         }
     }
 }
@@ -120,6 +159,9 @@ fn circle(leg: &CreatureSpline) -> (f32, f32, f32) {
 }
 
 fn block_of_unit(unit: &WorldEntity) -> BlockKey {
+    if unit.visibility_milliyards != 0 {
+        return (unit.map_id, unit.instance_id, FAR);
+    }
     block_of(unit.map_id, unit.instance_id, unit.cell).0
 }
 
@@ -166,12 +208,10 @@ impl Held {
         guids
     }
 
-    /// The units of a block, unless it must be read.
-    fn block(&self, now: Timestamp, key: &BlockKey) -> Option<&[Footprint]> {
-        self.blocks
-            .get(key)
-            .filter(|block| within(now, block.read_at, HOLD_MICROS))
-            .map(|block| &block.units[..])
+    /// A block, unless it must be read again.
+    fn block(&self, now: Timestamp, key: &BlockKey) -> Option<&Block> {
+        let block = self.blocks.get(key)?;
+        within(now, block.read_at, HOLD_MICROS).then_some(block)
     }
 
     fn forget(&mut self, call: Timestamp) {
@@ -220,6 +260,7 @@ impl Held {
         if let Some((key, slot)) = self.at.remove(&guid) {
             let block = self.blocks.get_mut(&key).expect("a held unit has a block");
             block.units.swap_remove(slot);
+            block.cell_of.swap_remove(slot);
             if let Some(moved) = block.units.get(slot) {
                 self.at.insert(moved.guid, (key, slot));
             }
@@ -229,31 +270,38 @@ impl Held {
     fn settle(&mut self, guid: u64, now: Option<(BlockKey, Footprint)>) {
         let at = self.at.get(&guid).copied();
         if let (Some((held, slot)), Some((key, unit))) = (at, now) {
-            if held == key {
-                self.blocks
-                    .get_mut(&key)
-                    .expect("a held unit has a block")
-                    .units[slot] = unit;
+            let block = self.blocks.get_mut(&held).expect("a held unit has a block");
+            if held == key && block.cells.hold(unit.cell) {
+                block.units[slot] = unit;
+                block.cell_of[slot] = unit.cell;
                 return;
             }
         }
         self.remove(guid);
         if let Some((key, unit)) = now {
-            if let Some(block) = self.blocks.get_mut(&key) {
-                self.at.insert(guid, (key, block.units.len()));
-                block.units.push(unit);
+            let block = self.blocks.get_mut(&key);
+            if let Some(block) = block.filter(|block| block.cells.hold(unit.cell)) {
+                self.at.insert(guid, (key, block.push(unit)));
             }
         }
     }
 
-    fn load(&mut self, key: BlockKey, read_at: Timestamp, units: Vec<Footprint>) {
-        self.drop_block(&key);
-        for (slot, unit) in units.iter().enumerate() {
-            // A unit is in one held block only.
-            self.remove(unit.guid);
-            self.at.insert(unit.guid, (key, slot));
+    fn load(&mut self, key: BlockKey, now: Timestamp, cells: Cells, units: Vec<Footprint>) {
+        if self.block(now, &key).is_none() {
+            self.drop_block(&key);
         }
-        self.blocks.insert(key, Block { read_at, units });
+        // A unit is in one held block only.
+        units.iter().for_each(|unit| self.remove(unit.guid));
+        let block = self.blocks.entry(key).or_insert_with(|| Block {
+            read_at: now,
+            cells: Cells::default(),
+            units: Vec::new(),
+            cell_of: Vec::new(),
+        });
+        block.cells = block.cells.with(cells);
+        for unit in units {
+            self.at.insert(unit.guid, (key, block.push(unit)));
+        }
         // These rows can be the writes of a call that fails.
         self.touched.values_mut().for_each(|near| *near = true);
     }
@@ -269,7 +317,7 @@ impl Held {
         // The camera is mostly at the body. A scan has read its block before, so a search there
         // is cheaper than the way through `at`, except in a crowd.
         let key = block_of(viewer.map_id, viewer.instance_id, viewer.cell).0;
-        let units = self.block(now, &key)?;
+        let units = &self.block(now, &key)?.units;
         let body = if units.len() <= 32 {
             units.iter().find(|body| body.guid == viewer.guid)
         } else {
@@ -323,19 +371,19 @@ pub(crate) fn host_reports() -> bool {
 
 fn read(ctx: &ReducerContext, guid: u64) -> Option<(BlockKey, Footprint)> {
     let unit = crate::pass::unit(ctx, guid)?;
-    // The scan reads the rows of the few units with a sight range of their own.
-    (unit.visibility_milliyards == 0).then(|| {
-        (
-            block_of_unit(&unit),
-            Footprint::of(ctx, &unit, bounding_radius(ctx, &unit)),
-        )
-    })
+    let footprint = if unit.visibility_milliyards != 0 {
+        Footprint::far(&unit)
+    } else {
+        Footprint::of(ctx, &unit, bounding_radius(ctx, &unit))
+    };
+    Some((block_of_unit(&unit), footprint))
 }
 
-/// Visits every unit in the cells, without those that have a sight range of their own.
+/// Visits every unit in the cells, and the `far` units of the Instance.
 pub(super) fn units_in(
     ctx: &ReducerContext,
     ranges: impl Iterator<Item = (u32, u64, RangeInclusive<i64>)>,
+    (map, instance): (u32, u64),
     mut visit: impl FnMut(&Footprint),
 ) {
     let now = ctx.timestamp;
@@ -343,31 +391,30 @@ pub(super) fn units_in(
         let unit = read(ctx, guid);
         HELD.with_borrow_mut(|held| held.settle(guid, unit));
     }
-    let blocks = covering(ranges);
+    let mut blocks = covering(ranges);
+    blocks.push(((map, instance, FAR), Cells::one(0)));
     let mut unknown = Vec::new();
     HELD.with_borrow(|held| {
         // Every block first, so that the processor waits for all of them at the same time.
         let known = blocks.iter().map(|(key, _)| held.block(now, key));
-        for (units, (key, covered)) in known.collect::<Vec<_>>().into_iter().zip(&blocks) {
-            match units {
-                Some(units) => units
-                    .iter()
-                    .filter(|unit| covered.hold(unit.cell))
-                    .for_each(&mut visit),
-                None => unknown.push((*key, covered)),
+        for (block, &(key, covered)) in known.collect::<Vec<_>>().into_iter().zip(&blocks) {
+            let mut missing = covered;
+            if let Some(block) = block {
+                block.units_in(covered).for_each(&mut visit);
+                missing = covered.without(block.cells);
+            }
+            if missing != Cells::default() {
+                unknown.push((key, missing));
             }
         }
     });
     let mut radii = HashMap::new();
-    for (key, covered) in unknown {
-        let units = read_block(ctx, key, &mut radii);
-        units
-            .iter()
-            .filter(|unit| covered.hold(unit.cell))
-            .for_each(&mut visit);
+    for (key, cells) in unknown {
+        let units = read_block(ctx, key, cells, &mut radii);
+        units.iter().for_each(&mut visit);
         HELD.with_borrow_mut(|held| {
             held.sweep(now);
-            held.load(key, now, units);
+            held.load(key, now, cells, units);
         });
     }
 }
@@ -377,12 +424,19 @@ type Radii = HashMap<(bool, u32, u32), f32>;
 fn read_block(
     ctx: &ReducerContext,
     (map, instance, block): BlockKey,
+    cells: Cells,
     radii: &mut Radii,
 ) -> Vec<Footprint> {
     let units = ctx.db.game_world_entity();
-    columns_of(block)
-        .flat_map(|cells| units.by_cell().filter((map, instance, cells)))
-        .filter(|unit| unit.visibility_milliyards == 0)
+    if block == FAR {
+        let far = units.by_visibility().filter((map, instance, 1u32..));
+        return far.shared().map(|unit| Footprint::far(&unit)).collect();
+    }
+    let number = |unit: &WorldEntity| block_of(map, instance, unit.cell).1;
+    cells
+        .ranges(block)
+        .flat_map(|cells| units.by_cell().filter((map, instance, cells)).shared())
+        .filter(|unit| unit.visibility_milliyards == 0 && cells.hold(number(unit)))
         .map(|unit| {
             // model_extents uses separate display tables for Characters and creatures.
             let model = (unit.is_player(), unit.display_id, unit.scale_x.to_bits());
@@ -399,13 +453,17 @@ impl Sight {
         if self.viewer.player_flags & GHOST != 0 {
             return None;
         }
+        let (dx, dy) = (self.eye.x - unit.x, self.eye.y - unit.y);
+        if unit.far {
+            let away = dx.abs().max(dy.abs()) > unit.radius + 2. * GRID_CELL_SIZE;
+            return away.then_some(false);
+        }
         let distance = if self.viewer.is_flying() {
             flight_range(true, held, 0.)
         } else {
             creature_range(self.viewer.map_id, 0, held)
         };
         let near = distance + self.radius;
-        let (dx, dy) = (self.eye.x - unit.x, self.eye.y - unit.y);
         let inside = within_range(dx, dy, near) || within_range(dx, dy, near + unit.radius);
         if let Some((x, y, reach)) = unit.leg {
             // The live position is on the leg, or the stored one when the leg does not move it.
@@ -522,6 +580,7 @@ mod tests {
             leg: None,
             open: true,
             cell: 0,
+            far: false,
         }
     }
 
@@ -534,8 +593,8 @@ mod tests {
             host_reports: true,
             ..Held::default()
         };
-        held.load(HOME, call(0), vec![at(0.)]);
-        held.load(AWAY, call(0), Vec::new());
+        held.load(HOME, call(0), Cells::ALL, vec![at(0.)]);
+        held.load(AWAY, call(0), Cells::ALL, Vec::new());
         held
     }
 
@@ -591,8 +650,8 @@ mod tests {
         held.settle(7, Some((AWAY, at(90.))));
         assert_eq!(held.unsettled(call(2)), [7].into());
         held.settle(7, Some((HOME, at(0.))));
-        assert_eq!(held.block(call(2), &HOME), Some(&[at(0.)][..]));
-        assert_eq!(held.block(call(2), &AWAY), Some(&[][..]));
+        assert_eq!(held.block(call(2), &HOME).unwrap().units, [at(0.)]);
+        assert!(held.block(call(2), &AWAY).unwrap().units.is_empty());
         assert!(held.unsettled(call(3)).is_empty());
     }
 
@@ -613,6 +672,20 @@ mod tests {
         held.settle(7, Some(((0, 0, 3), at(500.))));
         assert!(held.at.is_empty());
         assert_eq!(held.unsettled(call(2)), [7].into());
+    }
+
+    #[test]
+    fn a_unit_that_walks_into_an_unread_cell_is_read_with_that_cell() {
+        let mut held = Held::default();
+        let [home, next] = [0, 1].map(Cells::one);
+        held.load(HOME, call(0), home, vec![at(0.)]);
+        let walked = Footprint { cell: 1, ..at(50.) };
+        held.settle(7, Some((HOME, walked)));
+        let block = held.block(call(1), &HOME).unwrap();
+        assert!(block.units.is_empty() && block.cells == home);
+        held.load(HOME, call(1), next, vec![walked]);
+        let block = held.block(call(1), &HOME).unwrap();
+        assert!(block.units == [walked] && block.cells == home.with(next));
     }
 
     #[test]
@@ -639,14 +712,14 @@ mod tests {
         // The first call forgets, reads its own rows and fails.
         held.forget(call(2));
         held.unsettled(call(2));
-        held.load(HOME, call(2), vec![at(90.)]);
+        held.load(HOME, call(2), Cells::ALL, vec![at(90.)]);
         held.unsettled(call(2));
-        assert_eq!(held.block(call(2), &HOME), None);
-        held.load(HOME, call(2), vec![at(0.)]);
+        assert!(held.block(call(2), &HOME).is_none());
+        held.load(HOME, call(2), Cells::ALL, vec![at(0.)]);
         // So can the second. The next call, with an older timestamp, still starts with nothing.
         held.unsettled(call(1));
-        assert_eq!(held.block(call(1), &HOME), None);
-        held.load(HOME, call(1), vec![at(0.)]);
+        assert!(held.block(call(1), &HOME).is_none());
+        held.load(HOME, call(1), Cells::ALL, vec![at(0.)]);
         held.unsettled(call(3));
         assert!(held.block(call(3), &HOME).is_some());
     }
@@ -657,7 +730,7 @@ mod tests {
             HELD.with_borrow_mut(|held| {
                 held.unsettled(call(scan));
                 let before = held.block(call(scan), &HOME).is_some();
-                held.load(HOME, call(scan), vec![at(0.)]);
+                held.load(HOME, call(scan), Cells::ALL, vec![at(0.)]);
                 before
             })
         };
@@ -679,7 +752,7 @@ mod tests {
         let hold = HOLD_MICROS as i64;
         assert!(held.block(call(hold - 1), &HOME).is_some());
         assert!(held.block(call(1 - hold), &HOME).is_some());
-        assert_eq!(held.block(call(hold), &HOME), None);
-        assert_eq!(held.block(call(-hold), &HOME), None);
+        assert!(held.block(call(hold), &HOME).is_none());
+        assert!(held.block(call(-hold), &HOME).is_none());
     }
 }

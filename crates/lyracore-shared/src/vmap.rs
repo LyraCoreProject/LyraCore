@@ -365,12 +365,12 @@ impl Column {
 
     /// What a vertical ray in this column can hit, in the order of `tris`. `reach` holds the
     /// [`vertical_reach`] of each.
-    pub fn triangles(self, tris: &[VmapTri], reach: &[[u8; 2]]) -> Vec<VmapTri> {
+    pub fn triangles<L: FromIterator<VmapTri>>(self, tris: &[VmapTri], reach: &[[u8; 2]]) -> L {
         let within = |reach: &[u8; 2]| reach[0] & self.0[0] != 0 && reach[1] & self.0[1] != 0;
-        let both = tris.iter().zip(reach);
-        both.filter(|(_, reach)| within(reach))
-            .map(|(tri, _)| *tri)
-            .collect()
+        // The places first, so that the list gets its size at once.
+        let places = (0..tris.len()).filter(|&at| within(&reach[at]));
+        let places: Vec<usize> = places.collect();
+        places.iter().map(|&at| tris[at]).collect()
     }
 }
 
@@ -1096,7 +1096,7 @@ mod tests {
             let cell = (cell[0], cell[1]);
             let column = Column::at(cell, low[0] + QUAD / 2.0, low[1] + QUAD / 2.0);
             let reach: Vec<_> = tris.iter().map(|tri| vertical_reach(cell, tri)).collect();
-            let inside = column.triangles(&tris, &reach);
+            let inside: Vec<_> = column.triangles(&tris, &reach);
             let mut kept = inside.iter().peekable();
             for tri in &tris {
                 if kept.next_if_eq(&tri).is_some() {

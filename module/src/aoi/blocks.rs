@@ -20,16 +20,36 @@ pub(super) fn columns_of(block: i64) -> impl Iterator<Item = RangeInclusive<i64>
 }
 
 /// Some cells of a block, one bit for each.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct Cells(u16);
 
 impl Cells {
+    #[cfg(test)]
+    pub(super) const ALL: Self = Self(u16::MAX);
+
     pub(super) fn one(number: u8) -> Self {
         Self(1 << number)
     }
 
     pub(super) fn hold(self, number: u8) -> bool {
         self.0 & 1 << number != 0
+    }
+
+    pub(super) fn with(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub(super) fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+
+    /// One range for each column, from the first of these cells to the last one.
+    pub(super) fn ranges(self, block: i64) -> impl Iterator<Item = RangeInclusive<i64>> {
+        columns_of(block).enumerate().filter_map(move |(x, cells)| {
+            let rows = self.0 >> (4 * x) & 0xF;
+            let first = cells.start() + i64::from(rows.trailing_zeros());
+            (rows != 0).then(|| first..=cells.start() + i64::from(rows.ilog2()))
+        })
     }
 }
 
