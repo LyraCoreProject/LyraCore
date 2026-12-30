@@ -131,28 +131,40 @@ fn teardown_refuses_a_package_this_build_does_not_compile() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_publish_without_a_package_needs_its_teardown_and_keeps_the_other_rows() {
-    const LOG: &str = "pkg_test_fixture_log";
+    const TABLES: [&str; 3] = [
+        "pkg_test_fixture_log",
+        "pkg_test_fixture_timer",
+        "pkg_test_fixture_message",
+    ];
     let without = module_bytes_with_features("debug_reducers");
     let mut shard = Standalone::start("package-teardown-publish");
     shard.publish_module_bytes(without);
     shard.assert_call("claim_operator", &[]);
     shard.publish_module();
-    shard.insert_row(LOG, &[("id", &7)]);
+    shard.assert_call("test_fixture_fill", &[]);
+    let rows =
+        |shard: &Standalone| TABLES.map(|table| count(shard, &format!("SELECT * FROM {table}")));
     let operator = shard.query_rows("SELECT * FROM game_operator");
 
     let refusal = shard
         .try_publish_module_bytes(without, MigrationPolicy::BreakClients)
-        .expect_err("a row of the Package must stop the publish");
-    assert!(refusal.contains(LOG), "{refusal}");
-    assert_eq!(count(&shard, &format!("SELECT * FROM {LOG}")), 1);
+        .expect_err("the rows of the Package must stop the publish");
+    assert!(
+        TABLES.iter().any(|table| refusal.contains(table)),
+        "{refusal}"
+    );
+    assert_eq!(rows(&shard), [1, 1, 0]);
 
     shard.assert_call("teardown_package", &[&arg(PACKAGE)]);
+    assert_eq!(rows(&shard), [0, 0, 0]);
     shard.publish_module_bytes(without);
-    let left = format!("SELECT table_id FROM st_table WHERE table_name = '{LOG}'");
-    assert_eq!(count(&shard, &left), 0, "the publish kept the table");
+    for table in TABLES {
+        let left = format!("SELECT table_id FROM st_table WHERE table_name = '{table}'");
+        assert_eq!(count(&shard, &left), 0, "the publish kept {table}");
+    }
     assert_eq!(shard.query_rows("SELECT * FROM game_operator"), operator);
 
     shard.publish_module();
-    assert_eq!(count(&shard, &format!("SELECT * FROM {LOG}")), 0);
-    shard.insert_row(LOG, &[("id", &8)]);
+    shard.assert_call("test_fixture_fill", &[]);
+    assert_eq!(rows(&shard), [1, 1, 0]);
 }

@@ -394,7 +394,8 @@ In one transaction, teardown does these steps:
 - It makes each Character of the Package a Dormant Character. The Character goes offline and loses its
   live entity, its Sessionless Action Consent and any pending Transfer Intent. Its Account and Character
   rows stay.
-- It empties every table the Package declares.
+- It empties every table the Package declares, except its outbox tables. The Host deletes a row of an
+  outbox table when the message gets its answer, and a publish refuses while such a row is left.
 - It deletes the Package's Package Config rows.
 - It stops every hook, tick pass, encounter handler and client command the Package registered.
 
