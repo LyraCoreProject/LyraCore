@@ -154,7 +154,8 @@ impl World {
         };
         let mut left = self.left.iter().rev().take_while(|left| left.at > at);
         assert!(
-            at < self.left_unnamed
+            now.is_some() && changed == passes::TESTED
+                || at < self.left_unnamed
                 || left.any(|left| (left.guid, left.place, left.block) == (guid, place, block)),
             "COMPACT AUDIT: {guid} left block {block} of place {place} in silence"
         );

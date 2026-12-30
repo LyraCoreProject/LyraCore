@@ -60,6 +60,9 @@ pub(crate) fn tested(guid: u64, at: u32) {
             passes::tick()
         };
         world.set_changed(guid, changed);
+        if changed == passes::TESTED {
+            world.forget_left(guid);
+        }
         #[cfg(feature = "conformance_test_fixture")]
         world.audit_tested(guid);
     });
@@ -95,6 +98,20 @@ impl World {
         if let Some(block) = self.blocks.get(body.block as usize) {
             let run = *block.run(body.is(Body::OBJECT));
             self.lanes.set_changed(run, body.slot, changed);
+        }
+    }
+
+    /// When a body in a block changed, or [`passes::TESTED`].
+    fn changed(&self, body: &Body) -> u32 {
+        let block = &self.blocks[body.block as usize];
+        let run = *block.run(body.is(Body::OBJECT));
+        self.lanes.changed(run, body.slot)
+    }
+
+    /// The pass of the body itself asked every viewer about it, wherever it stood before.
+    fn forget_left(&mut self, guid: u64) {
+        while self.left.back().is_some_and(|left| left.guid == guid) {
+            self.left.pop_back();
         }
     }
 
@@ -134,7 +151,9 @@ impl World {
         for left in since.filter(|left| left.place == place && here(left.block)) {
             match self.body(left.guid) {
                 Some(body) if body.place == place && body.block != NONE => {
-                    around.met.push(self.met(*body));
+                    if self.changed(body) > units.since {
+                        around.met.push(self.met(*body));
+                    }
                 }
                 _ => around.gone.push((left.guid, left.object)),
             }

@@ -338,7 +338,7 @@ leaves out a pair when all of this holds:
   asked every viewer.
 - It has not left its part of the map since. Some rules move a unit without a pass of its own. A
   teleport, for example, reads sight before it ends the leg of the Character. The step asks about all
-  that left a block near the viewer, wherever they are now.
+  that left a block near the viewer, wherever they are now, unless a pass of their own came after that.
 - Both ends of the step are clearly inside the range of sight, or both are clearly outside. The band
   between the range for a new Grant and the range for a held one counts as neither. If the unit walks a
   leg, this holds for the whole leg.

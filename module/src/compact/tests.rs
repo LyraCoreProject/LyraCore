@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::helpers::tests::entity;
 
@@ -299,6 +301,34 @@ fn a_scan_names_a_unit_that_was_near_and_stands_nowhere_on_the_map_now() {
         world.unit_written(Some(&near[1]), Some(&unit(GUID + 1, 3, 20.)));
     });
     assert_eq!((met, gone), (Vec::new(), vec![GUID + 1, GUID]));
+}
+
+#[test]
+fn a_body_whose_own_pass_asked_every_viewer_is_not_met_again() {
+    let [near, far] = [20., 175.].map(|x| [0, 1].map(|n| unit(GUID + n, 0, x)));
+    let mut world = World::default();
+    near.iter()
+        .for_each(|unit| world.unit_written(None, Some(unit)));
+    settled(&mut world);
+    WORLD.set(Some(world));
+    let step = edges(0., 5.);
+    with(|world| {
+        for (near, far) in near.iter().zip(&far) {
+            world.unit_written(Some(near), Some(far));
+        }
+    });
+    let met = || {
+        let around = scan::around((0, 0), step, step.never_near());
+        let guids = around.met.iter().map(|met| met.body.guid);
+        guids.collect::<BTreeSet<_>>()
+    };
+    assert_eq!(met(), BTreeSet::from([GUID, GUID + 1]));
+    // The first one is not the last in the list.
+    scan::tested(GUID, passes::now());
+    assert_eq!(met(), BTreeSet::from([GUID + 1]));
+    scan::tested(GUID + 1, passes::now());
+    assert!(met().is_empty());
+    assert_eq!(with(|world| world.left.len()), Some(1));
 }
 
 #[test]
