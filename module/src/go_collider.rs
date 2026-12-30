@@ -1,12 +1,12 @@
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::cell::{Cell, RefCell};
 
 use crate::gameobject::{game_gameobject, game_gameobject_template, GameObject};
 use crate::go_model::game_go_model;
+use crate::outside_writes::Derived;
 use lyracore_shared::constants::go_type;
 use lyracore_shared::spatial::{cell_id_at, grid_cell, grid_cell_id};
 use lyracore_shared::vmap::{decode, segment_tri_hit, supports_walking};
+use rustc_hash::FxHashMap;
 use spacetimedb::{reducer, table, ReducerContext, Table};
 
 // Keep oversized models and pre-migration rows in cell zero, checked by every ray.
@@ -32,50 +32,35 @@ pub struct GoCollider {
     pub cell: i64,
 }
 
-type Cells = BTreeMap<i64, Vec<GoCollider>>;
-type Partition = (u32, u64);
+type CellKey = (u32, u64, i64);
 
 thread_local! {
-    static PLACING: RefCell<Option<BTreeMap<Partition, Rc<Cells>>>> = const { RefCell::new(None) };
+    /// The colliders of the cells that rays asked for.
+    static HELD: RefCell<Derived<FxHashMap<CellKey, Vec<GoCollider>>>> = RefCell::default();
+    /// Counts the writes during [`placing`], where the table has no revision.
+    static PLACING: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
-/// Placement rays share a map’s colliders. Door and chest state can change between rays.
+/// Placement rays share a map’s colliders on every Host. Door and chest state can change between rays.
 pub(crate) fn placing() -> impl Drop {
     struct Scope(bool);
     impl Drop for Scope {
         fn drop(&mut self) {
             if self.0 {
                 PLACING.take();
+                HELD.take();
             }
         }
     }
-    PLACING.with_borrow_mut(|held| {
-        let first = held.is_none();
-        held.get_or_insert_with(BTreeMap::new);
-        Scope(first)
-    })
+    let first = PLACING.get().is_none();
+    if first {
+        PLACING.set(Some(0));
+    }
+    Scope(first)
 }
 
 fn changed() {
-    PLACING.with_borrow_mut(|held| {
-        if let Some(held) = held {
-            held.clear();
-        }
-    });
-}
-
-fn placement_cells(ctx: &ReducerContext, partition: Partition) -> Option<Rc<Cells>> {
-    PLACING.with_borrow_mut(|held| {
-        let cells = held.as_mut()?.entry(partition).or_insert_with(|| {
-            let mut cells = Cells::new();
-            // Use the same index as an individual ray so each cell keeps its visit order.
-            for row in ctx.db.game_go_collider().by_cell().filter(partition) {
-                cells.entry(row.cell).or_default().push(row);
-            }
-            Rc::new(cells)
-        });
-        Some(cells.clone())
-    })
+    PLACING.set(PLACING.get().map(|writes| writes + 1));
 }
 
 pub(crate) fn register(ctx: &ReducerContext, go: &GameObject) {
@@ -266,42 +251,31 @@ fn cast(
     b: [f32; 3],
     floor_only: bool,
 ) -> Option<[f32; 3]> {
-    let mut nearest: Option<f32> = None;
-    let cells = ray_cells(a, b);
     let colliders = ctx.db.game_go_collider();
-    let wide = cells
-        .is_none()
-        .then(|| colliders.by_partition().filter((map_id, instance_id)));
-    let held = cells
-        .as_ref()
-        .and_then(|_| placement_cells(ctx, (map_id, instance_id)));
-    let local = cells.into_iter().flatten().flat_map(|cell| {
-        let read = || colliders.by_cell().filter((map_id, instance_id, cell));
-        let cached = held
-            .as_ref()
-            .and_then(|rows| rows.get(&cell))
-            .into_iter()
-            .flatten()
-            .cloned();
-        if held.is_some() {
-            crate::pass::audit(
-                "placement colliders",
-                || cached.clone().collect::<Vec<_>>(),
-                || read().collect(),
-            );
+    let mut near = Vec::new();
+    let mut take = |it: &GoCollider| {
+        if overlaps_sphere(a, b, [it.x, it.y, it.z], it.radius_world) {
+            near.push((it.go_guid, it.entry));
         }
-        cached.chain(held.is_none().then(read).into_iter().flatten())
-    });
-    for collider in local.chain(wide.into_iter().flatten()) {
-        if !overlaps_sphere(
-            a,
-            b,
-            [collider.x, collider.y, collider.z],
-            collider.radius_world,
-        ) {
-            continue;
-        }
-        let Some(go) = ctx.db.game_gameobject().guid().find(collider.go_guid) else {
+    };
+    if let Some(cells) = ray_cells(a, b) {
+        HELD.with_borrow_mut(|held| {
+            let held = held.at(colliders.revision().or(PLACING.get()));
+            for cell in cells {
+                let key = (map_id, instance_id, cell);
+                let read = || colliders.by_cell().filter(key).collect();
+                let held = held.entry(key).or_insert_with(read);
+                crate::pass::audit("the colliders of a cell", || held.clone(), read);
+                held.iter().for_each(&mut take);
+            }
+        });
+    } else {
+        let all = colliders.by_partition().filter((map_id, instance_id));
+        all.for_each(|it| take(&it));
+    }
+    let mut nearest: Option<f32> = None;
+    for (guid, entry) in near {
+        let Some(go) = ctx.db.game_gameobject().guid().find(guid) else {
             continue;
         };
         if go.despawned {
@@ -331,7 +305,7 @@ fn cast(
         if !ready {
             continue;
         }
-        let Some(model) = ctx.db.game_go_model().entry().find(collider.entry) else {
+        let Some(model) = ctx.db.game_go_model().entry().find(entry) else {
             continue;
         };
         let pos = [go.x, go.y, go.z];
