@@ -21,4 +21,4 @@ manifest = Path('Cargo.toml')
 text = manifest.read_text().replace('path = "../.."', 'path = ' + json.dumps(sys.argv[1]))
 manifest.write_text(text + '\n[workspace]\n')
 PY
-cargo build -j "${CARGO_BUILD_JOBS:-6}" --lib --example wrong_version --example handles
+cargo build -j "${CARGO_BUILD_JOBS:-6}" --lib --example wrong_version --example handles --example home

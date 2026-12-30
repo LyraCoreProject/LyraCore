@@ -59,7 +59,9 @@ helper in the same file as its callers. Each save includes every changed body si
 whole build. Reverting all of them clears the patch immediately.
 
 If a replacement panics or returns an error from the reducer, the call rolls back and the
-patch stays installed. Fix the source and save again. A Host restart restores the last whole
+patch stays installed. With native rules, a `Home` also runs outside a reducer: at a commit, for SQL
+and for a new subscription. If its replacement panics there, the Shard closes and opens again with the
+patch. Fix the source and save again. A Host restart restores the last whole
 Module. Starting watch again installs the current sources.
 
 Edits to signatures, types, constants or generic functions build the whole Module.
