@@ -32,8 +32,6 @@ pub(super) struct Desk {
     state: Mutex<State>,
     writer: Condvar,
     helper: Condvar,
-    /// A trial changes the layout after each such time, whatever the load.
-    trial: Option<Duration>,
 }
 
 struct State {
@@ -58,7 +56,6 @@ struct Load {
     awake_since: [Instant; 2],
     busy: Duration,
     measured: Instant,
-    began: Instant,
     calm: u32,
 }
 
@@ -98,7 +95,7 @@ impl State {
 }
 
 impl Desk {
-    pub(super) fn new(bell: mio::Waker, trial: Option<Duration>) -> Self {
+    pub(super) fn new(bell: mio::Waker) -> Self {
         let now = Instant::now();
         Self {
             bell,
@@ -118,13 +115,11 @@ impl Desk {
                     awake_since: [now; 2],
                     busy: Duration::ZERO,
                     measured: now,
-                    began: now,
                     calm: 0,
                 },
             }),
             writer: Condvar::new(),
             helper: Condvar::new(),
-            trial,
         }
     }
 
@@ -191,13 +186,7 @@ impl Desk {
         let relays = u128::from(relays) * 1_000_000 / elapsed.max(1);
         load.measured = now;
         load.busy = Duration::ZERO;
-        let split = match self.trial {
-            Some(period) => {
-                let rounds = load.began.elapsed().as_micros() / period.as_micros().max(1);
-                rounds.is_multiple_of(2) || relays > CROWD_ABOVE
-            }
-            None => load.splits(state.split, percent, relays),
-        };
+        let split = load.splits(state.split, percent, relays);
         let changed = std::mem::replace(&mut state.split, split) != split;
         // A log can block for ever, and each call needs the lock.
         drop(locked);
@@ -411,7 +400,6 @@ mod tests {
                 awake_since: [now; 2],
                 busy: Duration::ZERO,
                 measured: now,
-                began: now,
                 calm: 0,
             };
             let mut split = false;

@@ -3,7 +3,7 @@
 
 use super::desk::{Desk, Runner};
 use super::{stop, Silence, SILENCE_LIMIT};
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use mio::{unix::SourceFd, Events, Interest, Poll, Token};
 use spacetimedb::host::ModuleHost;
 use spacetimedb_lib::Identity;
@@ -24,6 +24,8 @@ use tokio::time::Instant;
 
 const NOTICE: Token = Token(0);
 const SCAN: Duration = Duration::from_secs(1);
+/// 0 leaves the loop to its own thread.
+const WRITER_SOCKETS: &str = "LYRACORE_WRITER_SOCKETS";
 const IO_BURST: usize = 128;
 
 thread_local! {
@@ -53,12 +55,14 @@ struct Arrival {
 
 impl World {
     pub(super) fn start(stopping: stop::Stopping) -> Result<Self> {
-        // 0 leaves the loop to its own thread. Above 1 the layout changes after so many seconds.
-        let seconds: u64 =
-            std::env::var("LYRACORE_WRITER_SOCKETS").map_or(Ok(1), |value| value.parse())?;
-        let trial = (seconds > 1).then(|| Duration::from_secs(seconds));
+        let shares = match std::env::var_os(WRITER_SOCKETS) {
+            None => true,
+            Some(value) if value == "1" => true,
+            Some(value) if value == "0" => false,
+            Some(value) => bail!("{WRITER_SOCKETS} is {value:?}, but only 0 and 1 are possible"),
+        };
         let poll = Poll::new()?;
-        let desk = Arc::new(Desk::new(mio::Waker::new(poll.registry(), NOTICE)?, trial));
+        let desk = Arc::new(Desk::new(mio::Waker::new(poll.registry(), NOTICE)?));
         let (arrivals, incoming) = mpsc::channel();
         let owner = Owner {
             poll,
@@ -84,7 +88,7 @@ impl World {
         Ok(Self {
             arrivals,
             desk,
-            shard: (seconds > 0).then(Arc::default),
+            shard: shares.then(Arc::default),
         })
     }
 
