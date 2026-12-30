@@ -24,7 +24,7 @@ def host_toolchain():
 # file that `changes` in main() edits.
 PATCHES = ('host-lock.patch', 'dev-reload.patch', 'compile-cache.patch', 'cranelift-exception-tables.patch',
     'retention.patch', 'independent-snapshots.patch', 'dev-reload-speed.patch', 'dev-reload-bodies.patch',
-    'dev-reload-patch.patch', 'volatile-tables.patch', 'shard-stop.patch', 'open-shards.patch',
+    'dev-reload-patch.patch', 'volatile-tables.patch', 'touched-tables.patch', 'shard-stop.patch', 'open-shards.patch',
     'http-door.patch', 'parallel-snapshot-reads.patch', 'start-schemas.patch', 'mixed-row-encoding.patch', 'idle-wakeups.patch', 'timer-rollback.patch',
     'outside-writes.patch', 'volatile-sequences.patch', 'native-build.patch', 'native-actor.patch', 'native-tx.patch')
 PATCHES += tuple(name for name in ('native-timers.patch', 'native-query.patch', 'native-idc.patch',

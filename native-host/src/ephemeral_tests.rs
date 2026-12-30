@@ -1,6 +1,6 @@
 use spacetimedb_lib::{error::ResultTest, Identity};
 use spacetimedb_primitives::{TableId, ViewId};
-use spacetimedb_sats::{AlgebraicType, ProductType};
+use spacetimedb_sats::{bsatn, product, AlgebraicType, ProductType};
 use spacetimedb_schema::{
     schema::{TableSchema, ViewDefInfo},
     table_name::TableName,
@@ -14,11 +14,15 @@ use super::datastore::{
 use super::MutTxId;
 use crate::traits::{MutTx as _, MutTxDatastore as _};
 
-fn volatile_schema() -> TableSchema {
+fn schema(name: &str) -> TableSchema {
     let columns = ProductType::from([("value", AlgebraicType::String)]);
     let mut schema = TableSchema::from_product_type(columns);
-    schema.table_name = TableName::for_test("volatile_unit");
+    schema.table_name = TableName::for_test(name);
     schema
+}
+
+fn volatile_schema() -> TableSchema {
+    schema("volatile_unit")
 }
 
 fn create_volatile_table(datastore: &Locking, tx: &mut MutTxId) -> ResultTest<TableId> {
@@ -105,5 +109,59 @@ fn a_reserved_volatile_id_rolls_back_and_needs_no_new_log_offset() -> ResultTest
     assert_eq!(tx.get_next_sequence_value(sequence)?, second);
     let within_reservation = commit(&datastore, tx)?;
     assert!(within_reservation.tx_offset().is_none());
+    Ok(())
+}
+
+#[test]
+fn a_commit_marks_each_volatile_table_that_it_touched() -> ResultTest<()> {
+    let datastore = Locking::bootstrap(Identity::ZERO, PagePool::new_for_test())?;
+    let mut tx = begin_mut_tx(&datastore);
+    // More tables than `TxData` keeps in a list.
+    let mut tables = Vec::new();
+    for n in 0..12 {
+        let volatile = n % 3 != 0;
+        let name = format!("{}_{n}", if volatile { "volatile" } else { "saved" });
+        let table = datastore.create_table_mut_tx(&mut tx, schema(&name))?;
+        tables.push((table, volatile));
+    }
+    commit(&datastore, tx)?;
+
+    let row = bsatn::to_vec(&product!["row"])?;
+    let mut undone = begin_mut_tx(&datastore);
+    for &(table, _) in &tables {
+        datastore.insert_mut_tx(&mut undone, table, &row)?;
+    }
+    let _ = datastore.rollback_mut_tx(undone);
+
+    let no_table: &[(TableId, bool)] = &[];
+    for touched in [no_table, &tables[1..2], &tables[..2], &tables] {
+        let saved = touched.iter().filter(|(_, volatile)| !volatile).count();
+        for clear in [false, true] {
+            let mut tx = begin_mut_tx(&datastore);
+            for &(table, _) in touched {
+                if clear {
+                    tx.clear_table(table)?;
+                } else {
+                    datastore.insert_mut_tx(&mut tx, table, &row)?;
+                }
+            }
+            let data = commit(&datastore, tx)?;
+            let mut marks: Vec<_> = data
+                .iter_table_entries()
+                .map(|(table, entry)| (table, entry.ephemeral))
+                .collect();
+            marks.sort();
+            assert_eq!(marks, touched);
+            assert_eq!(data.tx_offset().is_some(), saved > 0);
+            assert_eq!(
+                data.persistent_inserts().count(),
+                if clear { 0 } else { saved }
+            );
+            assert_eq!(
+                data.persistent_truncates().count(),
+                if clear { saved } else { 0 }
+            );
+        }
+    }
     Ok(())
 }
