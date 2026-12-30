@@ -24,7 +24,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use spacetimedb::{ReducerContext, Table};
 
 use super::cycle::Home;
-use super::tick::cadence::{TickSlice, TICK_SLICES};
+use super::tick::cadence::{TickSlice, MOVE_TICK_MICROS, TICK_SLICES};
 use super::tick::{game_creature_spline, merged, CreatureSpline};
 use crate::outside_writes::Watched;
 use crate::{game_world_entity, WorldEntity};
@@ -88,6 +88,8 @@ struct Herd {
     boxes: Vec<CellBox>,
     /// How many of the boxes cover each awake cell.
     cells: FxHashMap<Cell, u32>,
+    /// When the last firing gave the boxes.
+    gathered_ms: Option<u64>,
     /// The awake creatures of each slice.
     slices: [Vec<Beast>; TICK_SLICES as usize],
     /// The index of each of them in its slice.
@@ -410,6 +412,7 @@ pub(crate) fn gather(
     // A patched rule can panic before the end. Then the next firing starts with an empty herd.
     let mut herd = HERD.with_borrow_mut(Herd::start_over);
     let cells = herd.take_boxes(boxes);
+    herd.gathered_ms = Some(crate::time::now_ms(ctx));
     let before = std::mem::replace(&mut herd.lone[slice], lone);
     let (gone, come) = differences(&before, &herd.lone[slice]);
     let guids: Vec<u64> = herd.moved.drain().chain(gone).chain(come).collect();
@@ -437,6 +440,26 @@ pub(crate) fn gather(
         *held = herd;
     });
     Awake::Slice(slice)
+}
+
+/// Whether [`covers`] can answer: a firing named the awake cells within the last cycle of slices. It
+/// cannot in a doze, whose firings run the whole world at once.
+pub(crate) fn knows_cells(now_ms: u64) -> bool {
+    const CYCLE_MS: u64 = MOVE_TICK_MICROS as u64 / 1000;
+    let gathered = HERD.with_borrow(|herd| herd.gathered_ms);
+    gathered.is_some_and(|at| (at..=at + CYCLE_MS).contains(&now_ms))
+}
+
+/// Whether the cell was awake at the last firing.
+pub(crate) fn covers(cell: Cell) -> bool {
+    HERD.with_borrow(|herd| herd.cells.contains_key(&cell))
+}
+
+/// In order, for the audit of [`covers`].
+pub(crate) fn awake_cells() -> Vec<Cell> {
+    let mut cells: Vec<Cell> = HERD.with_borrow(|herd| herd.cells.keys().copied().collect());
+    cells.sort_unstable();
+    cells
 }
 
 fn with_beast(guid: u64, change: impl FnOnce(&mut Beast)) {
@@ -968,6 +991,26 @@ mod tests {
         assert_eq!(awake(&herd), [9]);
         herd.settle(9, None);
         assert!(awake(&herd).is_empty(), "an active object that is gone");
+    }
+
+    #[test]
+    fn the_awake_cells_are_known_for_one_cycle_after_a_firing_and_until_a_write_is_missed() {
+        let gathered = || {
+            HERD.with_borrow_mut(|herd| {
+                herd.take_boxes(vec![AROUND]);
+                herd.gathered_ms = Some(1_000);
+            });
+        };
+        assert!(!knows_cells(1_000), "no firing yet");
+        gathered();
+        assert!(knows_cells(1_000) && knows_cells(1_500));
+        assert!(!knows_cells(1_501) && !knows_cells(999));
+        assert!(covers(AT) && !covers((1, 9, 0)));
+        for forgets in [start_over as fn(), || unit_written(None, None)] {
+            gathered();
+            forgets();
+            assert!(!knows_cells(1_000));
+        }
     }
 
     #[test]

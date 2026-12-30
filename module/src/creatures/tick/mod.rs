@@ -573,7 +573,11 @@ fn box_around((map, instance, x, y, radius): WakeCenter) -> CellBox {
 
 /// The cells the creature tick runs, over every tick scope and slice, and those around what a
 /// Character sees through a remote camera.
-pub(crate) struct AwakeCells(Vec<CellRange>);
+pub(crate) struct AwakeCells {
+    /// `None` while the last firing holds them in [`herd`].
+    run: Option<Vec<CellRange>>,
+    seen: Vec<CellRange>,
+}
 
 impl AwakeCells {
     /// Whether a Character is in this Shard, in any Instance and with or without a World Session.
@@ -582,45 +586,27 @@ impl AwakeCells {
     }
 
     pub(crate) fn read(ctx: &ReducerContext) -> Self {
-        let scope = TickScope::CatchAll {
+        let radius = active_cell_radius(ctx);
+        let viewers = ctx.db.game_aoi_viewer();
+        let cameras = viewers.iter().filter(|camera| camera.remote).map(|camera| {
+            let (x, y) = spatial::cell_center(camera.cell);
+            (camera.map_id, camera.instance_id, x, y, radius)
+        });
+        // The herd lacks an Instance that has a tick of its own.
+        let held = herd::knows_cells(crate::time::now_ms(ctx))
+            && ctx.db.game_creature_move_schedule().count() == 1;
+        let everywhere = TickScope::CatchAll {
             dedicated: std::collections::HashSet::new(),
             slice: cadence::TickSlice::WHOLE,
         };
-        let entities = ctx.db.game_world_entity();
-        let radius = active_cell_radius(ctx);
-        let characters: Vec<_> = characters(ctx).collect();
-        let viewers = ctx.db.game_aoi_viewer();
-        let mut others = Vec::new();
-        for owner in &characters {
-            let camera = viewers.guid().find(owner.guid);
-            if let Some(camera) = camera.filter(|camera| camera.cell != owner.cell) {
-                let (x, y) = spatial::cell_center(camera.cell);
-                others.push((camera.map_id, camera.instance_id, x, y, radius));
-            }
-            for unit in entities.by_owner_guid().filter(owner.guid).shared() {
-                if is_proximity_companion(&unit) && companion_enabled(&unit, owner) {
-                    let at = crate::world::position(ctx, &unit);
-                    others.push((unit.map_id, unit.instance_id, at.x, at.y, radius));
-                }
-            }
+        Self {
+            run: (!held).then(|| run_cells(ctx, &everywhere, radius)),
+            seen: cell_ranges(cameras.map(box_around)),
         }
-        others.extend(
-            ctx.db
-                .game_creature_ai_state()
-                .by_active_object()
-                .filter(&true)
-                .filter(|state| state.wakes_cells)
-                .filter_map(|state| crate::pass::unit(ctx, state.creature_guid))
-                .filter_map(|unit| {
-                    active_object_center(&scope, &unit, || crate::world::position(ctx, &unit))
-                }),
-        );
-        others.extend(character_centers(ctx, &scope, radius, characters));
-        Self(cell_ranges(awake_boxes(ctx, &scope, others)))
     }
 
     pub(crate) fn contains(&self, ctx: &ReducerContext, unit: &WorldEntity) -> bool {
-        in_ranges(&self.0, (unit.map_id, unit.instance_id, unit.cell))
+        self.around(unit)
             || ctx
                 .db
                 .game_creature_ai_state()
@@ -632,9 +618,48 @@ impl AwakeCells {
     /// Whether the creature stands in an awake cell. An active object in a sleeping cell does not:
     /// it runs, but nobody sees it.
     pub(crate) fn cover(&self, ctx: &ReducerContext, creature_guid: u64) -> bool {
-        crate::pass::unit(ctx, creature_guid)
-            .is_some_and(|unit| in_ranges(&self.0, (unit.map_id, unit.instance_id, unit.cell)))
+        crate::pass::unit(ctx, creature_guid).is_some_and(|unit| self.around(&unit))
     }
+
+    fn around(&self, unit: &WorldEntity) -> bool {
+        let cell = (unit.map_id, unit.instance_id, unit.cell);
+        let runs = match &self.run {
+            Some(run) => in_ranges(run, cell),
+            None => herd::covers(cell),
+        };
+        runs || in_ranges(&self.seen, cell)
+    }
+}
+
+/// The cells that the creature tick runs in `scope`, over every slice.
+fn run_cells(ctx: &ReducerContext, scope: &TickScope, radius: f32) -> Vec<CellRange> {
+    let entities = ctx.db.game_world_entity();
+    let characters: Vec<_> = characters(ctx).collect();
+    let mut others = Vec::new();
+    for owner in &characters {
+        for unit in entities.by_owner_guid().filter(owner.guid).shared() {
+            if scope.covers(unit.instance_id)
+                && is_proximity_companion(&unit)
+                && companion_enabled(&unit, owner)
+            {
+                let at = crate::world::position(ctx, &unit);
+                others.push((unit.map_id, unit.instance_id, at.x, at.y, radius));
+            }
+        }
+    }
+    others.extend(
+        ctx.db
+            .game_creature_ai_state()
+            .by_active_object()
+            .filter(&true)
+            .filter(|state| state.wakes_cells)
+            .filter_map(|state| crate::pass::unit(ctx, state.creature_guid))
+            .filter_map(|unit| {
+                active_object_center(scope, &unit, || crate::world::position(ctx, &unit))
+            }),
+    );
+    others.extend(character_centers(ctx, scope, radius, characters));
+    cell_ranges(awake_boxes(ctx, scope, others))
 }
 
 /// `ranges` are sorted and disjoint, as `cell_ranges` returns them.
@@ -753,6 +778,13 @@ pub(crate) fn active_cell_creatures(
         let fresh = cfg!(feature = "conformance_test_fixture")
             .then(|| list_awake(ctx, scope.slice(), &boxes, &lone));
         let active = herd::gather(ctx, scope.slice(), boxes, lone);
+        crate::pass::audit("the awake cells", herd::awake_cells, || {
+            let ranges = run_cells(ctx, scope, radius).into_iter();
+            let cells = ranges.flat_map(|(map, instance, first, last)| {
+                (first..=last).map(move |cell| (map, instance, cell))
+            });
+            cells.collect()
+        });
         crate::pass::audit(
             "the awake creatures",
             || active.guids().into_iter().collect(),

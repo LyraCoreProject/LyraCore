@@ -33,10 +33,15 @@ const PERMANENT_MS: u32 = u32::MAX;
 const CREATURE: u64 = guid::compose(guid::UNIT, 13_803);
 const PACKMATE: u64 = guid::compose(guid::UNIT, 13_804);
 const GUARDIAN: u64 = guid::compose(guid::UNIT, 13_808);
+const FAR_CREATURE: u64 = guid::compose(guid::UNIT, 13_809);
+const FAR_PACKMATE: u64 = guid::compose(guid::UNIT, 13_810);
 // Far past the cells a Character keeps awake.
 const ASLEEP_YD: f32 = 1_000.0;
 // Of the 50 ms virtual clock.
 const SECOND: u32 = 20;
+// One creature tick and one area Aura pass, on the next steps of the clock.
+const TICK_AND_PASS: u32 = 5;
+const SLICED_TICK_MS: &str = "125";
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -235,11 +240,7 @@ fn the_area_aura_pass_stops_until_a_caster_or_a_holder_wakes() {
     cast(&shard, CREATURE, PARTY_AURA);
     advance(&shard, SECOND);
     assert_eq!(held_auras(&shard, PACKMATE), 1);
-    let passes = || {
-        shard
-            .query_rows("SELECT * FROM game_ground_area_schedule")
-            .len()
-    };
+    let passes = || area_passes(&shard);
     assert_eq!(passes(), 1);
 
     teleport(&shard, ASLEEP_YD);
@@ -263,6 +264,92 @@ fn the_area_aura_pass_stops_until_a_caster_or_a_holder_wakes() {
     teleport(&shard, -ASLEEP_YD);
     advance(&shard, SECOND);
     assert_eq!(passes(), 1, "the caster is awake again");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_caster_that_wakes_spreads_its_aura_with_the_next_creature_tick() {
+    let shard = stage_creature_ticks("sleeping-area-wake");
+    teleport(&shard, ASLEEP_YD);
+    advance(&shard, TICK_AND_PASS);
+    assert_eq!(held_auras(&shard, FAR_PACKMATE), 1);
+    teleport(&shard, -ASLEEP_YD);
+    advance(&shard, TICK_AND_PASS);
+    assert_eq!(area_passes(&shard), 1, "the near caster runs again");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_tick_at_another_pace_leaves_no_old_awake_cells() {
+    let shard = stage_creature_ticks("sleeping-area-pace");
+    shard.assert_call("debug_rearm_creature_tick", &["500"]);
+    teleport(&shard, ASLEEP_YD);
+    advance(&shard, SECOND);
+    assert_eq!(held_auras(&shard, FAR_PACKMATE), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_remote_camera_keeps_a_caster_awake_between_creature_ticks() {
+    let shard = stage_creature_ticks("sleeping-area-camera");
+    teleport(&shard, -ASLEEP_YD);
+    let (map_id, x, y, _) = position(&shard, FAR_CREATURE);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_aoi_viewer WHERE guid = {CHARACTER}"
+    ));
+    shard.insert_row(
+        "game_aoi_viewer",
+        &[
+            ("guid", &CHARACTER),
+            ("map_id", &map_id),
+            ("cell", &cell_id_at(x, y)),
+            ("remote", &true),
+        ],
+    );
+    // After SQL the Module holds nothing until the creature ticks of a second call.
+    advance(&shard, SECOND);
+    advance(&shard, SECOND);
+    assert_eq!(area_passes(&shard), 1);
+    assert_eq!(held_auras(&shard, FAR_PACKMATE), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_instance_with_its_own_creature_tick_keeps_its_area_aura_pass() {
+    const INSTANCE: u64 = 77;
+    let shard = stage_creature_ticks("sleeping-area-instance");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET instance_id = {INSTANCE}"
+    ));
+    shard.assert_call(
+        "debug_arm_instance_tick",
+        &[&INSTANCE.to_string(), SLICED_TICK_MS],
+    );
+    advance(&shard, SECOND);
+    advance(&shard, SECOND);
+    assert_eq!(area_passes(&shard), 1);
+}
+
+/// Two casters with the Character at the near one, after creature ticks that no SQL interrupted.
+fn stage_creature_ticks(name: &str) -> Standalone {
+    let shard = stage(name);
+    creature(&shard, CREATURE, 0, 3.0);
+    creature(&shard, FAR_CREATURE, 0, ASLEEP_YD);
+    creature(&shard, FAR_PACKMATE, 0, ASLEEP_YD + 3.0);
+    shard.assert_call("debug_rearm_creature_tick", &[SLICED_TICK_MS]);
+    advance(&shard, SECOND);
+    cast(&shard, CREATURE, PARTY_AURA);
+    cast(&shard, FAR_CREATURE, PARTY_AURA);
+    advance(&shard, SECOND);
+    assert_eq!(area_passes(&shard), 1);
+    assert_eq!(held_auras(&shard, FAR_PACKMATE), 0, "its caster sleeps");
+    shard
+}
+
+fn area_passes(shard: &Standalone) -> usize {
+    shard
+        .query_rows("SELECT * FROM game_ground_area_schedule")
+        .len()
 }
 
 fn stage(name: &str) -> Standalone {

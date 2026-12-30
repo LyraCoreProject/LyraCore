@@ -175,7 +175,7 @@ pub(super) fn any_awake(ctx: &ReducerContext, awake: impl Fn(&WorldEntity) -> bo
     ctx.db.game_area_aura_source().iter().any(|source| {
         auras
             .id()
-            .find(source.aura_id)
+            .find_shared(source.aura_id)
             .is_none_or(|source| awake_part(ctx, &source, &awake, true).is_some())
     })
 }
@@ -201,7 +201,7 @@ pub(crate) fn spread(ctx: &ReducerContext) -> bool {
     let mut parties = Parties::default();
     let mut any_awake = false;
     for aura_id in sources {
-        match ctx.db.game_aura().id().find(aura_id) {
+        match ctx.db.game_aura().id().find_shared(aura_id) {
             Some(source) => {
                 any_awake |=
                     keep_in_step(ctx, &source, awake, copied.contains(&aura_id), &mut parties)
@@ -297,9 +297,9 @@ fn awake_part(
     source: &Aura,
     awake: impl Fn(&WorldEntity) -> bool,
     may_have_copies: bool,
-) -> Option<(Option<WorldEntity>, bool, Vec<Aura>)> {
+) -> Option<(Option<Rc<WorldEntity>>, bool, Vec<Aura>)> {
     let entities = ctx.db.game_world_entity();
-    let caster = entities.guid().find(source.caster_guid);
+    let caster = entities.guid().find_shared(source.caster_guid);
     let asleep = caster
         .as_ref()
         .is_some_and(|caster| no_character_owns(ctx, caster) && !awake(caster));
@@ -348,7 +348,7 @@ fn keep_in_step(
         caster_at: crate::world::position(ctx, &caster),
         radius_yd: cast_radius(ctx, &caster, &spell, effect.radius_yd)
             + bounding_radius(ctx, &caster),
-        caster,
+        caster: Rc::unwrap_or_clone(caster),
         reach,
     };
     let (kept, leaving): (Vec<Aura>, Vec<Aura>) = copies

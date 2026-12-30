@@ -1620,8 +1620,8 @@ Ground Area exists, follows vmangos `AreaAura::Update`:
   the copies behind.
 - A source whose caster no Character owns gives out no copies while the creature tick leaves the
   caster asleep, as vmangos updates no unit in an inactive cell. Its copies stay on sleeping units,
-  and the pass still checks a copy on an awake one. The first pass after the caster wakes brings all
-  copies up to date. When every source is asleep the pass stops, and
+  and the pass still checks a copy on an awake one. The first pass after the creature tick wakes the
+  caster brings all copies up to date. When every source is asleep the pass stops, and
   [Sleeping Auras](#sleeping-auras) starts it again.
 - A totem's own party Aura holds no amount, as vmangos gives it `SPELL_AURA_NONE`; its copies take
   the effect's base points.
@@ -2383,10 +2383,15 @@ with the awake cells: those that the creature tick runs, and those that a Charac
 remote camera (`module/src/spell/sleep.rs`). An active object in a sleeping cell runs on, but its
 pulses are held, because nobody sees them.
 
+This pass and the area Aura pass take the cells that the last firing of the creature tick found, at
+most 125 ms ago at its usual pace. They read the rows instead when no such firing ran in the last
+500 ms, after a reload or a write from outside the Module, and while an Instance has a creature tick
+of its own.
+
 - **Held:** in a sleeping cell, `game_aura.next_tick_micros` becomes the negative of the due
   time. No timer reads it, and the Aura still ends on time.
-- **Resumed:** in an awake cell the tick returns on its old beat, up to one second after the cell
-  woke. Missed ticks are not dealt.
+- **Resumed:** in an awake cell the tick returns on its old beat, up to one second after the creature
+  tick found the cell awake. Missed ticks are not dealt.
 - **What is held:** an Aura that a creature without a Character owner cast on itself, if the spell it
   casts at each tick has only effects that strike enemies, or if its ticks do nothing, as on a
   channel at itself. A pulse that changes the creature itself, such as Phasing Stealth, goes on.
