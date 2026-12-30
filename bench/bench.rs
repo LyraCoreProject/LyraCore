@@ -216,9 +216,53 @@ fn rest(base: std::time::Instant, at: i64) {
     }
 }
 
+/// A creature round, or the player, kind, opcode, place and facing of a move.
+type Step = Option<(usize, usize, u32, [f32; 4])>;
+const KINDS: [&str; 3] = ["native_world_motion", "turn_and_step", "turn"];
+
+/// The calls that the players of the lab cause, with their times in us. Each runs on a circle of 6
+/// yards, sends a heartbeat twice a second and turns after every fourth. The Host passes on each turn,
+/// and a heartbeat after 4 yards or a second.
+fn lab_calls(points: &[[f32; 3]], count: usize) -> Vec<(i64, Step)> {
+    let mut seed = 29_122_026_u64;
+    let mut random = || {
+        seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = (seed ^ (seed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) >> 40) as f32 / (1 << 24) as f32
+    };
+    let mut players: Vec<_> = points.iter().map(|_| (random() * 6.28, (random() * 500_000.) as i64, None)).collect();
+    let mut calls = vec![];
+    let mut half = 1_000_000;
+    while calls.len() < count {
+        let from = calls.len();
+        calls.extend((0..4).map(|i| (half + i * 125_000, None)));
+        for (p, (phase, offset, sampled)) in players.iter_mut().enumerate() {
+            *phase += 0.5 * 7. / 6.;
+            let t = half + *offset;
+            let [x, y, z] = points[p];
+            let (x, y) = (x + 6. * phase.cos(), y + 6. * phase.sin());
+            if sampled.is_none_or(|(at, a, b): (i64, f32, f32)| t - at >= SECOND || (x - a).powi(2) + (y - b).powi(2) >= 16.) {
+                *sampled = Some((t, x, y));
+                calls.push((t, Some((p, 0, 0xee, [x, y, z, (*phase + 1.57) % std::f32::consts::TAU]))));
+            }
+            if random() < 0.25 {
+                let kind = 1 + usize::from(*sampled == Some((t, x, y)));
+                *sampled = Some((t + 1000, x, y));
+                calls.push((t + 1000, Some((p, kind, 0xda, [x, y, z, (*phase + 1.7) % std::f32::consts::TAU]))));
+            }
+        }
+        calls[from..].sort_by_key(|c| c.0);
+        half += SECOND / 2;
+    }
+    calls
+}
+
 type Outcome = std::result::Result<(), anyhow::Error>;
+/// KIND gives each kind of move its own frame in a profile.
 #[inline(never)]
-fn one_move(writer: &mut crate::host::native::actor::Writer, params: CallReducerParams) -> Outcome {
+fn one_move<const KIND: usize>(writer: &mut crate::host::native::actor::Writer, params: CallReducerParams) -> Outcome {
+    std::hint::black_box(KIND);
     std::hint::black_box(writer.call_reducer(params).outcome.into_result().map_err(Into::into))
 }
 #[inline(never)]
@@ -267,6 +311,7 @@ struct Run<'a> {
     work: BTreeMap<String, Work>,
     rounds: Vec<u64>,
     usage: [i64; 4],
+    kind: usize,
     queue: BinaryHeap<std::cmp::Reverse<(i64, String, Vec<u8>, i64)>>,
     armed: HashMap<(String, Vec<u8>), i64>,
     /// RELOAD=call:library,... replaces the rules before that call; a name without a path runs
@@ -320,13 +365,18 @@ impl Run<'_> {
         }
         let (began, start) = (std::time::Instant::now(), cpu_time());
         let outcome = match name {
-            "native_world_motion" => one_move(self.writer, params),
+            "native_world_motion" => match self.kind {
+                0 => one_move::<0>(self.writer, params),
+                1 => one_move::<1>(self.writer, params),
+                _ => one_move::<2>(self.writer, params),
+            },
             _ => one_round(self.writer, params),
         };
         let (ns, wall) = (cpu_time() - start, began.elapsed().as_nanos() as u64);
         let committed = COMMITTED.take();
         let error = outcome.err().map(|e| e.to_string());
         if self.timed {
+            let name = if name == KINDS[0] { KINDS[self.kind] } else { name };
             let work = self.work.entry(name.into()).or_default();
             work.ns.push(ns);
             work.wall += wall;
@@ -377,7 +427,8 @@ impl Run<'_> {
         error.map_or(Ok(()), |e| bail!("{name}: {e}"))
     }
 
-    /// Every player walks a small hexagon while the creatures tick 8 times a second.
+    /// Every player walks a small hexagon while the creatures tick 8 times a second. With CLIENT the
+    /// players move as those of the lab do.
     /// SAVE=n writes the world after window n to DUMP. FROM=n goes on after window n with such an
     /// image. After window TURNS each window waits for a line on stdin.
     fn walk(&mut self, points: &[[f32; 3]], windows: usize) -> Result<()> {
@@ -388,6 +439,22 @@ impl Run<'_> {
         let circle = [(6., 0.), (3., offset), (-3., offset), (-6., 0.), (-3., -offset), (3., -offset)];
         let window = num("CALLS", 4096) as usize;
         let held = num("FROM", 0) as usize;
+        let lab = var("CLIENT").map(|_| lab_calls(points, warm + windows * window));
+        let at = |i: usize| lab.as_ref().map_or((1_000_000 + i * 100_000_000 / rate) as i64, |calls| calls[i].0);
+        let step = |i: usize| -> Step {
+            if let Some(calls) = &lab {
+                return calls[i].1;
+            }
+            let nt = i * 800 / rate;
+            if i == 0 || nt != (i - 1) * 800 / rate {
+                return None;
+            }
+            let n = i - nt - 1;
+            let p = n % players;
+            let [x, y, z] = points[p];
+            let (dx, dy) = circle[(p + 1 + n / players) % 6];
+            Some((p, 0, 0xee, [x + dx, y + dy, z, 0.]))
+        };
         let mixed = var("TIMERS").is_some();
         if mixed {
             self.arm("tick_creatures")?;
@@ -398,28 +465,24 @@ impl Run<'_> {
                 std::io::stdin().read_line(&mut line)?;
             }
             let (from, to) = if w == 0 { (0, warm) } else { (warm + (w - 1) * window, warm + w * window) };
-            let due = |i: usize| ((i - from) * 100_000_000 / rate) as i64;
+            let due = |i: usize| at(i) - at(from);
             self.usage = usage();
             let pace = Pace::read(&line, (from..to).map(due).collect());
             self.timed = w > 0;
             for i in from..to {
-                let t = (1_000_000 + i * 100_000_000 / rate) as i64;
-                let nt = i * 800 / rate;
+                let t = at(i);
                 pace.wait(due(i));
                 if mixed {
                     self.due(START + t)?;
                 }
-                if i == 0 || nt != (i - 1) * 800 / rate {
+                if let Some((p, kind, opcode, pose)) = step(i) {
+                    self.kind = kind;
+                    let args = bsatn::to_vec(&(opcode, 28_u32, 1_u32, (10_000 + t / 1000) as u32))?;
+                    let args = [args, pose.iter().flat_map(|v| v.to_le_bytes()).collect(), vec![0; 4]].concat();
+                    self.pose("native_world_motion", START + t, p as u64, &args)?;
+                } else {
                     self.now = START + t;
                     self.must("tick_creatures", &tick_args())?;
-                } else {
-                    let n = i - nt - 1;
-                    let p = n % players;
-                    let [x, y, z] = points[p];
-                    let (dx, dy) = circle[(p + 1 + n / players) % 6];
-                    let args = bsatn::to_vec(&(0xee_u32, 28_u32, 1_u32, (10_000 + t / 1000) as u32))?;
-                    let args = [args, bsatn::to_vec(&(x + dx, y + dy, z, 0_u32, 0_u32))?].concat();
-                    self.pose("native_world_motion", START + t, p as u64, &args)?;
                 }
             }
             if w > 0 {
@@ -710,6 +773,7 @@ fn run() -> Result<()> {
             work: BTreeMap::new(),
             rounds: vec![],
             usage: usage(),
+            kind: 0,
             queue: BinaryHeap::new(),
             armed: HashMap::new(),
             reloads: var("RELOAD").iter().flat_map(|v| v.split(',')).map(|v| {
