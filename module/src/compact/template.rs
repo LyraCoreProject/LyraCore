@@ -277,7 +277,33 @@ pub fn debug_probe_held_creates(ctx: &ReducerContext) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use spacetimedb::sats::algebraic_value::ser::value_serialize;
+    use spacetimedb::sats::{bsatn, AlgebraicType, AlgebraicValue};
+    use spacetimedb::spacetimedb_lib::db::raw_def::v9::RawModuleDefV9Builder;
+
     use super::*;
+
+    /// No CREATE for others shows these columns, or its sender reads them itself. A new column
+    /// belongs here or in `shows_the_same`.
+    const KEEP_THE_CREATE: &str = "
+        guid owner_identity account_id x y z orientation grid_x grid_y last_move_ms xp
+        next_level_xp money strength agility stamina intellect spirit armor leg_ends_ms wp_target
+        movement_flags combat_until_ms pickpocketed next_swing_spell overpower_until_ms
+        revenge_until_ms stance skinned mana_regen_paused_until_ms death_expire_micros godmode
+        resting cell sheet_str_bonus sheet_agi_bonus sheet_sta_bonus sheet_int_bonus
+        sheet_spi_bonus sheet_ap_base sheet_ap_mods sheet_dmg_min sheet_dmg_max sheet_crit_bp
+        bank_bag_slots zone_id sheet_ranged_ap sheet_ranged_dmg_min sheet_ranged_dmg_max
+        regeneration_pending combat_active simulation_indexed sheet_ap_modifiers
+        sheet_ranged_ap_modifiers sheet_ranged_dmg_min_fraction sheet_ranged_dmg_max_fraction
+        sheet_ranged_crit_bp sheet_ap_multiplier sheet_ranged_ap_multiplier swing_time_ms
+        off_hand_swing_time_ms melee_school traits ranged_swing_time_ms defense_target
+        hunter_parry_target hunter_parry_until_ms visibility_milliyards gm_chat gm_invisible
+        no_kill_reward undetectable_until_ms world_entry_micros redemption_killer
+        sheet_track_resources sheet_block_pct sheet_dodge_pct sheet_parry_pct
+        sheet_dmg_min_fraction sheet_dmg_max_fraction sheet_track_creatures sheet_scaled_stats
+        sheet_crit_pct sheet_ranged_crit_pct mana_regen_channel sheet_details
+        main_hand_base_cleared movement_received_micros
+    ";
 
     fn hold(guid: u64) {
         HELD.with_borrow_mut(|held| held.insert(guid, Held::nothing(guid)));
@@ -318,5 +344,34 @@ mod tests {
         hold(7);
         unit_written(Some(&unit), None);
         assert!(held().is_empty());
+    }
+
+    #[test]
+    fn a_change_of_every_other_column_drops_the_create() {
+        let mut types = RawModuleDefV9Builder::new();
+        let AlgebraicType::Ref(row) = types.add_type::<WorldEntity>() else {
+            unreachable!("a row type has a name")
+        };
+        let columns = types.typespace()[row].as_product().unwrap();
+        let unit = WorldEntity::blank(7, 0, 0, [0.; 4]);
+        let (bytes, values) = (bsatn::to_vec(&unit).unwrap(), value_serialize(&unit));
+        let mut start = 0;
+        let mut kept = Vec::new();
+        for (column, value) in columns
+            .elements
+            .iter()
+            .zip(&values.as_product().unwrap().elements)
+        {
+            // Another first byte is another value of each type but an Option.
+            let mut after = bytes.clone();
+            after[start] ^= 1;
+            start += bsatn::to_len(value).unwrap();
+            let is_option = matches!(value, AlgebraicValue::Sum(_));
+            if is_option || shows_the_same(&unit, &bsatn::from_slice(&after).unwrap()) {
+                kept.push(column.name().unwrap().to_string());
+            }
+        }
+        let expected: Vec<_> = KEEP_THE_CREATE.split_whitespace().collect();
+        assert_eq!(kept, expected);
     }
 }
