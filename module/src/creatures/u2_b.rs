@@ -83,22 +83,19 @@ pub(super) fn slot_at(
 ) -> Option<CreatureFormation> {
     effective_slot(
         ctx.db.game_patrol_member().creature_guid().find(guid),
-        || {
-            let spawn = spawn?;
-            if super::students::unlinked(ctx, spawn) {
-                return None;
-            }
-            super::patrol::imported_slot(ctx, super::source_of(spawn))
-        },
+        || spawn.is_some_and(|spawn| super::students::unlinked(ctx, spawn)),
+        || super::patrol::imported_slot(ctx, super::source_of(spawn?)),
     )
 }
 
 // A scripted leave shadows the imported group until this map copy is cleared.
 fn effective_slot(
     change: Option<PatrolMember>,
+    broken_up: impl FnOnce() -> bool,
     imported: impl FnOnce() -> Option<CreatureFormation>,
 ) -> Option<CreatureFormation> {
     match change {
+        None if broken_up() => None,
         None => imported(),
         Some(row) => (row.leader_guid != 0).then(|| row.slot()),
     }
@@ -376,11 +373,35 @@ fn scripted_join_and_leave_override_the_condition_leader_for_one_copy() {
         respawn_in_formation: false,
     };
     let imported = || Some(changed(100).slot());
-    assert_eq!(effective_slot(None, imported).unwrap().leader_guid, 100);
-    assert!(effective_slot(Some(changed(0)), imported).is_none());
-    let joined = effective_slot(Some(changed(200)), imported).unwrap();
+    let slot = |change| effective_slot(change, || false, imported);
+    assert_eq!(slot(None).unwrap().leader_guid, 100);
+    assert!(slot(Some(changed(0))).is_none());
+    let joined = slot(Some(changed(200))).unwrap();
     assert_eq!((joined.source_guid, joined.leader_guid), (101, 200));
     let departing = departing_members(joined, |_| panic!("a follower cannot disband the group"));
     assert_eq!(departing.len(), 1);
     assert_eq!(departing[0].source_guid, 101);
+}
+
+// A room that breaks up a group writes none of the rows that end a note.
+#[test]
+fn a_group_broken_up_by_its_room_concerns_no_creature_with_a_standing_note() {
+    let joined = |leader_guid| PatrolMember {
+        creature_guid: 3001,
+        source_guid: 101,
+        instance_id: 3,
+        leader_guid,
+        distance: 0.0,
+        angle: 0.0,
+        options: 2,
+        respawn_in_formation: false,
+    };
+    for change in [None, Some(0), Some(200)] {
+        for imported in [None, Some(joined(100).slot())] {
+            let group = |broken_up| effective_slot(change.map(joined), || broken_up, || imported);
+            let (before, after) = (group(false), group(true));
+            assert!(after.is_none() || after == before, "a room only removes");
+            assert_eq!(super::quiet::can_stand(before.as_ref()), before.is_none());
+        }
+    }
 }

@@ -344,6 +344,7 @@ pub(crate) fn arm_creature_tick(ctx: &ReducerContext, interval: spacetimedb::Tim
 #[reducer]
 pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) -> Result<(), String> {
     if crate::time::scheduler_authorized(ctx) && crate::shard_start::pass_may_run(ctx)? {
+        super::quiet::watch(ctx);
         crate::pass::run(ctx, || {
             creature_pass(ctx, &schedule);
             if crate::doze::dozing(&schedule) {
@@ -787,6 +788,7 @@ pub(crate) fn active_cell_creatures(
                 .filter((map, slice.index, first..=last))
                 .shared()
             {
+                // An edit by SQL can delete a unit and leave its cell row.
                 if crate::pass::unit(ctx, row.creature_guid).is_some() {
                     awake.insert(row.creature_guid);
                 }

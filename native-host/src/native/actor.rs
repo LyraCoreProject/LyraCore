@@ -291,6 +291,10 @@ impl Instance {
             (abi::PANIC, _) | (_, Some(abi::PANIC)) => abi::PANIC,
             (status, failure) => failure.unwrap_or(status),
         };
+        let drops = self.image.as_ref().and_then(|image| image.limit_drops);
+        for _ in 0..drops.map_or(0, |drops| unsafe { drops() }) {
+            self.count_forget("limit");
+        }
         Ok(match status {
             abi::OK => Ok(result.map(Bytes::from)),
             abi::USER => Err(ExecutionError::User(

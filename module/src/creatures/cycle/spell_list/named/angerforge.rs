@@ -16,8 +16,8 @@ pub(super) const ACTIONS: &[Action] = &[retry(
     (5000, 10000),
     (5000, 15000),
 )];
-const RESERVIST: u32 = 8901;
-const MEDIC: u32 = 8894;
+pub(crate) const RESERVIST: u32 = 8901;
+pub(crate) const MEDIC: u32 = 8894;
 
 pub(crate) fn boss(unit: &WorldEntity) -> bool {
     unit.entry == ENTRY && unit.map_id == 230 && unit.instance_id != 0

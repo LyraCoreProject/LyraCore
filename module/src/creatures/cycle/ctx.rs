@@ -30,6 +30,7 @@ use crate::creatures::eventai::{self, EventAiRequest};
 use crate::creatures::leg;
 use crate::creatures::pet::{self, is_pet};
 use crate::creatures::pet_spell::{self, AutocastState, Autocasts};
+use crate::creatures::quiet;
 use crate::creatures::spell_list::{self, game_creature_spell_list_state, CreatureSpellListState};
 use crate::creatures::tick::critter::game_critter_escape;
 use crate::creatures::tick::{self, CreatureSpline, TickSweep};
@@ -1498,21 +1499,34 @@ impl IdleSink for CtxWorld<'_> {
             .filter((crate::time::now_ms(self.ctx) + 1)..)
             .map(|row| row.creature_guid)
             .collect();
-        active
-            .iter()
-            .filter(|guid| !fleeing.contains(*guid))
-            .filter_map(|guid| crate::pass::unit(self.ctx, *guid))
-            .filter(|c| !c.is_player() && !c.dead)
-            .filter(|c| c.entry != 11492 || !crate::creatures::u2_d::channeling(self.ctx, c.guid))
-            .filter_map(|c| {
-                let authored = eventai::movement::intent_of(self.ctx, &c);
-                let patrols = match &authored {
-                    Some(intent) if intent.idle_active => {
-                        intent.idle == AuthoredIdleMovement::Patrol
+        let now = crate::time::now_ms(self.ctx);
+        let patrols = |c: &WorldEntity| match eventai::movement::intent_of(self.ctx, c) {
+            Some(intent) if intent.idle_active => intent.idle == AuthoredIdleMovement::Patrol,
+            _ => crate::creatures::patrol::has_route(self.ctx, c.guid),
+        };
+        let under_way = |c: &WorldEntity| super::leg_in_flight(now as u32, c.leg_ends_ms);
+        let read = |guid: u64| {
+            let c = crate::pass::unit(self.ctx, guid).filter(|c| {
+                !fleeing.contains(&guid)
+                    && !c.is_player()
+                    && !c.dead
+                    && (c.entry != 11492 || !crate::creatures::u2_d::channeling(self.ctx, c.guid))
+            });
+            c.and_then(|c| {
+                let patrols = patrols(&c);
+                if pass == IdlePass::Patrol && (!patrols || under_way(&c)) {
+                    // `patrol` leaves a leg alone. A guardian's owner decides who writes its intent.
+                    if c.owner_guid == 0 {
+                        let until = if patrols {
+                            quiet::end_of_leg(now, c.leg_ends_ms)
+                        } else {
+                            quiet::UNTIL_CHANGED
+                        };
+                        quiet::note(c.guid, quiet::Pass::Patrol, now..until);
                     }
-                    _ => crate::creatures::patrol::has_route(self.ctx, c.guid),
-                };
-                (patrols || pass == IdlePass::Movement).then(|| IdleCreature {
+                    return None;
+                }
+                Some(IdleCreature {
                     guid: c.guid,
                     at: self.point_of(&c),
                     leg_ends_ms: c.leg_ends_ms,
@@ -1520,44 +1534,46 @@ impl IdleSink for CtxWorld<'_> {
                     patrols,
                 })
             })
+        };
+        let quiet = |guid: u64| {
+            let waits = pass == IdlePass::Patrol
+                && quiet::has_nothing_to_do(guid, quiet::Pass::Patrol, now);
+            let unit = || crate::pass::unit(self.ctx, guid).expect("a noted creature");
+            let fresh = || !waits || unit().dead || under_way(&unit()) || !patrols(&unit());
+            crate::pass::audit("a patrol that waits", || true, fresh);
+            waits
+        };
+        let standing = |guid: u64| {
+            let at = quiet::standing(guid, now).filter(|_| pass == IdlePass::Movement)?;
+            // A read can leave the creature out. `rests` skips it too.
+            let fresh = || read(guid).unwrap_or(at);
+            crate::pass::audit("a standing creature", || at, fresh);
+            Some(at)
+        };
+        active
+            .iter()
+            .filter(|&&guid| !quiet(guid))
+            .filter_map(|&guid| standing(guid).or_else(|| read(guid)))
             .collect()
     }
     fn rests(&self, c: &IdleCreature, under_way: bool) -> bool {
-        let db = &self.ctx.db;
-        let guid = c.guid;
-        let scripted = db
-            .game_creature_ai_movement_intent()
-            .creature_guid()
-            .find_shared(guid)
-            .is_some()
-            || db
-                .game_creature_ai_returning_home()
-                .creature_guid()
-                .find_shared(guid)
-                .is_some()
-            || db
-                .game_creature_script_follow()
-                .creature_guid()
-                .find_shared(guid)
-                .is_some()
-            || db
-                .game_creature_distraction()
-                .creature_guid()
-                .find_shared(guid)
-                .is_some();
-        if scripted || (!under_way && self.follow_target_at(guid).is_some()) {
-            return false;
-        }
-        let spawn = self.idle_spawn(guid);
-        if !under_way && self.formation(&spawn).is_some() {
-            return false;
-        }
-        let Some(home) = (!c.patrols).then(|| self.home_of(spawn)).flatten() else {
+        let now = crate::time::now_ms(self.ctx);
+        if quiet::has_nothing_to_do(c.guid, quiet::Pass::Idle, now) {
+            crate::pass::audit(
+                "an idle creature that rests",
+                || true,
+                || self.rest(c, under_way).0,
+            );
             return true;
-        };
-        let (dx, dy) = (home.at.x - c.at.x, home.at.y - c.at.y);
-        dx * dx + dy * dy <= crate::creatures::rest::home_leash_sq(home.wander_yd)
-            && (under_way || !home.wanders)
+        }
+        let (rests, own_rows) = self.rest(c, under_way);
+        if own_rows && under_way {
+            let until = quiet::end_of_leg(now, c.leg_ends_ms);
+            quiet::note(c.guid, quiet::Pass::Idle, now..until);
+        } else if own_rows {
+            quiet::note_standing(*c, now);
+        }
+        rests
     }
     fn route_of(&self, guid: u64) -> Vec<Waypoint> {
         if let Some(intent) = eventai::movement::intent(self.ctx, guid) {
@@ -1739,7 +1755,8 @@ impl IdleSink for CtxWorld<'_> {
             return None;
         }
         let creature = crate::pass::unit(self.ctx, guid)?;
-        if creature.entry == crate::creatures::spirit_shade::ENTRY {
+        let scripted = follows_by_script(creature.entry);
+        if scripted && creature.entry == crate::creatures::spirit_shade::ENTRY {
             return crate::creatures::spirit_shade::following(self.ctx, &creature);
         }
         if let Some((target, offset, angle)) = eventai::movement::script_follow(self.ctx, &creature)
@@ -1763,10 +1780,12 @@ impl IdleSink for CtxWorld<'_> {
             .map(|(x, y)| Point { x, y, z: at.z });
             return Some(super::FollowTarget::Escort(aim.unwrap_or(from)));
         }
-        if let Some(target) = crate::creatures::kernobee::following(self.ctx, &creature)
-            .or_else(|| crate::creatures::darkshore_follow::following(self.ctx, &creature))
-            .or_else(|| crate::creatures::quest_releases::following(self.ctx, &creature))
-        {
+        let followed = || {
+            crate::creatures::kernobee::following(self.ctx, &creature)
+                .or_else(|| crate::creatures::darkshore_follow::following(self.ctx, &creature))
+                .or_else(|| crate::creatures::quest_releases::following(self.ctx, &creature))
+        };
+        if let Some(target) = scripted.then(followed).flatten() {
             use crate::combat::reach::bounding_radius;
             if self.different_transports(guid, target) {
                 return Some(super::FollowTarget::Transfer(target));
@@ -1791,13 +1810,15 @@ impl IdleSink for CtxWorld<'_> {
                     });
             return Some(super::FollowTarget::Escort(aim.unwrap_or(from)));
         }
-        if let Some(leader) = super::angerforge::leader(self.ctx, &creature) {
+        let called = || super::angerforge::leader(self.ctx, &creature);
+        if let Some(leader) = scripted.then(called).flatten() {
             if self.different_transports(guid, leader.guid) {
                 return Some(super::FollowTarget::Transfer(leader.guid));
             }
             return Some(super::FollowTarget::Escort(self.point_of(&leader)));
         }
-        let mound = creature.map_id == 531 && creature.entry == crate::creatures::ouro::MOUND;
+        let mound =
+            scripted && creature.map_id == 531 && creature.entry == crate::creatures::ouro::MOUND;
         let target_guid = if mound {
             crate::creatures::ouro::following(self.ctx, guid)?
         } else {
@@ -2257,6 +2278,95 @@ impl CtxWorld<'_> {
             })
             .map(|unit| aggro_target(self.ctx, unit, self.position_of(unit)))
             .collect()
+    }
+}
+
+/// Entries that their script can make follow a unit without an order in their movement rows.
+/// `follow_target_at` asks the scripts for these entries only, and none of them gets a note while it
+/// stands.
+fn follows_by_script(entry: u32) -> bool {
+    use super::angerforge;
+    use crate::creatures::{darkshore_follow, kernobee, ouro, quest_releases, spirit_shade};
+    matches!(
+        entry,
+        spirit_shade::ENTRY
+            | kernobee::ENTRY
+            | kernobee::BOMB
+            | darkshore_follow::KERLONIAN
+            | darkshore_follow::THRESHWACKONATOR
+            | darkshore_follow::RINGO
+            | darkshore_follow::KINDAL
+            | quest_releases::CAPTURED_BEAR
+            | angerforge::RESERVIST
+            | angerforge::MEDIC
+            | ouro::MOUND
+    )
+}
+
+impl CtxWorld<'_> {
+    /// Whether the idle pass leaves the creature alone, and whether that follows from the rows of
+    /// [`quiet::watch`] until its leg or its stay ends, or without one until they change.
+    fn rest(&self, c: &IdleCreature, under_way: bool) -> (bool, bool) {
+        let db = &self.ctx.db;
+        let guid = c.guid;
+        let scripted = db
+            .game_creature_ai_movement_intent()
+            .creature_guid()
+            .find_shared(guid)
+            .is_some()
+            || db
+                .game_creature_ai_returning_home()
+                .creature_guid()
+                .find_shared(guid)
+                .is_some()
+            || db
+                .game_creature_script_follow()
+                .creature_guid()
+                .find_shared(guid)
+                .is_some()
+            || db
+                .game_creature_distraction()
+                .creature_guid()
+                .find_shared(guid)
+                .is_some();
+        if scripted || (!under_way && self.follow_target_at(guid).is_some()) {
+            return (false, false);
+        }
+        if under_way && c.patrols {
+            return (true, true);
+        }
+        let spawn = self.idle_spawn(guid);
+        if !under_way && !quiet::can_stand(self.formation(&spawn)) {
+            return (false, false);
+        }
+        let unit = crate::pass::unit(self.ctx, guid);
+        // A deck moves its passenger without a write.
+        let aboard = unit.as_ref().is_none_or(|unit| {
+            unit.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0
+        });
+        let alone = under_way
+            || unit.is_some_and(|unit| {
+                !aboard
+                    && !follows_by_script(unit.entry)
+                    && !crate::creatures::patrol::has_scripted_formation(unit.entry)
+            }) && CreatureSpline::find(self.ctx, guid).is_none();
+        let Some(home) = (!c.patrols).then(|| self.home_of(spawn)).flatten() else {
+            return (true, alone);
+        };
+        let from_home = |x: f32, y: f32| (home.at.x - x).powi(2) + (home.at.y - y).powi(2);
+        let leash = crate::creatures::rest::home_leash_sq(home.wander_yd);
+        let rests = from_home(c.at.x, c.at.y) <= leash && (under_way || !home.wanders);
+        let stays = || {
+            // A point between two points inside the circle can round to one just outside.
+            let inside = |x: f32, y: f32| from_home(x, y) < leash * 0.98;
+            !aboard
+                && inside(c.at.x, c.at.y)
+                && CreatureSpline::find(self.ctx, guid).is_none_or(|leg| {
+                    let mut turns = leg.path.iter().flat_map(|path| path.points.iter());
+                    inside(leg.dx, leg.dy) && turns.all(|point| inside(point.x, point.y))
+                })
+        };
+        (rests, rests && alone && stays())
     }
 }
 

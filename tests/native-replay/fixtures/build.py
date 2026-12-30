@@ -92,6 +92,9 @@ def table_calls(path):
             let row = handles::find_shared::<Tbl>(Col::ORDINAL, col_val.borrow());
             crate::trace::record("find", Tbl::TABLE_NAME, &row.as_deref());
             return row;''')
+    replace(path, 'return handles::write_shared::<Self>(row, None)',
+            'return handles::write_shared::<Self>(row, None)'
+            '.inspect(|row| crate::trace::record("insert", Self::TABLE_NAME, &**row))')
 
 
 def prepare(root, work, native):
@@ -132,8 +135,8 @@ def prepare(root, work, native):
         replace(handles, 'let mut next = |col|', 'let mut generated = None; let mut next = |col|')
         replace(handles, '.next(bound.id, col).map_err(errno)',
                 '.next(bound.id, col).inspect(|n| generated = Some(*n as u64)).map_err(errno)')
-        replace(handles, 'Ok(T::copy_row(&stored))',
-                'if let Some(id) = generated { crate::trace::record("id", T::TABLE_NAME, &id); } Ok(T::copy_row(&stored))')
+        replace(handles, 'Ok(live(stored))',
+                'if let Some(id) = generated { crate::trace::record("id", T::TABLE_NAME, &id); } Ok(live(stored))')
         replace(handles, 'T::integrate_generated_columns(&mut row, &generated);', '''
             if !generated.is_empty() {
                 let mut bytes = [0; 8];

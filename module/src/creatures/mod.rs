@@ -76,6 +76,7 @@ pub(crate) mod population;
 pub(crate) mod presentation;
 pub(crate) mod quest_escorts;
 mod quest_releases;
+pub(crate) mod quiet;
 pub(crate) mod redpath;
 pub(crate) mod regional_ai;
 pub(crate) mod remtravel;
