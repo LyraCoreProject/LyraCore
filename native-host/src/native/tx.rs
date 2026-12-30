@@ -313,6 +313,8 @@ impl Instance {
         self.fenced = status == abi::PANIC || stage.failure == Some(abi::PANIC);
         let status = stage.failure.unwrap_or(status);
         ensure!(status == abi::OK, "live prepare failed ({status})");
+        // A home that a rule asked for a change may have changed no row.
+        stage.rows.retain(|delta| !delta.is_empty());
         let mut changes = TxData::default();
         for delta in &mut stage.rows {
             if let Some([inserts, deletes]) = delta.decoded.take() {

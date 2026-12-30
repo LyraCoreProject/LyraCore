@@ -403,6 +403,7 @@ fn generated_table_handles_use_both_stores() -> Result<()> {
     Ok(())
 }
 
+mod home;
 mod names;
 mod query;
 mod subscription;
