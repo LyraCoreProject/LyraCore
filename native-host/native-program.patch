@@ -37,7 +37,7 @@ index ebd2e56..b4ba47f 100644
      let migrate_plan = ctx
          .migrate_plan(
 diff --git a/crates/core/src/host/host_controller.rs b/crates/core/src/host/host_controller.rs
-index 5486416..4febb2a 100644
+index 5486416..581ef52 100644
 --- a/crates/core/src/host/host_controller.rs
 +++ b/crates/core/src/host/host_controller.rs
 @@ -729,7 +729,11 @@ impl HostController {
@@ -129,7 +129,7 @@ index 5486416..4febb2a 100644
              let InitDatabaseResult { reducer, tx_offset } = launched
                  .module_host
                  .init_database_with_environment(program, initial_environment)
-@@ -2045,13 +2070,18 @@ impl Host {
+@@ -2045,13 +2070,19 @@ impl Host {
          );
 
          let res = match ponder_migrate(&old_module.module_def, &module_def) {
@@ -142,7 +142,8 @@ index 5486416..4febb2a 100644
 -            },
 +            Ok(plan) => {
 +                if host_type == HostType::Native {
-+                    super::native::publish::additive(&plan)?;
++                    let db = self.replica_ctx.relational_db();
++                    db.with_read_only(Workload::Internal, |tx| super::native::publish::check_plan(&plan, tx))?;
 +                }
 +                MigratePlanResult::Success {
 +                    old_module_hash: old_module.module_hash,
@@ -156,19 +157,23 @@ index 5486416..4febb2a 100644
                  error: e,
                  major_version_upgrade,
 diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
-index ec5dbd8..066093f 100644
+index eabbaf1..81b1b6d 100644
 --- a/crates/core/src/host/wasm_common/module_host_actor.rs
 +++ b/crates/core/src/host/wasm_common/module_host_actor.rs
-@@ -797,6 +797,9 @@ impl InstanceCommon {
-             }
-         };
+@@ -819,7 +819,12 @@ impl InstanceCommon {
+         system_logger.info(&format!("Updated program to {program_hash}"));
 
-+        if inst.native().is_some() {
-+            crate::host::native::publish::additive(&plan)?;
-+        }
-         let program_hash = program.hash;
-         let host_type = HostType::from(program.kind);
-         let tx = stdb.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
+         let auth_ctx = AuthCtx::for_current(replica_ctx.database.owner_identity);
+-        let res = crate::db::update::update_database(stdb, &mut tx, auth_ctx, plan, system_logger);
++        let allowed = match host_type {
++            HostType::Native => crate::host::native::publish::check_plan(&plan, &tx),
++            _ => Ok(()),
++        };
++        let res = allowed
++            .and_then(|()| crate::db::update::update_database(stdb, &mut tx, auth_ctx, plan, system_logger));
+
+         match res {
+             Err(e) => {
 diff --git a/crates/core/src/messages/control_db.rs b/crates/core/src/messages/control_db.rs
 index 8a28a95..9d8aa6d 100644
 --- a/crates/core/src/messages/control_db.rs

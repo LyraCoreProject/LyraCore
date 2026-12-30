@@ -37,14 +37,17 @@ def images(bindings, target, root):
     rules = rules.replace(forget, forget + '    eprintln!("the rules forget");\n', 1)
     handles.write_text(rules + (HERE / 'reload.rs').read_text())
     manifest = sample / 'Cargo.toml'
-    manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"'))
+    manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"')
+                        + '\n[features]\nmore = []\n')
     platform = next(line.split()[1] for line in subprocess.check_output(
         ['rustc', '-vV'], text=True).splitlines() if line.startswith('host:'))
     suffix = '.dylib' if sys.platform == 'darwin' else '.so'
     result = {}
-    for variant in ('first', 'second', 'slow', 'abi', 'layout', 'panic', 'lost', 'kill', 'append', 'handles'):
-        if variant == 'handles':
-            subprocess.run(['cargo', 'build', '--quiet', '--release', '--example', 'handles'], cwd=sample, check=True)
+    for variant in ('first', 'second', 'slow', 'abi', 'layout', 'panic', 'lost', 'kill', 'append', 'fewer', 'handles'):
+        if variant in ('fewer', 'handles'):
+            more = ['--features', 'more'] if variant == 'handles' else []
+            subprocess.run(['cargo', 'build', '--quiet', '--release', '--example', 'handles', *more],
+                           cwd=sample, check=True)
             image = target.parent / 'release/examples' / ('libhandles' + suffix)
         elif variant == 'abi':
             subprocess.run(['cargo', 'build', '--quiet', '--example', 'wrong_version'], cwd=sample, check=True)
@@ -278,6 +281,7 @@ if __name__ == '__main__':
             host.install(builds['handles'], host.database)
             host.call('before_reload')
             forgot = host.log_text().count('the rules forget')
+            refused(lambda: switch(host, builds['fewer']), 'cannot remove tables, only a publish can: more')
             switch(host, builds['handles'])
             assert host.log_text().count('the rules forget') == forgot + 1, 'the old rules keep their memory'
             host.call('after_reload')

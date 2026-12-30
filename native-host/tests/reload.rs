@@ -35,3 +35,10 @@ fn after_reload(ctx: &ReducerContext) {
     });
     assert_eq!(row.id, 4);
 }
+
+#[cfg(feature = "more")]
+#[table(accessor = more)]
+struct More {
+    #[primary_key]
+    id: u32,
+}

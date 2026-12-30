@@ -127,9 +127,9 @@ A Package's folder location is its enabled state. Run `packages apply` after `pa
 
 | Package | Behavior |
 | --- | --- |
-| Rust, and the Realm has data | Refuses. The Native Host cannot remove the tables of a Package from a Realm that has data. Keep the Package, or make a new Realm without it. |
+| Rust, and the Realm has data | Refuses. A publish removes only empty tables, and this command does not empty those of the Package. Keep the Package, or make a new Realm without it. |
 | Rust, and no Realm ever ran in this folder | Moves the folder. |
-| Rust, in a Custom Release that has it built in | Refuses. A Release that was built without the Package cannot take over a Realm that has its tables. |
+| Rust, in a Custom Release that has it built in | Refuses. A Release that was built without the Package cannot take over a Realm that has rows in its tables. |
 | Without Rust | Moves the folder. Data and Package Config stay in the Realm. The next `packages apply` removes the artifacts that it applied. |
 
 `packages enable` moves the folder back.

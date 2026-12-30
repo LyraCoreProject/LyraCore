@@ -47,4 +47,5 @@ python3 native-host/tests/life.py "$bindings"
 
 The test extends a private copy of the sample with lifecycle reducers, a saved
 schedule, a history table and injected failures. It starts a Host on loopback,
-updates and reopens two Shards, and makes a rule hang twice.
+updates and reopens two Shards, removes the tables of a Package and brings them
+back, and makes a rule hang twice.
