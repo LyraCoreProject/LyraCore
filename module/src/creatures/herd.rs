@@ -1,0 +1,754 @@
+//! The creatures that the tick runs, held between its firings, and until when a pass has nothing to do
+//! for each of them.
+//!
+//! A creature is awake while a [`CellBox`] covers its cell, or as an active object wherever it stands.
+//! [`gather`] looks only at the creatures of cells that fell awake or asleep, and at those that
+//! changed their cell.
+//!
+//! A pass that finds nothing to do for an awake creature may note it, with the time when that ends. The
+//! note must follow from that time and the rows that [`watch`] lists; [`note_wait`] names the one
+//! exception. A creature that looks for units near it, or that a script can make follow one, gets none.
+//!
+//! What wakes a creature early is always a write to one of those rows, also by a script, an operator
+//! or a rollback, and [`watch`] is the one place that ends its notes. A write from outside the Module
+//! ends everything held here ([`start_over`]). Only the Native Host names the rows that change.
+//! Elsewhere each firing lists its creatures anew. The conformance build runs the skipped work and
+//! fails if there was any.
+
+use std::cell::RefCell;
+use std::collections::hash_map::Entry;
+use std::collections::HashSet;
+use std::ops::Range;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use spacetimedb::{ReducerContext, Table};
+
+use super::tick::cadence::{TickSlice, TICK_SLICES};
+use super::tick::{merged, CreatureSpline};
+use crate::outside_writes::Watched;
+use crate::{game_world_entity, WorldEntity};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pass {
+    Patrol,
+    Idle,
+    EventAi,
+}
+
+/// For [`note`]: only a changed row ends it.
+pub(crate) const UNTIL_CHANGED: u64 = u64::MAX;
+
+/// Map, Instance, and the first and last column and row of what keeps cells awake.
+pub(crate) type CellBox = (u32, u64, (i32, i32, i32, i32));
+type Cell = (u32, u64, i64);
+
+fn cell_of(unit: &WorldEntity) -> Cell {
+    (unit.map_id, unit.instance_id, unit.cell)
+}
+
+fn cells_in((map, instance, (gx0, gx1, gy0, gy1)): CellBox) -> impl Iterator<Item = Cell> {
+    use lyracore_shared::spatial::grid_cell_id;
+    (gx0..=gx1).flat_map(move |gx| (gy0..=gy1).map(move |gy| (map, instance, grid_cell_id(gx, gy))))
+}
+
+#[derive(Default)]
+struct Beast {
+    guid: u64,
+    /// For each [`Pass`]. The clock can step back, and a note says nothing about then.
+    quiet_ms: [Range<u64>; 3],
+    /// Its note for [`Pass::Idle`] is one of [`note_wait`]. True also if a viewer ends the wait.
+    waits: Option<bool>,
+}
+
+#[derive(Default)]
+struct Herd {
+    watched: Watched,
+    /// In order, with one box for each Character and the rest that wakes cells.
+    boxes: Vec<CellBox>,
+    /// How many of the boxes cover each awake cell.
+    cells: FxHashMap<Cell, u32>,
+    /// The awake creatures of each slice.
+    slices: [Vec<Beast>; TICK_SLICES as usize],
+    /// The index of each of them in its slice.
+    places: FxHashMap<u64, u32>,
+    /// The active objects of each slice that wake no cells, in order.
+    lone: [Vec<u64>; TICK_SLICES as usize],
+    /// The creatures that came, left or changed their cell since the last firing.
+    moved: FxHashSet<u64>,
+    /// The notes that ended since the last call of [`Awake::due`].
+    woken: Vec<Beast>,
+    /// By leader, the members of its group with a note of [`note_behind`]. Some may have lost it.
+    behind: FxHashMap<u64, Vec<u64>>,
+}
+
+thread_local! {
+    static HERD: RefCell<Herd> = RefCell::default();
+}
+
+fn slice_of(guid: u64) -> usize {
+    TickSlice::index_for(guid) as usize
+}
+
+/// What only the first and what only the second of two lists in order has. Both can repeat a value.
+fn differences<T: Ord + Copy>(old: &[T], new: &[T]) -> (Vec<T>, Vec<T>) {
+    let (mut old, mut new) = (
+        old.iter().copied().peekable(),
+        new.iter().copied().peekable(),
+    );
+    let (mut gone, mut come) = (Vec::new(), Vec::new());
+    loop {
+        match (old.peek(), new.peek()) {
+            (Some(a), Some(b)) if a == b => {
+                old.next();
+                new.next();
+            }
+            (Some(a), Some(b)) if a > b => come.extend(new.next()),
+            (Some(_), _) => gone.extend(old.next()),
+            (None, Some(_)) => come.extend(new.next()),
+            (None, None) => return (gone, come),
+        }
+    }
+}
+
+impl Herd {
+    /// Returns the cells that fell awake or asleep.
+    fn take_boxes(&mut self, mut boxes: Vec<CellBox>) -> Vec<Cell> {
+        boxes.sort_unstable();
+        let (gone, come) = differences(&self.boxes, &boxes);
+        self.boxes = boxes;
+        let mut changed = Vec::new();
+        // The new ones first: a cell that both cover stays awake.
+        for cell in come.into_iter().flat_map(cells_in) {
+            let covers = self.cells.entry(cell).or_default();
+            *covers += 1;
+            if *covers == 1 {
+                changed.push(cell);
+            }
+        }
+        for cell in gone.into_iter().flat_map(cells_in) {
+            if let Entry::Occupied(mut covers) = self.cells.entry(cell) {
+                *covers.get_mut() -= 1;
+                if *covers.get() == 0 {
+                    covers.remove();
+                    changed.push(cell);
+                }
+            }
+        }
+        changed
+    }
+
+    /// Whether the creature is awake follows from its cell, or `None` for one that is not there.
+    fn settle(&mut self, guid: u64, cell: Option<Cell>) {
+        let slice = slice_of(guid);
+        let awake = cell.is_some_and(|cell| {
+            self.cells.contains_key(&cell) || self.lone[slice].binary_search(&guid).is_ok()
+        });
+        let beasts = &mut self.slices[slice];
+        match self.places.entry(guid) {
+            Entry::Vacant(place) if awake => {
+                place.insert(beasts.len() as u32);
+                beasts.push(Beast {
+                    guid,
+                    ..Beast::default()
+                });
+            }
+            Entry::Occupied(place) if !awake => {
+                let place = place.remove();
+                beasts.swap_remove(place as usize);
+                if let Some(last) = beasts.get(place as usize) {
+                    self.places.insert(last.guid, place);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn beast(&self, guid: u64) -> Option<&Beast> {
+        let &place = self.places.get(&guid)?;
+        Some(&self.slices[slice_of(guid)][place as usize])
+    }
+
+    fn end_notes(&mut self, guid: u64) {
+        self.end_notes_if(guid, |_, _| true);
+    }
+
+    fn end_notes_if(&mut self, guid: u64, ends: impl Fn(Pass, &Range<u64>) -> bool) {
+        let Some(&place) = self.places.get(&guid) else {
+            return;
+        };
+        let notes = &mut self.slices[slice_of(guid)][place as usize].quiet_ms;
+        let quiet_ms = [Pass::Patrol, Pass::Idle, Pass::EventAi].map(|pass| {
+            let note = &mut notes[pass as usize];
+            if ends(pass, note) {
+                std::mem::take(note)
+            } else {
+                Range::default()
+            }
+        });
+        if quiet_ms.iter().any(|quiet_ms| !quiet_ms.is_empty()) {
+            self.woken.push(Beast {
+                guid,
+                quiet_ms,
+                waits: None,
+            });
+        }
+    }
+
+    fn sets_off(&mut self, leader: u64) {
+        for guid in self.behind.remove(&leader).unwrap_or_default() {
+            self.end_notes_if(guid, |pass, _| pass == Pass::Idle);
+        }
+    }
+
+    fn end_all_notes(&mut self) {
+        let all: Vec<u64> = self.places.keys().copied().collect();
+        all.into_iter().for_each(|guid| self.end_notes(guid));
+    }
+
+    /// Leaves an empty herd that the tables still tell of their writes.
+    fn start_over(&mut self) -> Self {
+        let empty = Self {
+            watched: std::mem::take(&mut self.watched),
+            ..Self::default()
+        };
+        std::mem::replace(self, empty)
+    }
+}
+
+/// The creatures that one firing of the tick runs.
+pub(crate) enum Awake {
+    /// This slice of the herd. Nobody joins or leaves it during a firing.
+    Slice(usize),
+    Listed(HashSet<u64>),
+}
+
+impl Default for Awake {
+    fn default() -> Self {
+        Self::Listed(HashSet::new())
+    }
+}
+
+impl FromIterator<u64> for Awake {
+    fn from_iter<T: IntoIterator<Item = u64>>(guids: T) -> Self {
+        Self::Listed(guids.into_iter().collect())
+    }
+}
+
+impl Awake {
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            Self::Slice(slice) => HERD.with_borrow(|herd| herd.slices[*slice].len()),
+            Self::Listed(guids) => guids.len(),
+        }
+    }
+
+    pub(crate) fn contains(&self, guid: u64) -> bool {
+        match self {
+            Self::Slice(slice) => {
+                *slice == slice_of(guid) && HERD.with_borrow(|herd| herd.places.contains_key(&guid))
+            }
+            Self::Listed(guids) => guids.contains(&guid),
+        }
+    }
+
+    /// In no order.
+    pub(crate) fn guids(&self) -> Vec<u64> {
+        match self {
+            Self::Slice(slice) => HERD
+                .with_borrow(|herd| herd.slices[*slice].iter().map(|beast| beast.guid).collect()),
+            Self::Listed(guids) => guids.iter().copied().collect(),
+        }
+    }
+
+    /// Those with a note of [`note_wait`], and whether a viewer ends it.
+    pub(crate) fn wanderers(&self, now_ms: u64) -> Vec<(u64, bool)> {
+        let waits = |beast: &Beast| {
+            let waits = beast.quiet_ms[Pass::Idle as usize].contains(&now_ms);
+            Some((beast.guid, beast.waits.filter(|_| waits)?))
+        };
+        // A firing that lists its creatures still finds the notes of the last one that did not.
+        HERD.with_borrow(|herd| match self {
+            Self::Slice(slice) => herd.slices[*slice].iter().filter_map(waits).collect(),
+            Self::Listed(guids) => {
+                let beasts = guids.iter();
+                beasts
+                    .filter_map(|&guid| waits(herd.beast(guid)?))
+                    .collect()
+            }
+        })
+    }
+
+    /// Those without a note for `pass`, in no order. The conformance build gets all of them, and the
+    /// pass checks that a note is right.
+    pub(crate) fn due(&self, pass: Pass, now_ms: u64) -> Vec<u64> {
+        HERD.with_borrow_mut(|herd| herd.woken.clear());
+        let Self::Slice(slice) = self else {
+            return self.guids();
+        };
+        HERD.with_borrow(|herd| {
+            herd.slices[*slice]
+                .iter()
+                .filter(|beast| {
+                    cfg!(feature = "conformance_test_fixture")
+                        || !beast.quiet_ms[pass as usize].contains(&now_ms)
+                })
+                .map(|beast| beast.guid)
+                .collect()
+        })
+    }
+
+    /// Those whose turn in `pass` is still to come and whose note for it ended since [`Self::due`] or
+    /// the last call of this. A pass visits by GUID, and `visited` had its turn last.
+    pub(crate) fn woken(&self, pass: Pass, now_ms: u64, visited: u64) -> Vec<u64> {
+        let Self::Slice(slice) = self else {
+            return Vec::new();
+        };
+        HERD.with_borrow_mut(|herd| {
+            herd.woken
+                .drain(..)
+                .filter(|was| was.guid > visited && slice_of(was.guid) == *slice)
+                .filter(|was| was.quiet_ms[pass as usize].contains(&now_ms))
+                .map(|was| was.guid)
+                .collect()
+        })
+    }
+}
+
+/// Puts `woken` among those whose turn is `left`. The next one is the last of them.
+pub(crate) fn take_turns<T>(left: &mut Vec<T>, woken: Vec<T>, guid: impl Fn(&T) -> u64) {
+    for woken in woken {
+        let at = left.partition_point(|other| guid(other) > guid(&woken));
+        if left.get(at).is_none_or(|other| guid(other) != guid(&woken)) {
+            left.insert(at, woken);
+        }
+    }
+}
+
+/// Whether [`gather`] can hold the awake creatures.
+pub(crate) fn holds() -> bool {
+    HERD.with_borrow(|herd| herd.watched.holds())
+}
+
+/// The awake creatures of a slice. `boxes` are those of every slice, `lone` the active objects of this
+/// one that wake no cells.
+pub(crate) fn gather(
+    ctx: &ReducerContext,
+    slice: TickSlice,
+    boxes: Vec<CellBox>,
+    mut lone: Vec<u64>,
+) -> Awake {
+    let slice = slice.index as usize;
+    lone.sort_unstable();
+    // A patched rule can panic before the end. Then the next firing starts with an empty herd.
+    let mut herd = HERD.with_borrow_mut(Herd::start_over);
+    let cells = herd.take_boxes(boxes);
+    let before = std::mem::replace(&mut herd.lone[slice], lone);
+    let (gone, come) = differences(&before, &herd.lone[slice]);
+    let guids: Vec<u64> = herd.moved.drain().chain(gone).chain(come).collect();
+    let units = ctx.db.game_world_entity();
+    let cells = merged(
+        cells
+            .into_iter()
+            .map(|(map, at, cell)| (map, at, cell, cell)),
+    );
+    let mut creatures: Vec<(u64, Option<Cell>)> = Vec::new();
+    for (map, instance, first, last) in cells {
+        let there = units.by_cell().filter((map, instance, first..=last));
+        let there = there.shared().filter(|unit| !unit.is_player());
+        creatures.extend(there.map(|unit| (unit.guid, Some(cell_of(&unit)))));
+    }
+    creatures.extend(guids.into_iter().map(|guid| {
+        let unit = crate::pass::unit(ctx, guid).filter(|unit| !unit.is_player());
+        (guid, unit.map(|unit| cell_of(&unit)))
+    }));
+    for (guid, cell) in creatures {
+        herd.settle(guid, cell);
+    }
+    HERD.with_borrow_mut(|held| {
+        herd.watched = std::mem::take(&mut held.watched);
+        *held = herd;
+    });
+    Awake::Slice(slice)
+}
+
+fn with_beast(guid: u64, change: impl FnOnce(&mut Beast)) {
+    HERD.with_borrow_mut(|herd| {
+        if let Some(&place) = herd.places.get(&guid) {
+            change(&mut herd.slices[slice_of(guid)][place as usize]);
+        }
+    });
+}
+
+pub(crate) fn note(guid: u64, pass: Pass, quiet_ms: Range<u64>) {
+    with_beast(guid, |beast| {
+        beast.quiet_ms[pass as usize] = quiet_ms;
+        if pass == Pass::Idle {
+            beast.waits = None;
+        }
+    });
+}
+
+/// A note for [`Pass::Idle`] of a creature that sets off on its beat, or with `for_viewers` as soon as
+/// one sees it. No row of [`watch`] tells either: ask for [`Awake::wanderers`] and call [`end_wait`].
+pub(crate) fn note_wait(guid: u64, for_viewers: bool, now_ms: u64) {
+    with_beast(guid, |beast| {
+        beast.quiet_ms[Pass::Idle as usize] = now_ms..UNTIL_CHANGED;
+        beast.waits = Some(for_viewers);
+    });
+}
+
+pub(crate) fn end_wait(guid: u64) {
+    note(guid, Pass::Idle, 0..0);
+}
+
+/// A note for [`Pass::Idle`] of a creature that stands in a group. The next leg of its `leader` ends
+/// it, and so does all that can give the group another leader.
+pub(crate) fn note_behind(guid: u64, leader: u64, now_ms: u64) {
+    note(guid, Pass::Idle, now_ms..UNTIL_CHANGED);
+    HERD.with_borrow_mut(|herd| {
+        let members = herd.behind.entry(leader).or_default();
+        if !members.contains(&guid) {
+            members.push(guid);
+        }
+    });
+}
+
+pub(crate) fn has_nothing_to_do(guid: u64, pass: Pass, now_ms: u64) -> bool {
+    HERD.with_borrow(|herd| {
+        herd.beast(guid)
+            .is_some_and(|beast| beast.quiet_ms[pass as usize].contains(&now_ms))
+    })
+}
+
+/// Runs work that a note skips, in the conformance build only, and fails if it writes a row.
+#[cfg_attr(
+    not(all(feature = "conformance_test_fixture", not(target_arch = "wasm32"))),
+    allow(unused_variables, clippy::extra_unused_type_parameters)
+)]
+pub(crate) fn check_skipped<T>(what: &str, work: impl FnOnce() -> T) {
+    #[cfg(all(feature = "conformance_test_fixture", not(target_arch = "wasm32")))]
+    {
+        let before = spacetimedb::native::writes();
+        work();
+        let writes = spacetimedb::native::writes() - before;
+        if writes != 0 {
+            spacetimedb::trap(&format!(
+                "{what}: a creature with a note had {writes} rows to write"
+            ));
+        }
+    }
+}
+
+/// The end of a leg or a stay that lasts at `now_ms`, on the clock of [`note`].
+pub(crate) fn end_of_leg(now_ms: u64, leg_ends_ms: u32) -> u64 {
+    now_ms + u64::from(leg_ends_ms.wrapping_sub(now_ms as u32))
+}
+
+/// For [`crate::outside_writes::lyracore_forget`] only.
+pub(crate) fn start_over() {
+    drop(HERD.with_borrow_mut(Herd::start_over));
+}
+
+/// A write to a unit. It alone moves a creature to another cell.
+fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
+    let Some(unit) = after.or(before) else {
+        return start_over();
+    };
+    if unit.is_player() {
+        return;
+    }
+    let is = |unit: &WorldEntity| {
+        let at = (unit.map_id, unit.instance_id);
+        (unit.entry, at, unit.owner_guid, unit.dead, unit.health > 0)
+    };
+    let same = before.map(is) == after.map(is);
+    let same_leg = before.map(|unit| unit.leg_ends_ms) == after.map(|unit| unit.leg_ends_ms);
+    HERD.with_borrow_mut(|herd| {
+        herd.end_notes_if(unit.guid, |pass, quiet_ms| match pass {
+            _ if !same => true,
+            Pass::Idle => true,
+            // Without a route, a leg does not matter to it.
+            Pass::Patrol => !same_leg && quiet_ms.end != UNTIL_CHANGED,
+            Pass::EventAi => false,
+        });
+        if !same {
+            herd.sets_off(unit.guid);
+        }
+        if before.map(cell_of) != after.map(cell_of) {
+            herd.moved.insert(unit.guid);
+        }
+    });
+}
+
+fn leg_written(before: Option<&CreatureSpline>, after: Option<&CreatureSpline>) {
+    let Some(leg) = after.or(before) else {
+        return start_over();
+    };
+    HERD.with_borrow_mut(|herd| {
+        // The other passes follow from `leg_ends_ms` of the unit.
+        herd.end_notes_if(leg.guid, |pass, _| pass == Pass::Idle);
+        if after.is_some() {
+            herd.sets_off(leg.guid);
+        }
+    });
+}
+
+/// Names the rows that the herd and its notes follow from. Run it before the first pass of a call.
+pub(crate) fn watch(ctx: &ReducerContext) {
+    if HERD.with_borrow(|herd| herd.watched.register(|| watch_rows(ctx))) {
+        start_over();
+    }
+}
+
+fn watch_rows(ctx: &ReducerContext) -> bool {
+    use super::distraction::game_creature_distraction;
+    use super::eventai::edges::game_creature_ai_returning_home;
+    use super::eventai::movement::{game_creature_ai_movement_intent, game_creature_script_follow};
+    use super::eventai::stored::game_creature_ai_script_policy;
+    use super::eventai::tables::*;
+    use super::patrol::game_creature_formation;
+    use super::tick::game_creature_spline;
+    use super::u2_b::game_patrol_member;
+    use crate::*;
+
+    fn changed(guid: Option<u64>) {
+        HERD.with_borrow_mut(|herd| match guid {
+            Some(guid) => herd.end_notes(guid),
+            None => herd.end_all_notes(),
+        });
+    }
+    let db = &ctx.db;
+    [
+        db.game_world_entity().on_write(unit_written),
+        db.game_creature_spline().on_write(leg_written),
+        db.game_creature_ai_state()
+            .on_change(|row| changed(row.map(|row| row.creature_guid))),
+        db.game_creature_ai_rule_state()
+            .on_change(|row| changed(row.map(|row| row.creature_guid))),
+        db.game_creature_ai_movement_intent()
+            .on_change(|row| changed(row.map(|row| row.creature_guid))),
+        db.game_creature_ai_returning_home()
+            .on_change(|row| changed(row.map(|row| row.creature_guid))),
+        db.game_creature_script_follow()
+            .on_change(|row| changed(row.map(|row| row.creature_guid))),
+        db.game_creature_distraction()
+            .on_change(|row| changed(row.map(|row| row.creature_guid))),
+        db.game_patrol_member()
+            .on_change(|row| changed(row.map(|row| row.creature_guid))),
+        db.game_creature_spawn()
+            .on_change(|row| changed(row.map(|row| row.guid))),
+        db.game_creature_waypoint()
+            .on_change(|row| changed(row.map(|row| row.creature_guid))),
+        // Many creatures share a row of these.
+        db.game_creature_formation().on_change(|_| changed(None)),
+        db.game_creature_ai_definition()
+            .on_change(|_| changed(None)),
+        db.game_creature_ai_script_policy()
+            .on_change(|_| changed(None)),
+    ]
+    .into_iter()
+    .all(|named| named)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AT: Cell = (1, 0, 0);
+    const AROUND: CellBox = (1, 0, (-1, 1, -1, 1));
+
+    fn awake(herd: &Herd) -> Vec<u64> {
+        let mut guids: Vec<u64> = herd.slices.iter().flatten().map(|b| b.guid).collect();
+        guids.sort_unstable();
+        for (guid, &place) in &herd.places {
+            assert_eq!(herd.slices[slice_of(*guid)][place as usize].guid, *guid);
+        }
+        assert_eq!(guids.len(), herd.places.len());
+        guids
+    }
+
+    #[test]
+    fn a_note_holds_for_its_time_and_its_pass_until_a_row_changes() {
+        let at = |pass, now| has_nothing_to_do(7, pass, now);
+        note(7, Pass::Patrol, 100..200);
+        assert!(!at(Pass::Patrol, 150), "it sleeps");
+        HERD.with_borrow_mut(|herd| {
+            herd.take_boxes(vec![AROUND]);
+            for guid in [3, 7, 8] {
+                herd.settle(guid, Some(AT));
+            }
+        });
+        note(7, Pass::Patrol, 100..200);
+        assert!(at(Pass::Patrol, 100) && at(Pass::Patrol, 199));
+        assert!(!at(Pass::Patrol, 99) && !at(Pass::Patrol, 200) && !at(Pass::Idle, 150));
+        let slice = Awake::Slice(3);
+        assert_eq!(slice.due(Pass::Idle, 150), [3, 7], "8 is of another slice");
+        if !cfg!(feature = "conformance_test_fixture") {
+            assert_eq!(slice.due(Pass::Patrol, 150), [3]);
+        }
+
+        HERD.with_borrow_mut(|herd| herd.end_notes(7));
+        assert!(!at(Pass::Patrol, 150));
+        for (pass, now, visited, woken) in [
+            (Pass::Patrol, 150, 3, vec![7]),
+            (Pass::Patrol, 150, 7, vec![]),
+            (Pass::Patrol, 250, 3, vec![]),
+            (Pass::Idle, 150, 3, vec![]),
+        ] {
+            slice.due(Pass::Patrol, 150);
+            note(7, Pass::Patrol, 100..200);
+            HERD.with_borrow_mut(Herd::end_all_notes);
+            assert_eq!(slice.woken(pass, now, visited), woken);
+            assert!(slice.woken(Pass::Patrol, 150, 0).is_empty(), "told once");
+        }
+        start_over();
+        assert_eq!(slice.len(), 0);
+    }
+
+    #[test]
+    fn a_leg_ends_only_the_notes_that_follow_from_it() {
+        HERD.with_borrow_mut(|herd| {
+            herd.take_boxes(vec![AROUND]);
+            herd.settle(7, Some(AT));
+        });
+        let mut unit = WorldEntity::blank(7, 0, 0, [0.; 4]);
+        unit.health = 1;
+        let ended = |change: fn(&mut WorldEntity), patrol_until| {
+            let mut after = unit.clone();
+            change(&mut after);
+            for (pass, until) in [
+                (Pass::Patrol, patrol_until),
+                (Pass::Idle, UNTIL_CHANGED),
+                (Pass::EventAi, UNTIL_CHANGED),
+            ] {
+                note(7, pass, 100..until);
+            }
+            unit_written(Some(&unit), Some(&after));
+            [Pass::Patrol, Pass::Idle, Pass::EventAi].map(|pass| !has_nothing_to_do(7, pass, 150))
+        };
+        let leg: fn(&mut WorldEntity) = |unit| unit.leg_ends_ms = 900;
+        assert_eq!(ended(leg, UNTIL_CHANGED), [false, true, false]);
+        assert_eq!(ended(leg, 200), [true, true, false], "a patrol");
+        assert_eq!(ended(|unit| unit.health += 1, 200), [false, true, false]);
+        for change in [
+            (|unit| unit.dead = true) as fn(&mut WorldEntity),
+            |unit| unit.health = 0,
+            |unit| unit.owner_guid = 5,
+            |unit| unit.entry += 1,
+            |unit| unit.map_id += 1,
+            |unit| unit.instance_id += 1,
+        ] {
+            assert_eq!(ended(change, UNTIL_CHANGED), [true; 3]);
+        }
+    }
+
+    #[test]
+    fn a_standing_member_waits_for_the_next_leg_or_the_end_of_its_leader() {
+        HERD.with_borrow_mut(|herd| {
+            herd.take_boxes(vec![AROUND]);
+            for guid in [7, 8] {
+                herd.settle(guid, Some(AT));
+            }
+        });
+        let waits = || has_nothing_to_do(8, Pass::Idle, 150);
+        let leader = WorldEntity::blank(7, 0, 0, [0.; 4]);
+        let writes = |change: fn(&mut WorldEntity)| {
+            let mut after = leader.clone();
+            change(&mut after);
+            note_behind(8, 7, 100);
+            assert!(waits());
+            unit_written(Some(&leader), Some(&after));
+        };
+        writes(|unit| unit.leg_ends_ms = 900);
+        assert!(waits(), "its stay");
+        writes(|unit| unit.dead = true);
+        assert!(!waits());
+        writes(|unit| unit.instance_id = 1);
+        assert!(!waits());
+        for _ in 0..2 {
+            note_behind(8, 7, 100);
+            note(8, Pass::Patrol, 100..UNTIL_CHANGED);
+            HERD.with_borrow_mut(|herd| herd.sets_off(7));
+            assert!(!waits());
+            assert!(has_nothing_to_do(8, Pass::Patrol, 150));
+        }
+        assert!(HERD.with_borrow(|herd| herd.behind.is_empty()));
+    }
+
+    #[test]
+    fn a_wait_ends_on_its_beat_also_after_the_tick_changed_its_period() {
+        HERD.with_borrow_mut(|herd| {
+            herd.take_boxes(vec![AROUND]);
+            for guid in [3, 7] {
+                herd.settle(guid, Some(AT));
+            }
+        });
+        note(3, Pass::Idle, 100..UNTIL_CHANGED);
+        for awake in [Awake::Slice(slice_of(7)), Awake::from_iter([3, 5, 7])] {
+            note_wait(7, true, 100);
+            assert!(awake.wanderers(99).is_empty());
+            assert_eq!(awake.wanderers(150), [(7, true)]);
+            end_wait(7);
+            assert!(awake.wanderers(150).is_empty());
+            assert!(!has_nothing_to_do(7, Pass::Idle, 150));
+
+            note_wait(7, true, 100);
+            HERD.with_borrow_mut(|herd| herd.end_notes(7));
+            awake.due(Pass::Idle, 150);
+            assert!(HERD.with_borrow(|herd| herd.woken.is_empty()));
+        }
+    }
+
+    #[test]
+    fn a_creature_is_awake_while_a_box_covers_its_cell_or_as_an_active_object() {
+        let mut herd = Herd::default();
+        assert_eq!(herd.take_boxes(vec![AROUND, AROUND]).len(), 9);
+        herd.settle(4, Some(AT));
+        herd.settle(5, Some((1, 9, 0)));
+        herd.settle(6, None);
+        herd.lone[1] = vec![9];
+        herd.settle(9, Some((2, 0, 77)));
+        assert_eq!(awake(&herd), [4, 9]);
+
+        assert!(herd.take_boxes(vec![AROUND]).is_empty(), "one box remains");
+        let changed = herd.take_boxes(vec![(1, 0, (0, 2, -1, 1))]);
+        assert_eq!(changed.len(), 6, "a column woke and one fell asleep");
+        assert!(!changed.contains(&AT));
+        assert!(herd.take_boxes(Vec::new()).contains(&AT));
+        assert!(herd.cells.is_empty());
+        herd.settle(4, Some(AT));
+        assert_eq!(awake(&herd), [9]);
+        herd.settle(9, None);
+        assert!(awake(&herd).is_empty(), "an active object that is gone");
+    }
+
+    #[test]
+    fn the_last_of_a_slice_takes_the_place_of_one_that_leaves() {
+        let mut herd = Herd::default();
+        herd.take_boxes(vec![AROUND]);
+        for guid in [0, 4, 8, 12] {
+            herd.settle(guid, Some(AT));
+        }
+        herd.settle(4, Some((1, 0, 500)));
+        assert_eq!(awake(&herd), [0, 8, 12]);
+        herd.settle(12, None);
+        herd.settle(8, Some(AT));
+        assert_eq!(awake(&herd), [0, 8]);
+    }
+
+    #[test]
+    fn a_woken_creature_gets_its_turn_once() {
+        let mut left = vec![9, 7, 4];
+        take_turns(&mut left, vec![8, 7, 3, 12], |guid| *guid);
+        assert_eq!(left, [12, 9, 8, 7, 4, 3]);
+    }
+
+    #[test]
+    fn differences_count_what_repeats() {
+        assert_eq!(
+            differences(&[1, 2, 2, 5], &[0, 2, 3, 5, 5]),
+            (vec![1, 2], vec![0, 3, 5])
+        );
+        assert_eq!(differences(&[], &[4]), (vec![], vec![4]));
+    }
+}

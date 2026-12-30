@@ -9,6 +9,7 @@ use super::ai::{
 };
 use super::cast_condition;
 use super::eventai::{EventAiRequest, MovementInform};
+use super::herd::{take_turns, Awake, Pass};
 use super::pet;
 use super::tick::cadence::{
     IdleBeat, TickCadence, TickScope, MOVE_TICK_MICROS, MOVE_TICK_SECS, SENSE_EVERY_N_TICKS,
@@ -285,7 +286,7 @@ pub(crate) struct TickContext {
 }
 
 impl TickContext {
-    fn idle_beat(&self, guid: u64) -> bool {
+    pub(crate) fn idle_beat(&self, guid: u64) -> bool {
         self.beat
             .map_or(self.cadence.sense(), |beat| beat.is_due(guid))
     }
@@ -464,12 +465,6 @@ impl Formation {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum IdlePass {
-    Patrol,
-    Movement,
-}
-
 pub(crate) trait IdleSink {
     type Spawn;
     fn idle_spawn(&self, guid: u64) -> Self::Spawn;
@@ -477,12 +472,17 @@ pub(crate) trait IdleSink {
     fn ground_slot(&self, _leader: &LegInFlight, slot: Point) -> Point {
         slot
     }
-    fn idle_creatures(&self, active: &HashSet<u64>, pass: IdlePass) -> Vec<IdleCreature>;
+    fn idle_creatures(&self, tick: &TickContext, active: &Awake, pass: Pass) -> Vec<IdleCreature>;
+    /// Those of [`Pass::Idle`] after `visited` that rested until an earlier creature of the
+    /// pass changed one of their rows.
+    fn idle_woken(&self, _active: &Awake, _visited: u64) -> Vec<IdleCreature> {
+        Vec::new()
+    }
     /// `idle_movement` would do nothing for this creature now. Most creatures of a round stand at home.
-    fn rests(&self, _c: &IdleCreature, _under_way: bool) -> bool {
+    fn rests(&self, _tick: &TickContext, _c: &IdleCreature, _under_way: bool) -> bool {
         false
     }
-    fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64>;
+    fn sleeping_returns(&self, active: &Awake, scope: &TickScope) -> Vec<u64>;
     fn route_of(&self, guid: u64) -> Vec<Waypoint>;
     fn script_repeat(&self, guid: u64) -> Option<bool>;
     fn finish_script_path(&mut self, guid: u64);
@@ -679,14 +679,14 @@ fn notices_additional(dungeon: bool, guard: bool, no_leash: bool) -> bool {
 
 pub(crate) trait EngageSink {
     fn npc_targets(&self, sensor: &Sensor) -> Vec<AggroTarget>;
-    fn escort_assists(&self, _active: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
+    fn escort_assists(&self, _active: &Awake) -> Vec<(u64, Vec<u64>)> {
         Vec::new()
     }
     fn proximity_targets(&self, scope: &TickScope) -> Vec<AggroTarget>;
     fn engage_additional(&mut self, creature: u64, targets: &[u64]);
     fn sight_guard(&mut self, _caller: u64, _target: u64) {}
-    fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor>;
-    fn sensing_for_targets(&self, active: &HashSet<u64>, _npc_only: bool) -> Vec<Sensor> {
+    fn sensing_creatures(&self, active: &Awake) -> Vec<Sensor>;
+    fn sensing_for_targets(&self, active: &Awake, _npc_only: bool) -> Vec<Sensor> {
         self.sensing_creatures(active)
     }
     fn accessible(&self, _sensor: &Sensor, _at: Point) -> bool {
@@ -1039,7 +1039,7 @@ pub(crate) trait CreatureWorld:
 {
     fn awake_creatures(&self, scope: &TickScope, sense: bool) -> TickSweep;
     /// Creatures whose script answers a player coming near.
-    fn run_relocation_scripts(&mut self, _awake: &HashSet<u64>) {}
+    fn run_relocation_scripts(&mut self, _awake: &Awake) {}
     fn run_due_world_maintenance(&mut self) -> Vec<(&'static str, u64)>;
     fn evaluate_eventai(&mut self, request: EventAiRequest<'_>) -> u64;
     fn run_package_passes(&mut self);
@@ -1265,21 +1265,22 @@ const WANDER_HOP_SECS: f32 = MOVE_TICK_SECS * SENSE_EVERY_N_TICKS as f32;
 
 fn idle_order(
     w: &impl IdleSink,
-    active: &HashSet<u64>,
+    tick: &TickContext,
+    active: &Awake,
     returns: Option<&TickScope>,
 ) -> Vec<IdleCreature> {
     let pass = if returns.is_some() {
-        IdlePass::Movement
+        Pass::Idle
     } else {
-        IdlePass::Patrol
+        Pass::Patrol
     };
-    let mut candidates = w.idle_creatures(active, pass);
+    let mut candidates = w.idle_creatures(tick, active, pass);
     // Losing the last nearby player can itself trigger an evade. Finish those trips without
     // waking the rest of the cell or admitting the returners to other passes.
     if let Some(scope) = returns {
         let returning = w.sleeping_returns(active, scope);
         if !returning.is_empty() {
-            candidates.extend(w.idle_creatures(&returning, pass));
+            candidates.extend(w.idle_creatures(tick, &returning.into_iter().collect(), pass));
         }
     }
     candidates.sort_unstable_by_key(|c| c.guid);
@@ -1290,9 +1291,9 @@ fn moves_itself<W: IdleSink + MotionSink>(w: &W, guid: u64) -> bool {
     !w.engaged(guid) && !w.movement_suppressed(guid, false)
 }
 
-fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &HashSet<u64>) -> usize {
+fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Awake) -> usize {
     let mut visited = 0usize;
-    for c in idle_order(w, active, None) {
+    for c in idle_order(w, tick, active, None) {
         visited += 1;
         // A leg and a stay at a waypoint both end at `leg_ends_ms`, which costs no read.
         if leg_in_flight(tick.now_ms, c.leg_ends_ms)
@@ -1517,7 +1518,7 @@ fn walk_toward_waypoint<W: IdleSink>(w: &mut W, c: &IdleCreature, to: Point) {
 fn aggro<W: EngageSink + IdleSink>(
     w: &mut W,
     scope: &TickScope,
-    active: &HashSet<u64>,
+    active: &Awake,
 ) -> (usize, Vec<u64>) {
     let targets: Vec<AggroTarget> = w
         .proximity_targets(scope)
@@ -1529,7 +1530,7 @@ fn aggro<W: EngageSink + IdleSink>(
 
 fn aggro_with_targets<W: EngageSink + IdleSink>(
     w: &mut W,
-    active: &HashSet<u64>,
+    active: &Awake,
     targets: &[AggroTarget],
 ) -> (usize, Vec<u64>) {
     let mut sensors = w.sensing_for_targets(active, targets.is_empty());
@@ -1731,7 +1732,7 @@ fn nearest_noticed<W: EngageSink>(
 // notifies the resident first, before WorldObject::SummonCreature calls
 // JustSummoned. Only consider this arrival, not another nearby enemy.
 fn notice_summon<W: EngageSink + IdleSink>(w: &mut W, owner: u64, npc: AggroTarget) -> bool {
-    let Some(s) = w.sensing_creatures(&HashSet::from([owner])).pop() else {
+    let Some(s) = w.sensing_creatures(&Awake::from_iter([owner])).pop() else {
         return false;
     };
     if !(s.guard || s.can_assist)
@@ -2860,80 +2861,91 @@ fn combat_entry<W: EngageSink>(w: &mut W, scope: &TickScope) -> usize {
 fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
     w: &mut W,
     tick: &TickContext,
-    active: &HashSet<u64>,
+    active: &Awake,
 ) -> usize {
     let mut visited = 0usize;
-    let candidates = {
+    let mut candidates = {
         let _timer = profile::span("idle.candidates");
-        idle_order(w, active, Some(&tick.scope))
+        idle_order(w, tick, active, Some(&tick.scope))
     };
-    for c in candidates {
+    candidates.reverse();
+    while let Some(c) = candidates.pop() {
+        let guid = c.guid;
         visited += 1;
-        let held = leg_in_flight(tick.now_ms, c.leg_ends_ms);
-        if w.rests(&c, held) {
-            continue;
-        }
-        let eligibility = profile::span("idle.eligibility");
-        if w.returning_home(c.guid) {
-            profile::end(eligibility);
-            let _timer = profile::span("idle.return");
-            return_home(w, tick, &c);
-            continue;
-        }
-        if !moves_itself(w, c.guid) {
-            continue;
-        }
-        if let Some(orientation) = w.pending_facing(c.guid) {
-            w.face(c.guid, c.at, orientation);
-            w.clear_pending_facing(c.guid);
-            continue;
-        }
-        if held && w.script_leg_active(c.guid) {
-            continue;
-        }
-        if let Some(target) = w.follow_target_at(c.guid) {
-            follow_authored(w, tick, &c, target);
-            continue;
-        }
-        if c.patrols && held {
-            continue;
-        }
-        profile::end(eligibility);
-        let formation = profile::span("idle.formation");
-        // No callback runs between looking up a formation and choosing the spawn's home.
-        let spawn = w.idle_spawn(c.guid);
-        if let Some(slot) = w.formation(&spawn) {
-            if !held && !w.patrol_paused(c.guid) {
-                follow_formation(w, tick, &c, slot);
-            }
-            continue;
-        }
-        profile::end(formation);
-        let home_timer = profile::span("idle.home");
-        if c.patrols || w.idle_stationary(c.guid) {
-            continue;
-        }
-        let Some(home) = w.home_of(spawn) else {
-            continue;
-        };
-        let (hdx, hdy) = (home.at.x - c.at.x, home.at.y - c.at.y);
-        if hdx * hdx + hdy * hdy > crate::creatures::rest::home_leash_sq(home.wander_yd) {
-            walk_home(w, tick, &c, home);
-            continue;
-        }
-        // Returners already took the return_home branch above. No callback
-        // has run for this candidate since the returning_home check.
-        // RandomMovementGenerator has its own initial delay and pauses.
-        // Waiting for a four-second beat can skip the entire first walk.
-        if tick.idle_beat(c.guid)
-            || (home.wanders && !held && c.leg_ends_ms != 0 && w.wander_between_senses(c.guid))
-        {
-            profile::end(home_timer);
-            let _timer = profile::span("idle.loiter");
-            loiter(w, tick, &c, home);
-        }
+        visit_idle(w, tick, c);
+        take_turns(&mut candidates, w.idle_woken(active, guid), |c| c.guid);
     }
     visited
+}
+
+fn visit_idle<W: IdleSink + MotionSink + PursuitSink>(
+    w: &mut W,
+    tick: &TickContext,
+    c: IdleCreature,
+) {
+    let held = leg_in_flight(tick.now_ms, c.leg_ends_ms);
+    if w.rests(tick, &c, held) {
+        return;
+    }
+    let eligibility = profile::span("idle.eligibility");
+    if w.returning_home(c.guid) {
+        profile::end(eligibility);
+        let _timer = profile::span("idle.return");
+        return_home(w, tick, &c);
+        return;
+    }
+    if !moves_itself(w, c.guid) {
+        return;
+    }
+    if let Some(orientation) = w.pending_facing(c.guid) {
+        w.face(c.guid, c.at, orientation);
+        w.clear_pending_facing(c.guid);
+        return;
+    }
+    if held && w.script_leg_active(c.guid) {
+        return;
+    }
+    if let Some(target) = w.follow_target_at(c.guid) {
+        follow_authored(w, tick, &c, target);
+        return;
+    }
+    if c.patrols && held {
+        return;
+    }
+    profile::end(eligibility);
+    let formation = profile::span("idle.formation");
+    // No callback runs between looking up a formation and choosing the spawn's home.
+    let spawn = w.idle_spawn(c.guid);
+    if let Some(slot) = w.formation(&spawn) {
+        if !held && !w.patrol_paused(c.guid) {
+            follow_formation(w, tick, &c, slot);
+        }
+        return;
+    }
+    profile::end(formation);
+    let home_timer = profile::span("idle.home");
+    if c.patrols || w.idle_stationary(c.guid) {
+        return;
+    }
+    let Some(home) = w.home_of(spawn) else {
+        return;
+    };
+    let (hdx, hdy) = (home.at.x - c.at.x, home.at.y - c.at.y);
+    if hdx * hdx + hdy * hdy > crate::creatures::rest::home_leash_sq(home.wander_yd) {
+        walk_home(w, tick, &c, home);
+        return;
+    }
+    // Returners already took the return_home branch above. No callback
+    // has run for this candidate since the returning_home check.
+    // RandomMovementGenerator has its own initial delay and pauses.
+    // Waiting for a four-second beat can skip the entire first walk.
+    if tick.idle_beat(c.guid)
+        || (home.wanders && !held && c.leg_ends_ms != 0 && w.wander_between_senses(c.guid))
+    {
+        profile::end(home_timer);
+        let _timer = profile::span("idle.loiter");
+        loiter(w, tick, &c, home);
+    }
 }
 
 /// How long a formation member without a route waits before it searches the same leader leg again.

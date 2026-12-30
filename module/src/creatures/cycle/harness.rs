@@ -1693,7 +1693,7 @@ impl CreatureWorld for Scenario {
         *self.seen_by_sweep.borrow_mut() = self.snapshot();
         let awake = self.awake.borrow();
         TickSweep {
-            active: awake.active.clone(),
+            active: awake.active.guids().into_iter().collect(),
             pets: awake.pets.clone(),
             in_combat: awake.in_combat.clone(),
         }
@@ -1737,25 +1737,25 @@ impl EventAiWorld for Scenario {
             .collect()
     }
 
-    fn eventai_cycle_actors(&self, scope: &TickScope, active: &HashSet<u64>) -> Vec<CycleActor> {
+    fn eventai_cycle_actors(&self, scope: &TickScope, active: &Awake) -> Vec<CycleActor> {
         let mut actors = BTreeMap::new();
-        for guid in active {
-            let Some(creature) = self.creatures.borrow().get(guid).copied() else {
+        for guid in active.guids() {
+            let Some(creature) = self.creatures.borrow().get(&guid).copied() else {
                 continue;
             };
-            if !scope.covers(creature.instance_id) || self.corpses.borrow().contains(guid) {
+            if !scope.covers(creature.instance_id) || self.corpses.borrow().contains(&guid) {
                 continue;
             }
             let target = self
                 .fights
                 .borrow()
                 .iter()
-                .find(|fight| fight.attacker == *guid)
+                .find(|fight| fight.attacker == guid)
                 .map(|fight| fight.victim);
             actors.insert(
-                *guid,
+                guid,
                 CycleActor {
-                    creature_guid: *guid,
+                    creature_guid: guid,
                     current_target_guid: target,
                     engaged: target.is_some(),
                 },
@@ -3541,12 +3541,13 @@ impl IdleSink for Scenario {
             member.instance_id,
         ))
     }
-    fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64> {
+    fn sleeping_returns(&self, active: &Awake, scope: &TickScope) -> Vec<u64> {
         let creatures = self.creatures.borrow();
         self.eventai_returning_home
             .borrow()
-            .difference(active)
+            .iter()
             .copied()
+            .filter(|guid| !active.contains(*guid))
             .filter(|guid| {
                 creatures
                     .get(guid)
@@ -3554,28 +3555,27 @@ impl IdleSink for Scenario {
             })
             .collect()
     }
-    fn idle_creatures(&self, active: &HashSet<u64>, pass: IdlePass) -> Vec<IdleCreature> {
+    fn idle_creatures(&self, _tick: &TickContext, active: &Awake, pass: Pass) -> Vec<IdleCreature> {
         let creatures = self.creatures.borrow();
         let routes = self.routes.borrow();
-        active
-            .iter()
-            .filter_map(|guid| creatures.get(guid).map(|c| (guid, c)))
+        (active.guids().into_iter())
+            .filter_map(|guid| creatures.get(&guid).map(|c| (guid, c)))
             .map(|(guid, c)| IdleCreature {
-                guid: *guid,
-                at: self.drawn_of(*guid, c),
+                guid,
+                at: self.drawn_of(guid, c),
                 leg_ends_ms: c.leg_ends_ms,
                 wp_target: c.wp_target,
-                patrols: match self.movement_intent(*guid).and_then(|intent| intent.idle) {
+                patrols: match self.movement_intent(guid).and_then(|intent| intent.idle) {
                     Some(IdleMovementIntent::Patrol(_)) => true,
                     Some(
                         IdleMovementIntent::Stationary
                         | IdleMovementIntent::RandomAroundHomePosition(_)
                         | IdleMovementIntent::RandomAroundCurrentPosition(_),
                     ) => false,
-                    None => routes.contains_key(guid),
+                    None => routes.contains_key(&guid),
                 },
             })
-            .filter(|c| c.patrols || pass == IdlePass::Movement)
+            .filter(|c| c.patrols || pass == Pass::Idle)
             .collect()
     }
     fn route_of(&self, guid: u64) -> Vec<Waypoint> {
@@ -3966,7 +3966,7 @@ impl EngageSink for Scenario {
     fn npc_targets(&self, _: &Sensor) -> Vec<AggroTarget> {
         self.npc_targets.clone()
     }
-    fn escort_assists(&self, _: &HashSet<u64>) -> Vec<(u64, Vec<u64>)> {
+    fn escort_assists(&self, _: &Awake) -> Vec<(u64, Vec<u64>)> {
         self.escort_assists.clone()
     }
     fn proximity_targets(&self, scope: &TickScope) -> Vec<AggroTarget> {
@@ -4020,12 +4020,11 @@ impl EngageSink for Scenario {
                 .or_insert(0);
         }
     }
-    fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor> {
+    fn sensing_creatures(&self, active: &Awake) -> Vec<Sensor> {
         let creatures = self.creatures.borrow();
         let fights = self.fights.borrow();
-        active
-            .iter()
-            .filter_map(|guid| creatures.get(guid).map(|c| (*guid, c)))
+        (active.guids().into_iter())
+            .filter_map(|guid| creatures.get(&guid).map(|c| (guid, c)))
             .filter_map(|(guid, c)| {
                 let victim = fights.iter().find(|f| f.attacker == guid).map(|f| f.victim);
                 let notices_additional =
@@ -5417,11 +5416,12 @@ fn a_late_follower_caps_its_speed_and_ignores_a_combat_leg() {
 fn the_patrol_pass_skips_a_wanderer_until_it_gets_a_route() {
     let at = p(0.0, 0.0, 10.0);
     let w = idle_wolf(at, true);
-    let active = HashSet::from([WOLF]);
-    assert!(idle_order(&w, &active, None).is_empty());
-    assert_eq!(idle_order(&w, &active, Some(&catch_all())).len(), 1);
+    let active = Awake::from_iter([WOLF]);
+    let tick = w.tick(false, catch_all());
+    assert!(idle_order(&w, &tick, &active, None).is_empty());
+    assert_eq!(idle_order(&w, &tick, &active, Some(&catch_all())).len(), 1);
     let w = w.route(WOLF, &[(1, at), (2, p(10.0, 0.0, 10.0))]);
-    assert_eq!(idle_order(&w, &active, None).len(), 1);
+    assert_eq!(idle_order(&w, &tick, &active, None).len(), 1);
 }
 
 #[test]
@@ -6366,7 +6366,7 @@ fn guards_notice_hostile_creatures_without_a_player_owner() {
         at: p(8., 0., 10.),
         ..player
     });
-    aggro(&mut world, &catch_all(), &HashSet::from([WOLF]));
+    aggro(&mut world, &catch_all(), &Awake::from_iter([WOLF]));
     assert_eq!(world.pulls(), [(WOLF, 11713, Pull::Noticed)]);
 }
 
@@ -6382,7 +6382,7 @@ fn a_guard_protects_players_from_a_valid_enemy_outside_its_own_hostile_mask() {
     });
     w.reactions
         .insert((WOLF, 11713), crate::combat::Relation::Neutral);
-    let active = HashSet::from([WOLF]);
+    let active = Awake::from_iter([WOLF]);
     aggro(&mut w, &catch_all(), &active);
     assert!(w.pulls().is_empty());
     w.hostile_to_players.insert(11713);
@@ -6396,7 +6396,7 @@ fn relocation_limits_normal_aggro_even_with_the_full_level_bonus() {
         let mut w = wolf_and_player(p(distance, 0., 10.))
             .level(WOLF, 60)
             .player_level(HUNTER, 1);
-        aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+        aggro(&mut w, &catch_all(), &Awake::from_iter([WOLF]));
         assert_eq!(w.pulls().len(), pulls);
     }
 }
@@ -6409,7 +6409,7 @@ fn stealth_relocation_warns_before_the_next_scheduled_scan() {
     assert!(!stopped.moving);
     aggro_with_targets(
         &mut w,
-        &HashSet::from([WOLF]),
+        &Awake::from_iter([WOLF]),
         &[stopped.relocated(FORWARD)],
     );
     assert_eq!(w.alerts, [(WOLF, at)]);
@@ -6423,7 +6423,7 @@ fn aynasha_notices_the_hostile_wave_before_it_has_a_victim() {
         c.level = 20;
         c.aggro_range = Some(18.);
     });
-    let active = HashSet::from([WOLF]);
+    let active = Awake::from_iter([WOLF]);
     let player = world.players.borrow()[0];
     world.npc_targets.push(AggroTarget {
         guid: 11713,
@@ -6477,7 +6477,7 @@ fn a_resident_notices_the_first_visible_hostile_summon_before_its_attack_order()
 #[test]
 fn escort_assistance_opens_once_then_adds_attackers_without_switching_victim() {
     let mut world = wolf_and_player(p(1., 0., 10.)).player(RANGER, p(35., 0., 10.));
-    let active = HashSet::from([WOLF]);
+    let active = Awake::from_iter([WOLF]);
     world.escort_assists = vec![(WOLF, vec![RANGER])];
     aggro(&mut world, &catch_all(), &active);
     assert_eq!(world.victims(), [(WOLF, RANGER)]);
@@ -6520,7 +6520,7 @@ fn a_guard_defends_friends_and_flight_masters_against_neutral_attackers() {
             .player(HUNTER, p(29.0, 0.0, 15.0))
     };
     let pulls = |mut w: Scenario| {
-        aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+        aggro(&mut w, &catch_all(), &Awake::from_iter([WOLF]));
         w.pulls()
     };
     let attack = || scene().attacking(HUNTER, PACK_MATE);
@@ -6571,7 +6571,7 @@ fn a_pet_sent_ahead_draws_aggro_at_its_owners_level() {
             .pet(IMP, HUNTER, p(15.0, 0.0, 10.0))
             .level(IMP, pet_level)
             .player_level(HUNTER, owner_level);
-        aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+        aggro(&mut w, &catch_all(), &Awake::from_iter([WOLF]));
         assert_eq!(w.pulls() == [(WOLF, IMP, Pull::Noticed)], expected);
     }
 }
@@ -6591,7 +6591,7 @@ fn alzzin_minions_and_vekniss_guardians_see_players_up_to_their_scripted_radius(
             if wall {
                 w = w.wall_between(WOLF, HUNTER);
             }
-            aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+            aggro(&mut w, &catch_all(), &Awake::from_iter([WOLF]));
             assert_eq!(
                 !w.pulls().is_empty(),
                 pulls,
@@ -6609,10 +6609,10 @@ fn heigan_ignores_players_beyond_the_room_entrance() {
         .awake([WOLF])
         .at_war(BEASTS, ALLIANCE)
         .player(HUNTER, p(2826.0, 0.0, 10.0));
-    aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+    aggro(&mut w, &catch_all(), &Awake::from_iter([WOLF]));
     assert!(w.pulls().is_empty());
     let mut w = w.player(RANGER, p(2825.0, 0.0, 10.0));
-    aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+    aggro(&mut w, &catch_all(), &Awake::from_iter([WOLF]));
     assert_eq!(w.pulls(), [(WOLF, RANGER, Pull::Noticed)]);
 }
 
@@ -6633,7 +6633,7 @@ fn ouro_spawner_ignores_gms_and_other_runs_and_fires_once_without_attacking() {
             p.map_id = 531;
             p.instance_id = 8;
         });
-    let active = HashSet::from([WOLF]);
+    let active = Awake::from_iter([WOLF]);
     w.game_masters.insert(HUNTER);
     aggro(&mut w, &catch_all(), &active);
     assert!(w.ouro_spawns.is_empty());
@@ -6653,7 +6653,7 @@ fn kernobee_runs_to_the_follow_offset_and_walks_short_adjustments() {
         let mut tick = w.tick(false, catch_all());
         tick.tick_secs = 1.;
         let escort = w
-            .idle_creatures(&HashSet::from([WOLF]), IdlePass::Movement)
+            .idle_creatures(&tick, &Awake::from_iter([WOLF]), Pass::Idle)
             .pop()
             .unwrap();
         follow_authored(&mut w, &tick, &escort, FollowTarget::Escort(escort.at));
@@ -6685,7 +6685,7 @@ fn ouro_mound_queues_only_visible_players_in_its_run_and_follows_to_zero_gap() {
             p.instance_id = 8;
         })
         .wall_between(WOLF, HUNTER);
-    let active = HashSet::from([WOLF]);
+    let active = Awake::from_iter([WOLF]);
     aggro(&mut w, &catch_all(), &active);
     assert!(w.mound_sight.is_empty());
     w.blind.borrow_mut().clear();
@@ -6695,7 +6695,7 @@ fn ouro_mound_queues_only_visible_players_in_its_run_and_follows_to_zero_gap() {
 
     let mut tick = w.tick(false, catch_all());
     tick.tick_secs = 1.0;
-    let mound = w.idle_creatures(&active, IdlePass::Movement).pop().unwrap();
+    let mound = w.idle_creatures(&tick, &active, Pass::Idle).pop().unwrap();
     follow_authored(&mut w, &tick, &mound, FollowTarget::MoundPlayer(at));
     let legs = w.effects();
     assert_eq!(legs.len(), 1);
@@ -6718,7 +6718,7 @@ fn ouro_scarab_rolls_only_for_visible_players_until_it_has_a_victim() {
         .wall_between(WOLF, HUNTER)
         .rolls([5, 0]);
     w.dungeon = true;
-    let active = HashSet::from([WOLF]);
+    let active = Awake::from_iter([WOLF]);
     aggro(&mut w, &catch_all(), &active);
     w.blind.borrow_mut().clear();
     aggro(&mut w, &catch_all(), &active);
@@ -6738,7 +6738,7 @@ fn dungeon_proximity_lists_additional_enemies_without_restarting_the_attack() {
         .wall_between(WOLF, 99)
         .tweak_player(100, |player| player.instance_id = 9);
     w.dungeon = true;
-    let active = HashSet::from([WOLF]);
+    let active = Awake::from_iter([WOLF]);
     aggro(&mut w, &catch_all(), &active);
     assert_eq!(w.threat_value(WOLF, HUNTER), Some(0));
     assert_eq!(w.threat_value(WOLF, RANGER), Some(0));
@@ -6759,7 +6759,7 @@ fn an_outdoor_creature_without_a_leash_adds_enemies_without_switching_victims() 
         .attacking(WOLF, HUNTER)
         .player(RANGER, p(5., 0., 10.));
     w.no_leash.insert(WOLF);
-    aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+    aggro(&mut w, &catch_all(), &Awake::from_iter([WOLF]));
     assert_eq!(w.threat_value(WOLF, RANGER), Some(0));
     assert_eq!(w.victims(), [(WOLF, HUNTER)]);
     assert!(w.pulls().is_empty());
@@ -6769,7 +6769,7 @@ fn an_outdoor_creature_without_a_leash_adds_enemies_without_switching_victims() 
 fn proximity_uses_each_characters_current_reputation_before_selecting_a_victim() {
     use crate::combat::Relation;
     let mut w = wolf_and_player(p(8., 0., 10.)).player(RANGER, p(5., 0., 10.));
-    let active = HashSet::from([WOLF]);
+    let active = Awake::from_iter([WOLF]);
     w.reactions.insert((WOLF, HUNTER), Relation::Friendly);
     w.reactions.insert((WOLF, RANGER), Relation::Neutral);
     aggro(&mut w, &catch_all(), &active);
@@ -6800,7 +6800,7 @@ fn outdoor_creatures_and_guards_remain_on_their_first_victim() {
             .attacking(WOLF, HUNTER)
             .player(RANGER, p(5.0, 0.0, 10.0));
         w.dungeon = dungeon;
-        aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+        aggro(&mut w, &catch_all(), &Awake::from_iter([WOLF]));
         assert_eq!(w.threat_value(WOLF, RANGER), None);
         assert!(w.pulls().is_empty());
     }
@@ -6821,7 +6821,7 @@ fn fractional_proximity_and_pvp_flags_gate_the_same_pull() {
                     0
                 }
             });
-        aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+        aggro(&mut w, &catch_all(), &Awake::from_iter([WOLF]));
         assert_eq!(w.pulls().len(), pulls);
     }
 }
@@ -10428,7 +10428,7 @@ fn stoneform_wakes_for_a_visible_player_inside_seventeen_yards_from_the_model_ed
             w = w.wall_between(WOLF, HUNTER);
         }
         w.auras.borrow_mut().insert((WOLF, 29153));
-        aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+        aggro(&mut w, &catch_all(), &Awake::from_iter([WOLF]));
         assert_eq!(!w.pulls().is_empty(), pulls);
     }
 }

@@ -37,14 +37,17 @@ def images(bindings, target, root):
     rules = rules.replace(forget, forget + '    eprintln!("the rules forget");\n', 1)
     handles.write_text(rules + (HERE / 'reload.rs').read_text())
     manifest = sample / 'Cargo.toml'
-    manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"'))
+    manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"')
+                        + '\n[features]\nmore = []\n')
     platform = next(line.split()[1] for line in subprocess.check_output(
         ['rustc', '-vV'], text=True).splitlines() if line.startswith('host:'))
     suffix = '.dylib' if sys.platform == 'darwin' else '.so'
     result = {}
-    for variant in ('first', 'second', 'slow', 'abi', 'layout', 'panic', 'lost', 'kill', 'append', 'handles'):
-        if variant == 'handles':
-            subprocess.run(['cargo', 'build', '--quiet', '--release', '--example', 'handles'], cwd=sample, check=True)
+    for variant in ('first', 'second', 'slow', 'abi', 'layout', 'panic', 'lost', 'kill', 'append', 'fewer', 'handles'):
+        if variant in ('fewer', 'handles'):
+            more = ['--features', 'more'] if variant == 'handles' else []
+            subprocess.run(['cargo', 'build', '--quiet', '--release', '--example', 'handles', *more],
+                           cwd=sample, check=True)
             image = target.parent / 'release/examples' / ('libhandles' + suffix)
         elif variant == 'abi':
             subprocess.run(['cargo', 'build', '--quiet', '--example', 'wrong_version'], cwd=sample, check=True)
@@ -141,6 +144,12 @@ def calls(host, stream, stop, observed):
         time.sleep(0.02)
 
 
+def fired(host, timers):
+    # The engine skips values of a sequence at random, and after a reload that changes the columns.
+    numbers = [number for _, number in sorted(host.rows('SELECT * FROM ordinary'))]
+    assert len(numbers) == timers and numbers == sorted(set(numbers)), ('missed or duplicate timer', numbers)
+
+
 def under_load(host, root, builds):
     host.call('many')
     observed, pauses = [], []
@@ -165,7 +174,7 @@ def under_load(host, root, builds):
                 host.sql('INSERT INTO volatile_added (n) VALUES (6)')
                 host.sql('INSERT INTO added (n) VALUES (5)')
                 host.wait_until(lambda: not host.rows('SELECT id FROM volatile_alarm'), 'first timer did not fire')
-                assert host.rows('SELECT * FROM ordinary') == [[1, 1]], 'missed or duplicate timer'
+                fired(host, 1)
                 for i in range(20):
                     host.call('arm')
                     result = switch(host, builds['slow' if i % 2 else 'second'])
@@ -175,9 +184,7 @@ def under_load(host, root, builds):
                     host.wait_until(lambda: len(observed) > start + 1 and observed[-1] % 10 == 1 - i % 2,
                                     'rule did not switch')
                     host.wait_until(lambda: not host.rows('SELECT id FROM volatile_alarm'), 'timer did not fire')
-                    # Changed columns drop the reserved ids of a live table, so ids may skip.
-                    fired = [timer for _, timer in sorted(host.rows('SELECT * FROM ordinary'))]
-                    assert len(fired) == i + 2 and fired == sorted(set(fired)), ('missed or duplicate timer', fired)
+                    fired(host, i + 2)
             finally:
                 stop.set()
                 running.result()
@@ -278,6 +285,7 @@ if __name__ == '__main__':
             host.install(builds['handles'], host.database)
             host.call('before_reload')
             forgot = host.log_text().count('the rules forget')
+            refused(lambda: switch(host, builds['fewer']), 'cannot remove tables, only a publish can: more')
             switch(host, builds['handles'])
             assert host.log_text().count('the rules forget') == forgot + 1, 'the old rules keep their memory'
             host.call('after_reload')

@@ -1,5 +1,4 @@
 diff --git a/src/lib.rs b/src/lib.rs
-index 72146ec..3dfc8c5 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -1,4 +1,19 @@
@@ -22,7 +21,7 @@ index 72146ec..3dfc8c5 100644
 +}
 
  use spacetimedb::rt::registry::CallError;
- use spacetimedb::native::{abi, rules, Context, Module, Row, Scan, Table};
+ use spacetimedb::native::{abi, rules, Changes, Context, Module, Row, Scan, Table};
 @@ -11,7 +26,9 @@ pub extern "C" fn lyracore_rules() -> *const abi::Header {
      &RULES.header
  }
@@ -178,18 +177,18 @@ index 72146ec..3dfc8c5 100644
              }
              failure => {
                  self.put(ctx, 77);
-@@ -258,6 +329,10 @@ impl Module for Sample {
-     ) -> Result<(), abi::Status> {
+@@ -255,6 +326,10 @@ impl Module for Sample {
+     fn prepare(&mut self, changes: &Changes) -> Result<(), abi::Status> {
          let old = self.before.unwrap_or(self.rows);
-         self.values.prepare(|kind, row| emit(self.live, kind, row))?;
+         self.values.prepare(changes, self.live)?;
 +        if self.rows.extra != old.extra {
 +            let (row, len) = self.rows.extra.unwrap();
-+            emit(self.added.unwrap(), abi::ADDED, &row[..len])?;
++            send(changes, self.added.unwrap(), None, Some(row[..len].to_vec()))?;
 +        }
          if self.rows.alarm != old.alarm {
-             if let Some(row) = old.alarm {
-                 emit(self.alarm, abi::REMOVED, &bsatn::to_vec(&row).unwrap())?;
-@@ -301,6 +376,11 @@ impl Module for Sample {
+             let row = |row: (u64, ScheduleAt)| bsatn::to_vec(&row).unwrap();
+             send(changes, self.alarm, old.alarm.map(row), self.rows.alarm.map(row))?;
+@@ -303,6 +378,11 @@ impl Module for Sample {
              scan.kind == abi::ALL || (scan.kind == abi::POINT && unsafe { scan.key.get() } == id.to_le_bytes())
          };
          match Table(scan.table) {
@@ -201,7 +200,7 @@ index 72146ec..3dfc8c5 100644
              table if table == self.live => return self.values.scan(scan, visit),
              table if table == self.alarm => {
                  if let Some(row) = self.rows.alarm.filter(|row| matches(row.0)) {
-@@ -317,6 +397,11 @@ impl Module for Sample {
+@@ -319,6 +399,11 @@ impl Module for Sample {
          if Table(scan.table) == self.live {
              return self.values.edit(kind, row);
          }
@@ -213,7 +212,7 @@ index 72146ec..3dfc8c5 100644
          if Table(scan.table) == self.event && kind == abi::INSERT {
              self.events.push(bsatn::from_slice(row).map_err(|_| abi::FAILURE)?);
              return Ok((0, vec![]));
-@@ -333,7 +418,9 @@ impl Module for Sample {
+@@ -335,7 +420,9 @@ impl Module for Sample {
      }
 
      fn count(&self, table: Table) -> Result<u64, abi::Status> {
@@ -224,7 +223,7 @@ index 72146ec..3dfc8c5 100644
              Ok(0)
          } else if table == self.live {
              Ok(self.values.len())
-@@ -343,4 +430,21 @@ impl Module for Sample {
+@@ -345,6 +432,23 @@ impl Module for Sample {
              Err(abi::FAILURE)
          }
      }
@@ -246,3 +245,5 @@ index 72146ec..3dfc8c5 100644
 +        Ok(())
 +    }
  }
+
+ /// Tells the Host about the change of a table with at most one row.

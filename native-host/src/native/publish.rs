@@ -9,7 +9,9 @@ use anyhow::{Context, Result, bail, ensure};
 use bytes::Bytes;
 use lyracore_rules_abi as abi;
 use openssl::sha::Sha256;
-use spacetimedb_datastore::{system_tables::ModuleKind, traits::Program};
+use spacetimedb_datastore::{
+    locking_tx_datastore::state_view::StateView, system_tables::ModuleKind, traits::Program,
+};
 use spacetimedb_lib::{RawModuleDef, bsatn, hash_bytes};
 use spacetimedb_schema::{
     auto_migrate::{AutoMigrateStep, MigratePlan},
@@ -30,6 +32,7 @@ struct Receipt {
     sha256: String,
     version: String,
     platform: String,
+    /// Older Hosts expect 1. The library itself names its version, and `Image::load` checks that.
     abi: u32,
 }
 
@@ -103,10 +106,7 @@ fn verified<T>(
         receipt.platform == format!("{}-{target}", env::consts::ARCH),
         "wrong native platform"
     );
-    ensure!(
-        receipt.abi == abi::VERSION && !receipt.version.is_empty(),
-        "invalid native version"
-    );
+    ensure!(!receipt.version.is_empty(), "invalid native version");
     ensure!(
         receipt.sha256 == hash && expected.is_none_or(|old| *old == receipt),
         "wrong native receipt"
@@ -211,7 +211,27 @@ pub(in crate::host) fn make_actor(
     Actor::build(context, core, raw, image)
 }
 
-pub(in crate::host) fn additive(plan: &MigratePlan<'_>) -> Result<()> {
+/// A publish adds to the tables. It also removes whole tables, but none that has rows. A table that lives
+/// only in memory has no rows here, so a publish removes it like an empty one.
+pub(in crate::host) fn check_plan(plan: &MigratePlan<'_>, tx: &impl StateView) -> Result<()> {
+    let mut full = Vec::new();
+    for name in additive(plan)? {
+        let id = tx.table_id_from_name(name)?.context("missing old table")?;
+        let rows = tx.table_row_count(id).unwrap_or_default();
+        if rows > 0 {
+            full.push(format!("{name} ({rows})"));
+        }
+    }
+    ensure!(
+        full.is_empty(),
+        "these tables have rows, and the new rules do not declare them: {}",
+        full.join(", ")
+    );
+    Ok(())
+}
+
+/// Checks that the plan only adds, and returns the names of the tables that it removes.
+pub(in crate::host) fn additive<'a>(plan: &'a MigratePlan<'_>) -> Result<Vec<&'a str>> {
     let MigratePlan::Auto(plan) = plan else {
         bail!("native rules require an additive migration")
     };
@@ -226,13 +246,18 @@ pub(in crate::host) fn additive(plan: &MigratePlan<'_>) -> Result<()> {
                     | AddConstraint(_)
                     | AddSequence(_)
                     | AddSchedule(_)
+                    | RemoveTable(_)
                     | DisconnectAllUsers
             ),
             "non-additive native migration: {step:?}"
         );
     }
+    let mut removed = Vec::new();
     for old in plan.old.tables() {
-        let new = plan.new.table(&old.name).context("removed native table")?;
+        let Some(new) = plan.new.table(&old.name) else {
+            removed.push(&old.name[..]);
+            continue;
+        };
         ensure!(
             old.is_event == new.is_event && old.accessor_name == new.accessor_name,
             "reclassified or renamed table {}",
@@ -259,13 +284,21 @@ pub(in crate::host) fn additive(plan: &MigratePlan<'_>) -> Result<()> {
             old.name
         );
     }
-    Ok(())
+    removed.sort_unstable();
+    Ok(removed)
 }
 
 impl Instance {
     // Before migration there are no real IDs for added tables. Give the check an isolated world.
     pub(in crate::host) fn check_publish(&self, args: &[u8]) -> Result<()> {
         unsafe extern "C" fn reject_change(
+            _: abi::Handle,
+            _: abi::Changed,
+            _: *mut bool,
+        ) -> abi::Status {
+            abi::FAILURE
+        }
+        unsafe extern "C" fn reject_row(
             _: abi::Handle,
             _: u32,
             _: u32,
@@ -315,7 +348,8 @@ impl Instance {
             unsafe { (world.rules.call)(world.handle, &call, callbacks::output(&mut output)) };
         let sink = abi::Changes {
             ctx: std::ptr::null_mut(),
-            emit: reject_change,
+            table: reject_change,
+            emit: reject_row,
         };
         let changed =
             status == abi::OK && unsafe { (world.rules.prepare)(world.handle, sink) } != abi::OK;

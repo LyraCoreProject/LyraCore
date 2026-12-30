@@ -12,7 +12,6 @@ use crate::{
 };
 use lyracore_shared::{spell::taxonomy::A_FLAG, terrain::CELL_SIZE};
 use spacetimedb::{ReducerContext, TimeDuration, Timestamp};
-use std::collections::HashSet;
 
 const CAULDRON: u32 = 11152;
 const LIFETIME_MS: u32 = 600_000;
@@ -91,9 +90,9 @@ fn respawn_at(now: Timestamp, rolled: Timestamp) -> Timestamp {
     rolled.max(now.checked_add(minimum).unwrap_or(rolled))
 }
 
-pub(super) fn update(ctx: &ReducerContext, awake: &HashSet<u64>) {
+pub(super) fn update(ctx: &ReducerContext, awake: &super::herd::Awake) {
     for unit in ctx.db.game_world_entity().by_entry().filter(CAULDRON) {
-        if unit.dead || !awake.contains(&unit.guid) {
+        if unit.dead || !awake.contains(unit.guid) {
             continue;
         }
         let at = world::position(ctx, &unit);

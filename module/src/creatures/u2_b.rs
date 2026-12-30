@@ -382,26 +382,3 @@ fn scripted_join_and_leave_override_the_condition_leader_for_one_copy() {
     assert_eq!(departing.len(), 1);
     assert_eq!(departing[0].source_guid, 101);
 }
-
-// A room that breaks up a group writes none of the rows that end a note.
-#[test]
-fn a_group_broken_up_by_its_room_concerns_no_creature_with_a_standing_note() {
-    let joined = |leader_guid| PatrolMember {
-        creature_guid: 3001,
-        source_guid: 101,
-        instance_id: 3,
-        leader_guid,
-        distance: 0.0,
-        angle: 0.0,
-        options: 2,
-        respawn_in_formation: false,
-    };
-    for change in [None, Some(0), Some(200)] {
-        for imported in [None, Some(joined(100).slot())] {
-            let group = |broken_up| effective_slot(change.map(joined), || broken_up, || imported);
-            let (before, after) = (group(false), group(true));
-            assert!(after.is_none() || after == before, "a room only removes");
-            assert_eq!(super::quiet::can_stand(before.as_ref()), before.is_none());
-        }
-    }
-}

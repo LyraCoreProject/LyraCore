@@ -4,10 +4,10 @@ index 7affa25..1478d62 100644
 +++ b/src/lib.rs
 @@ -1,7 +1,8 @@
  use spacetimedb::rt::registry::CallError;
--use spacetimedb::native::{abi, rules, Context, Module, Row, Scan, Table};
+-use spacetimedb::native::{abi, rules, Changes, Context, Module, Row, Scan, Table};
 -use spacetimedb_lib::db::raw_def::{v10::RawModuleDefV10Builder, v9::btree};
 -use spacetimedb_lib::{bsatn, AlgebraicType as Ty, ProductType, RawModuleDef, ScheduleAt, Timestamp};
-+use spacetimedb::native::{Context, Module, Row, Scan, Table, abi, rules};
++use spacetimedb::native::{Changes, Context, Module, Row, Scan, Table, abi, rules};
 +use spacetimedb_lib::db::raw_def::{v9::btree, v10::RawModuleDefV10Builder};
 +use spacetimedb_lib::{AlgebraicType as Ty, ProductType, RawModuleDef, ScheduleAt, Timestamp, bsatn};
 +use spacetimedb_lib::{TimeDuration, db::raw_def::v9::Lifecycle};

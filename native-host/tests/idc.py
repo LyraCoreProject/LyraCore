@@ -218,7 +218,8 @@ def check(target, root, native, invalid, wasm):
             host.start()
             host.install(native, A)
             if test == mixed:
-                host.publish(wasm, B)
+                # `publish` puts only native rules on this Host.
+                host.request(f'/v1/database/{B}?host_type=Wasm', wasm, 'PUT', 'application/wasm', timeout=25)
             else:
                 host.install(native, B)
                 host.call('list_peer', [host.identity(A)], B)

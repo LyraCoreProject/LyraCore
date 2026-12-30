@@ -25,7 +25,7 @@ fn before_reload(ctx: &ReducerContext) {
 #[reducer]
 fn after_reload(ctx: &ReducerContext) {
     let table = ctx.db.live();
-    assert_eq!(table.value().find(9).unwrap().id, 3);
+    let last = table.value().find(9).unwrap().id;
     assert_eq!(table.by_area().filter((1i16, 5u32..)).count(), 2);
     let row = table.insert(Live {
         id: 0,
@@ -33,5 +33,12 @@ fn after_reload(ctx: &ReducerContext) {
         area: 2,
         flag: true,
     });
-    assert_eq!(row.id, 4);
+    assert!(row.id > last, "the sequence keeps its position");
+}
+
+#[cfg(feature = "more")]
+#[table(accessor = more)]
+struct More {
+    #[primary_key]
+    id: u32,
 }

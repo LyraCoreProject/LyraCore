@@ -1,6 +1,6 @@
 use spacetimedb::{ReducerContext, Table};
 
-use super::{game_creature_tick_cell, game_world_entity, CreatureTickCell, WorldEntity};
+use super::{game_world_entity, WorldEntity};
 use crate::native::health::Change;
 
 impl WorldEntity {
@@ -33,12 +33,6 @@ impl WorldEntity {
         }
         let removed = ctx.db.game_world_entity().guid().delete(guid);
         crate::aoi::held::touched(ctx, guid, None);
-        if removed {
-            ctx.db
-                .game_creature_tick_cell()
-                .creature_guid()
-                .delete(guid);
-        }
         crate::aoi::leave_cell(guid, || {
             crate::items::equip::clear(ctx, guid);
             crate::breath::clear(ctx, guid);
@@ -118,7 +112,6 @@ impl WorldEntity {
         if entity.is_player() {
             crate::doze::wake(ctx);
         }
-        CreatureTickCell::sync(ctx, None, &entity);
         crate::aoi::held::touched(ctx, entity.guid, Some(&entity));
         #[cfg(feature = "conformance_test_fixture")]
         crate::native::debug::record_birth(
@@ -209,7 +202,6 @@ impl WorldEntity {
             crate::transport::creature_moved(ctx, &self);
         }
         let entity = ctx.db.game_world_entity().guid().update(self);
-        CreatureTickCell::sync(ctx, old, &entity);
         crate::aoi::held::touched(ctx, entity.guid, Some(&entity));
         crate::aoi::entity_changed(ctx, old, &entity);
         if let Some(old) = old {

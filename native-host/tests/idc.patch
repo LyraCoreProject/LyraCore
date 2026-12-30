@@ -1,8 +1,8 @@
 diff --git a/src/lib.rs b/src/lib.rs
-index 8651e8c..268e9a8 100644
+index a876a06..b3e75d5 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -2,6 +2,9 @@ use spacetimedb::native::{abi, rules, Context, Module, Row, Scan, Table};
+@@ -3,6 +3,9 @@ use spacetimedb::native::{abi, rules, Changes, Context, Module, Row, Scan, Table
  use spacetimedb_lib::db::raw_def::{v10::RawModuleDefV10Builder, v9::btree};
  use spacetimedb_lib::{bsatn, AlgebraicType as Ty, ProductType, RawModuleDef, ScheduleAt, Timestamp};
 
@@ -12,7 +12,7 @@ index 8651e8c..268e9a8 100644
  #[unsafe(no_mangle)]
  pub extern "C" fn lyracore_rules() -> *const abi::Header {
      static RULES: abi::Rules = rules::<Sample>();
-@@ -57,6 +60,7 @@ fn schema() -> RawModuleDef {
+@@ -58,6 +61,7 @@ fn schema() -> RawModuleDef {
          };
          def.add_reducer(name, params);
      }
@@ -20,7 +20,7 @@ index 8651e8c..268e9a8 100644
      RawModuleDef::V10(def.finish())
  }
 
-@@ -67,6 +71,7 @@ struct Live {
+@@ -68,6 +72,7 @@ struct Live {
  }
 
  struct Sample {
@@ -28,7 +28,7 @@ index 8651e8c..268e9a8 100644
      saved: Table,
      key: u32,
      live: Table,
-@@ -171,6 +176,7 @@ impl Module for Sample {
+@@ -172,6 +177,7 @@ impl Module for Sample {
 
      fn open(_: [u8; 32], tables: &[abi::Binding], indexes: &[abi::Binding]) -> Result<Self, abi::Status> {
          Ok(Self {
@@ -36,7 +36,7 @@ index 8651e8c..268e9a8 100644
              saved: Table(id(tables, "saved")?),
              key: id(indexes, "saved_id_idx_btree")?,
              live: Table(id(tables, "volatile_live")?),
-@@ -186,6 +192,10 @@ impl Module for Sample {
+@@ -187,6 +193,10 @@ impl Module for Sample {
 
      fn call(&mut self, ctx: &mut Context<'_>, id: u32, args: &[u8]) -> Result<Option<Vec<u8>>, CallError> {
          self.begin();
@@ -47,7 +47,17 @@ index 8651e8c..268e9a8 100644
          match REDUCERS[id as usize] {
              "put" => self.put(ctx, bsatn::from_slice(args).unwrap()),
              "verify" => {
-@@ -273,6 +283,7 @@ impl Module for Sample {
+@@ -232,6 +242,9 @@ impl Module for Sample {
+     }
+
+     fn prepare(&mut self, changes: &Changes) -> Result<(), abi::Status> {
++        if self.bad_delta {
++            return Err(abi::FAILURE);
++        }
+         let old = self.before.unwrap_or(self.rows);
+         if self.rows.value != old.value {
+             let row = |value: u32| bsatn::to_vec(&(KEY, value)).unwrap();
+@@ -273,6 +286,7 @@ impl Module for Sample {
          }
          self.events.clear();
          self.bad_delta = false;
