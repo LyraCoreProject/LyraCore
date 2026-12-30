@@ -1,7 +1,7 @@
 {
   "creature round of a crowd": {"lookups": 812.7, "rows": 472.3, "Host lookups": 7.6, "Host rows": 1.6},
   "move in a crowd": {"lookups": 71.7, "rows": 25.3, "Host lookups": 0, "Host rows": 0},
-  "creature round": {"lookups": 581.9, "rows": 248.5, "Host lookups": 7.7, "Host rows": 1.6},
+  "creature round": {"lookups": 606.5, "rows": 248.5, "Host lookups": 7.7, "Host rows": 1.6},
   "world entry": {"lookups": 1304.6, "rows": 761, "Host lookups": 198.9, "Host rows": 309.1},
   "move": {"lookups": 73.5, "rows": 19.4, "Host lookups": 1.1, "Host rows": 0},
   "melee round": {"lookups": 347.9, "rows": 189.8, "Host lookups": 22.5, "Host rows": 16.4},
