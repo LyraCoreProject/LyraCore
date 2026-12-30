@@ -11,6 +11,7 @@ use lyracore_shared::spell::taxonomy::*;
 use spacetimedb::{table, ConnectionId, ReducerContext, Table};
 
 use super::{bounded as packet, game_native_player};
+use crate::open_scopes::OPEN;
 use crate::{game_aura, game_world_entity, Aura};
 
 pub(crate) fn creature_run_speed(ctx: &ReducerContext, guid: u64, speed: f32) {
@@ -696,7 +697,7 @@ impl UnitChange {
 
 /// The open Aura Relay Scopes of the running reducer and the units they have changed, in order.
 #[derive(Default)]
-struct RelayScopes {
+pub(crate) struct RelayScopes {
     depth: u32,
     units: Vec<(u64, UnitChange)>,
 }
@@ -722,19 +723,13 @@ impl RelayScopes {
     }
 }
 
-thread_local! {
-    // A reducer that traps leaves no state: SpacetimeDB 2.14 replaces a trapped instance.
-    static RELAY_SCOPES: std::cell::RefCell<RelayScopes> =
-        std::cell::RefCell::new(RelayScopes::default());
-}
-
 /// Runs `body` as one Aura Relay Scope: the Relay sends each changed unit's Aura packets once,
 /// when the outermost open scope returns. docs/architecture.md#aura-relay gives the rule.
 pub(crate) fn relay_scope<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
-    RELAY_SCOPES.with(|scopes| scopes.borrow_mut().depth += 1);
+    OPEN.with(|open| open.aura_relay.borrow_mut().depth += 1);
     let out = body();
-    let units = RELAY_SCOPES.with(|scopes| {
-        let mut scopes = scopes.borrow_mut();
+    let units = OPEN.with(|open| {
+        let mut scopes = open.aura_relay.borrow_mut();
         scopes.depth -= 1;
         if scopes.depth == 0 {
             std::mem::take(&mut scopes.units)
@@ -754,7 +749,7 @@ pub(crate) fn recast_duration(ctx: &ReducerContext, aura: &Aura) {
     if !is_visible(aura) || aura.expires_at.to_micros_since_unix_epoch() == i64::MAX {
         return;
     }
-    if !RELAY_SCOPES.with(|scopes| scopes.borrow_mut().queue_duration(aura))
+    if !OPEN.with(|open| open.aura_relay.borrow_mut().queue_duration(aura))
         && !super::is_world_porting(ctx, aura.target_guid)
     {
         super::send_packets_to_character(ctx, aura.target_guid, duration(ctx, aura));
@@ -791,8 +786,8 @@ pub(crate) fn changed(ctx: &ReducerContext, previous: Option<&Aura>, current: Op
     }
     let unit_guid = row.target_guid;
     let mut unscoped = UnitChange::default();
-    let scoped = RELAY_SCOPES.with(|scopes| {
-        let mut scopes = scopes.borrow_mut();
+    let scoped = OPEN.with(|open| {
+        let mut scopes = open.aura_relay.borrow_mut();
         let scoped = scopes.depth > 0;
         let change = if scoped {
             scopes.unit(unit_guid)
@@ -969,6 +964,19 @@ mod tests {
         for success in [true, false] {
             assert!(dispel_packet(5, 7, vec![], success).is_none());
         }
+    }
+
+    /// `dev watch` keeps the thread after a panic in a function that it replaced.
+    #[test]
+    fn the_relay_sends_again_after_a_call_that_stopped_inside_a_scope() {
+        let ctx = ReducerContext::__dummy();
+        let queued =
+            || OPEN.with(|open| open.aura_relay.borrow_mut().queue_duration(&row(1, 1, 0)));
+        let call = std::panic::AssertUnwindSafe(|| relay_scope(&ctx, || panic!("stopped")));
+        assert!(std::panic::catch_unwind(call).is_err());
+        assert!(queued());
+        crate::outside_writes::lyracore_forget();
+        assert!(!queued());
     }
 
     pub(super) fn row(effect_id: u64, stacks: u8, proc_charges: u8) -> Aura {

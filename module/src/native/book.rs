@@ -5,6 +5,7 @@ use lyracore_protocol::{
 };
 use spacetimedb::{table, ReducerContext, Table};
 
+use crate::open_scopes::OPEN;
 use crate::{
     game_world_entity,
     skill::{game_player_skill, PlayerSkill},
@@ -358,10 +359,6 @@ pub(super) fn skills(ctx: &ReducerContext, guid: u64) -> Vec<codec::SkillView> {
         .collect()
 }
 
-thread_local! {
-    static TRAINING: std::cell::RefCell<Option<(u64, UpdateMaskValues)>> = const { std::cell::RefCell::new(None) };
-}
-
 /// HandleTrainerBuySpellOpcode charges the buyer in the same update as the learning cast.
 /// Keep other characters' skill changes independent, including during dependent learns.
 pub(crate) fn trainer_purchase(
@@ -377,9 +374,11 @@ pub(crate) fn trainer_purchase(
     if buyer.money != old_money {
         fields.set_u32(idx::PLAYER_FIELD_COINAGE, buyer.money);
     }
-    let previous = TRAINING.replace(Some((buyer.guid, fields)));
+    let previous = OPEN.with(|open| open.training.replace(Some((buyer.guid, fields))));
     teach();
-    let (_, fields) = TRAINING.replace(previous).expect("training scope");
+    let (_, fields) = OPEN
+        .with(|open| open.training.replace(previous))
+        .expect("training scope");
     if !fields.is_empty() {
         let (opcode, body) = codec::build_values_update_raw(buyer.guid, &fields);
         super::send_raw_to_character(ctx, buyer.guid, opcode, body);
@@ -449,7 +448,8 @@ pub(crate) fn skill_changed(
             fields.set_u32(idx::PLAYER_CHARACTER_POINTS2, free_primary_professions());
         }
     };
-    let training = TRAINING.with_borrow_mut(|pending| {
+    let training = OPEN.with(|open| {
+        let mut pending = open.training.borrow_mut();
         let Some((_, fields)) = pending
             .as_mut()
             .filter(|(guid, _)| *guid == row.character_guid)

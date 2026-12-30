@@ -232,6 +232,7 @@ mod mount;
 mod nav;
 mod npc_interaction;
 mod online;
+mod open_scopes;
 mod pass;
 
 mod operations;

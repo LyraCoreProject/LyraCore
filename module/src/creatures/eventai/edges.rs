@@ -16,6 +16,7 @@ use crate::creatures::{
 };
 use crate::creatures::{arathi_escorts, breen};
 use crate::encounter::{blackrock_depths, dungeons, EncounterSignal};
+use crate::open_scopes::OPEN;
 use crate::{
     game_creature_ai_rule_state, game_creature_ai_state, game_creature_spawn, game_melee_attack,
     game_world_entity, WorldEntity,
@@ -1075,10 +1076,8 @@ pub(super) fn send_script_event(
         false,
     );
     // A script can send the same event straight back before its cooldown is written.
-    thread_local! {
-        static ACTIVE:std::cell::RefCell<Vec<(u64,u32,u32)>>=const{std::cell::RefCell::new(Vec::new())};
-    }
-    ACTIVE.with(|stack| {
+    OPEN.with(|open| {
+        let stack = &open.script_events;
         let key = (creature_guid, event, data);
         if stack.borrow().len() >= 16 || stack.borrow().contains(&key) {
             return;

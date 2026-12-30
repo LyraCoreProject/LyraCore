@@ -10,17 +10,13 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 use super::game_native_player;
 use super::{game_native_packet, NativeAudience, NativePacket};
 use crate::aoi::{AoiGrant, CORPSE, DYNAMIC_OBJECT, GAME_OBJECT, TRANSPORT, WORLD_ENTITY};
+#[cfg(feature = "debug_reducers")]
+use crate::open_scopes::OPEN;
 use crate::{game_corpse, game_dynamic_object, game_gameobject, game_world_entity, WorldEntity};
 
 thread_local! {
     static BATCH: Cell<Option<Batch>> = const { Cell::new(None) };
     static SHOWN: RefCell<Option<HashMap<(u8, u64), Shown>>> = const { RefCell::new(None) };
-}
-
-#[cfg(feature = "debug_reducers")]
-thread_local! {
-    /// The viewer whose CREATE `debug_regrant_unit` refuses, and how often subjects were read.
-    static PROBE: std::cell::Cell<(u64, u32)> = const { std::cell::Cell::new((0, 0)) };
 }
 
 /// Re-grants the unit `guid` to its viewers in one fan-out where `refused_viewer`'s CREATE fails;
@@ -36,9 +32,9 @@ pub fn debug_regrant_unit(
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     crate::aoi::remove_subject(ctx, WORLD_ENTITY, guid);
-    PROBE.with(|probe| probe.set((refused_viewer, 0)));
+    OPEN.with(|open| open.regrant.set((refused_viewer, 0)));
     crate::aoi::refresh_entity_with_freshness(ctx, guid, newly_added);
-    let (_, read) = PROBE.with(|probe| probe.replace((0, 0)));
+    let (_, read) = OPEN.with(|open| open.regrant.take());
     if read != reads {
         return Err(format!(
             "the fan-out read subjects {read} times, not {reads}"
@@ -209,9 +205,9 @@ fn replay_attack(newly_added: bool, summoner: Option<u64>, victim: u64) -> bool 
 impl Shown {
     fn read(ctx: &ReducerContext, layer: u8, guid: u64) -> Result<Self, String> {
         #[cfg(feature = "debug_reducers")]
-        PROBE.with(|probe| {
-            let (refused, reads) = probe.get();
-            probe.set((refused, reads + 1));
+        OPEN.with(|open| {
+            let (refused, reads) = open.regrant.get();
+            open.regrant.set((refused, reads + 1));
         });
         let subject = match layer {
             WORLD_ENTITY => {
@@ -351,7 +347,7 @@ impl Shown {
     ) -> Result<(), String> {
         let viewer = grant.viewer_guid;
         #[cfg(feature = "debug_reducers")]
-        if PROBE.with(|probe| probe.get().0) == viewer {
+        if OPEN.with(|open| open.regrant.get().0) == viewer {
             return Err("debug_regrant_unit refused this CREATE".into());
         }
         let fresh = if newly_added {
