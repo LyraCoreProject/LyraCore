@@ -19,6 +19,7 @@ use spacetimedb::{table, ReducerContext, Table};
 mod eternal;
 mod march;
 pub(crate) use eternal::{abort, accept};
+pub(super) use march::game_saurfang_march;
 pub(crate) use march::{aggro, slay, war_leader};
 
 fn modify(ctx: &ReducerContext, guid: u64, change: impl FnOnce(&mut WorldEntity)) {
