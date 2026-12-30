@@ -1,6 +1,8 @@
 mod random;
 mod search;
+use crate::game_config;
 use crate::geometry_generation::{self, GeometryKind};
+use crate::outside_writes::Derived;
 use lyracore_shared::movement_path::{chase_step, Point as PathPoint};
 #[cfg(feature = "debug_reducers")]
 use lyracore_shared::nav::OBS_DIM;
@@ -638,7 +640,7 @@ type CellKey = (u32, Option<u64>, u16, u16);
 
 const CELL_CACHE_CELLS: usize = 4_096;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Settings {
     nav_enabled: bool,
     nav_coverage_enabled: bool,
@@ -651,14 +653,15 @@ struct CellCache {
     // A missing revision or manifest is also stable for this query.
     revision: std::cell::OnceCell<Option<u64>>,
     coverage: HashMap<u32, Option<u64>>,
-    settings: Option<Settings>,
     cells: HashMap<CellKey, (Option<NavCellData>, bool)>,
     terrain: HashMap<(Option<u64>, u64), Option<Rc<crate::terrain::TerrainCell>>>,
 }
 
 // A route samples the floor, collision and walkability at each step.
-// These switches cannot change during the query, even on maps without data.
 pub(crate) fn settings(ctx: &ReducerContext) -> Settings {
+    thread_local! {
+        static HELD: RefCell<Derived<Option<Settings>>> = RefCell::default();
+    }
     let load = || {
         let config = crate::config::server_config(ctx);
         Settings {
@@ -667,14 +670,10 @@ pub(crate) fn settings(ctx: &ReducerContext) -> Settings {
             vmap_enabled: config.vmap_enabled,
         }
     };
-    CELL_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        match cache.as_mut() {
-            Some(cache) => *cache.settings.get_or_insert_with(load),
-            None => crate::pass::with_catalogue(|c| *c.settings.get_or_insert_with(load))
-                .unwrap_or_else(load),
-        }
-    })
+    let revision = crate::vmap::or_this_query(ctx.db.game_config().revision());
+    let settings = HELD.with_borrow_mut(|held| *held.at(revision).get_or_insert_with(load));
+    crate::pass::audit("navigation settings", || settings, load);
+    settings
 }
 
 thread_local! {
@@ -682,8 +681,8 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
-// Only another reducer writes navigation cells or coverage or changes the active generation, so a
-// cell or an active generation read once stays valid for the scope.
+// Only another reducer writes navigation cells or coverage, so a cell that was read stays valid for
+// the scope.
 pub(crate) fn with_cell_cache<T>(query: impl FnOnce() -> T) -> T {
     struct RestoreCache(Option<CellCache>);
     impl Drop for RestoreCache {
@@ -692,7 +691,7 @@ pub(crate) fn with_cell_cache<T>(query: impl FnOnce() -> T) -> T {
         }
     }
     let _restore = RestoreCache(CELL_CACHE.with(|cache| cache.replace(Some(CellCache::default()))));
-    crate::geometry_generation::with_active_generations(query)
+    query()
 }
 
 // A terrain import, fixture change or generation switch runs in another

@@ -129,8 +129,8 @@ stream. `native-host/src/update_object.rs` holds the rules:
   notifies any of them, so a second block for the same object would change what the first one shows.
 - An out-of-range list stays in its own packet. The client reads that list only as the first block.
 - Another opcode ends the joined update, so the order of the packets does not change.
-- Fewer than 512 bytes of updates, and updates that do not shrink, go out plain. The Host never waits
-  for more packets.
+- Fewer than 1,024 bytes of updates, and updates that do not shrink, go out plain. The Host never
+  waits for more packets.
 
 ## Missing gameplay and deliberate responses
 

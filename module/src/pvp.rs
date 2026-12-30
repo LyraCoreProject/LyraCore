@@ -1,12 +1,14 @@
 pub(crate) mod plaguelands;
 pub(crate) mod silithyst;
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use lyracore_shared::constants::{player_flags, realm_type, unit_flags};
 use lyracore_shared::faction;
 use spacetimedb::{table, ReducerContext, ScheduleAt, Table, Timestamp};
 
+use crate::outside_writes::Derived;
 use crate::spell::tables::{SPELL_ATTR_EX2_NO_INITIAL_THREAT, SPELL_ATTR_EX_NO_THREAT};
 use crate::{game_area, game_realm, game_world_entity, Character, GameArea, WorldEntity};
 
@@ -641,12 +643,21 @@ pub(crate) fn is_ffa_realm(ctx: &ReducerContext) -> bool {
 }
 
 fn is_pvp_realm(ctx: &ReducerContext) -> bool {
-    ctx.db.game_realm().iter().any(|realm| {
-        matches!(
-            realm.realm_type,
-            realm_type::PVP | realm_type::RP_PVP | realm_type::FFA_PVP
-        )
-    })
+    thread_local! {
+        static HELD: RefCell<Derived<Option<bool>>> = RefCell::default();
+    }
+    let realms = ctx.db.game_realm();
+    let load = || {
+        realms.iter().any(|realm| {
+            matches!(
+                realm.realm_type,
+                realm_type::PVP | realm_type::RP_PVP | realm_type::FFA_PVP
+            )
+        })
+    };
+    let held = HELD.with_borrow_mut(|held| *held.at(realms.revision()).get_or_insert_with(load));
+    crate::pass::audit("PvP Realm", || held, load);
+    held
 }
 
 fn rivals(ctx: &ReducerContext, by: Combatant, of: Combatant) -> bool {

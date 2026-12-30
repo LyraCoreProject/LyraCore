@@ -3,7 +3,10 @@
 
 use std::cell::RefCell;
 
+use rustc_hash::FxHashMap;
 use spacetimedb::{reducer, table, ReducerContext, Table};
+
+use crate::outside_writes::Derived;
 
 /// The rows a generation holds, stored as its `kind` code so a new kind adds a code, not a
 /// variant of a published type.
@@ -64,51 +67,27 @@ pub struct GeometryGeneration {
 
 crate::outside_table_catalog!(game_geometry_generation);
 
-type ActiveKey = (u8, u32);
-/// Each (kind, map) read in the scope with its active generation; `None` outside a scope.
-type Memo = Option<Vec<(ActiveKey, Option<u64>)>>;
+/// The active generation of each (kind, map).
+type ActiveByMap = FxHashMap<(u8, u32), Option<u64>>;
 
 thread_local! {
-    static ACTIVE_MEMO: RefCell<Memo> = const { RefCell::new(None) };
-}
-
-/// Runs `query` with each map's active generation read at most once. Only another reducer
-/// changes which generation is active.
-pub(crate) fn with_active_generations<T>(query: impl FnOnce() -> T) -> T {
-    struct Restore(Memo);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            ACTIVE_MEMO.with(|memo| *memo.borrow_mut() = self.0.take());
-        }
-    }
-    let _restore = Restore(ACTIVE_MEMO.with(|memo| memo.replace(Some(Vec::new()))));
-    query()
+    static HELD: RefCell<Derived<ActiveByMap>> = RefCell::default();
 }
 
 /// The active generation of `kind` for `map_id`, if one was ever activated.
 pub(crate) fn active(ctx: &ReducerContext, kind: GeometryKind, map_id: u32) -> Option<u64> {
-    let key = (kind.code(), map_id);
-    if let Some(hit) = ACTIVE_MEMO.with(|memo| {
-        memo.borrow()
-            .as_ref()?
-            .iter()
-            .find(|(at, _)| *at == key)
-            .map(|(_, id)| *id)
-    }) {
-        return hit;
-    }
-    let id = ctx
-        .db
-        .game_geometry_generation()
-        .by_map()
-        .filter(map_id)
-        .find(|g| g.kind == kind.code() && g.state == ACTIVE)
-        .map(|g| g.id);
-    ACTIVE_MEMO.with(|memo| {
-        if let Some(memo) = memo.borrow_mut().as_mut() {
-            memo.push((key, id));
-        }
+    let generations = ctx.db.game_geometry_generation();
+    let load = || {
+        let mut on_map = generations.by_map().filter(map_id);
+        let active = on_map.find(|g| g.kind == kind.code() && g.state == ACTIVE);
+        active.map(|g| g.id)
+    };
+    let revision = crate::vmap::or_this_query(generations.revision());
+    let id = HELD.with_borrow_mut(|held| {
+        let key = (kind.code(), map_id);
+        *held.at(revision).entry(key).or_insert_with(load)
     });
+    crate::pass::audit("active geometry generation", || id, load);
     id
 }
 

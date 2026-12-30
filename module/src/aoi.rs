@@ -1441,7 +1441,7 @@ fn viewers_in_span(
     cell: i64,
     span: i32,
 ) -> Box<dyn Iterator<Item = AoiViewer> + '_> {
-    // Without held columns, one scan of a few viewers costs less than a seek for each column.
+    // Without held strips, one scan of a few viewers costs less than a seek for each column.
     let width = 2 * span as u64 + 1;
     if !held::host_reports() && ctx.db.game_aoi_viewer().count() < 4 * width {
         return Box::new(
@@ -1449,11 +1449,11 @@ fn viewers_in_span(
         );
     }
     let (x, _) = grid_cell_of_id(cell);
-    let columns = x.saturating_sub(span)..=x.saturating_add(span);
-    Box::new(columns.flat_map(move |x| {
-        let column = grants::viewers_in_column(ctx, map_id, instance_id, x);
-        (0..column.len()).filter_map(move |at| {
-            let viewer = &column[at];
+    let [first, last] = [x.saturating_sub(span), x.saturating_add(span)].map(grants::strip_of);
+    Box::new((first..=last).flat_map(move |strip| {
+        let strip = grants::viewers_in_strip(ctx, (map_id, instance_id, strip));
+        (0..strip.len()).filter_map(move |at| {
+            let viewer = &strip[at];
             viewer.in_span(cell, span).then(|| viewer.clone())
         })
     }))
@@ -1533,28 +1533,24 @@ fn refresh_from(
             .flat_map(|(x, low, high)| column_ranges(x, low, high))
             .map(|cells| (viewer.map_id, viewer.instance_id, cells))
     };
-    let units = ctx.db.game_world_entity();
     // Unit display radii vary. Objects use the fixed world-object radius.
     let here = (viewer.map_id, viewer.instance_id) == (view.viewer.map_id, view.viewer.instance_id);
-    held::units_in(ctx, cells(GRID_CELL_SIZE).filter(|_| here), |near| {
+    let place = (viewer.map_id, viewer.instance_id);
+    let ranges = cells(GRID_CELL_SIZE).filter(|_| here);
+    held::units_in(ctx, ranges, place, |unit| {
         // A Grant widens the range. Most units stand outside the wider one.
-        if view.of_footprint(near, true) == Some(false) {
+        if view.of_footprint(unit, true) == Some(false) {
             return;
         }
-        let key = (WORLD_ENTITY, near.guid);
+        let key = (WORLD_ENTITY, unit.guid);
         let at = existing.find(key);
         if view
-            .of_footprint(near, at.is_some())
-            .unwrap_or_else(|| crate::pass::unit(ctx, near.guid).is_some_and(|unit| sees(&unit)))
+            .of_footprint(unit, at.is_some())
+            .unwrap_or_else(|| crate::pass::unit(ctx, unit.guid).is_some_and(|unit| sees(&unit)))
         {
             seen.add_at(key, at);
         }
     });
-    let far = (viewer.map_id, viewer.instance_id, 1u32..);
-    let far = units.by_visibility().filter(far).shared();
-    for entity in far.filter(|unit| sees(unit)) {
-        seen.add((WORLD_ENTITY, entity.guid));
-    }
     let corpses = ctx.db.game_corpse();
     let dynamic = ctx.db.game_dynamic_object();
     let have_corpses = corpses.count() != 0;
@@ -1578,8 +1574,7 @@ fn refresh_from(
             if !near(at.is_some()) {
                 continue;
             }
-            let partition = (viewer.map_id, viewer.instance_id);
-            let own_sight = has_own_sight(ctx, overrides, object.guid, partition);
+            let own_sight = has_own_sight(ctx, overrides, object.guid, place);
             crate::pass::audit(
                 "GameObject sight",
                 || own_sight,

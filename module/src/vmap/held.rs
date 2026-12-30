@@ -11,7 +11,7 @@ use super::*;
 use crate::outside_writes::Derived;
 
 /// Cells that no ray used for a while leave the memory, so it can hold twice this much.
-const RECENT_BYTES: usize = 32 * 1024 * 1024;
+const RECENT_BYTES: usize = 64 * 1024 * 1024;
 
 /// Sight rays to hold, at about 50 bytes each. One more empties the list.
 const SIGHTS: usize = 8 * 1024;
@@ -52,12 +52,7 @@ fn geometry<T>(ctx: &ReducerContext, read: impl FnOnce(&mut Geometry) -> T) -> T
         ctx.db.game_vmap_indoor_cell().revision(),
         ctx.db.game_vmap_liquid_cell().revision(),
     ];
-    // Without revisions, geometry lasts for one query, which writes none.
-    let revision = revision.into_iter().sum::<Option<u64>>();
-    let revision = revision.or_else(|| {
-        let querying = LAST_AREA.with_borrow(Option::is_some);
-        querying.then(|| QUERIES.get())
-    });
+    let revision = or_this_query(revision.into_iter().sum());
     GEOMETRY.with_borrow_mut(|held| read(held.at(revision)))
 }
 
@@ -196,7 +191,7 @@ impl Cell {
         let whole = self.triangles(ctx)?;
         let reach = || whole.iter().map(|tri| vertical_reach(place, tri)).collect();
         let reach = self.reach.get_or_init(reach);
-        let triangles = Triangles::from(column.triangles(&whole, reach));
+        let triangles: Triangles = column.triangles(&whole, reach);
         geometry(ctx, |held| held.grew(size_of_val(&*triangles)));
         self.columns.borrow_mut().insert(column, triangles.clone());
         Some(triangles)

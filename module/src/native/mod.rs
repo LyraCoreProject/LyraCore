@@ -184,7 +184,9 @@ pub(crate) fn end_world_session(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn cinematic_active(ctx: &ReducerContext, guid: u64) -> bool {
-    world_session(ctx, guid).is_some_and(|p| p.cinematic_active)
+    let players = ctx.db.game_native_player();
+    let viewer = players.character_guid().find_shared(guid);
+    viewer.is_some_and(|viewer| viewer.cinematic_active)
 }
 
 pub(crate) fn world_session(ctx: &ReducerContext, guid: u64) -> Option<NativePlayer> {
@@ -229,9 +231,12 @@ use lyracore_protocol::messages::vanilla::{
     SMSG_AUTH_CHALLENGE, SMSG_AUTH_RESPONSE, SMSG_PONG,
 };
 use lyracore_protocol::world::Packet;
+use rustc_hash::FxHashSet;
 use spacetimedb::{reducer, table, ConnectionId, ReducerContext, SpacetimeType, Table};
+use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::outside_writes::Derived;
 use crate::{game_account, game_character, game_session, Refusal};
 use rollback::{Rollback, Unhandled};
 use transfer::game_native_transfer_pending;
@@ -568,7 +573,7 @@ fn send_raw_with_id(
 ) -> u64 {
     ctx.db
         .game_native_packet()
-        .insert(direct_packet(connection_id, opcode, body, close_after))
+        .insert_shared(direct_packet(connection_id, opcode, body, close_after))
         .id
 }
 
@@ -894,7 +899,7 @@ fn receive(
         .find(connection_id)
         .ok_or("native connection is not open")?;
     if let Some(account_id) = connection.state.account_id() {
-        current_account(ctx, &connection, account_id)?;
+        check_proof(ctx, &connection, account_id)?;
     }
     if disabled_warden(&connection.state, opcode) {
         if matches!(
@@ -1234,6 +1239,34 @@ fn current_account(
         return Err("authenticated Session is no longer current".into());
     }
     Ok(account)
+}
+
+/// `current_account` for every message of a client. A World Session that passed passes again until
+/// one of the rows that the check reads can have changed.
+fn check_proof(
+    ctx: &ReducerContext,
+    connection: &NativeWorldConnection,
+    account_id: u64,
+) -> Result<(), String> {
+    thread_local! {
+        static PASSED: RefCell<Derived<FxHashSet<ConnectionId>>> = RefCell::default();
+    }
+    let revision = [
+        ctx.db.game_native_world_connection().revision(),
+        ctx.db.game_account().revision(),
+        ctx.db.game_session().revision(),
+    ]
+    .into_iter()
+    .sum();
+    let id = connection.connection_id;
+    if PASSED.with_borrow_mut(|passed| passed.at(revision).contains(&id)) {
+        #[cfg(feature = "conformance_test_fixture")]
+        current_account(ctx, connection, account_id)?;
+        return Ok(());
+    }
+    current_account(ctx, connection, account_id)?;
+    PASSED.with_borrow_mut(|passed| passed.at(revision).insert(id));
+    Ok(())
 }
 
 // Login-proof expiry does not revoke an established World Session; see docs/architecture.md.
