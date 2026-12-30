@@ -87,6 +87,8 @@ impl<'a> Targets<'a> {
 
 #[cfg(test)]
 mod tests {
+    use lyracore_shared::spatial::MAP_COORD_MAX;
+
     use super::*;
 
     fn target(guid: u64, x: f32, y: f32) -> AggroTarget {
@@ -135,6 +137,42 @@ mod tests {
             }
             assert!(targets.any_within((1, 0), at, 40.));
             assert!(!targets.any_within((1, 7), at, 40.), "another Instance");
+        }
+    }
+
+    #[test]
+    fn a_creature_gets_exactly_the_targets_of_the_nine_cells_around_it_in_their_order() {
+        // On both sides of each edge of the cells at the end of the map, some at one place.
+        let coords: Vec<f32> = (-3..=3i8)
+            .flat_map(|edge| [-0.01, 0., 0.01, 25.].map(|off| (edge, off)))
+            .map(|(edge, off)| MAP_COORD_MAX - f32::from(edge) * GRID_CELL_SIZE + off)
+            .collect();
+        let places: Vec<_> = (coords.iter())
+            .flat_map(|&x| coords.iter().map(move |&y| (x, y)))
+            .collect();
+        let all: Vec<_> = (1..)
+            .zip(places.iter().chain(places.iter().rev()))
+            .map(|(guid, &(x, y))| AggroTarget {
+                instance_id: guid % 2,
+                ..target(guid, x, y)
+            })
+            .collect();
+        let targets = Targets::new(&all);
+        let cell_of = |p: &AggroTarget| grid_cell_of_id(cell_id_at(p.at.x, p.at.y));
+        for (instance, &(x, y)) in (0..3).flat_map(|i| places.iter().map(move |p| (i, p))) {
+            let at = Point { x, y, z: 0. };
+            let cell = cell_at((1, instance), at);
+            let (gx, gy) = grid_cell_of_id(cell.2);
+            let around = all.iter().filter(|p| {
+                let (px, py) = cell_of(p);
+                p.instance_id == instance && gx.abs_diff(px) <= 1 && gy.abs_diff(py) <= 1
+            });
+            let around: Vec<u64> = around.map(|p| p.guid).collect();
+            let near: Vec<u64> = targets.near(cell).map(|p| p.guid).collect();
+            assert_eq!(near, around);
+            assert_eq!(targets.any_near(cell), !around.is_empty());
+            let within = targets.count_within((1, instance), at, 40.) > 0;
+            assert_eq!(targets.any_within((1, instance), at, 40.), within);
         }
     }
 
