@@ -52,7 +52,10 @@ jobs:
           old=f.read_text()
           anchor="    #[test]\n    fn relay_cancels_opposing_turns_and_preserves_the_pose"
           assert old.count(anchor)==1
-          f.write_text(old.replace(anchor,Path("experiment/.github/order-scene.rs").read_text()+"\n"+anchor))
+          tests=Path("experiment/.github/order-scene.rs").read_text()
+          if Path("native-host/move-beat.patch").exists():
+              tests+="\n"+Path("experiment/.github/order-beat.rs").read_text()
+          f.write_text(old.replace(anchor,tests+"\n"+anchor))
           PY
       - run: python3 native-host/prepare-host.py --checkout engine
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
@@ -62,7 +65,11 @@ jobs:
       - name: Exercise the Host
         working-directory: engine
         run: |
-          cargo +"$HOST_TOOLCHAIN" test --locked -p spacetimedb-standalone --lib -- native_world:: --nocapture
+          features=()
+          if test -f ../native-host/move-beat.patch; then
+            features=(--features tokio/test-util)
+          fi
+          cargo +"$HOST_TOOLCHAIN" test --locked -p spacetimedb-standalone "${features[@]}" --lib -- native_world:: --nocapture
           if test -f ../native-host/src/native/commit_order.rs; then
             cargo +"$HOST_TOOLCHAIN" test --locked -p spacetimedb-core --lib -- host::native::subscription::tests
           else
