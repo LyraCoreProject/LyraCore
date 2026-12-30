@@ -9,7 +9,7 @@ not made for a public Realm.
 | --- | --- |
 | A Realm and a client on your own machine | Yes |
 | Players on a private LAN whom you trust, with `--lan` | Yes |
-| Players in a private VPN whom you trust, with `--lan` or `--vpn` | Yes, but not tested |
+| Players in a private VPN whom you trust, with `--lan` or `--vpn` | Yes |
 | A Realm on a machine whose other users you do not trust | No |
 | A public Realm, a VPS, or any port open to the internet | No |
 

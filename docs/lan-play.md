@@ -49,7 +49,8 @@ If a [systemd service](./quickstart-release.md#keep-the-realm-running) starts yo
 ## Play over a VPN
 
 A VPN such as Tailscale connects machines in different houses. It also encrypts chat and mail on the
-way, which the client does not do. We have not tested a Realm over a VPN.
+way, which the client does not do. We tested `--vpn` with a login over Tailscale between two Linux
+machines, with our test client. We have not tested other VPNs, or a longer session.
 
 **Everybody in the VPN can reach the Realm.** Invite only people you trust, or limit who can reach
 ports `3724` and `8085` in the VPN's own settings. [Security](#security) applies to a VPN too.
