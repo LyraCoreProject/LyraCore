@@ -3,6 +3,7 @@ pub(crate) mod remote;
 use super::locale;
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
+use crate::open_scopes::OPEN;
 use crate::quest::*;
 use crate::{game_creature_template, game_item_template, game_world_entity};
 use lyracore_shared::constants::localized_text as field;
@@ -810,22 +811,16 @@ fn confirm_accept(
     batch.items
 }
 
-type ScriptLogFields = std::collections::BTreeMap<u64, codec::update_mask::UpdateMaskValues>;
-
-thread_local! {
-    static SCRIPT_LOG_FIELDS: std::cell::RefCell<Option<ScriptLogFields>> = const { std::cell::RefCell::new(None) };
-
-}
-
 // Map::ScriptsProcess sends speech, emotes and credit immediately. Dirty
 // quest fields wait for object delivery, including credit from nested relays.
 pub(crate) fn during_script<T>(ctx: &ReducerContext, run: impl FnOnce() -> T) -> T {
-    if SCRIPT_LOG_FIELDS.with_borrow(Option::is_some) {
+    if OPEN.with(|open| open.script_log_fields.borrow().is_some()) {
         return run();
     }
-    SCRIPT_LOG_FIELDS.replace(Some(ScriptLogFields::new()));
+    OPEN.with(|open| open.script_log_fields.replace(Some(Default::default())));
     let result = run();
-    for (guid, fields) in SCRIPT_LOG_FIELDS.take().unwrap_or_default() {
+    let held = OPEN.with(|open| open.script_log_fields.take());
+    for (guid, fields) in held.unwrap_or_default() {
         send_log_fields(ctx, guid, &fields);
     }
     result
@@ -1224,8 +1219,11 @@ pub(crate) fn changed(
 fn send_log_fields(ctx: &ReducerContext, guid: u64, fields: &codec::update_mask::UpdateMaskValues) {
     // Event credit refreshes just the packed state word. It must wait for
     // the same script boundary as a full log diff, even across nested relays.
-    let queued = SCRIPT_LOG_FIELDS.with_borrow_mut(|batch| {
-        let Some(batch) = batch else { return false };
+    let queued = OPEN.with(|open| {
+        let mut batch = open.script_log_fields.borrow_mut();
+        let Some(batch) = batch.as_mut() else {
+            return false;
+        };
         let pending = batch.entry(guid).or_default();
         for (field, value) in fields.iter() {
             pending.set_u32(field, value);

@@ -9,7 +9,7 @@ use spacetimedb::{ReducerContext, Timestamp};
 use crate::items::EquippedSummary;
 use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 
-// Nested passes share the outermost maps; a trap replaces the instance, so no map outlives a call.
+// Nested passes share the maps of the outermost one. They end with it, also when a call stops halfway.
 pub(crate) struct Pass {
     pub(crate) new_chases: Vec<(u64, u64)>,
     pub(crate) departed_cast_attempts: Vec<u64>,

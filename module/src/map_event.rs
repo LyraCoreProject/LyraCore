@@ -3,6 +3,7 @@
 use spacetimedb::{table, ReducerContext, SpacetimeType, Table};
 
 use crate::condition::{Check, Party};
+use crate::open_scopes::OPEN;
 use crate::{game_gameobject, game_world_entity};
 
 #[derive(SpacetimeType, Clone, Copy, Default)]
@@ -277,10 +278,8 @@ pub(crate) fn execute(
         65 => row.set(arg, value, mode),
         66 => {
             // A recipient can synchronously change the event. Never write our snapshot back.
-            thread_local! {
-                static SENDING: std::cell::RefCell<Vec<(u128,u32)>> = const { std::cell::RefCell::new(Vec::new()) };
-            }
-            SENDING.with(|stack| {
+            OPEN.with(|open| {
+                let stack = &open.map_events;
                 if stack.borrow().len() >= 16 || stack.borrow().contains(&(key, arg)) {
                     return;
                 }
