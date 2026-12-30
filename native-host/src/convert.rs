@@ -55,6 +55,12 @@ pub async fn exec(args: &ArgMatches) -> Result<()> {
     });
     let _held = data_dir.pid_file().context("the Realm must be stopped")?;
     let control_db = ControlDb::new(&data_dir.control_db())?;
+    // The engine ends the process when it cannot read or write a log, so the advice comes from here.
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        eprintln!("Error: not every Shard was saved. If the disk is full, free some space and run the command again. Otherwise go back to your copy of the data directory");
+        hook(panic);
+    }));
     let mut conversion = Conversion::new(data_dir, args.rules).await?;
 
     let mut shards = Vec::new();
@@ -78,12 +84,6 @@ pub async fn exec(args: &ArgMatches) -> Result<()> {
         }
         return Ok(());
     }
-    // The log ends the process when it cannot write, so the advice comes from here.
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |panic| {
-        eprintln!("Error: not every Shard was saved. If the disk is full, free some space and run the command again. After any other disk error, go back to your copy of the data directory");
-        hook(panic);
-    }));
     for (name, database, replica_id, changes) in shards {
         if changes {
             println!("{name}: saving");

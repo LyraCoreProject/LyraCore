@@ -198,9 +198,10 @@ def torn_writes(realm):
         assert recovered(realm) == 0, kept
         saved.write_bytes(old)
     # No Host opens a log without one whole write.
-    saved.write_bytes(old[:100])
-    realm.restore()
-    refused(realm.convert, ': it does not open. If its files are damaged, go back to your copy')
+    for kept in [20, 100]:
+        saved.write_bytes(old[:kept])
+        realm.restore()
+        refused(realm.convert, 'go back to your copy of the data directory')
     saved.write_bytes(old)
 
 
