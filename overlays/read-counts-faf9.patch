@@ -1,3 +1,61 @@
+diff --git a/scripts/native-replay b/scripts/native-replay
+index 5308bdc53..c41ba53ba 100755
+--- a/scripts/native-replay
++++ b/scripts/native-replay
+@@ -65,7 +65,7 @@ def driver():
+                 if a.get('executable') and a['target']['name'] == 'spacetimedb')
+ 
+ 
+-def build(target):
++def build(target, checks=True):
+     work = WORK / target
+     stamp = WORK / (target + '-inputs')
+     sources = [Path(__file__), *TEST.glob('fixtures/*'), ROOT / 'Cargo.toml', ROOT / 'Cargo.lock',
+@@ -79,11 +79,11 @@ def build(target):
+         stamp.unlink(missing_ok=True)
+         subprocess.run([sys.executable, TEST / 'fixtures/build.py', ROOT, work, target], check=True)
+         stamp.write_bytes(digest.digest())
+-    command = ['cargo', 'build', '-j', JOBS, '--lib', '-p', 'lyracore-module',
+-               '--features', 'conformance_test_fixture,package_test_fixture']
++    features = 'conformance_test_fixture,package_test_fixture' if checks else 'package_test_fixture'
++    command = ['cargo', 'build', '-j', JOBS, '--lib', '-p', 'lyracore-module', '--features', features]
+     if target == 'wasm':
+         command += ['--target', 'wasm32-unknown-unknown']
+-    else:
++    elif checks:
+         # Compare each held row with a fresh read.
+         command += ['--config', 'profile.dev.package.spacetimedb.debug-assertions=true']
+     env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG_ASSERTIONS='false')
+@@ -95,6 +95,7 @@ def main():
+         print(__doc__)
+         print('Usage: scripts/native-replay [CASE | RECORDING.jsonl] ...')
+         print('Without arguments, compare all cases and run every planted fault.')
++        print('scripts/native-replay crowd counts what the native rules read, without a comparison.')
+         return
+     if sys.platform != 'linux':
+         sys.exit('The replay runner loads a Linux shared library.')
+@@ -104,8 +105,10 @@ def main():
+     subprocess.run([sys.executable, ROOT / 'native-host/prepare-host.py', '--checkout',
+                     WORK / 'engine'], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
+     runner = driver()
+-    build('wasm')
+-    build('native')
++    crowd = sys.argv[1:] == ['crowd']
++    if not crowd:
++        build('wasm')
++    build('native', checks=not crowd)
+     cases = WORK / 'cases'
+     if cases.is_symlink():
+         cases.unlink()
+@@ -114,7 +117,7 @@ def main():
+     os.environ.update(LYRACORE_REPLAY_CASES=json.dumps(args), RUST_MIN_STACK=str(32 << 20))
+     print(f'Recordings and coverage under {WORK}', flush=True)
+     os.chdir(WORK)
+-    test = 'host::native::replay::compare_rules'
++    test = 'host::native::replay::' + ('count_reads' if crowd else 'compare_rules')
+     args = [runner, '--ignored', '--exact', test]
+     if f'{test}: test' not in subprocess.check_output(args + ['--list'], text=True).splitlines():
+         sys.exit('missing Host replay test')
 diff --git a/tests/native-replay/cases/crowd-reads.json b/tests/native-replay/cases/crowd-reads.json
 new file mode 100644
 index 000000000..0967ef424
@@ -6,16 +64,15 @@ index 000000000..0967ef424
 @@ -0,0 +1 @@
 +{}
 diff --git a/tests/native-replay/fixtures/build.py b/tests/native-replay/fixtures/build.py
-index 076f96d7d..075f71ab4 100644
+index 076f96d7d..74e71cada 100644
 --- a/tests/native-replay/fixtures/build.py
 +++ b/tests/native-replay/fixtures/build.py
-@@ -94,6 +94,23 @@ def table_calls(path):
+@@ -94,6 +94,19 @@ def table_calls(path):
              return row;''')
  
  
-+def host_reads(native):
++def host_reads(durable):
 +    """Marks each read that leaves the rules and reaches the Host."""
-+    durable = native / 'durable.rs'
 +    replace(durable, 'let mut count = 0;\n        check(unsafe { (self.host.count)',
 +            'let mut count = 0;\n        crate::trace::record("host", "", &table.0);\n'
 +            '        check(unsafe { (self.host.count)')
@@ -25,60 +82,96 @@ index 076f96d7d..075f71ab4 100644
 +    replace(durable, 'let bytes = unsafe { row.get() };\n                let row = if',
 +            'crate::trace::record("host_row", "", &());\n'
 +            '                let bytes = unsafe { row.get() };\n                let row = if')
-+    replace(native / 'held.rs', 'bytes(&read(a).0)', 'crate::trace::apart(|| bytes(&read(a).0))')
-+    replace(native / 'handles.rs', 'debug_assert!(!empty || count_slot(a, slot) == Ok(0)',
-+            'debug_assert!(!empty || crate::trace::apart(|| count_slot(a, slot)) == Ok(0)')
 +
 +
  def prepare(root, work, native):
      packages = json.loads(subprocess.check_output(
          ['cargo', 'metadata', '--locked', '--format-version=1'], cwd=root))['packages']
-@@ -127,7 +144,12 @@ def prepare(root, work, native):
-     bindings = work / 'spacetimedb/src'
+@@ -118,6 +131,8 @@ def prepare(root, work, native):
+     (work / 'Cargo.toml').write_text(manifest)
+     (work / 'packages').mkdir(exist_ok=True)
+     replace(work / "module/Cargo.toml", 'crate-type = ["cdylib", "rlib"]', 'crate-type = ["cdylib"]')
++    # A fixture reducer logs in with a proof.
++    replace(work / 'module/Cargo.toml', '\n[dependencies]\n', '\n[dependencies]\nsha1 = "0.10"\n')
+     # The replay driver runs no Shard Start, so `init` runs it in both builds.
+     replace(work / 'module/src/seed.rs', ', target_arch = "wasm32"))]', '))]')
+     module = work / 'module/src/native'
+@@ -128,6 +143,7 @@ def prepare(root, work, native):
      instrument(bindings)
      table_calls(bindings / 'table.rs')
-+    # The checks of the fixture build read rows again. The count of reads leaves them out.
-+    replace(work / 'module/src/pass.rs', '(held(), fresh());', '(held(), spacetimedb::trace::apart(fresh));')
-+    replace(work / 'module/src/creatures/patrol_sleep.rs', '\n    audit(ctx);',
-+            '\n    spacetimedb::trace::apart(|| audit(ctx));')
      if native:
-+        host_reads(bindings / 'native')
++        host_reads(bindings / 'native/durable.rs')
          handles = bindings / 'native/handles.rs'
          replace(handles, 'let mut next = |col|', 'let mut generated = None; let mut next = |col|')
          replace(handles, '.next(bound.id, col).map_err(errno)',
-diff --git a/tests/native-replay/fixtures/trace.rs b/tests/native-replay/fixtures/trace.rs
-index cf63e5371..9fde83cad 100644
---- a/tests/native-replay/fixtures/trace.rs
-+++ b/tests/native-replay/fixtures/trace.rs
-@@ -6,6 +6,7 @@ type Effect = (String, String, Vec<u8>);
- thread_local! {
-     static TRACE: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
-     static UNDO: Cell<bool> = const { Cell::new(false) };
-+    static APART: Cell<bool> = const { Cell::new(false) };
- }
+diff --git a/tests/native-replay/fixtures/fixtures.rs b/tests/native-replay/fixtures/fixtures.rs
+index fd0aff2b5..010639988 100644
+--- a/tests/native-replay/fixtures/fixtures.rs
++++ b/tests/native-replay/fixtures/fixtures.rs
+@@ -1,6 +1,8 @@
+ use super::peer_call::game_peer_report;
++use crate::auth::{Session, game_session};
+ use crate::creatures::tick::game_creature_tick_cursor;
+-use crate::{CreatureWaypoint, game_creature_waypoint};
++use crate::{CreatureWaypoint, game_account, game_creature_waypoint};
++use sha1::{Digest, Sha1};
+ use spacetimedb::{ReducerContext, Table, reducer};
  
- pub fn undo() {
-@@ -20,7 +21,18 @@ pub fn end(result: Result<(), Box<str>>) -> Result<(), Box<str>> {
+ #[reducer]
+@@ -100,6 +102,51 @@ pub fn read_finished(ctx: &ReducerContext) {
      }
  }
  
-+/// Runs a check of this fixture build that reads rows a second time. A release build has no such read.
-+pub fn apart<T>(check: impl FnOnce() -> T) -> T {
-+    let outer = APART.replace(true);
-+    let result = check();
-+    APART.set(outer);
-+    result
++/// Logs in and enters the world with the messages of a client, up to the end of the opening film.
++#[reducer]
++pub fn replay_log_in(ctx: &ReducerContext, account_id: u64, guid: u64) -> Result<(), String> {
++    let accounts = ctx.db.game_account();
++    let mut account = accounts.id().find(account_id).ok_or("no such Account")?;
++    account.identity = Some(ctx.sender());
++    let session_key = vec![7; 40];
++    ctx.db.game_session().insert(Session {
++        account_id,
++        session_key: session_key.clone(),
++        identity: account.identity,
++        created_at: ctx.timestamp,
++        expires_at: ctx.timestamp + std::time::Duration::from_secs(86_400),
++    });
++    let (server_seed, client_seed) = (42u32, 0u32);
++    let proof = Sha1::new()
++        .chain_update(&account.username)
++        .chain_update(0u32.to_le_bytes())
++        .chain_update(client_seed.to_le_bytes())
++        .chain_update(server_seed.to_le_bytes())
++        .chain_update(session_key)
++        .finalize();
++    let mut hello = [5875u32, 0].map(u32::to_le_bytes).concat();
++    hello.extend(account.username.as_bytes());
++    hello.push(0);
++    hello.extend(client_seed.to_le_bytes());
++    hello.extend(proof);
++    hello.extend(0u32.to_le_bytes());
++    accounts.id().update(account);
++
++    super::native_world_open(ctx, server_seed)?;
++    super::auction::native_world_peer(ctx, "::1".into())?;
++    let guid = guid.to_le_bytes().to_vec();
++    for (opcode, body) in [
++        (0x1ed, hello),        // CMSG_AUTH_SESSION
++        (0x03d, guid.clone()), // CMSG_PLAYER_LOGIN
++        (0x0fc, vec![]),       // CMSG_COMPLETE_CINEMATIC
++        (0x26a, guid),         // CMSG_SET_ACTIVE_MOVER
++    ] {
++        super::native_world_receive(ctx, opcode, body)
++            .map_err(|error| format!("message {opcode:#x}: {error}"))?;
++    }
++    Ok(())
 +}
 +
- pub fn record<T: Serialize>(op: &str, name: &str, value: &T) {
-+    if APART.get() {
-+        return;
-+    }
-     TRACE.with_borrow_mut(|t| t.push((op.into(), name.into(), bsatn::to_vec(value).unwrap())));
- }
- 
+ /// Makes the next reducer of this thread fail after its last write.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn replay_undo() {
 diff --git a/tests/native-replay/src/cases.rs b/tests/native-replay/src/cases.rs
-index 20c446c91..9761e72fc 100644
+index 20c446c91..423cc03bd 100644
 --- a/tests/native-replay/src/cases.rs
 +++ b/tests/native-replay/src/cases.rs
 @@ -8,8 +8,8 @@ use spacetimedb_sats::{
@@ -92,24 +185,14 @@ index 20c446c91..9761e72fc 100644
  
  #[derive(Deserialize, Default, Clone)]
  #[serde(default, deny_unknown_fields)]
-@@ -167,13 +167,14 @@ const CUSTOM: &[&str] = &[
+@@ -164,6 +164,7 @@ const CUSTOM: &[&str] = &[
+     "replay_held",
+     "replay_delete",
+     "read_finished",
++    "replay_log_in",
  ];
  
  pub fn suite(def: &ModuleDef) -> Result<Vec<String>> {
--    let mut names = std::fs::read_dir("cases")?
-+    let mut names = vec!["crowd".to_string()];
-+    let files = std::fs::read_dir("cases")?
-         .map(|file| Ok(file?.path()))
-         .collect::<Result<Vec<_>>>()?
-         .into_iter()
-         .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
--        .map(|p| p.file_stem().unwrap().to_str().unwrap().to_string())
--        .collect::<Vec<_>>();
-+        .map(|p| p.file_stem().unwrap().to_str().unwrap().to_string());
-+    names.extend(files);
-     names.retain(|n| n != "pair");
-     names.sort();
-     for category in ["timer", "gateway", "operator", "peer", "answer", "debug"] {
 @@ -275,6 +276,48 @@ fn scenario(def: &ModuleDef, case: &str) -> Result<Vec<Step>> {
      Ok(calls)
  }
@@ -230,12 +313,13 @@ index 20c446c91..9761e72fc 100644
  
 diff --git a/tests/native-replay/src/crowd.rs b/tests/native-replay/src/crowd.rs
 new file mode 100644
-index 000000000..90065e259
+index 000000000..e6dccc381
 --- /dev/null
 +++ b/tests/native-replay/src/crowd.rs
-@@ -0,0 +1,250 @@
+@@ -0,0 +1,249 @@
 +//! Counts what native rules read for a crowd of Characters and creatures at one place. The clock is
-+//! fixed, so the same rules count the same in every run. The debug build is slow, so take no time here.
++//! fixed, so the same rules count the same in every run. The rules have no self-checks, which would
++//! read more, but they are a debug build. So this takes no time.
 +use super::cases::{OPERATOR, START, arguments, query};
 +use super::*;
 +use serde_json::{Value, json};
@@ -264,10 +348,6 @@ index 000000000..90065e259
 +    fn add(&mut self, observed: &Observed, native: &native::Native) {
 +        self.calls += 1;
 +        let mut count = |what, table: String| {
-+            // Only fixture builds have these tables.
-+            if table.contains("conformance") {
-+                return;
-+            }
 +            *self.counts.entry(what).or_default() += 1;
 +            *self.tables.entry(format!("{what} {table}")).or_default() += 1;
 +        };
@@ -336,7 +416,7 @@ index 000000000..90065e259
 +
 +    fn send(&mut self, name: &str, connection: u64, args: Vec<u8>) -> Result<Observed> {
 +        self.now += 100;
-+        let host = matches!(name, "init" | "tick_creatures");
++        let host = matches!(name, "init" | "native_shard_start" | "tick_creatures");
 +        let observed = self.native.step(&Input::Call(Call {
 +            reducer: name.into(),
 +            sender: if host { [0; 4] } else { OPERATOR },
@@ -364,9 +444,7 @@ index 000000000..90065e259
 +        fields.resize(10, json!(0));
 +        let character = self.call("create_character", 0, fields)?;
 +        let [guid] = query(self.def, &character.inserted, "game_character", ["guid"])?[0];
-+        self.call("native_world_open", guid, vec![json!(42)])?;
-+        self.call("native_world_peer", guid, vec![json!("::1")])?;
-+        self.call("debug_native_enter_world", guid, vec![json!(guid)])?;
++        self.call("replay_log_in", guid, vec![json!(account), json!(guid)])?;
 +        Ok(guid)
 +    }
 +
@@ -409,13 +487,17 @@ index 000000000..90065e259
 +    }
 +}
 +
-+pub fn count(def: &ModuleDef, native: native::Native) -> Result<()> {
++pub fn count(host: &native::Host) -> Result<()> {
++    let def = &host.def()?;
 +    let mut crowd = Crowd {
 +        def,
-+        native,
++        native: native::Native::open(host, &host.schema()?)?,
 +        now: START,
 +    };
 +    crowd.send("init", 0, vec![])?;
++    let live = def.tables().map(|table| &*table.name);
++    let live: BTreeSet<_> = live.filter(|name| name.starts_with("volatile_")).collect();
++    crowd.call("native_shard_start", 0, vec![json!(live)])?;
 +    crowd.call("claim_operator", 0, vec![])?;
 +    crowd.call("install_guid_range", 0, vec![json!(0)])?;
 +    crowd.call("debug_seed_scenario_fixtures", 0, vec![])?;
@@ -485,7 +567,7 @@ index 000000000..90065e259
 +    Ok(())
 +}
 diff --git a/tests/native-replay/src/mod.rs b/tests/native-replay/src/mod.rs
-index f605c2e87..f23e86336 100644
+index f605c2e87..9181647af 100644
 --- a/tests/native-replay/src/mod.rs
 +++ b/tests/native-replay/src/mod.rs
 @@ -1,5 +1,6 @@
@@ -495,22 +577,42 @@ index f605c2e87..f23e86336 100644
  mod database;
  mod faults;
  mod native;
-@@ -235,6 +236,10 @@ fn compare_rules() -> Result<()> {
-             std::thread::Builder::new()
-                 .stack_size(32 << 20)
-                 .spawn_scoped(scope, || {
-+                    if case == "crowd" {
-+                        let (wasm, def) = wasm::Wasm::open(&module)?;
-+                        return crowd::count(&def, native::Native::open(&host, &wasm.schema)?);
-+                    }
-                     let mut pair = Pair::open(&module, &host)?;
-                     pair.native.untold = untold;
-                     if case.ends_with(".jsonl") {
+@@ -211,6 +212,15 @@ impl Pair {
+     }
+ }
+ 
++#[test]
++#[ignore = "requires the native image of a crowd"]
++fn count_reads() -> Result<()> {
++    // The rules use the stack of the Shard's writer, which is as large.
++    let count = || crowd::count(&native::Host::load()?);
++    let crowd = std::thread::Builder::new().stack_size(32 << 20);
++    crowd.spawn(count)?.join().expect("the crowd panicked")
++}
++
+ #[test]
+ #[ignore = "requires both replay images"]
+ fn compare_rules() -> Result<()> {
 diff --git a/tests/native-replay/src/native.rs b/tests/native-replay/src/native.rs
-index c38c586d8..da82196bf 100644
+index c38c586d8..5e092a01b 100644
 --- a/tests/native-replay/src/native.rs
 +++ b/tests/native-replay/src/native.rs
-@@ -65,6 +65,8 @@ pub struct Native {
+@@ -50,6 +50,14 @@ impl Host {
+             Ok(Self { image, trace, undo })
+         }
+     }
++
++    pub fn def(&self) -> Result<ModuleDef> {
++        Ok(ModuleDef::try_from(self.image.describe()?)?)
++    }
++
++    pub fn schema(&self) -> Result<Vec<u8>> {
++        Ok(bsatn::to_vec(&self.image.describe()?)?)
++    }
+ }
+ 
+ #[derive(Clone)]
+@@ -65,6 +73,8 @@ pub struct Native {
      undo: Undo,
      /// A planted fault: the Host deletes rows of this table and does not tell the rules.
      pub untold: Option<&'static str>,
@@ -519,7 +621,19 @@ index c38c586d8..da82196bf 100644
      tables: Arc<BTreeMap<String, Table>>,
      // The recording supplies timer calls. Do not race them with wall-clock delivery.
      _timers: SchedulerStarter,
-@@ -125,6 +127,7 @@ impl Native {
+@@ -81,10 +91,7 @@ fn observe(tables: &BTreeMap<String, Table>, delta: &TxData, result: &mut Observ
+ 
+ impl Native {
+     pub fn open(source: &Host, schema: &[u8]) -> Result<Self> {
+-        ensure!(
+-            bsatn::to_vec(&source.image.describe()?)? == schema,
+-            "different V10 schemas"
+-        );
++        ensure!(source.schema()? == schema, "different V10 schemas");
+         let db = TestDB::in_memory()?.db;
+         let (env, runtime) = instance_env(db.clone())?;
+         let _entered = runtime.enter();
+@@ -125,6 +132,7 @@ impl Native {
              trace: source.trace,
              undo: source.undo,
              untold: None,
@@ -527,7 +641,7 @@ index c38c586d8..da82196bf 100644
              tables: Arc::new(tables),
              _timers: timers,
              runtime,
-@@ -161,11 +164,11 @@ impl Native {
+@@ -161,11 +169,11 @@ impl Native {
              ConnectionId::from_le_byte_array(call.connection.to_le_bytes());
          let trace = self.trace;
          let undo = call.undo.then_some(self.undo);
@@ -541,7 +655,7 @@ index c38c586d8..da82196bf 100644
              let outcome = writer.call_reducer(params).outcome.into_result();
              let committed = COMMITTED.take();
              ensure!(
-@@ -186,14 +189,22 @@ impl Native {
+@@ -186,14 +194,22 @@ impl Native {
              for (op, name, value) in bsatn::from_slice::<Vec<(String, String, Vec<u8>)>>(
                  &bytes.context("missing trace")?,
              )? {
