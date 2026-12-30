@@ -574,7 +574,6 @@ def spawn_creatures(host, entry, layout):
 
 
 def lookup_cases(host, directory):
-    from check import spawn
     from headless import cast, creates
 
     found = {}
@@ -623,12 +622,12 @@ def lookup_cases(host, directory):
     measure('move', 'native_world_motion', lambda: packet(HEARTBEAT, struct.pack('<IIffffI', 0, 1000, 3002, 3000, 0, 0, 0)))
     assert host.rows(f'SELECT x FROM game_world_entity WHERE guid = {guid}') == [[3002]]
 
-    target = spawn(host, guid, 51000, 2)
+    target = host.spawn(guid, 51000, 2)
     host.call('debug_engage', [guid, target])
     before = health(target)
     measure('melee', 'tick_melee')
     assert health(target) < before
-    target = spawn(host, guid, 51000, 15)
+    target = host.spawn(guid, 51000, 15)
     host.call('debug_learn_spell', [guid, 133])
     host.sql('UPDATE game_spell SET cast_time_ms = 0, gcd_ms = 0, cost = 0 WHERE spell_id = 133')
     before = health(target)
@@ -647,10 +646,10 @@ def lookup_cases(host, directory):
         leader = members[0]
         host.call('debug_stage_meeting_stone_group', [leader, members[1:], kind == 'raid'])
         if kind == 'party':
-            giver = spawn(host, leader, 51003, 2)
+            giver = host.spawn(leader, 51003, 2)
             for member in members:
                 host.call('gw_accept_quest', [{'guid': member, 'ownership': None}, giver, 50900])
-            target = spawn(host, leader, 51000, 2)
+            target = host.spawn(leader, 51000, 2)
             host.call('debug_apply_damage', [target, 1, leader])
             measure(f'party-{size}', 'debug_kill_creature', lambda: host.call('debug_kill_creature', [leader, target]))
             assert host.rows(f'SELECT withheld FROM game_corpse_loot WHERE corpse_guid = {target}') == [[True]]
