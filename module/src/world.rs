@@ -126,8 +126,8 @@ pub struct ScaledStats {
     pub intellect: u32,
 }
 
-/// Retired: `creatures::herd` holds the awake creatures. Nothing writes this table, and it goes once a
-/// Realm of 0.1 can lose a table in the update.
+/// Retired: nothing writes it, because `creatures::herd` holds the awake creatures. The update of a 0.1
+/// Realm in place cannot drop a table.
 #[table(
     accessor = game_creature_tick_cell,
     name = "volatile_game_creature_tick_cell",
