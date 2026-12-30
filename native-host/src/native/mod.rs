@@ -5,6 +5,7 @@ mod commit_order;
 pub mod convert;
 pub mod damage;
 mod idc;
+pub mod idle;
 mod loader;
 pub mod publish;
 pub(crate) mod query;

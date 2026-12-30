@@ -1,0 +1,35 @@
+diff --git a/crates/core/src/util/jobs.rs b/crates/core/src/util/jobs.rs
+--- a/crates/core/src/util/jobs.rs
++++ b/crates/core/src/util/jobs.rs
+@@ -13,4 +13,5 @@
+
+ use super::panic_payload_message;
++use crate::host::native::idle;
+ use crate::util::thread_scheduling::apply_compute_thread_hint;
+
+@@ -348,5 +349,9 @@
+             // Run the pinner on the same task as the job loop, so that the pinner still
+             // being alive doesn't prevent the runtime thread from ending.
+-            rt.block_on(local.run_until(super::also_poll(job_loop, pinner.run())));
++            {
++                let mut calls = std::pin::pin!(local.run_until(super::also_poll(job_loop, pinner.run())));
++                // Without other work for this thread the first `block_on` runs all calls.
++                while !rt.block_on(idle::or_waits(calls.as_mut())) && !idle::drive(calls.as_mut()) {}
++            }
+
+             // The sender has closed; finish out any remaining tasks left on the set.
+diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
+--- a/crates/core/src/host/module_host.rs
++++ b/crates/core/src/host/module_host.rs
+@@ -4408,4 +4408,11 @@
+     }
+
++    /// Gives the thread of the writer other work for the time in which no call waits.
++    pub fn share_writer(&self, idle: Arc<dyn super::native::idle::Idle>) {
++        if let ModuleHostInner::Native(actor) = &*self.inner {
++            actor.share(idle);
++        }
++    }
++
+     pub fn durable_tx_offset(&self) -> Option<DurableOffset> {
+         self.relational_db().durable_tx_offset()

@@ -16,6 +16,8 @@ use wow_srp::vanilla_header::ProofSeed;
 
 #[path = "native_convert.rs"]
 pub mod convert;
+#[path = "native_desk.rs"]
+mod desk;
 #[path = "native_feed.rs"]
 mod feed;
 #[cfg(test)]
