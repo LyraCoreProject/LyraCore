@@ -268,7 +268,7 @@ pub(crate) fn starts_awake(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool 
     }
     let leader = leader_of(ctx, spawn.guid);
     // The new life can have another entry.
-    quiet::forget_group(leader);
+    quiet::forget_group(ctx.timestamp, leader);
     match quiet::rest_of(ctx, leader) {
         Rest::InPlace => return false,
         Rest::Never => return true,
@@ -590,19 +590,14 @@ fn audit(ctx: &ReducerContext) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_leader_whose_wake_was_undone_stays_in_memory() {
-        let mut held = Sleepers::default();
-        for leader in [3, 7] {
-            held.insert(leader, None);
-        }
-        held.woken = vec![3, 7];
-        held.forget_woken(|leader| leader == 7);
-        assert!(held.by_leader.keys().eq([&7]) && held.woken.is_empty());
-        assert_eq!(held.routes.len(), 1);
+#[test]
+fn a_leader_whose_wake_was_undone_stays_in_memory() {
+    let mut held = Sleepers::default();
+    for leader in [3, 7] {
+        held.insert(leader, None);
     }
+    held.woken = vec![3, 7];
+    held.forget_woken(|leader| leader == 7);
+    assert!(held.by_leader.keys().eq([&7]) && held.woken.is_empty());
+    assert_eq!(held.routes.len(), 1);
 }

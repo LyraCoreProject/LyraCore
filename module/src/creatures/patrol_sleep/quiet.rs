@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use lyracore_shared::chat::broadcast_chat;
 use lyracore_shared::constants::{creature_spawn_flags::ACTIVE, npc_flags::QUESTGIVER};
 use lyracore_shared::eventai::ScriptTable;
-use spacetimedb::ReducerContext;
+use spacetimedb::{ReducerContext, Timestamp};
 
 use crate::creatures::cycle::Waypoint;
 use crate::creatures::eventai::relay::{current_steps, RelayInstruction, RelaySubject};
@@ -30,8 +30,29 @@ pub(super) enum Rest {
     OnRoute,
 }
 
+/// What [`read`] said of each group, by its leader.
+#[derive(Default)]
+struct Verdicts {
+    of: HashMap<u64, Rest>,
+    /// The last call that gave a spawn a new life. It can be undone, so nothing that it reads is held.
+    reborn_in: Option<Timestamp>,
+}
+
+impl Verdicts {
+    fn forget_group(&mut self, call: Timestamp, leader: u64) {
+        self.of.remove(&leader);
+        self.reborn_in = Some(call);
+    }
+
+    fn hold(&mut self, call: Timestamp, leader: u64, rest: Rest) {
+        if self.reborn_in != Some(call) {
+            self.of.insert(leader, rest);
+        }
+    }
+}
+
 thread_local! {
-    static VERDICTS: RefCell<HashMap<u64, Rest>> = RefCell::default();
+    static VERDICTS: RefCell<Verdicts> = RefCell::default();
 }
 
 /// Call this when imported creature data changed.
@@ -39,17 +60,17 @@ pub(super) fn forget() {
     VERDICTS.take();
 }
 
-pub(super) fn forget_group(leader: u64) {
-    VERDICTS.with_borrow_mut(|held| held.remove(&leader));
+pub(super) fn forget_group(call: Timestamp, leader: u64) {
+    VERDICTS.with_borrow_mut(|held| held.forget_group(call, leader));
 }
 
 pub(super) fn rest_of(ctx: &ReducerContext, leader: u64) -> Rest {
     super::settle_import(ctx.timestamp);
-    if let Some(rest) = VERDICTS.with_borrow(|held| held.get(&leader).copied()) {
+    if let Some(rest) = VERDICTS.with_borrow(|held| held.of.get(&leader).copied()) {
         return rest;
     }
     let rest = read(ctx, leader);
-    VERDICTS.with_borrow_mut(|held| held.insert(leader, rest));
+    VERDICTS.with_borrow_mut(|held| held.hold(ctx.timestamp, leader, rest));
     rest
 }
 
@@ -257,7 +278,7 @@ fn sounds_near(sound: ScriptSound) -> bool {
 #[test]
 fn a_verdict_that_an_import_read_ends_with_its_call() {
     let call = spacetimedb::Timestamp::from_micros_since_unix_epoch;
-    let hold = || VERDICTS.with_borrow_mut(|held| held.insert(7, Rest::OnRoute));
+    let hold = || VERDICTS.with_borrow_mut(|held| held.of.insert(7, Rest::OnRoute));
     super::forget_imported(call(1));
     hold();
     super::settle_import(call(1));
@@ -266,4 +287,16 @@ fn a_verdict_that_an_import_read_ends_with_its_call() {
     assert_eq!(hold(), None);
     super::settle_import(call(3));
     assert_eq!(hold(), Some(Rest::OnRoute));
+}
+
+#[test]
+fn a_verdict_on_a_new_life_is_held_only_after_the_call_that_began_it() {
+    let call = spacetimedb::Timestamp::from_micros_since_unix_epoch;
+    let mut held = Verdicts::default();
+    held.hold(call(1), 7, Rest::InPlace);
+    held.forget_group(call(2), 7);
+    held.hold(call(2), 7, Rest::OnRoute);
+    assert!(held.of.is_empty());
+    held.hold(call(3), 7, Rest::InPlace);
+    assert_eq!(held.of.get(&7), Some(&Rest::InPlace));
 }
