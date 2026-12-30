@@ -1,4 +1,5 @@
-use lyracore_shared::nav::{self, LegSearch, NavCellData};
+use lyracore_shared::movement_path::chase_step;
+use lyracore_shared::nav::{self, LegOutcome, LegSearch, NavCellData};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -84,19 +85,42 @@ pub(super) fn plan(
     result
 }
 
+/// The next step of a walk toward `to`, before any wall is checked, and the nodes of its search.
+/// A mover whose step a wall refuses asks for the same step again, so it goes through [`plan`].
+pub(super) fn step(
+    map: u32,
+    fetch: &mut impl FnMut(u16, u16) -> Option<NavCellData>,
+    from: (f32, f32),
+    to: (f32, f32),
+    (max_step, stop): (f32, f32),
+    budget: u32,
+) -> ((f32, f32), u32) {
+    let search = plan(map, fetch, from, to, stop, budget);
+    let step = match search.outcome {
+        LegOutcome::Complete(path) | LegOutcome::Partial(path) => {
+            chase_step(from.0, from.1, path[0].0, path[0].1, max_step, 0.0)
+        }
+        LegOutcome::Blocked => chase_step(from.0, from.1, to.0, to.1, max_step, stop),
+    };
+    (step, search.expansions)
+}
+
+/// A cell with a wall across it, so a search to the other side spends its whole budget.
+#[cfg(test)]
+fn wall(_: u16, _: u16) -> Option<NavCellData> {
+    let mut walk = vec![255; nav::WALK_BYTES];
+    for y in 0..nav::WALK_DIM {
+        nav::walk_set(&mut walk, 32, y, false);
+    }
+    Some(NavCellData {
+        walk,
+        obs: vec![],
+        base_z: 0.0,
+    })
+}
+
 #[test]
 fn a_retried_search_charges_the_same_budget_and_rechecks_walkability() {
-    let mut wall = |_, _| {
-        let mut walk = vec![255; nav::WALK_BYTES];
-        for y in 0..nav::WALK_DIM {
-            nav::walk_set(&mut walk, 32, y, false);
-        }
-        Some(NavCellData {
-            walk,
-            obs: vec![],
-            base_z: 0.0,
-        })
-    };
     let from = (10., 10.);
     let to = (20., 10.);
     SEARCHES.with_borrow_mut(HashMap::clear);
@@ -114,4 +138,16 @@ fn a_retried_search_charges_the_same_budget_and_rechecks_walkability() {
     assert_eq!(open.outcome, nav::LegOutcome::Complete(vec![to]));
     assert_eq!(open.expansions, 0);
     assert_eq!(PLANNER_CALLS.get(), 3);
+}
+
+#[test]
+fn a_refused_step_does_not_search_twice() {
+    let (from, to) = ((10., 10.), (20., 10.));
+    let mut ask = || step(1, &mut wall, from, to, (1.25, 0.), MIN_EXPANSIONS);
+    PLANNER_CALLS.set(0);
+    let first = ask();
+    assert_eq!(first.1, MIN_EXPANSIONS);
+    // The mover still stands at `from`, so it asks the same again twice a second.
+    assert_eq!([ask(), ask()], [first, first]);
+    assert_eq!(PLANNER_CALLS.get(), 1);
 }
