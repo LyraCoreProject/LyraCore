@@ -34,7 +34,7 @@ pub(super) struct Footprint {
     /// A circle around the whole leg.
     leg: Option<(f32, f32, f32)>,
     /// Range alone decides who sees the unit, apart from ghosts.
-    open: bool,
+    pub(super) open: bool,
 }
 
 struct HeldCell {

@@ -57,6 +57,18 @@ impl<'a, K: Copy + Ord + Hash> Seen<'a, K> {
         }
     }
 
+    /// Keeps every Grant that [`Self::drop_at`] does not name.
+    pub(super) fn everything(began: &'a List<K>) -> Self {
+        Self {
+            kept: vec![true; began.rows.len()],
+            ..Self::nothing(began)
+        }
+    }
+
+    pub(super) fn drop_at(&mut self, at: usize) {
+        self.kept[at] = false;
+    }
+
     pub(super) fn add(&mut self, key: K) {
         self.add_at(key, self.began.find(key));
     }

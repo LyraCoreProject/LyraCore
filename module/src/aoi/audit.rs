@@ -102,6 +102,52 @@ pub(super) fn leg(ctx: &ReducerContext, entity: &WorldEntity, crosses: bool) {
     assert_eq!(crosses, full, "AOI AUDIT: leg of unit {}", entity.guid);
 }
 
+/// Every cell that the pass of a viewer can ask about.
+fn cells_of(viewer: &AoiViewer, view: &Sight, padding: f32) -> Vec<(u32, u64, i64)> {
+    let radius = object_range(viewer.map_id, 0., true) + view.radius + padding;
+    let (x0, x1, y0, y1) = covering_cell_box(view.eye.x, view.eye.y, radius);
+    (x0..=x1)
+        .flat_map(|x| (y0..=y1).map(move |y| grid_cell_id(x, y)))
+        .map(|cell| (viewer.map_id, viewer.instance_id, cell))
+        .collect()
+}
+
+fn units_of(ctx: &ReducerContext, viewer: &AoiViewer, view: &Sight) -> Vec<WorldEntity> {
+    let entities = ctx.db.game_world_entity();
+    let near = cells_of(viewer, view, GRID_CELL_SIZE)
+        .into_iter()
+        .flat_map(|key| entities.by_cell().filter(key))
+        .filter(|unit| unit.visibility_milliyards == 0);
+    let far = entities
+        .by_visibility()
+        .filter((viewer.map_id, viewer.instance_id, 1u32..));
+    near.chain(far)
+        .filter(|unit| {
+            let reach = creature_range(viewer.map_id, unit.visibility_milliyards, true)
+                + 2. * GRID_CELL_SIZE;
+            let (dx, dy) = (view.eye.x - unit.x, view.eye.y - unit.y);
+            dx.abs().max(dy.abs()) <= reach
+        })
+        .collect()
+}
+
+/// After a turn, the Grants follow every unit whose sight the turn changes.
+pub(super) fn facing(ctx: &ReducerContext, viewer: &AoiViewer, before: &WorldEntity) {
+    let look = || Sight::new(ctx, viewer).expect("the viewer has a body");
+    let (mut old, new) = (look(), look());
+    old.viewer.orientation = before.orientation;
+    for unit in units_of(ctx, viewer, &new) {
+        let held = new.holds(ctx, WORLD_ENTITY, unit.guid);
+        let [saw, sees] = [&old, &new].map(|sight| full_sight(ctx, sight, &unit, held));
+        assert!(
+            saw == sees || held == sees,
+            "AOI AUDIT: unit {} after a turn of viewer {}",
+            unit.guid,
+            viewer.guid
+        );
+    }
+}
+
 pub(super) fn viewer(
     ctx: &ReducerContext,
     viewer: &AoiViewer,
@@ -109,33 +155,13 @@ pub(super) fn viewer(
     existing: &grants::List<(u8, u64)>,
     wanted: &BTreeSet<(u8, u64)>,
 ) {
-    let cells = |padding: f32| {
-        let radius = object_range(viewer.map_id, 0., true) + view.radius + padding;
-        let (x0, x1, y0, y1) = covering_cell_box(view.eye.x, view.eye.y, radius);
-        (x0..=x1).flat_map(move |x| {
-            (y0..=y1).map(move |y| (viewer.map_id, viewer.instance_id, grid_cell_id(x, y)))
-        })
-    };
-    let entities = ctx.db.game_world_entity();
-    let near = cells(GRID_CELL_SIZE)
-        .flat_map(|key| entities.by_cell().filter(key))
-        .filter(|unit| unit.visibility_milliyards == 0);
-    let far = entities
-        .by_visibility()
-        .filter((viewer.map_id, viewer.instance_id, 1u32..));
-    let mut full: BTreeSet<_> = near
-        .chain(far)
-        .filter(|unit| {
-            let reach = creature_range(viewer.map_id, unit.visibility_milliyards, true)
-                + 2. * GRID_CELL_SIZE;
-            let (dx, dy) = (view.eye.x - unit.x, view.eye.y - unit.y);
-            dx.abs().max(dy.abs()) <= reach
-                && full_sight(ctx, view, unit, existing.holds((WORLD_ENTITY, unit.guid)))
-        })
+    let mut full: BTreeSet<_> = units_of(ctx, viewer, view)
+        .into_iter()
+        .filter(|unit| full_sight(ctx, view, unit, existing.holds((WORLD_ENTITY, unit.guid))))
         .map(|unit| (WORLD_ENTITY, unit.guid))
         .collect();
     full.insert((WORLD_ENTITY, viewer.guid));
-    for key in cells(OBJECT_RADIUS) {
+    for key in cells_of(viewer, view, OBJECT_RADIUS) {
         for object in ctx.db.game_gameobject().by_cell().filter(key) {
             if sight(ctx, &object).is_none()
                 && view.in_object_range(object.x, object.y, 0., || {

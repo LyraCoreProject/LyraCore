@@ -96,6 +96,11 @@
     "raid-40 gw_group_loot_method": {
       "game_account_claim":[1,1,0], "game_active_taxi_flight":[1,1,0], "game_battleground_player":[2,2,0], "game_character":[40,0,40], "game_group":[5,3,5], "game_group_member":[46,4,123], "game_group_roster_revision":[1,1,0], "game_native_member_stats":[40,40,0], "game_native_player":[40,0,40], "game_operator":[1,0,1],
       "game_shard_role":[1,1,0], "game_transfer_in":[2,2,0], "game_transfer_out":[2,2,0], "game_world_entity":[41,1,41]
+    },
+    "turn native_world_motion": {
+      "game_account":[1,0,1], "game_active_taxi_flight":[1,1,0], "game_area":[1,1,0], "game_aura":[2,2,0], "game_breath_state":[1,1,0], "game_charm":[1,1,0], "game_creature_spline":[2,2,0], "game_display_combat_reach":[4,4,0], "game_fatigue_state":[1,1,0], "game_fishing_channel":[1,1,0],
+      "game_geometry_generation":[1,1,0], "game_ground_area":[2,2,0], "game_magma_state":[1,1,0], "game_native_motion_permit":[1,0,1], "game_native_player":[2,0,1], "game_native_world_connection":[1,0,1], "game_operator":[1,0,1], "game_pvp_flag_timer":[1,1,0], "game_quest_channel":[1,1,0], "game_session":[1,0,1],
+      "game_summoning_ritual_participant":[1,1,0], "game_terrain_chunk":[1,1,0], "game_transport_passenger":[1,1,0], "game_undermap_position":[1,0,1], "game_vmap_generation":[1,1,0], "game_world_entity":[5,3,4]
     }
   }
 }
