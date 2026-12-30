@@ -361,6 +361,10 @@ steps.
   machine, Packages, status and logs. It only reads and sends nothing. It hides addresses, tokens and
   home folders, but not the names of Accounts and Characters.
   ([lyracore-cli#136](https://github.com/LyraCoreProject/lyracore-cli/pull/136))
+- `lyracore start` can no longer undo an update. In 0.1.1, a `start` that waited while `lyracore update` ran
+  went on with the old version, and could put the old game rules into the updated Realm. Now it stops and
+  names the version that the folder runs, and the next `start` works.
+  ([lyracore-cli#158](https://github.com/LyraCoreProject/lyracore-cli/pull/158))
 - The HTTP port answers only the Operator. In 0.1.1, programs and other users on the same machine could
   read Characters, mail and nearby chat through it. **Action:** a program of your own that uses the port
   must [send the Operator's token](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
