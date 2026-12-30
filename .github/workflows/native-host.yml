@@ -24,8 +24,7 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - if: inputs.mode == 'reproduce'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: experiment
           sparse-checkout: .github
@@ -42,6 +41,19 @@ jobs:
           PY
       - uses: ./.github/actions/setup-host-toolchain
       - run: rustfmt +"$HOST_TOOLCHAIN" --edition 2021 --config skip_children=true --check native-host/src/*.rs
+      - if: inputs.mode == 'verify'
+        run: |
+          cargo fmt --all
+          git diff --exit-code
+          scripts/check fmt scans
+          python3 - <<'PY'
+          from pathlib import Path
+          f=Path("native-host/src/feed.rs")
+          old=f.read_text()
+          anchor="    #[test]\n    fn relay_cancels_opposing_turns_and_preserves_the_pose"
+          assert old.count(anchor)==1
+          f.write_text(old.replace(anchor,Path("experiment/.github/order-scene.rs").read_text()+"\n"+anchor))
+          PY
       - run: python3 native-host/prepare-host.py --checkout engine
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
         with:
@@ -50,9 +62,7 @@ jobs:
       - name: Exercise the Host
         working-directory: engine
         run: |
-          cargo +"$HOST_TOOLCHAIN" test --locked -p spacetimedb-standalone --lib -- native_world::
-      - if: inputs.mode == 'verify'
-        run: |
-          cargo fmt --all
-          git diff --exit-code
-          scripts/check fmt scans
+          cargo +"$HOST_TOOLCHAIN" test --locked -p spacetimedb-standalone --lib -- native_world:: --nocapture
+          if test -f ../native-host/src/native/commit_order.rs; then
+            cargo +"$HOST_TOOLCHAIN" test --locked -p spacetimedb-core --lib -- host::native::subscription::tests
+          fi
