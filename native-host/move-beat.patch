@@ -47,7 +47,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
          tables: &'static [&'static str],
 -        commits: tokio::sync::mpsc::Sender<super::native::LiveCommit>,
 +        commits: tokio::sync::mpsc::Sender<super::native::LiveCommits>,
-     ) -> Result<(), DBError> {
+     ) -> Result<Arc<super::native::CommitOrder>, DBError> {
          self.info.subscriptions.read_live(tables, commits)
 diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/core/src/subscription/module_subscription_actor.rs
 --- a/crates/core/src/subscription/module_subscription_actor.rs
@@ -55,8 +55,8 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 @@ -18,5 +18,5 @@ use crate::estimation::{check_row_limit, estimate_rows_scanned};
  use crate::host::module_host::{DatabaseUpdate, EventStatus, ModuleEvent, RefInstance, WasmInstance};
  use crate::host::native::query::Live;
--use crate::host::native::{LiveCommit, LiveReader};
-+use crate::host::native::{LiveCommits, LiveReader};
+-use crate::host::native::{CommitOrder, LiveCommit, LiveReader};
++use crate::host::native::{CommitOrder, LiveCommits, LiveReader};
  use crate::host::{self, ModuleHost};
  use crate::subscription::query::is_subscribe_to_all_tables;
 @@ -432,5 +432,5 @@ impl ModuleSubscriptions {
@@ -64,7 +64,7 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
          tables: &'static [&'static str],
 -        commits: tokio::sync::mpsc::Sender<LiveCommit>,
 +        commits: tokio::sync::mpsc::Sender<LiveCommits>,
-     ) -> Result<(), DBError> {
+     ) -> Result<Arc<CommitOrder>, DBError> {
          self.relational_db.with_read_only(Workload::Internal, |tx| {
 @@ -441,4 +441,12 @@ impl ModuleSubscriptions {
      }
@@ -79,10 +79,3 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +
      pub fn set_module_def_version(&self, version: RawModuleDefVersion) {
          self.module_def_version
-@@ -2145,5 +2153,5 @@ impl ModuleSubscriptions {
-                 };
-                 if let Some(reader) = &subscriptions.live_reader {
--                    reader.send(read_tx.last_tx_offset(), &tx_data, live_rows);
-+                    reader.send(read_tx.last_tx_offset(), event.caller_connection_id, &tx_data, live_rows);
-                 }
-                 *db_update = DatabaseUpdate::from_writes(&tx_data);

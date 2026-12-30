@@ -1,4 +1,4 @@
-use super::Instance;
+use super::{CommitOrder, Instance};
 use crate::error::DBError;
 use anyhow::Context;
 use parking_lot::Mutex;
@@ -114,6 +114,7 @@ impl Output {
 /// Sends the changes of a few tables to a reader in this process, without SQL.
 #[derive(Debug)]
 pub(crate) struct LiveReader {
+    order: Arc<CommitOrder>,
     names: &'static [&'static str],
     ids: Vec<TableId>,
     output: Mutex<Output>,
@@ -130,6 +131,7 @@ impl LiveReader {
             .map(|name| Ok(id(name)?.with_context(|| format!("no table {name}"))?));
         let ids = ids.collect::<Result<_, DBError>>()?;
         Ok(Self {
+            order: Arc::default(),
             names,
             ids,
             output: Mutex::new(Output {
@@ -140,11 +142,13 @@ impl LiveReader {
     }
 
     /// Replaces `current`, unless nobody waits for this reader any more.
-    pub(crate) fn install(mut self, current: &mut Option<Self>) {
+    pub(crate) fn install(mut self, current: &mut Option<Self>) -> Arc<CommitOrder> {
+        let order = self.order.clone();
         let commits = &self.output.get_mut().commits;
         if commits.as_ref().is_some_and(|commits| !commits.is_closed()) {
             *current = Some(self);
         }
+        order
     }
 
     pub(crate) fn reads(&self, id: TableId) -> bool {
@@ -186,6 +190,8 @@ impl LiveReader {
             return;
         }
         let mut output = self.output.lock();
+        // A Beat sends one envelope, but the Feed routes every commit in it separately.
+        self.order.publish(caller);
         let commit = LiveCommit { offset, tables };
         match &mut output.beat {
             Some(commits) => commits.push(commit),
@@ -249,6 +255,32 @@ impl Instance {
 mod tests {
     use super::*;
     use spacetimedb_schema::table_name::TableName;
+
+    #[test]
+    fn only_published_updates_advance_their_callers_order_even_at_one_disk_offset() {
+        use std::sync::atomic::Ordering;
+
+        let table = TableId(1);
+        let (sender, mut commits) = live_commits();
+        let reader = LiveReader::new(&["packets"], sender, |_| Ok(Some(table))).unwrap();
+        let caller = ConnectionId::from_u128(1);
+        let last = reader.order.register(caller);
+        let mut saved = TxData::default();
+        reader.send(7, Some(caller), &saved, Vec::new());
+        assert_eq!(last.load(Ordering::Acquire), 0);
+        reader.begin_beat();
+        saved.set_inserts_for_table(table, &TableName::for_test("packets"), [].into());
+        reader.send(7, Some(caller), &saved, Vec::new());
+        reader.send(7, None, &saved, Vec::new());
+        assert_eq!(last.load(Ordering::Acquire), 1);
+        reader.send(7, Some(caller), &saved, Vec::new());
+        assert_eq!(last.load(Ordering::Acquire), 3);
+        reader.end_beat();
+        let batch = commits.try_recv().unwrap();
+        assert_eq!(batch.commits.len(), 3);
+        assert!(batch.commits.iter().all(|commit| commit.offset == 7));
+        assert!(commits.try_recv().is_err());
+    }
 
     #[test]
     fn a_reader_that_is_too_far_behind_gets_what_waits_and_then_ends() {
