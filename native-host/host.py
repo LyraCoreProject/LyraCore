@@ -11,6 +11,7 @@ import secrets
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -19,7 +20,7 @@ import urllib.request
 from headless import KEY, World, creates, verifier
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULE = ROOT / 'target/wasm32-unknown-unknown/release/lyracore_module.wasm'
+MODULE = ROOT / f"target/release/liblyracore_module.{'dylib' if sys.platform == 'darwin' else 'so'}"
 
 Account = namedtuple('Account', 'id username identity')
 SETTLE_SECONDS = 30

@@ -15,7 +15,7 @@ class CompileCacheTest(unittest.TestCase):
     def test_a_host_links_the_shared_cache(self):
         with tempfile.TemporaryDirectory() as directory:
             shared = Path(directory) / 'shared'
-            checked = host.Host('binary')
+            checked = host.Host('binary', 'module.wasm')
             checked.data = Path(directory) / 'data'
             checked.data.mkdir()
             with patch.dict(os.environ, {host.CACHE_ENV: str(shared)}):
@@ -24,7 +24,7 @@ class CompileCacheTest(unittest.TestCase):
 
     def test_a_host_without_the_variable_keeps_its_own_cache(self):
         with tempfile.TemporaryDirectory() as directory:
-            checked = host.Host('binary')
+            checked = host.Host('binary', 'module.wasm')
             checked.data = Path(directory)
             with patch.dict(os.environ):
                 os.environ.pop(host.CACHE_ENV, None)
@@ -34,7 +34,7 @@ class CompileCacheTest(unittest.TestCase):
     def test_development_and_own_cache_hosts_keep_their_own_cache(self):
         for options in ({'dev': True}, {'own_cache': True}):
             with self.subTest(options), tempfile.TemporaryDirectory() as directory:
-                checked = host.Host('binary', **options)
+                checked = host.Host('binary', 'module.wasm', **options)
                 checked.data = Path(directory) / 'data'
                 checked.data.mkdir()
                 with patch.dict(os.environ, {host.CACHE_ENV: str(Path(directory) / 'shared')}):
