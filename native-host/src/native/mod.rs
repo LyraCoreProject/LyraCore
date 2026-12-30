@@ -1,5 +1,6 @@
 mod actor;
 mod callbacks;
+mod commit_order;
 mod idc;
 mod loader;
 pub mod publish;
@@ -15,6 +16,7 @@ mod tests;
 
 pub use actor::{Actor, Instance, Writer};
 pub use callbacks::in_callback;
+pub use commit_order::CommitOrder;
 pub use loader::Image;
 pub(crate) use subscription::LiveReader;
-pub use subscription::{live_commits, EncodedRows, LiveCommit, LiveRows};
+pub use subscription::{EncodedRows, LiveCommit, LiveRows, live_commits};

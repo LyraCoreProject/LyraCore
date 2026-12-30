@@ -8,7 +8,7 @@ diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_h
 +        &self,
 +        tables: &'static [&'static str],
 +        commits: tokio::sync::mpsc::Sender<super::native::LiveCommit>,
-+    ) -> Result<(), DBError> {
++    ) -> Result<Arc<super::native::CommitOrder>, DBError> {
 +        self.info.subscriptions.read_live(tables, commits)
 +    }
 +
@@ -20,7 +20,7 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 @@ -18,4 +18,5 @@ use crate::estimation::{check_row_limit, estimate_rows_scanned};
  use crate::host::module_host::{DatabaseUpdate, EventStatus, ModuleEvent, RefInstance, WasmInstance};
  use crate::host::native::query::Live;
-+use crate::host::native::{LiveCommit, LiveReader};
++use crate::host::native::{CommitOrder, LiveCommit, LiveReader};
  use crate::host::{self, ModuleHost};
  use crate::subscription::query::is_subscribe_to_all_tables;
 @@ -417,8 +418,27 @@ impl ModuleSubscriptions {
@@ -41,11 +41,11 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
 +        &self,
 +        tables: &'static [&'static str],
 +        commits: tokio::sync::mpsc::Sender<LiveCommit>,
-+    ) -> Result<(), DBError> {
++    ) -> Result<Arc<CommitOrder>, DBError> {
 +        self.relational_db.with_read_only(Workload::Internal, |tx| {
-+            LiveReader::new(tables, commits, |name| self.relational_db.table_id_from_name(tx, name))?
-+                .install(&mut self.subscriptions.write().live_reader);
-+            Ok(())
++            let reader = LiveReader::new(tables, commits, |name| self.relational_db.table_id_from_name(tx, name))?;
++            let mut subscriptions = self.subscriptions.write();
++            Ok(reader.install(&mut subscriptions.live_reader))
 +        })
 +    }
 +
@@ -68,7 +68,7 @@ diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/
                      None => tx_data,
                  };
 +                if let Some(reader) = &subscriptions.live_reader {
-+                    reader.send(read_tx.last_tx_offset(), &tx_data, live_rows);
++                    reader.send(event.caller_connection_id, read_tx.last_tx_offset(), &tx_data, live_rows);
 +                }
                  *db_update = DatabaseUpdate::from_writes(&tx_data);
                  (read_tx, tx_data, tx_metrics)
