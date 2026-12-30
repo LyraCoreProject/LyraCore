@@ -3,7 +3,7 @@ use crate::host::native::{callbacks, tx::all};
 use anyhow::{Context, Result, ensure};
 use lyracore_rules_abi as abi;
 use spacetimedb_primitives::TableId;
-use spacetimedb_sats::{bsatn, size_of::SizeOf};
+use spacetimedb_sats::bsatn;
 
 impl Instance {
     pub(super) fn transfer(&mut self, old: &Self) -> Result<()> {
@@ -23,7 +23,6 @@ impl Instance {
         let image = self.image.as_ref().context("missing candidate")?;
         let mut bytes = Vec::new();
         let mut ends = Vec::new();
-        self.live_sizes = old.live_sizes.clone();
         for (&id, table) in &source.tables.0 {
             if !table.live() || table.schema.is_event {
                 continue;
@@ -50,16 +49,13 @@ impl Instance {
                     .def
                     .table(&name[..])
                     .context("missing new definition")?;
-                let mut added = 0;
                 for column in &def.columns[table.schema.columns.len()..] {
                     let value = column
                         .default_value
                         .as_ref()
                         .context("missing column default")?;
                     bsatn::to_writer(&mut suffix, value)?;
-                    added += value.size_of();
                 }
-                self.live_sizes.add_columns(id, next_id, added);
             }
             bytes.clear();
             ends.clear();

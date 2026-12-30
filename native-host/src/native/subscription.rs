@@ -8,7 +8,6 @@ use spacetimedb_durability::TxOffset;
 use spacetimedb_lib::{ConnectionId, ProductValue, bsatn};
 use spacetimedb_primitives::TableId;
 use spacetimedb_schema::schema::TableSchema;
-use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -42,7 +41,7 @@ impl EncodedRows {
     }
 }
 
-/// What one transaction did to a live table.
+/// What one transaction did to a live table that something reads.
 pub(crate) struct LiveDelta {
     pub schema: Arc<TableSchema>,
     pub added: EncodedRows,
@@ -123,6 +122,7 @@ impl LiveReader {
 
     pub(crate) fn reads(&self, id: TableId) -> bool {
         self.ids.contains(&id)
+            && matches!(&*self.commits.lock(), Some(commits) if !commits.is_closed())
     }
 
     /// `live` holds the changes of native rules. A WASM module writes all its rows to the datastore.
@@ -170,42 +170,19 @@ impl LiveReader {
     }
 }
 
-#[derive(Clone, Default)]
-pub(super) struct LiveSizes(HashMap<TableId, (u64, usize)>);
-
-impl LiveSizes {
-    pub(super) fn add_columns(&mut self, old: TableId, new: TableId, added: usize) {
-        if let Some((rows, bytes)) = self.0.remove(&old) {
-            self.0.insert(new, (rows, bytes + added * rows as usize));
-        }
-    }
+/// What one commit did to a live table, for the metrics.
+pub(crate) struct LiveReport {
+    pub table: TableReport,
+    pub written: usize,
 }
 
 impl Instance {
-    /// Takes the live rows of the last commit and adds them to its metrics.
+    /// Takes the live rows of the last commit and adds the reports of all live tables to its metrics.
     pub(crate) fn report_live(&mut self, metrics: &mut TxMetrics) -> Vec<LiveDelta> {
-        let deltas = std::mem::take(&mut self.committed_live);
-        for delta in &deltas {
-            let schema = &delta.schema;
-            let (inserted, deleted) = (delta.added.ends.len(), delta.removed.ends.len());
-            let (rows, bytes) = self.live_sizes.0.entry(schema.table_id).or_default();
-            if !schema.is_event {
-                *rows = (*rows + inserted as u64).saturating_sub(deleted as u64);
-                *bytes =
-                    (*bytes + delta.added.bytes.len()).saturating_sub(delta.removed.bytes.len());
-            }
-            let report = TableReport {
-                table_id: schema.table_id,
-                table_name: schema.table_name.clone(),
-                row_count: *rows,
-                bytes: *bytes,
-                num_indices: schema.indexes.len(),
-                inserted: inserted as u64,
-                deleted: deleted as u64,
-            };
-            metrics.add_live_table(report, delta.added.bytes.len());
+        for report in self.live_reports.drain(..) {
+            metrics.add_live_table(report.table, report.written);
         }
-        deltas
+        std::mem::take(&mut self.committed_live)
     }
 }
 
@@ -246,8 +223,10 @@ mod tests {
         let mut saved = TxData::default();
         saved.set_inserts_for_table(table, &TableName::for_test("packets"), [].into());
         for offset in 0..=WAITING_COMMITS as u64 {
+            assert!(reader.reads(table));
             reader.send(None, offset, &saved, Vec::new());
         }
+        assert!(!reader.reads(table), "nothing more is sent");
         for offset in 0..WAITING_COMMITS as u64 {
             assert_eq!(commits.blocking_recv().unwrap().offset, offset);
         }
@@ -267,11 +246,13 @@ mod tests {
             first_commits.try_recv().err(),
             Some(mpsc::error::TryRecvError::Empty)
         );
-        let (second, _second_commits) = live_commits();
+        let (second, second_commits) = live_commits();
         new(second).install(&mut current);
         assert_eq!(
             first_commits.try_recv().err(),
             Some(mpsc::error::TryRecvError::Disconnected)
         );
+        drop(second_commits);
+        assert!(!current.unwrap().reads(TableId(1)), "nobody waits");
     }
 }

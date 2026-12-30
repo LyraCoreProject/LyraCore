@@ -279,14 +279,14 @@ fn metrics_include_only_committed_live_rows() -> Result<()> {
         Ok(())
     };
     shard.call("put", Some(90))?;
-    wait((1, 12))?;
+    wait((1, 16))?;
     assert!(
         shard
             .sql("INSERT INTO volatile_live (id,value) VALUES (3,8),(7,55)")
             .is_err()
     );
     shard.sql("INSERT INTO volatile_live (id,value) VALUES (4,9)")?;
-    wait((2, 24))?;
+    wait((2, 32))?;
     shard.sql("DELETE FROM volatile_live")?;
     wait((0, 0))
 }

@@ -105,15 +105,22 @@ impl Values {
         }
     }
 
-    pub fn prepare(&self, mut emit: impl FnMut(u32, &[u8]) -> Result<(), abi::Status>) -> Result<(), abi::Status> {
-        for (key, old) in &self.before {
-            let new = self.rows.get(key);
-            if new != old.as_ref() {
-                if let Some(v) = old {
-                    emit(abi::REMOVED, &bsatn::to_vec(&(key, v)).unwrap())?;
-                }
-                if let Some(v) = new {
-                    emit(abi::ADDED, &bsatn::to_vec(&(key, v)).unwrap())?;
+    pub fn prepare(&self, changes: &Changes, table: Table) -> Result<(), abi::Status> {
+        let changed = self.before.iter().map(|(key, old)| (key, old.as_ref(), self.rows.get(key)));
+        let changed: Vec<_> = changed.filter(|(_, old, new)| old != new).collect();
+        let numbers = abi::Changed {
+            table: table.0,
+            rows: self.rows.len() as u64,
+            added: changed.iter().filter(|(_, _, new)| new.is_some()).count() as u64,
+            removed: changed.iter().filter(|(_, old, _)| old.is_some()).count() as u64,
+        };
+        if changed.is_empty() || !changes.table(numbers)? {
+            return Ok(());
+        }
+        for (key, old, new) in changed {
+            for (kind, value) in [(abi::REMOVED, old), (abi::ADDED, new)] {
+                if let Some(value) = value {
+                    changes.emit(table, kind, &bsatn::to_vec(&(key, value)).unwrap())?;
                 }
             }
         }

@@ -144,6 +144,12 @@ def calls(host, stream, stop, observed):
         time.sleep(0.02)
 
 
+def fired(host, timers):
+    # The engine skips values of a sequence at random, and after a reload that changes the columns.
+    numbers = [number for _, number in sorted(host.rows('SELECT * FROM ordinary'))]
+    assert len(numbers) == timers and numbers == sorted(set(numbers)), ('missed or duplicate timer', numbers)
+
+
 def under_load(host, root, builds):
     host.call('many')
     observed, pauses = [], []
@@ -168,7 +174,7 @@ def under_load(host, root, builds):
                 host.sql('INSERT INTO volatile_added (n) VALUES (6)')
                 host.sql('INSERT INTO added (n) VALUES (5)')
                 host.wait_until(lambda: not host.rows('SELECT id FROM volatile_alarm'), 'first timer did not fire')
-                assert host.rows('SELECT * FROM ordinary') == [[1, 1]], 'missed or duplicate timer'
+                fired(host, 1)
                 for i in range(20):
                     host.call('arm')
                     result = switch(host, builds['slow' if i % 2 else 'second'])
@@ -178,9 +184,7 @@ def under_load(host, root, builds):
                     host.wait_until(lambda: len(observed) > start + 1 and observed[-1] % 10 == 1 - i % 2,
                                     'rule did not switch')
                     host.wait_until(lambda: not host.rows('SELECT id FROM volatile_alarm'), 'timer did not fire')
-                    # Changed columns drop the reserved ids of a live table, so ids may skip.
-                    fired = [timer for _, timer in sorted(host.rows('SELECT * FROM ordinary'))]
-                    assert len(fired) == i + 2 and fired == sorted(set(fired)), ('missed or duplicate timer', fired)
+                    fired(host, i + 2)
             finally:
                 stop.set()
                 running.result()

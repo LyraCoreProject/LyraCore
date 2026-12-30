@@ -266,6 +266,13 @@ fn failures_undo_both_stores_and_discard_output() -> Result<()> {
 
 #[test]
 #[ignore = "requires native-module cdylib"]
+fn rows_that_nobody_reads_stay_in_the_rules() -> Result<()> {
+    // The event of this call has wrong bytes, and the rules panic if the Host takes it.
+    Shard::new()?.call("bad_delta", None)
+}
+
+#[test]
+#[ignore = "requires native-module cdylib"]
 fn failed_finish_fences_the_writer_without_retrying_the_commit() -> Result<()> {
     let shard = Shard::new()?;
     let mut rx = shard.subscribe()?;
@@ -326,7 +333,8 @@ fn equal_keys_belong_to_different_shards() -> Result<()> {
 fn rejects_wrong_version_before_reading_the_table() {
     let err = image("examples/wrong_version").err().unwrap();
     assert!(
-        err.to_string().contains("incompatible native rules ABI"),
+        err.to_string()
+            .contains("incompatible native rules ABI 3, this Host needs 2"),
         "{err}"
     );
 }

@@ -1,12 +1,16 @@
-use super::{Image, Instance, callbacks, subscription::LiveDelta};
+use super::{
+    Image, Instance, callbacks,
+    subscription::{LiveDelta, LiveReport},
+};
 use crate::host::{instance_env::InstanceEnv, scheduler::ArmedTimer};
 use anyhow::{Context, Result, ensure};
 use lyracore_rules_abi as abi;
 use spacetimedb_data_structures::map::{HashCollectionExt, IntMap};
-use spacetimedb_datastore::locking_tx_datastore::state_view::StateView;
+use spacetimedb_datastore::locking_tx_datastore::{datastore::TableReport, state_view::StateView};
 use spacetimedb_datastore::traits::TxData;
 use spacetimedb_lib::ProductValue;
 use spacetimedb_primitives::{IndexId, TableId};
+use spacetimedb_sats::layout::RowTypeLayout;
 use spacetimedb_schema::{
     def::ModuleDef,
     schema::{Schema, TableSchema},
@@ -18,6 +22,8 @@ pub(super) struct Table {
     pub schema: Arc<TableSchema>,
     pub offsets: Option<Vec<u16>>,
     pub(super) schedule_index: Option<IndexId>,
+    /// The bytes of a row in the engine, without the content of strings and lists.
+    row_size: usize,
 }
 
 impl Table {
@@ -93,6 +99,7 @@ impl World {
                 None
             };
             let bound = Table {
+                row_size: RowTypeLayout::from(schema.row_type.clone()).size().len(),
                 schema,
                 offsets: None,
                 schedule_index,
@@ -164,25 +171,44 @@ impl World {
 struct Staging<'a> {
     tables: &'a Tables,
     env: &'a InstanceEnv,
+    reports: Vec<LiveReport>,
     rows: Vec<LiveDelta>,
     timers: Vec<ArmedTimer>,
     failure: Option<abi::Status>,
 }
 
 impl Staging<'_> {
+    /// Whether a timer, a subscription or the reader of this process needs the rows.
+    fn table(&mut self, changed: abi::Changed) -> Result<bool> {
+        let id = TableId(changed.table);
+        let table = self.tables.live(id)?;
+        let schema = &table.schema;
+        self.reports.push(LiveReport {
+            table: TableReport {
+                table_id: id,
+                table_name: schema.table_name.clone(),
+                row_count: changed.rows,
+                bytes: changed.rows as usize * table.row_size,
+                num_indices: schema.indexes.len(),
+                inserted: changed.added,
+                deleted: changed.removed,
+            },
+            written: changed.added as usize * table.row_size,
+        });
+        let decoded = schema.schedule.is_some()
+            || self.env.replica_ctx.subscriptions.queries_read_table(id);
+        let read = decoded || self.env.replica_ctx.subscriptions.reads_table(id);
+        if read {
+            self.rows.push(LiveDelta::new(schema.clone(), decoded));
+        }
+        Ok(read)
+    }
+
     fn stage(&mut self, id: TableId, kind: u32, bytes: &[u8]) -> Result<()> {
-        // The rules send the rows of one table together.
-        let at = match self.rows.iter().rposition(|d| d.schema.table_id == id) {
-            Some(at) => at,
-            None => {
-                let schema = self.tables.live(id)?.schema.clone();
-                let decoded = schema.schedule.is_some()
-                    || self.env.replica_ctx.subscriptions.queries_read_table(id);
-                self.rows.push(LiveDelta::new(schema, decoded));
-                self.rows.len() - 1
-            }
-        };
-        let delta = &mut self.rows[at];
+        let delta = self.rows.last_mut();
+        let delta = delta
+            .filter(|delta| delta.schema.table_id == id)
+            .context("rows of a table that nobody reads")?;
         let schema = &delta.schema;
         ensure!(schema.is_event == (kind == abi::EVENT), "wrong event kind");
         ensure!(
@@ -219,29 +245,46 @@ impl Staging<'_> {
     }
 }
 
-unsafe extern "C" fn emit(ctx: abi::Handle, id: u32, kind: u32, row: abi::Bytes) -> abi::Status {
+/// After a failure the rules get the same status for everything else that they send.
+fn staged(ctx: abi::Handle, f: impl FnOnce(&mut Staging<'_>) -> Result<()>) -> abi::Status {
     let stage = unsafe { &mut *ctx.cast::<Staging<'_>>() };
     if let Some(err) = stage.failure {
         return err;
     }
-    let status = callbacks::catch(
-        || match stage.stage(TableId(id), kind, unsafe { row.get() }) {
-            Ok(()) => abi::OK,
-            Err(e) => {
-                log::error!("native delta: {e:#}");
-                abi::FAILURE
-            }
-        },
-    );
+    let status = callbacks::catch(|| match f(stage) {
+        Ok(()) => abi::OK,
+        Err(e) => {
+            log::error!("native delta: {e:#}");
+            abi::FAILURE
+        }
+    });
     if status != abi::OK {
         stage.failure = Some(status);
     }
     status
 }
 
+unsafe extern "C" fn table(
+    ctx: abi::Handle,
+    changed: abi::Changed,
+    read: *mut bool,
+) -> abi::Status {
+    staged(ctx, |stage| {
+        unsafe { read.write(stage.table(changed)?) };
+        Ok(())
+    })
+}
+
+unsafe extern "C" fn emit(ctx: abi::Handle, id: u32, kind: u32, row: abi::Bytes) -> abi::Status {
+    staged(ctx, |stage| {
+        stage.stage(TableId(id), kind, unsafe { row.get() })
+    })
+}
+
 pub(crate) struct Prepared {
     /// The live rows that a subscription or a timer reads.
     changes: TxData,
+    reports: Vec<LiveReport>,
     rows: Vec<LiveDelta>,
     timers: Vec<ArmedTimer>,
 }
@@ -253,12 +296,14 @@ impl Instance {
         let mut stage = Staging {
             tables: &world.tables,
             env: &self.env,
+            reports: Vec::new(),
             rows: Vec::new(),
             timers: Vec::new(),
             failure: None,
         };
         let sink = abi::Changes {
             ctx: std::ptr::from_mut(&mut stage).cast(),
+            table,
             emit,
         };
         let status = unsafe { (world.rules.prepare)(world.handle, sink) };
@@ -277,6 +322,7 @@ impl Instance {
         self.fenced = true;
         Ok(Prepared {
             changes,
+            reports: stage.reports,
             rows: stage.rows,
             timers: stage.timers,
         })
@@ -298,6 +344,7 @@ impl Instance {
             return saved;
         }
         self.fenced = false;
+        self.live_reports = prepared.reports;
         self.committed_live = prepared.rows;
         self.commit_timers(&saved, &prepared.changes);
         for timer in prepared.timers {
