@@ -1343,26 +1343,31 @@ fn apply_movement(
     // The heartbeat write threshold can exceed a trap's entire trigger radius.
     let trap_nearby =
         relocated && mover.is_player() && !mover.dead && crate::gameobject::approach(ctx, &mover);
+    let discovered = unexplored != (mover.level, mover.xp, mover.zone_id);
+    let changed = rose
+        || ends_emote
+        || mover.resting != old_resting
+        || mover.health != old_health
+        || (mover.unit_flags, mover.player_flags) != old_pvp_state;
     // Even a short heartbeat can move a combatant across melee reach.
     // Chase and swing checks read the stored pose on the next tick.
-    let mover = if spline_done
+    let persists = spline_done
         || (relocated && mover.in_combat())
         || trap_nearby
         || snapshot_needs_persist(
             opcode,
-            crossing.changed() || unexplored != (mover.level, mover.xp, mover.zone_id),
+            crossing.changed() || discovered,
             mover.movement_flags != old_flags,
-            in_void
-                || rose
-                || ends_emote
-                || mover.resting != old_resting
-                || mover.health != old_health
-                || (mover.unit_flags, mover.player_flags) != old_pvp_state,
+            in_void || changed,
             drift_sq,
-        ) {
+        );
+    let aboard = (old_flags | mover.movement_flags) & movement_flags::ON_TRANSPORT != 0;
+    let mover = if !persists {
+        mover
+    } else if discovered || changed || aboard || !mover.is_player() {
         mover.update(ctx)
     } else {
-        mover
+        mover.update_place(ctx)
     };
     // Water interrupts can dismount or change form. Publish the movement snapshot first
     // so it cannot overwrite the new display and speed projected by aura removal.

@@ -34,6 +34,23 @@ pub(crate) const SLEEPING_LEADER: i64 = i64::MIN;
 pub(crate) const SLEEPING_FOLLOWER: i64 = i64::MIN + 1;
 
 impl WorldEntity {
+    /// The unit with every field that a move alone can change taken from `moved`.
+    pub(super) fn placed_like(self, moved: &Self) -> Self {
+        Self {
+            x: moved.x,
+            y: moved.y,
+            z: moved.z,
+            orientation: moved.orientation,
+            grid_x: moved.grid_x,
+            grid_y: moved.grid_y,
+            cell: moved.cell,
+            movement_flags: moved.movement_flags,
+            last_move_ms: moved.last_move_ms,
+            movement_received_micros: moved.movement_received_micros,
+            ..self
+        }
+    }
+
     /// Whether the unit is part of a sleeping patrol, which only its timetable places.
     pub(crate) fn sleeps(&self) -> bool {
         self.cell <= SLEEPING_FOLLOWER

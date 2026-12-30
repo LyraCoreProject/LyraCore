@@ -165,6 +165,27 @@ impl WorldEntity {
         self.apply(ctx, Some(&old), Some(change));
     }
 
+    /// [`update`](Self::update) of a Character whose move changed only its place. The relay shows it.
+    pub(crate) fn update_place(mut self, ctx: &ReducerContext) -> Self {
+        let old = crate::pass::unit(ctx, self.guid);
+        self.stamp_simulation();
+        crate::pass::audit(
+            "a Character that only moved",
+            || true,
+            || {
+                let old = old.as_deref().cloned();
+                old.is_some_and(|old| old.placed_like(&self) == self)
+            },
+        );
+        let entity = ctx.db.game_world_entity().guid().update(self);
+        crate::aoi::held::touched(ctx, entity.guid, Some(&entity));
+        crate::aoi::entity_changed(ctx, old.as_deref(), &entity);
+        if let Some(old) = old {
+            crate::combat::character_moved(ctx, &old, &entity);
+        }
+        entity
+    }
+
     fn write(mut self, ctx: &ReducerContext, show: bool) -> Self {
         let entities = ctx.db.game_world_entity();
         let mut old = crate::pass::unit(ctx, self.guid);
