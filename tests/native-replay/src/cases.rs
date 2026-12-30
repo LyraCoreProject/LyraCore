@@ -30,6 +30,12 @@ enum Expect {
     Either,
 }
 
+/// Every kind that `build.py` traces. A silent one would hide a difference.
+const TRACED: [&str; 14] = [
+    "clear", "count", "delete", "deleted", "draw", "find", "id", "insert", "key", "read", "remove",
+    "scan", "update", "upsert",
+];
+
 #[derive(Default)]
 pub struct Summary {
     pub faults: faults::Faults,
@@ -39,9 +45,16 @@ pub struct Summary {
     deliveries: usize,
     draws: usize,
     timers: usize,
+    traced: BTreeMap<String, usize>,
 }
 
 impl Summary {
+    pub fn trace(&mut self, lines: BTreeMap<String, usize>) {
+        for (kind, lines) in lines {
+            *self.traced.entry(kind).or_default() += lines;
+        }
+    }
+
     pub fn report(&self, full: bool) -> Result<()> {
         if self.counts.is_empty() {
             return Ok(());
@@ -63,7 +76,13 @@ impl Summary {
             self.timers,
             self.draws
         );
+        println!("Native trace {:?}", self.traced);
         if full {
+            let silent: Vec<_> = TRACED
+                .iter()
+                .filter(|kind| !self.traced.contains_key(**kind))
+                .collect();
+            ensure!(silent.is_empty(), "no trace of {silent:?}");
             let missing: Vec<_> = self
                 .names
                 .iter()
