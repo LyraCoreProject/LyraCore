@@ -156,8 +156,8 @@ fn damaged(name: &str, last: u64) -> String {
 pub async fn report_damage(ctx: &StandaloneEnv) -> Result<()> {
     for (name, _, replica_id) in leaders(&ctx.control_db)? {
         let log = ctx.data_dir().replica(replica_id).commit_log();
-        // A log that cannot be read at all only stops its own Shard, when that opens.
-        if let Ok(Ok(Some(last))) = tokio::spawn(damaged_after(log)).await {
+        // The Shard gives the reason when it opens, if its log cannot be read at all.
+        if let Ok(Some(last)) = damaged_after(log).await {
             log::warn!("{}", damaged(&name, last));
         }
     }

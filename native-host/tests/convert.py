@@ -265,10 +265,13 @@ def damaged_logs(realm):
         refused(lambda: realm.convert(*options), 'north: it does not open')
         assert realm.files() == files
 
-    # The last commit is not whole, as after a power cut.
-    (saved / path).write_bytes(whole[:-7])
-    realm.restore(saved)
-    assert 'is damaged' not in realm.convert('--check')
+    # The last commit is not whole, as after a power cut. Old data after it can look like many large commits, and
+    # the check of each one would take minutes.
+    false = struct.pack('<QQHI', found[-1][0], 0, 1, 1 << 21) * 200_000
+    for rest in [b'', false]:
+        (saved / path).write_bytes(whole[:-7] + rest)
+        realm.restore(saved)
+        assert 'is damaged' not in realm.convert('--check')
 
 
 def failed_save(realm):
