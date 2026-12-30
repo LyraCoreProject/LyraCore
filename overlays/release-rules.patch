@@ -129,7 +129,7 @@ index 70b0a7baf..eb067d4c8 100644
          return response
 diff --git a/native-host/release_load.py b/native-host/release_load.py
 new file mode 100644
-index 000000000..a1b3d785d
+index 000000000..fca2094a1
 --- /dev/null
 +++ b/native-host/release_load.py
 @@ -0,0 +1,68 @@
@@ -164,7 +164,7 @@ index 000000000..a1b3d785d
 +        over_time = kind >= 0x90
 +        insert(host, None, 'game_spell', dict(
 +            spell_id=spell, name=f'Test spell {spell}', power_type=0, cost=0, cast_time_ms=0, gcd_ms=0, cooldown_ms=0,
-+            range_yd=30, duration_ms=9000 * over_time, school_mask=4, dispel_type=0, mechanic=0, max_stacks=0,
++            range_yd=200, duration_ms=9000 * over_time, school_mask=4, dispel_type=0, mechanic=0, max_stacks=0,
 +            aura_interrupt=0, attributes=0, spell_level=1, max_level=0, is_negative=spell != HEAL_OVER_TIME))
 +        insert(host, None, 'game_spell_effect', dict(
 +            id=spell << 2, spell_id=spell, effect_index=0, kind=kind, base_points=amount, die_sides=0, per_level=0.0,
