@@ -141,6 +141,81 @@ fn cpu_time() -> u64 {
     (now[0] * 1_000_000_000 + now[1]) as u64
 }
 
+unsafe extern "C" {
+    fn getrusage(who: i32, usage: *mut [i64; 18]) -> i32;
+    fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
+    fn prctl(option: i32, value: u64, a: u64, b: u64, c: u64) -> i32;
+}
+/// User and system time in us, voluntary and involuntary switches of this thread.
+fn usage() -> [i64; 4] {
+    let mut u = [0; 18];
+    assert_eq!(unsafe { getrusage(1, &mut u) }, 0);
+    [u[0] * SECOND + u[1], u[2] * SECOND + u[3], u[16], u[17]]
+}
+fn pin(cores: &str) {
+    let mask = cores.split(',').fold(0_u64, |m, c| m | 1 << c.parse::<u32>().unwrap());
+    assert_eq!(unsafe { sched_setaffinity(0, 8, &mask) }, 0);
+}
+
+/// How a window waits between its calls. A line on stdin gives the words: `back` (no pause), `spin`,
+/// `sleep`, `wake` (another thread wakes the writer), `pin=4,5` and `waker=5` (cores).
+struct Pace {
+    how: String,
+    base: std::time::Instant,
+    bell: Option<std::sync::mpsc::Receiver<()>>,
+}
+impl Pace {
+    fn read(line: &str, due: Vec<i64>) -> Self {
+        let (mut how, mut waker) = ("back".to_string(), None);
+        for word in line.split_whitespace() {
+            match word.split_once('=') {
+                Some(("pin", cores)) => pin(cores),
+                Some(("waker", cores)) => waker = Some(cores.to_string()),
+                _ => how = word.to_string(),
+            }
+        }
+        unsafe { prctl(29, 1, 0, 0, 0) };
+        let base = std::time::Instant::now() + std::time::Duration::from_millis(5);
+        let bell = (how == "wake").then(|| {
+            let (ring, bell) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                if let Some(cores) = waker {
+                    pin(&cores);
+                }
+                unsafe { prctl(29, 1, 0, 0, 0) };
+                for at in due {
+                    rest(base, at);
+                    if ring.send(()).is_err() {
+                        break;
+                    }
+                }
+            });
+            bell
+        });
+        Self { how, base, bell }
+    }
+    fn wait(&self, at: i64) {
+        match &*self.how {
+            "back" => {}
+            "spin" => {
+                while self.base.elapsed().as_micros() < at as u128 {
+                    std::hint::spin_loop();
+                }
+            }
+            "sleep" => rest(self.base, at),
+            "wake" => self.bell.as_ref().unwrap().recv().unwrap(),
+            other => panic!("no pace {other}"),
+        }
+    }
+}
+fn rest(base: std::time::Instant, at: i64) {
+    let due = base + std::time::Duration::from_micros(at as u64);
+    let left = due.saturating_duration_since(std::time::Instant::now());
+    if !left.is_zero() {
+        std::thread::sleep(left);
+    }
+}
+
 type Outcome = std::result::Result<(), anyhow::Error>;
 #[inline(never)]
 fn one_move(writer: &mut crate::host::native::actor::Writer, params: CallReducerParams) -> Outcome {
@@ -172,6 +247,7 @@ fn encoded(rows: &[ProductValue]) -> impl Iterator<Item = Vec<u8>> + '_ {
 #[derive(Default)]
 struct Work {
     ns: Vec<u64>,
+    wall: u64,
     calls: u64,
 }
 
@@ -190,6 +266,7 @@ struct Run<'a> {
     timed: bool,
     work: BTreeMap<String, Work>,
     rounds: Vec<u64>,
+    usage: [i64; 4],
     queue: BinaryHeap<std::cmp::Reverse<(i64, String, Vec<u8>, i64)>>,
     armed: HashMap<(String, Vec<u8>), i64>,
     /// RELOAD=call:library,... replaces the rules before that call; a name without a path runs
@@ -241,17 +318,18 @@ impl Run<'_> {
         for word in &mut self.pressure {
             *word = std::hint::black_box(word.wrapping_add(1));
         }
-        let start = cpu_time();
+        let (began, start) = (std::time::Instant::now(), cpu_time());
         let outcome = match name {
             "native_world_motion" => one_move(self.writer, params),
             _ => one_round(self.writer, params),
         };
-        let ns = cpu_time() - start;
+        let (ns, wall) = (cpu_time() - start, began.elapsed().as_nanos() as u64);
         let committed = COMMITTED.take();
         let error = outcome.err().map(|e| e.to_string());
         if self.timed {
             let work = self.work.entry(name.into()).or_default();
             work.ns.push(ns);
+            work.wall += wall;
             work.calls += 1;
         }
         self.observe(name, error.as_deref(), committed.as_deref())?;
@@ -310,15 +388,27 @@ impl Run<'_> {
         let circle = [(6., 0.), (3., offset), (-3., offset), (-6., 0.), (-3., -offset), (3., -offset)];
         let window = num("CALLS", 4096) as usize;
         let held = num("FROM", 0) as usize;
+        let mixed = var("TIMERS").is_some();
+        if mixed {
+            self.arm("tick_creatures")?;
+        }
         for w in if held > 0 { held + 1 } else { 0 }..=windows {
+            let mut line = String::new();
             if w as i64 > num("TURNS", i64::MAX) {
-                std::io::stdin().read_line(&mut String::new())?;
+                std::io::stdin().read_line(&mut line)?;
             }
             let (from, to) = if w == 0 { (0, warm) } else { (warm + (w - 1) * window, warm + w * window) };
+            let due = |i: usize| ((i - from) * 100_000_000 / rate) as i64;
+            self.usage = usage();
+            let pace = Pace::read(&line, (from..to).map(due).collect());
             self.timed = w > 0;
             for i in from..to {
                 let t = (1_000_000 + i * 100_000_000 / rate) as i64;
                 let nt = i * 800 / rate;
+                pace.wait(due(i));
+                if mixed {
+                    self.due(START + t)?;
+                }
                 if i == 0 || nt != (i - 1) * 800 / rate {
                     self.now = START + t;
                     self.must("tick_creatures", &tick_args())?;
@@ -393,23 +483,14 @@ impl Run<'_> {
     }
     /// Runs the schedules of the Realm from the scene start.
     fn schedules(&mut self, scene: &str, windows: usize) -> Result<()> {
-        let tables = self.tables.clone();
-        let mut timers: Vec<_> = self.timers.iter().map(|(id, t)| (t.0.clone(), *id, t.1, t.2.clone())).collect();
-        timers.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        for (name, id, at, ty) in timers {
-            let table = tables.values().find(|t| t.id == id).unwrap();
-            for row in rows_of(self.writer.native_instance(), table)? {
-                let row = ProductValue::decode(&ty, &mut row.as_slice())?;
-                self.timer(&name, at, &row, true)?;
-            }
-        }
+        self.arm("")?;
         if scene == "spells" {
             self.casts()?;
         }
         let window = num("SECONDS", 12) * SECOND;
         let mut next = START + WARM * SECOND;
         let end = next + window * windows as i64;
-        while let Some(std::cmp::Reverse((when, name, row, repeat))) = self.queue.pop() {
+        while let Some(when) = self.queue.peek().map(|t| t.0.0) {
             while when > next {
                 if self.timed {
                     self.window();
@@ -420,6 +501,28 @@ impl Run<'_> {
             if when > end {
                 break;
             }
+            self.due(when)?;
+        }
+        Ok(())
+    }
+    /// Arms the schedules that the image holds, all but one.
+    fn arm(&mut self, but: &str) -> Result<()> {
+        let tables = self.tables.clone();
+        let mut timers: Vec<_> = self.timers.iter().map(|(id, t)| (t.0.clone(), *id, t.1, t.2.clone())).collect();
+        timers.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        for (name, id, at, ty) in timers.into_iter().filter(|t| t.0 != but) {
+            let table = tables.values().find(|t| t.id == id).unwrap();
+            for row in rows_of(self.writer.native_instance(), table)? {
+                let row = ProductValue::decode(&ty, &mut row.as_slice())?;
+                self.timer(&name, at, &row, true)?;
+            }
+        }
+        Ok(())
+    }
+    /// Runs the schedules that are due.
+    fn due(&mut self, until: i64) -> Result<()> {
+        while self.queue.peek().is_some_and(|t| t.0.0 <= until) {
+            let std::cmp::Reverse((when, name, row, repeat)) = self.queue.pop().unwrap();
             self.now = when;
             if name == "debug_cast_spell" {
                 let (_, delta) = self.system(&name, &row)?;
@@ -500,6 +603,7 @@ impl Run<'_> {
     /// Prints the mean of each reducer in the window that just ended.
     fn window(&mut self) {
         let mut line = String::new();
+        let mut walls = String::new();
         let mut sum = 0;
         for (name, work) in &mut self.work {
             let ns: u64 = work.ns.iter().sum();
@@ -511,9 +615,17 @@ impl Run<'_> {
                 }
             }
             line += &format!(" {name} {}x{:.1}us", work.ns.len(), ns as f64 / 1000. / work.ns.len().max(1) as f64);
+            work.ns.sort_unstable();
+            let mid = work.ns.get(work.ns.len() / 2).map_or(0, |n| n / 1000);
+            walls += &format!(" {name} {:.1}us/{mid}us", work.wall as f64 / 1000. / work.ns.len().max(1) as f64);
+            work.wall = 0;
             work.ns.clear();
         }
         println!("window {:.1} ms;{line}", sum as f64 / 1e6);
+        let now = usage();
+        let [user, system, slept, pushed] = std::array::from_fn(|i| now[i] - self.usage[i]);
+        self.usage = now;
+        println!("elapsed/middle{walls}; thread user {user} system {system} us, slept {slept}, pushed off {pushed}");
     }
     fn finish(&mut self) -> Result<()> {
         self.rounds.sort_unstable();
@@ -597,6 +709,7 @@ fn run() -> Result<()> {
             timed: false,
             work: BTreeMap::new(),
             rounds: vec![],
+            usage: usage(),
             queue: BinaryHeap::new(),
             armed: HashMap::new(),
             reloads: var("RELOAD").iter().flat_map(|v| v.split(',')).map(|v| {
