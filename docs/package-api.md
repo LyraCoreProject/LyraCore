@@ -822,8 +822,9 @@ the catalogue in `datascripts/runtime-scripts/events.json`. Login and level-up g
 `event.player`; level-up carries its attained level in `newLevel`. Other fields follow each event's
 declaration.
 
-TypeScript is the supported source language. In 0.1, Lua source files and the older `@event` and `@id`
-directives still build, and 0.2 removes both. The Module keeps running Lua, which the toolchain emits.
+TypeScript is the supported source language. In 0.1 and 0.2, Lua source files and the older `@event`
+and `@id` directives still build, and 0.3 removes both. The Module keeps running Lua, which the
+toolchain emits.
 
 ### Script Identities
 

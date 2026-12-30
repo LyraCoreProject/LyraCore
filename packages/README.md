@@ -109,8 +109,8 @@ Naming rules:
 - Changing a filename creates a new Script Identity.
 - The full script name must fit the 64-character limit of the Script Artifact format.
 
-In 0.1, `scripts/*.lua` files and the older `@event` and `@id` Script Directives still build. Both
-will be removed in 0.2, so do not use them in new scripts. The builder refuses to build if the
+In 0.1 and 0.2, `scripts/*.lua` files and the older `@event` and `@id` Script Directives still build.
+Both will be removed in 0.3, so do not use them in new scripts. The builder refuses to build if the
 recorded identities, the legacy directives and an existing artifact disagree.
 
 ## Package Config
