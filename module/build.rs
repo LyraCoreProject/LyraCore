@@ -214,10 +214,12 @@ fn main() {
     }
 
     if std::env::var_os("CARGO_FEATURE_PACKAGE_TEST_FIXTURE").is_some() {
-        pkg_mods.push((
-            "test_fixture".to_string(),
-            Path::new(&manifest_dir).join("tests/fixtures/test_fixture.rs"),
-        ));
+        let fixtures = Path::new(&manifest_dir).join("tests/fixtures");
+        let file = fixtures.join("test_fixture.rs");
+        println!("cargo:rerun-if-changed={}", file.display());
+        let prefix = "crate::pkg_test_fixture";
+        scan_file(&file, &fixtures, true, prefix, &mut registries);
+        pkg_mods.push(("test_fixture".to_string(), file));
     }
 
     let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR is set by cargo");

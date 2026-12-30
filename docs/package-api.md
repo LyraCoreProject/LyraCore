@@ -381,13 +381,13 @@ asynchronous relocation automatically.
 ### Package Teardown
 
 `teardown_package(package_name)` is an Operator reducer. It empties a Package before the Package leaves the
-build. A publish removes a table only [while it is empty](danger-zones.md#removing-a-table), so call the
-reducer on every Shard, then publish rules without the Package. If a table got a row in between, the
-publish refuses, names the table and changes nothing. Call the reducer again.
+build, because a publish removes a table only [while it is empty](danger-zones.md#removing-a-table).
 
-`lyracore packages disable` does not call it. It refuses a Package with Rust if the Realm has data, and a
-Package that a Custom Release has built in. It changes nothing then. In every other case it only moves the
-folder.
+`lyracore packages disable` calls it on every Shard of a Realm that has data, for a Package with Rust. Before
+that it shows the rows that go, and asks. A Custom Release refuses to disable a Package that it has built in.
+Then `lyracore packages apply` publishes rules without the Package. If a table of the Package got a row in
+between, the publish refuses, names the table and changes nothing. In that case, enable the Package and
+disable it again.
 
 In one transaction, teardown does these steps:
 

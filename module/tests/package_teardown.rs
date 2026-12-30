@@ -1,6 +1,6 @@
 mod support;
 
-use support::Standalone;
+use support::{module_bytes_with_features, MigrationPolicy, Standalone};
 
 const PACKAGE: &str = "test_fixture";
 const PACKAGE_WITH_HYPHEN: &str = "test-fixture";
@@ -126,4 +126,33 @@ fn teardown_refuses_a_package_this_build_does_not_compile() {
         count(&shard, "SELECT package_name FROM game_package_teardown"),
         0
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_publish_without_a_package_needs_its_teardown_and_keeps_the_other_rows() {
+    const LOG: &str = "pkg_test_fixture_log";
+    let without = module_bytes_with_features("debug_reducers");
+    let mut shard = Standalone::start("package-teardown-publish");
+    shard.publish_module_bytes(without);
+    shard.assert_call("claim_operator", &[]);
+    shard.publish_module();
+    shard.insert_row(LOG, &[("id", &7)]);
+    let operator = shard.query_rows("SELECT * FROM game_operator");
+
+    let refusal = shard
+        .try_publish_module_bytes(without, MigrationPolicy::BreakClients)
+        .expect_err("a row of the Package must stop the publish");
+    assert!(refusal.contains(LOG), "{refusal}");
+    assert_eq!(count(&shard, &format!("SELECT * FROM {LOG}")), 1);
+
+    shard.assert_call("teardown_package", &[&arg(PACKAGE)]);
+    shard.publish_module_bytes(without);
+    let left = format!("SELECT table_id FROM st_table WHERE table_name = '{LOG}'");
+    assert_eq!(count(&shard, &left), 0, "the publish kept the table");
+    assert_eq!(shard.query_rows("SELECT * FROM game_operator"), operator);
+
+    shard.publish_module();
+    assert_eq!(count(&shard, &format!("SELECT * FROM {LOG}")), 0);
+    shard.insert_row(LOG, &[("id", &8)]);
 }
