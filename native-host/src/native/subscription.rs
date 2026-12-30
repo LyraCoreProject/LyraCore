@@ -5,7 +5,7 @@ use parking_lot::Mutex;
 use spacetimedb_datastore::locking_tx_datastore::datastore::{TableReport, TxMetrics};
 use spacetimedb_datastore::traits::TxData;
 use spacetimedb_durability::TxOffset;
-use spacetimedb_lib::{ProductValue, bsatn};
+use spacetimedb_lib::{ConnectionId, ProductValue, bsatn};
 use spacetimedb_primitives::TableId;
 use spacetimedb_schema::schema::TableSchema;
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 
 /// BSATN rows, one after the other.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EncodedRows {
     bytes: Vec<u8>,
     ends: Vec<usize>,
@@ -64,12 +64,21 @@ impl LiveDelta {
 }
 
 /// A commit's changes of the tables that a reader chose.
+#[derive(Debug)]
 pub struct LiveCommit {
     /// The reader waits until this offset is durable, as a subscription with confirmed reads does.
     pub offset: TxOffset,
     pub tables: Vec<LiveRows>,
 }
 
+/// Commits that a reader gets in one piece, so that it wakes once for them.
+pub struct LiveCommits {
+    pub commits: Vec<LiveCommit>,
+    /// Whose request they answer. Nobody waits for the answer to a move of a beat.
+    pub caller: Option<ConnectionId>,
+}
+
+#[derive(Debug)]
 pub struct LiveRows {
     /// The place of the table in the reader's list.
     pub table: usize,
@@ -80,8 +89,26 @@ pub struct LiveRows {
 /// A reader that is this far behind ends, as a subscription does.
 const WAITING_COMMITS: usize = 16 * 1024;
 
-pub fn live_commits() -> (mpsc::Sender<LiveCommit>, mpsc::Receiver<LiveCommit>) {
+pub fn live_commits() -> (mpsc::Sender<LiveCommits>, mpsc::Receiver<LiveCommits>) {
     mpsc::channel(WAITING_COMMITS)
+}
+
+/// The end of a reader's channel, until the reader ends.
+#[derive(Debug)]
+struct Output {
+    commits: Option<mpsc::Sender<LiveCommits>>,
+    /// The commits of the beat that runs now.
+    beat: Option<Vec<LiveCommit>>,
+}
+
+impl Output {
+    fn send(&mut self, commits: Vec<LiveCommit>, caller: Option<ConnectionId>) {
+        if let Some(waiting) = &self.commits
+            && waiting.try_send(LiveCommits { commits, caller }).is_err()
+        {
+            self.commits = None;
+        }
+    }
 }
 
 /// Sends the changes of a few tables to a reader in this process, without SQL.
@@ -89,13 +116,13 @@ pub fn live_commits() -> (mpsc::Sender<LiveCommit>, mpsc::Receiver<LiveCommit>) 
 pub(crate) struct LiveReader {
     names: &'static [&'static str],
     ids: Vec<TableId>,
-    commits: Mutex<Option<mpsc::Sender<LiveCommit>>>,
+    output: Mutex<Output>,
 }
 
 impl LiveReader {
     pub(crate) fn new(
         names: &'static [&'static str],
-        commits: mpsc::Sender<LiveCommit>,
+        commits: mpsc::Sender<LiveCommits>,
         id: impl Fn(&str) -> Result<Option<TableId>, DBError>,
     ) -> Result<Self, DBError> {
         let ids = names
@@ -105,13 +132,16 @@ impl LiveReader {
         Ok(Self {
             names,
             ids,
-            commits: Mutex::new(Some(commits)),
+            output: Mutex::new(Output {
+                commits: Some(commits),
+                beat: None,
+            }),
         })
     }
 
     /// Replaces `current`, unless nobody waits for this reader any more.
     pub(crate) fn install(mut self, current: &mut Option<Self>) {
-        let commits = self.commits.get_mut();
+        let commits = &self.output.get_mut().commits;
         if commits.as_ref().is_some_and(|commits| !commits.is_closed()) {
             *current = Some(self);
         }
@@ -122,7 +152,13 @@ impl LiveReader {
     }
 
     /// `live` holds the changes of native rules. A WASM module writes all its rows to the datastore.
-    pub(crate) fn send(&self, offset: TxOffset, saved: &TxData, mut live: Vec<LiveDelta>) {
+    pub(crate) fn send(
+        &self,
+        offset: TxOffset,
+        caller: Option<ConnectionId>,
+        saved: &TxData,
+        mut live: Vec<LiveDelta>,
+    ) {
         let mut tables = Vec::new();
         // By name, because a publish that adds a column gives the table a new ID.
         for (table, name) in self.names.iter().enumerate() {
@@ -149,11 +185,23 @@ impl LiveReader {
         if tables.is_empty() {
             return;
         }
-        let mut commits = self.commits.lock();
-        if let Some(waiting) = &*commits
-            && waiting.try_send(LiveCommit { offset, tables }).is_err()
-        {
-            *commits = None;
+        let mut output = self.output.lock();
+        let commit = LiveCommit { offset, tables };
+        match &mut output.beat {
+            Some(commits) => commits.push(commit),
+            None => output.send(vec![commit], caller),
+        }
+    }
+
+    /// Keeps the next commits until `end_beat`.
+    pub(crate) fn begin_beat(&self) {
+        self.output.lock().beat = Some(Vec::new());
+    }
+
+    pub(crate) fn end_beat(&self) {
+        let mut output = self.output.lock();
+        if let Some(commits) = output.beat.take().filter(|commits| !commits.is_empty()) {
+            output.send(commits, None);
         }
     }
 }
@@ -210,10 +258,10 @@ mod tests {
         let mut saved = TxData::default();
         saved.set_inserts_for_table(table, &TableName::for_test("packets"), [].into());
         for offset in 0..=WAITING_COMMITS as u64 {
-            reader.send(offset, &saved, Vec::new());
+            reader.send(offset, None, &saved, Vec::new());
         }
         for offset in 0..WAITING_COMMITS as u64 {
-            assert_eq!(commits.blocking_recv().unwrap().offset, offset);
+            assert_eq!(commits.blocking_recv().unwrap().commits[0].offset, offset);
         }
         assert!(commits.blocking_recv().is_none());
     }

@@ -1,11 +1,12 @@
 use crate::StandaloneEnv;
 use anyhow::{bail, ensure, Context, Result};
 use spacetimedb::client::{ClientActorId, ClientConfig, ClientConnection, Protocol, WsVersion};
-use spacetimedb::host::{FunctionArgs, ReducerCallError, ReducerCallResult};
+use spacetimedb::host::{FunctionArgs, NoSuchModule, ReducerCallError, ReducerCallResult};
 use spacetimedb_auth::identity::ConnectionAuthCtx;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
 use spacetimedb_client_api_messages::websocket::v1;
 use spacetimedb_lib::{bsatn, identity::AuthCtx, ser::Serialize, ConnectionId, Identity};
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
@@ -51,6 +52,9 @@ const CLIENT_BUFFER: usize = 512;
 const RETAINED_BUFFER_BYTES: usize = 4 * 1024;
 /// How long an entry waits for its turn. A Handoff waits 30 s for its adoption.
 const ENTRY_TURN_LIMIT: Duration = Duration::from_secs(10);
+const MOTION: &str = "native_world_motion";
+/// How many moves of one player can wait for the writer at once.
+const WAITING_MOVES: usize = 4;
 
 static ACCOUNTS: LazyLock<limits::Accounts> = LazyLock::new(limits::Accounts::default);
 
@@ -489,7 +493,17 @@ async fn metered_request(
     arguments: &impl Serialize,
     used: &mut Duration,
 ) -> Result<()> {
-    let result = call(client, reducer, arguments).await?;
+    let result = call(client, reducer, encoded(arguments)?).await?;
+    finish(client, reducer, result, used).await
+}
+
+/// Sends the packets of a refused request. The Module cannot write them, because it rolls back.
+async fn finish(
+    client: &ClientConnection,
+    reducer: &str,
+    result: ReducerCallResult,
+    used: &mut Duration,
+) -> Result<()> {
     *used += result.execution_duration;
     let Err(error) = result.outcome.into_result() else {
         return Ok(());
@@ -500,24 +514,27 @@ async fn metered_request(
     };
     let packets: Vec<(u16, Vec<u8>)> = serde_json::from_str(reply)?;
     ensure!(
-        matches!(reducer, "native_world_receive" | "native_world_motion"),
+        matches!(reducer, "native_world_receive" | MOTION),
         "native rollback reply outside a world request"
     );
     if packets.is_empty() {
         return Ok(());
     }
-    let result = call(client, "native_world_reply", &(packets,)).await?;
+    let result = call(client, "native_world_reply", encoded(&(packets,))?).await?;
     *used += result.execution_duration;
     result.outcome.into_result()
 }
 
 // Arguments must match the reducer parameters' order and BSATN layout; trailing bytes go unchecked.
+fn encoded(arguments: &impl Serialize) -> Result<FunctionArgs> {
+    Ok(FunctionArgs::Bsatn(bsatn::to_vec(arguments)?.into()))
+}
+
 async fn call(
     client: &ClientConnection,
     reducer: &str,
-    arguments: &impl Serialize,
+    arguments: FunctionArgs,
 ) -> Result<ReducerCallResult> {
-    let arguments = FunctionArgs::Bsatn(bsatn::to_vec(arguments)?.into());
     let timer = Instant::now();
     let invoke = || {
         client.call_reducer(
@@ -534,6 +551,54 @@ async fn call(
         result => result,
     };
     Ok(result?)
+}
+
+type MoveAnswer = Result<ReducerCallResult, NoSuchModule>;
+type MoveResult = Result<MoveAnswer, oneshot::error::RecvError>;
+
+/// A move that a busy Shard has not run yet.
+struct WaitingMove {
+    client: ClientConnection,
+    generation: u64,
+    arguments: FunctionArgs,
+    answer: oneshot::Receiver<MoveAnswer>,
+}
+
+impl WaitingMove {
+    /// Returns None if the Shard is not busy. Then the move is a request like any other.
+    fn enqueue(
+        client: &ClientConnection,
+        generation: u64,
+        arguments: &impl Serialize,
+    ) -> Result<Option<Self>> {
+        let module = client.module();
+        if !module.moves_wait() {
+            return Ok(None);
+        }
+        let arguments = encoded(arguments)?;
+        let id = client.id;
+        let answer = module.enqueue_move(id.identity, id.connection_id, MOTION, arguments.clone());
+        Ok(answer.and_then(Result::ok).map(|answer| Self {
+            client: client.clone(),
+            generation,
+            arguments,
+            answer,
+        }))
+    }
+
+    /// Takes the first move once the Shard ran it. Another branch of a `select!` can win without a loss.
+    async fn next(moves: &mut VecDeque<Self>) -> Option<(Self, MoveResult)> {
+        let result = (&mut moves.front_mut()?.answer).await;
+        Some((moves.pop_front()?, result))
+    }
+
+    async fn finish(self, result: MoveResult, used: &mut Duration) -> Result<()> {
+        let result = match result.context("the writer ended during a move")? {
+            Ok(result) => result,
+            Err(NoSuchModule) => call(&self.client, MOTION, self.arguments).await?,
+        };
+        finish(&self.client, MOTION, result, used).await
+    }
 }
 
 async fn serve(
@@ -621,11 +686,32 @@ async fn serve(
                 let mut mover = motion::Mover::default();
                 let mut body = Vec::with_capacity(CLIENT_BUFFER);
                 let mut budget = 0;
+                let mut moves = VecDeque::new();
+                let settle = |generation, used, result: Result<()>| {
+                    allowance.lock().used_module(used, Instant::now());
+                    match current_rx.borrow().0 == generation {
+                        true => result,
+                        false => Ok(()),
+                    }
+                };
+                let finish = async |(done, result): (WaitingMove, MoveResult)| {
+                    let (generation, mut used) = (done.generation, Duration::ZERO);
+                    let result = done.finish(result, &mut used).await;
+                    settle(generation, used, result)
+                };
                 loop {
-                    // During a stop the connection stays, because losing it would log the Character out.
-                    let packet =
-                        wire::read_client(&mut reader, Some((&mut decrypt, &clock)), &mut body);
-                    let opcode = stop::unless_begun(&mut stopping, packet).await?;
+                    let opcode = {
+                        // During a stop the connection stays, because losing it would log the Character out.
+                        let packet =
+                            wire::read_client(&mut reader, Some((&mut decrypt, &clock)), &mut body);
+                        let mut packet = std::pin::pin!(stop::unless_begun(&mut stopping, packet));
+                        loop {
+                            tokio::select! {
+                                Some(done) = WaitingMove::next(&mut moves) => finish(done).await?,
+                                opcode = &mut packet => break opcode?,
+                            }
+                        }
+                    };
                     let now = Instant::now();
                     clock.heard(opcode, now.into());
                     let slowdown = allowance.lock().receive(motion::is_movement(opcode), now);
@@ -650,37 +736,33 @@ async fn serve(
                         mover.skip_time(feed.permitted_mover(), &body);
                     }
                     let pose = motion::pose(opcode, &body).filter(|pose| mover.follows(pose));
-                    let mut used = Duration::ZERO;
-                    let result = match pose {
-                        Some(pose) if feed.relay(pose.opcode(), &body) => {
-                            if mover.accept(pose, now) {
-                                metered_request(
-                                    &client,
-                                    "native_world_motion",
-                                    &(opcode, &body),
-                                    &mut used,
-                                )
-                                .await
-                            } else {
-                                Ok(())
+                    let relayed = pose.is_some_and(|pose| feed.relay(pose.opcode(), &body));
+                    let sampled = pose.is_some_and(|pose| mover.accept(pose, now));
+                    if !relayed || sampled {
+                        let arguments = (opcode, &body);
+                        let waiting = match relayed && moves.len() < WAITING_MOVES {
+                            true => WaitingMove::enqueue(&client, generation, &arguments)?,
+                            false => None,
+                        };
+                        if let Some(waiting) = waiting {
+                            moves.push_back(waiting);
+                        } else {
+                            // The moves before this request and the replies to them come first.
+                            if let Some(last) = moves.back() {
+                                last.client.module().run_waiting_moves();
                             }
-                        }
-                        _ => {
-                            if let Some(pose) = pose {
-                                mover.accept(pose, now);
+                            while let Some(done) = WaitingMove::next(&mut moves).await {
+                                finish(done).await?;
                             }
-                            metered_request(
-                                &client,
-                                "native_world_receive",
-                                &(opcode, &body),
-                                &mut used,
-                            )
-                            .await
+                            let reducer = match relayed {
+                                true => MOTION,
+                                false => "native_world_receive",
+                            };
+                            let mut used = Duration::ZERO;
+                            let result =
+                                metered_request(&client, reducer, &arguments, &mut used).await;
+                            settle(generation, used, result)?;
                         }
-                    };
-                    allowance.lock().used_module(used, Instant::now());
-                    if result.is_err() && current_rx.borrow().0 == generation {
-                        return result;
                     }
                     if body.capacity() > RETAINED_BUFFER_BYTES {
                         body = Vec::with_capacity(CLIENT_BUFFER);

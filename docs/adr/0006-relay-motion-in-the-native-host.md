@@ -58,6 +58,25 @@ transaction: keep the fast path out of the database and cross into it on purpose
 9. **Withdrawn, 2026-12-14.** An observer more than 40 yards from a mover got only every second
    relayed heartbeat, and one more than 80 yards away every fourth. vmangos sends each queued
    movement update to every observer, so the Host now does the same at every distance.
+10. **On trial, 2026-12-30.** With `LYRACORE_BEAT=1` in the environment of the Host, output on a busy
+   Shard shares the writes of the relays, and moves run in a Beat. Without it, nothing here applies.
+   A socket write costs much more than its bytes. A single move finds cold processor caches, and it
+   wakes the writer, the reader of the commits and the session for itself alone. The rules:
+   - A Shard is busy while it gets 100 `native_world_motion` calls a second or more. Otherwise
+     nothing waits, and the Host does the same as without the setting.
+   - Relays go out every 20 ms, whatever the number of connections. A connection whose last write
+     carried five relays or more sees a crowd and sits out the next time.
+   - All output waits for the connection's next relays, except an answer to a player's own request
+     and output that needs the connection's task: a cipher, a Handoff, a close. A move is no such
+     request.
+   - A move is still its own call, with its own timestamp from its arrival, its own commit and its
+     own undo. Moves that wait run in the middle of the pause between two relays, so that the next
+     write carries their output. 32 waiting moves start a Beat at once.
+   - Every other call to the Shard first runs the moves that wait, so the order of all calls stays.
+     When a player sends another request, the Host runs the Beat and waits for that player's moves
+     first. A publish, a Handoff, a logout and a Shard Stop are such calls.
+   - Relays do not wait for a Beat. They leave before the Shard runs the move, as before.
+   - A Host crash also loses the moves that wait, at most one pause of them.
 
 ## Rejected
 

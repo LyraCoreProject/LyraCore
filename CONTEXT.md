@@ -15,7 +15,7 @@ entry in both files.
 
 **A** [Account](CORE_TERMS.md#account) · [Account Claim](#retired-terms) · [Account Fence](#retired-terms) · [Action Outcome](#procs) · [Actor](CORE_TERMS.md#actor) · [Alpha Test Tools](#accounts-characters-and-sessions) · [AOI](CORE_TERMS.md#aoi) · [AOI Grant](CORE_TERMS.md#aoi-grant) · [Architecture Test](CORE_TERMS.md#architecture-test) · [Area Aura](#area-auras) · [Assistant](#groups) · [Attack Table](#procs) · [Auction Cut](#auctions) · [Auction House](#auctions) · [Auction Mail](#auctions) · [Auction Market](#auctions) · [Auction Notice](#auctions) · [Aura Holder](#procs) · [Aura Relay](#requests-and-delivery) · [Aura Relay Scope](#requests-and-delivery) · [Authored Casting](#creature-ai) · [Authored Combat](#creature-ai) · [Authored Flee](#creature-ai) · [Authored Spawn](#requests-and-delivery) · [Authoring Library](#packages) · [Auto-Reply](#chat) · [Away Status](#chat)
 
-**B** [Base Snapshot](#packages) · [Baseline](#client-content) · [Battleground Event](#pvp) · [Battleground Queue](#pvp) · [Battleground Raid](#pvp) · [Behavior](#conformance) · [Bot Capacity Lease](#bots) · [Bot Controller](#bots) · [Bounded Map Slice](#realm-topology) · [Build Identity](#packages)
+**B** [Base Snapshot](#packages) · [Baseline](#client-content) · [Battleground Event](#pvp) · [Battleground Queue](#pvp) · [Battleground Raid](#pvp) · [Beat](#requests-and-delivery) · [Behavior](#conformance) · [Bot Capacity Lease](#bots) · [Bot Controller](#bots) · [Bounded Map Slice](#realm-topology) · [Build Identity](#packages)
 
 **C** [Call for Assistance](#creature-ai) · [Call for Help](#creature-ai) · [Cancellation](#auctions) · [Carrier](#procs) · [Cast Handle](#procs) · [Cast Miss](#procs) · [Cast Request](#procs) · [Chance on Hit](#procs) · [Channel Membership](#chat) · [Channel Notice](#chat) · [Character](CORE_TERMS.md#character) · [Character directory](#realm-topology) · [Character Migration](#accounts-characters-and-sessions) · [Character Name Reservation](#realm-topology) · [Character Relocation](#bots) · [Charm](#pets) · [Chat Channel](#chat) · [Chat Flood Limiter](#chat) · [Chat Kind](#chat) · [Claim](#packages) · [Claim Conflict](#packages) · [Client Artifact](#client-content) · [Coalescible Motion](#requests-and-delivery) · [Combat Profile](#forms) · [Command Receipt](#retired-terms) · [Compatibility Manifest](#realm-topology) · [Condition](#realm-topology) · [Conformance Audit](#conformance) · [Content Identity](#packages) · [Counterparty](#procs) · [Creature-AI Family](#creature-ai) · [Current Pet](#pets) · [Custom Release](#releases)
 
@@ -284,6 +284,12 @@ stopping, jumping and other discrete movement is never coalesced.
 The Module's leave for the Native Host to relay one World Session's own movement. It names the unit
 the session moves: its Character, or the unit that Character holds under a Possession. It holds while
 that unit moves freely on foot. Without it, the Module relays that movement.
+
+**Beat**:
+The moves of different players that a busy Shard runs one after the other, between two times that the
+Native Host sends relays. Each move keeps its own transaction.
+[ADR 0006](docs/adr/0006-relay-motion-in-the-native-host.md) decision 10 gives the rules.
+_Avoid_: batch, motion tick
 
 **Aura Relay**:
 The packets that tell clients how a unit's Auras changed: one Aura VALUES to its viewers, and root,

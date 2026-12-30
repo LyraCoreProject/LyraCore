@@ -358,6 +358,7 @@ fn generated_table_handles_use_both_stores() -> Result<()> {
     Ok(())
 }
 
+mod beat;
 mod names;
 mod query;
 mod subscription;

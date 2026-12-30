@@ -1,4 +1,4 @@
-use super::{Image, callbacks, tx::World};
+use super::{Image, beat::Jobs, callbacks, tx::World};
 use crate::energy::FunctionBudget;
 use crate::host::instance_env::{InstanceEnv, TxSlot};
 use crate::host::module_common::{ModuleCommon, build_common_module_from_raw};
@@ -8,7 +8,7 @@ use crate::host::{NoSuchModule, ReducerId};
 use crate::module_host_context::ModuleCreationContext;
 use crate::replica_context::ReplicaContext;
 use crate::subscription::module_subscription_manager::TransactionOffset;
-use crate::util::jobs::{AllocatedJobCore, SingleThreadedExecutor};
+use crate::util::jobs::AllocatedJobCore;
 use crate::worker_metrics::WORKER_METRICS;
 use anyhow::{Result, anyhow, ensure};
 use bytes::Bytes;
@@ -21,13 +21,14 @@ use std::sync::{
     atomic::{AtomicU32, Ordering::Relaxed},
 };
 use std::time::Instant;
+use tokio::sync::oneshot;
 
 pub type Writer = WasmModuleInstance<Instance>;
 
 #[cfg_attr(test, derive(Clone))]
 pub struct Actor {
     pub(in crate::host) module: ModuleCommon,
-    executor: SingleThreadedExecutor<Writer>,
+    jobs: Jobs,
     pub(super) watch: Arc<super::watchdog::Probe>,
     pub(in crate::host) reload: Arc<tokio::sync::Mutex<super::reload::Session>>,
     pub(in crate::host) fence: tokio::sync::watch::Sender<bool>,
@@ -64,7 +65,7 @@ impl Actor {
             ),
             reload: Default::default(),
             module,
-            executor,
+            jobs: Jobs::new(executor),
             fence,
         })))
     }
@@ -117,7 +118,8 @@ impl Actor {
         f: impl FnOnce(&mut Writer) -> R + Send + 'static,
     ) -> Result<R, NoSuchModule> {
         let fence = self.fence.clone();
-        self.executor
+        self.jobs
+            .executor()
             .run_sync_job(move |w| {
                 if w.fenced() {
                     return Err(NoSuchModule);
@@ -137,7 +139,7 @@ impl Actor {
         f: impl FnOnce(&mut Writer) + Send + 'static,
     ) {
         let fence = self.fence.clone();
-        self.executor.enqueue_sync_job(move |w| {
+        self.jobs.executor().enqueue_sync_job(move |w| {
             if w.fenced() {
                 return;
             }
@@ -149,14 +151,51 @@ impl Actor {
         });
     }
 
+    /// `f` can wait for `run_waiting_moves`. The result comes after the last move that runs with it.
+    pub(in crate::host) fn enqueue_move<R: Send + 'static>(
+        &self,
+        panic: Arc<dyn Fn() + Send + Sync>,
+        f: impl FnOnce(&mut Writer) -> Result<R, NoSuchModule> + Send + 'static,
+    ) -> oneshot::Receiver<Result<R, NoSuchModule>> {
+        let (answer, answered) = oneshot::channel();
+        let fence = self.fence.clone();
+        self.jobs.add(Box::new(move |w| {
+            scopeguard::defer_on_unwind! { panic(); }
+            let result = if w.fenced() { Err(NoSuchModule) } else { f(w) };
+            if w.fenced() {
+                fence.send_replace(true);
+            }
+            Box::new(move || drop(answer.send(result)))
+        }));
+        answered
+    }
+
+    /// Counts a move. Returns whether it has to wait for `run_waiting_moves`.
+    pub(in crate::host) fn moves_wait(&self) -> bool {
+        self.jobs.moves_wait()
+    }
+
+    /// Returns whether the Shard is busy, so that moves wait.
+    pub(in crate::host) fn run_waiting_moves(&self) -> bool {
+        self.jobs.run_waiting()
+    }
+
+    #[cfg(test)]
+    pub(super) fn keep_busy(&self) {
+        self.jobs.keep_busy();
+    }
+
     // Dropping the sender resumes the old writer on failure. Sending retires it before another call.
     pub(in crate::host) async fn pause(&self) -> Result<std::sync::mpsc::Sender<()>> {
-        let (ready, paused) = tokio::sync::oneshot::channel();
+        let (ready, paused) = oneshot::channel();
         let (retire, decision) = std::sync::mpsc::channel();
-        self.executor.enqueue_sync_job(move |writer| {
+        // The Host forgets a writer that retires, so nobody would run a move that waits for it.
+        let resume = self.jobs.pause();
+        self.jobs.executor().enqueue_sync_job(move |writer| {
             let _ = ready.send(());
-            if decision.recv().is_ok() {
-                writer.native_instance().fenced = true;
+            match decision.recv() {
+                Ok(()) => writer.native_instance().fenced = true,
+                Err(_) => resume(),
             }
         });
         paused.await?;
@@ -168,7 +207,8 @@ impl Actor {
         &self,
         f: impl FnOnce(&mut Instance) -> R + Send + 'static,
     ) -> R {
-        self.executor
+        self.jobs
+            .executor()
             .run_sync_job(move |w| f(w.native_instance()))
             .await
     }

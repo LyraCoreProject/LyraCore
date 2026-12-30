@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
-use spacetimedb::host::native::{live_commits, LiveCommit};
+use spacetimedb::host::native::{live_commits, LiveCommit, LiveCommits};
 use spacetimedb::host::ModuleHost;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
 use spacetimedb_data_structures::map::{HashMap, HashSet};
@@ -142,6 +142,11 @@ const RELAY_FLUSH: Duration = Duration::from_millis(20);
 /// After relays went to `CROWD` connections. A crowd gives each write enough movers, and writes cost most.
 const CROWD_FLUSH: Duration = Duration::from_millis(28);
 const CROWD: usize = 150;
+/// On a busy Shard, a connection whose last write carried this many relays sees a crowd. It then sits out
+/// `CROWD_PAUSES` times that relays go out: a write costs more than its bytes, and a crowd fills the later
+/// one with more movers.
+const CROWD_RELAYS: usize = 5;
+const CROWD_PAUSES: u8 = 1;
 const SLOT_BYTES: usize = std::mem::size_of::<Option<Arc<Packet>>>();
 
 #[derive(Default)]
@@ -152,19 +157,31 @@ pub(super) struct Delivery {
     pub packets: Vec<Arc<Packet>>,
 }
 
+/// When a connection's queued output goes out.
+#[derive(Clone, Copy, PartialEq)]
+enum Due {
+    ThisTurn,
+    /// With the connection's next relays.
+    NextRelays,
+}
+
 /// Output one connection has not taken yet; superseded Coalescible Motion leaves an empty slot.
 #[derive(Default)]
 struct Queue {
     /// The Feed borrows the line while the World Session waits for output.
     line: Option<Line>,
     needs_session: bool,
-    scheduled: bool,
+    /// The list of `State` that has this connection, if one does.
+    due: Option<Due>,
     unsent: Vec<u8>,
     cipher: Option<Cipher>,
     slots: VecDeque<Option<Arc<Packet>>>,
     motion: HashMap<u64, usize>,
     bytes: usize,
     closed: bool,
+    /// How many relays the next write carries.
+    relays: usize,
+    sits_out: u8,
 }
 
 impl Queue {
@@ -219,11 +236,14 @@ impl Queue {
     }
 
     fn can_frame(&self) -> bool {
-        !self.needs_session && self.slots.is_empty() && (self.unsent.is_empty() || self.scheduled)
+        !self.needs_session
+            && self.slots.is_empty()
+            && (self.unsent.is_empty() || self.due.is_some())
     }
 
-    /// Append to earlier frames from the same turn, never to a blocked write.
-    fn push_relays<'a>(&mut self, relays: impl Iterator<Item = &'a Arc<Packet>>) -> bool {
+    /// Append to earlier frames that are due, never to a blocked write.
+    fn push_relays<'a>(&mut self, relays: impl ExactSizeIterator<Item = &'a Arc<Packet>>) -> bool {
+        self.relays += relays.len();
         let direct = self.can_frame();
         match &mut self.line {
             Some(line) if direct => {
@@ -241,6 +261,8 @@ impl Queue {
         self.motion.clear();
         self.bytes = 0;
         self.needs_session = false;
+        let crowd = std::mem::take(&mut self.relays) >= CROWD_RELAYS;
+        self.sits_out = if crowd { CROWD_PAUSES } else { 0 };
         Some(Delivery {
             unsent: std::mem::take(&mut self.unsent),
             cipher: self.cipher.take(),
@@ -270,7 +292,7 @@ impl Outbox {
     /// Only the World Session can handle control packets and wait for a blocked socket.
     fn flush(&self) {
         let mut queue = self.lock();
-        queue.scheduled = false;
+        queue.due = None;
         if queue.line.is_some() && !queue.needs_session {
             let Delivery {
                 unsent, packets, ..
@@ -341,7 +363,11 @@ struct State {
     relays: Vec<Relay>,
     newest_motion: HashMap<u64, usize>,
     viewers: Vec<ConnectionId>,
+    /// Who gets a write in this turn, and who gets one with its next relays.
     ready: Vec<Arc<Outbox>>,
+    waiting: Vec<Arc<Outbox>>,
+    /// Whether output waits for the next relays, so that one write carries both.
+    busy: bool,
     // Each connection's last queued relay; newer Coalescible Motion replaces it there.
     last_relay: HashMap<ConnectionId, usize>,
 }
@@ -393,7 +419,8 @@ impl State {
         let mut viewers = std::mem::take(&mut self.viewers);
         let count = viewers.len();
         for viewer in viewers.drain(..) {
-            self.queue(viewer, |queue, indices| {
+            let due = self.due();
+            self.queue(viewer, due, |queue, indices| {
                 queue.push_relays(indices.drain(..).map(|index| &relays[index].packet))
             });
         }
@@ -403,10 +430,20 @@ impl State {
         count
     }
 
-    /// Each connection writes once at the end of this turn, including earlier unsent bytes.
+    /// When output goes out that nobody asked for.
+    fn due(&self) -> Due {
+        match self.busy {
+            true => Due::NextRelays,
+            false => Due::ThisTurn,
+        }
+    }
+
+    /// One write takes all that is due, including earlier unsent bytes. What the World Session has to handle
+    /// never waits.
     fn queue(
         &mut self,
         connection: ConnectionId,
+        due: Due,
         push: impl FnOnce(&mut Queue, &mut Vec<usize>) -> bool,
     ) {
         let Some(Client(outbox, indices)) = self.clients.get_mut(&connection) else {
@@ -419,15 +456,37 @@ impl State {
             log::warn!("could not queue native output for connection {connection}");
             return;
         }
-        Self::schedule_write(&mut self.ready, outbox, &mut queue);
+        if queue.due == Some(Due::ThisTurn) {
+            return;
+        }
+        if due == Due::ThisTurn || queue.needs_session {
+            if queue.due.replace(Due::ThisTurn).is_some() {
+                self.waiting.retain(|waiting| !Arc::ptr_eq(waiting, outbox));
+            }
+            self.ready.push(outbox.clone());
+        } else if queue.due.replace(Due::NextRelays).is_none() {
+            self.waiting.push(outbox.clone());
+        }
     }
 
-    /// Every ready viewer writes this turn. In particular, a reply never waits for the relay clock.
-    fn schedule_write(ready: &mut Vec<Arc<Outbox>>, outbox: &Arc<Outbox>, queue: &mut Queue) {
-        if !queue.scheduled {
-            queue.scheduled = true;
-            ready.push(outbox.clone());
-        }
+    /// Who does not sit out gets a write in this turn.
+    fn relays_are_due(&mut self) {
+        let Self {
+            waiting,
+            ready,
+            busy,
+            ..
+        } = self;
+        waiting.retain(|outbox| {
+            let mut queue = outbox.lock();
+            let sits_out = *busy && queue.sits_out > 0;
+            queue.sits_out = queue.sits_out.saturating_sub(1);
+            if !sits_out {
+                queue.due = Some(Due::ThisTurn);
+                ready.push(outbox.clone());
+            }
+            sits_out
+        });
     }
 }
 
@@ -523,7 +582,7 @@ impl Router {
 pub(super) struct Feed(
     Mutex<State>,
     tokio::sync::Mutex<()>,
-    /// Wakes `send_relays`: the first relay is queued, or the `Feed` closed.
+    /// Wakes `send_relays`: the first relay or other output waits for it, or the `Feed` closed.
     tokio::sync::Notify,
 );
 
@@ -647,11 +706,23 @@ impl Drop for FeedLifetime {
 }
 
 /// Sends a relay at once, or `RELAY_FLUSH` or `CROWD_FLUSH` after the last ones, so one write carries
-/// many movers.
-async fn send_relays(feed: Arc<Feed>) {
+/// many movers. On a busy Shard, other output comes along, and the pause is always `RELAY_FLUSH`. In the
+/// middle of it a Beat starts, so that the next write carries its output.
+/// `run_moves` returns whether the Shard is busy.
+async fn send_relays(feed: Arc<Feed>, run_moves: impl Fn() -> bool) {
     while !feed.closed() {
         feed.2.notified().await;
-        tokio::time::sleep(relay_pause(feed.flush_relays())).await;
+        let connections = feed.flush_relays();
+        let busy = feed.lock().busy;
+        tokio::time::sleep(match busy {
+            true => RELAY_FLUSH / 2,
+            false => relay_pause(connections),
+        })
+        .await;
+        feed.lock().busy = run_moves();
+        if busy {
+            tokio::time::sleep(RELAY_FLUSH / 2).await;
+        }
     }
 }
 
@@ -666,13 +737,21 @@ fn relay_pause(connections: usize) -> Duration {
 impl Feed {
     /// Returns how many connections the relays went to.
     fn flush_relays(&self) -> usize {
-        let count = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .queue_relays();
+        let mut state = self.lock();
+        let count = state.queue_relays();
+        state.relays_are_due();
+        if !state.waiting.is_empty() {
+            self.2.notify_one();
+        }
+        drop(state);
         self.flush_ready();
         count
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn flush_ready(&self) {
@@ -729,13 +808,14 @@ impl Feed {
 
     #[cfg(test)]
     fn apply(&self, commit: LiveCommit) -> Result<()> {
-        self.queue_commit(commit)?;
+        self.queue_commit(commit, None)?;
         self.flush_ready();
         Ok(())
     }
 
-    /// Keeps the packets of each commit in order until the end of the turn.
-    fn queue_commit(&self, commit: LiveCommit) -> Result<()> {
+    /// Keeps the packets of each commit in order until they are due. On a busy Shard only the answers to the
+    /// caller go out in this turn.
+    fn queue_commit(&self, commit: LiveCommit, caller: Option<ConnectionId>) -> Result<()> {
         let mut deliveries = HashMap::<ConnectionId, Delivery>::default();
         let mut packets = Vec::<Arc<Packet>>::new();
         let mut permits = Vec::<(MotionPermit, bool)>::new();
@@ -795,7 +875,14 @@ impl Feed {
             },
         ) in deliveries
         {
-            state.queue(connection, |queue, _| queue.push(cipher, packets));
+            let due = match Some(connection) == caller {
+                true => Due::ThisTurn,
+                false => state.due(),
+            };
+            state.queue(connection, due, |queue, _| queue.push(cipher, packets));
+        }
+        if !state.waiting.is_empty() {
+            self.2.notify_one();
         }
         Ok(())
     }
@@ -858,6 +945,7 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity, world: World) -> Re
     let leader = ctx.leader(db.id).await?;
     let mut module_rx = leader.module_watcher().await?;
     let module = module_rx.borrow_and_update().clone();
+    let relay_module = module_rx.clone();
     let (sender, commits) = live_commits();
     spacetimedb::util::asyncify(move || module.read_live(&TABLES, sender)).await?;
     let feed = Arc::new(Feed::default());
@@ -869,7 +957,8 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity, world: World) -> Re
             while module_rx.changed().await.is_ok() {}
         };
         let mut input = std::pin::pin!(read_commits(feed, commits, &module_rx));
-        let mut relays = std::pin::pin!(send_relays(feed.clone()));
+        let run_moves = || relay_module.borrow().run_waiting_moves();
+        let mut relays = std::pin::pin!(send_relays(feed.clone(), run_moves));
         // Poll both before writing. A ready relay pass takes the commits of this turn along.
         let deliver = poll_fn(|cx| {
             let result = input.as_mut().poll(cx);
@@ -894,18 +983,21 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity, world: World) -> Re
 
 async fn read_commits(
     feed: &Feed,
-    mut commits: Receiver<LiveCommit>,
+    mut commits: Receiver<LiveCommits>,
     module: &watch::Receiver<ModuleHost>,
 ) -> Result<()> {
     let mut batch = Vec::with_capacity(32);
     while commits.recv_many(&mut batch, 32).await != 0 {
         // A player sees only what is saved.
         let durable = module.borrow().durable_tx_offset();
-        if let (Some(mut durable), Some(last)) = (durable, batch.last()) {
+        let last = batch.last().and_then(|commits| commits.commits.last());
+        if let (Some(mut durable), Some(last)) = (durable, last) {
             durable.wait_for(last.offset).await?;
         }
-        for commit in batch.drain(..) {
-            feed.queue_commit(commit)?;
+        for LiveCommits { commits, caller } in batch.drain(..) {
+            for commit in commits {
+                feed.queue_commit(commit, caller)?;
+            }
         }
         tokio::task::yield_now().await;
     }
@@ -1112,6 +1204,36 @@ mod tests {
         assert!(!mover.relay(0x0ee, &info));
     }
 
+    #[tokio::test]
+    async fn on_a_busy_shard_only_an_answer_goes_out_before_the_next_relays() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let commit = |id, caller| {
+            let packet = row(id, Audience::Connection(VIEWER), Some(1), Vec::new());
+            feed.queue_commit(transaction(packet), caller).unwrap();
+            feed.flush_ready();
+        };
+        let sending = tokio::spawn(send_relays(feed.clone(), || true));
+        feed.lock().busy = true;
+        // The clock stands still, so the first output does not wait for it.
+        commit(1, None);
+        tokio::task::yield_now().await;
+        assert_eq!(ids(take(&deliveries).unwrap()), [1]);
+        let mut line = None;
+        let mut deliveries = deliveries;
+        let mut next = Box::pin(deliveries.recv(&mut line));
+        assert!(still_waits(next.as_mut()).await);
+        commit(2, Some(OTHER_VIEWER));
+        assert!(still_waits(next.as_mut()).await);
+        commit(3, Some(VIEWER));
+        assert_eq!(ids(next.await.unwrap()), [2, 3]);
+        let mut next = Box::pin(deliveries.recv(&mut line));
+        assert!(still_waits(next.as_mut()).await);
+        commit(4, None);
+        assert!(still_waits(next.as_mut()).await);
+        assert_eq!(ids(next.await.unwrap()), [4]);
+        sending.abort();
+    }
+
     #[test]
     fn a_movers_queued_relays_keep_its_transitions_and_go_out_before_its_permit_changes() {
         let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
@@ -1213,7 +1335,7 @@ mod tests {
         let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
         let lifetime = FeedLifetime(feed.clone());
-        let sending = tokio::spawn(send_relays(feed.clone()));
+        let sending = tokio::spawn(send_relays(feed.clone(), || false));
         assert!(mover.relay(0x0ee, &[1]));
         tokio::task::yield_now().await;
         assert_eq!(take(&deliveries).unwrap().packets.len(), 1);
@@ -1248,7 +1370,7 @@ mod tests {
         }
         let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
-        let sending = tokio::spawn(send_relays(feed.clone()));
+        let sending = tokio::spawn(send_relays(feed.clone(), || false));
         assert!(mover.relay(0x0ee, &[1]));
         tokio::task::yield_now().await;
         assert_eq!(ids(take(&deliveries).unwrap()), [0]);
@@ -1262,11 +1384,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn on_a_busy_shard_who_sees_a_crowd_sits_out_the_next_relays_but_not_an_answer() {
+        let crowd: Vec<_> = (0..CROWD_RELAYS as u64).map(|n| SUBJECT + n).collect();
+        let (feed, _viewer, mut deliveries) = granted_feed(&crowd);
+        let movers: Vec<_> = crowd
+            .iter()
+            .map(|&guid| {
+                let connection = ConnectionId::from_u128(100 + u128::from(guid));
+                let mover = feed.register(connection).unwrap();
+                permit(&feed, connection, guid, true);
+                mover
+            })
+            .collect();
+        feed.lock().busy = true;
+        let relays_from = |count| {
+            for (mover, _) in &movers[..count] {
+                assert!(mover.relay(0x0ee, &[1]));
+            }
+            feed.flush_relays();
+        };
+        let mut line = None;
+        let mut next = Box::pin(deliveries.recv(&mut line));
+        assert!(still_waits(next.as_mut()).await);
+        relays_from(CROWD_RELAYS);
+        assert_eq!(next.await.unwrap().packets.len(), CROWD_RELAYS);
+        let mut next = Box::pin(deliveries.recv(&mut line));
+        assert!(still_waits(next.as_mut()).await);
+        relays_from(1);
+        assert!(still_waits(next.as_mut()).await);
+        relays_from(0);
+        assert_eq!(next.await.unwrap().packets.len(), 1);
+        let mut next = Box::pin(deliveries.recv(&mut line));
+        assert!(still_waits(next.as_mut()).await);
+        relays_from(CROWD_RELAYS);
+        assert_eq!(next.await.unwrap().packets.len(), CROWD_RELAYS);
+        let mut next = Box::pin(deliveries.recv(&mut line));
+        assert!(still_waits(next.as_mut()).await);
+        let answer = row(7, Audience::Connection(VIEWER), Some(0x1dd), Vec::new());
+        feed.queue_commit(transaction(answer), Some(VIEWER))
+            .unwrap();
+        feed.flush_ready();
+        assert_eq!(ids(next.await.unwrap()), [7]);
+        feed.lock().busy = false;
+        for count in [CROWD_RELAYS, 1] {
+            let mut next = Box::pin(deliveries.recv(&mut line));
+            assert!(still_waits(next.as_mut()).await);
+            relays_from(count);
+            assert_eq!(next.await.unwrap().packets.len(), count);
+        }
+    }
+
+    #[tokio::test]
     async fn a_relay_goes_out_after_a_permit_change_sent_the_queued_ones() {
         let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
         let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
-        let sending = tokio::spawn(send_relays(feed.clone()));
+        let sending = tokio::spawn(send_relays(feed.clone(), || false));
         assert!(mover.relay(0x0ee, &[1]));
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
         assert_eq!(take(&deliveries).unwrap().packets[0].body[2], 1);
@@ -1438,7 +1611,7 @@ mod tests {
                 Some(0x1dd),
                 vec![id as u8],
             );
-            feed.queue_commit(transaction(packet)).unwrap();
+            feed.queue_commit(transaction(packet), None).unwrap();
         }
         assert!(mover.relay(0x0ee, &[3]));
         {
@@ -1475,12 +1648,12 @@ mod tests {
                 vec![7; bytes],
             )
         };
-        feed.queue_commit(transaction(packet(1, 1))).unwrap();
+        feed.queue_commit(transaction(packet(1, 1)), None).unwrap();
         let large = (2..40).map(|id| Arc::new(packet(id, 60_000))).collect();
         feed.0
             .lock()
             .unwrap()
-            .queue(VIEWER, |queue, _| queue.push(None, large));
+            .queue(VIEWER, Due::ThisTurn, |queue, _| queue.push(None, large));
         assert!(closed(&deliveries));
         assert_eq!(deliveries.0.lock().unsent.len(), 5);
         feed.flush_ready();
@@ -1822,16 +1995,17 @@ mod tests {
         }
     }
 
+    async fn still_waits(future: std::pin::Pin<&mut impl std::future::Future>) -> bool {
+        tokio::select! {
+            biased;
+            _ = future => false,
+            _ = std::future::ready(()) => true,
+        }
+    }
+
     #[tokio::test]
     async fn world_entries_run_one_at_a_time_and_one_that_gives_up_holds_up_nobody() {
         const LIMIT: Duration = Duration::from_secs(60);
-        async fn waits(entry: std::pin::Pin<&mut impl std::future::Future>) -> bool {
-            tokio::select! {
-                biased;
-                _ = entry => false,
-                _ = std::future::ready(()) => true,
-            }
-        }
         let feed = Arc::new(Feed::default());
         let [first, second, third, fourth] =
             [1, 2, 3, 4].map(|id| feed.register(ConnectionId::from_u128(id)).unwrap().0);
@@ -1839,16 +2013,16 @@ mod tests {
         let mut gave_up = Box::pin(second.entry_turn(LIMIT));
         let mut next = Box::pin(third.entry_turn(LIMIT));
         let mut last = Box::pin(fourth.entry_turn(LIMIT));
-        assert!(waits(gave_up.as_mut()).await);
-        assert!(waits(next.as_mut()).await);
-        assert!(waits(last.as_mut()).await);
+        assert!(still_waits(gave_up.as_mut()).await);
+        assert!(still_waits(next.as_mut()).await);
+        assert!(still_waits(last.as_mut()).await);
         drop(gave_up);
         drop(entering);
-        assert!(waits(last.as_mut()).await);
+        assert!(still_waits(last.as_mut()).await);
         let entering = next.await;
-        assert!(waits(last.as_mut()).await);
+        assert!(still_waits(last.as_mut()).await);
         drop(entering);
-        assert!(!waits(last.as_mut()).await);
+        assert!(!still_waits(last.as_mut()).await);
     }
 
     #[tokio::test]
