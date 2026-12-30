@@ -24,7 +24,7 @@ mod simulation;
 
 pub(crate) use character_entity::{build_player_entity, character_faction, restore_vitals};
 pub(crate) use near_point::near_point;
-pub(crate) use placement::{MoveClock, SLEEPING_FOLLOWER, SLEEPING_LEADER};
+pub(crate) use placement::{writes_only_the_place, MoveClock, SLEEPING_FOLLOWER, SLEEPING_LEADER};
 pub(crate) use plausibility::{
     score_and_log_movement, MovementDelta, AURA_FEATHER_FALL, AURA_HOVER,
 };

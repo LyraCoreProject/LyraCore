@@ -228,6 +228,9 @@ fn written(before: Option<[u64; 2]>, after: Option<[u64; 2]>) {
 }
 
 fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
+    if crate::world::writes_only_the_place() {
+        return;
+    }
     if let (Some(before), Some(after)) = (before, after) {
         if shows_the_same(before, after) {
             return;
