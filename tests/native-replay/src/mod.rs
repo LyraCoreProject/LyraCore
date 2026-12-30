@@ -121,6 +121,9 @@ mod routing {
 
 const READS: [&str; 5] = ["scan", "read", "count", "key", "find"];
 
+/// Native rules hold these tables in a form of their own and write no row. Their rows and ids still count.
+const HOMES: [&str; 1] = ["game_aoi_grant"];
+
 struct Pair {
     def: ModuleDef,
     wasm: wasm::Wasm,
@@ -174,6 +177,9 @@ impl Pair {
             for observed in [&mut left, &mut right] {
                 observed.effects.retain(|e| !READS.contains(&&*e.0));
             }
+        }
+        for observed in [&mut left, &mut right] {
+            observed.effects.retain(|e| !HOMES.contains(&&*e.1));
         }
         self.clients[0].deliver(&mut left)?;
         self.clients[1].deliver(&mut right)?;

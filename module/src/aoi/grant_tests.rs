@@ -29,23 +29,14 @@ fn grant(viewer: u64, subject: u64) -> AoiGrant {
 
 #[derive(Default)]
 struct Fake {
-    grants: Vec<AoiGrant>,
     cameras: Vec<AoiViewer>,
 }
 
 impl Fake {
-    fn subject(&self, now: Timestamp) -> Rc<List<u64>> {
-        let key = (WORLD_ENTITY, 1);
-        let mine = |g: &&AoiGrant| (g.layer, g.entity_guid) == key;
-        let load = || self.grants.iter().filter(mine).map(|g| g.viewer_guid);
-        let load = || load().collect();
-        GRANTS.with_borrow_mut(|rows| rows.viewers.read(now, key, load, |list| list.len()))
-    }
-
-    fn health_reads(&self, now: Timestamp) -> (Option<AoiViewer>, bool) {
+    fn camera(&self, now: Timestamp) -> Option<AoiViewer> {
         let camera = || self.cameras.iter().find(|v| v.guid == 1).cloned();
         let viewer = GRANTS.with_borrow_mut(|rows| rows.cameras.read(now, 1, camera, |_| 1));
-        (viewer.as_ref().clone(), self.subject(now).holds(1))
+        viewer.as_ref().clone()
     }
 
     fn strip(&self, now: Timestamp, instance: u64, strip: i32) -> Rc<Vec<AoiViewer>> {
@@ -59,47 +50,31 @@ impl Fake {
 fn warm() -> Fake {
     crate::outside_writes::lyracore_forget();
     let db = Fake {
-        grants: vec![grant(3, 1), grant(1, 2), grant(1, 1)],
         cameras: vec![camera(1), camera(3)],
     };
-    db.subject(time(0));
     db.strip(time(0), 0, 0);
     db
 }
 
 #[test]
-fn raw_health_follows_camera_and_grant_changes_even_on_rollback() {
+fn health_follows_the_camera_even_on_rollback() {
     let db = warm();
-    let before = (Some(camera(1)), true);
-    assert_eq!(db.health_reads(time(0)), before);
+    let before = Some(camera(1));
+    assert_eq!(db.camera(time(0)), before);
     let empty = Fake::default();
-    db.grants[2].changed(time(1));
     db.cameras[0].changed(time(1), None);
-    assert_eq!(empty.health_reads(time(1)), (None, false));
-    assert_eq!(db.health_reads(time(1)), before);
-    assert_eq!(db.health_reads(time(2)), before);
+    assert_eq!(empty.camera(time(1)), None);
+    for now in [time(1), time(2)] {
+        assert_eq!(db.camera(now), before);
+    }
     crate::outside_writes::lyracore_forget();
-    assert_eq!(empty.health_reads(time(3)), (None, false));
-    db.grants[2].changed(time(4));
+    assert_eq!(empty.camera(time(3)), None);
     db.cameras[0].changed(time(4), None);
-    assert_eq!(db.health_reads(time(4)), before);
-    assert_eq!(db.health_reads(time(5)), before);
+    for now in [time(4), time(5)] {
+        assert_eq!(db.camera(now), before);
+    }
     forget(time(6));
-    assert_eq!(empty.health_reads(time(6)), (None, false));
-}
-
-#[test]
-fn the_viewers_of_a_subject_come_in_guid_order_and_a_reader_keeps_its_list() {
-    let mut db = warm();
-    let before = db.subject(time(0));
-    assert_eq!(**before, [1, 3]);
-    db.grants.push(grant(2, 1));
-    db.grants[3].changed(time(1));
-    assert_eq!(**db.subject(time(1)), [1, 2, 3]);
-    // The call fails, and the next one reads what the undo left.
-    db.grants.pop();
-    assert_eq!(**db.subject(time(2)), [1, 3]);
-    assert_eq!(**before, [1, 3]);
+    assert_eq!(empty.camera(time(6)), None);
 }
 
 #[test]
@@ -117,7 +92,7 @@ fn a_caller_finds_a_grant_by_layer_and_guid() {
 }
 
 #[test]
-fn only_the_writes_of_a_pass_keep_what_earlier_passes_settled() {
+fn a_foreign_change_of_a_grant_ends_what_earlier_passes_settled() {
     let settled = Settled {
         eye: (0., 0.),
         radius: 0.4,
@@ -126,26 +101,12 @@ fn only_the_writes_of_a_pass_keep_what_earlier_passes_settled() {
     };
     let mut passes = Passes::default();
     passes.settle(Some(4), 1, settled);
-    passes.written([Some(4), Some(5)]);
-    assert_eq!(passes.take(Some(5), 1), Some(settled));
-    // An undo, or a write that no pass made, moves the revision.
-    passes.settle(Some(5), 1, settled);
-    assert_eq!(passes.take(Some(6), 1), None);
-    passes.settle(Some(6), 1, settled);
-    passes.written([Some(8), Some(9)]);
-    assert_eq!(passes.take(Some(9), 1), None);
-    // A Host that names no writes.
+    assert_eq!(passes.take(Some(4), 1), Some(settled));
+    passes.settle(Some(4), 1, settled);
+    assert_eq!(passes.take(Some(5), 1), None);
+    // WASM names no foreign change.
     passes.settle(None, 1, settled);
     assert_eq!(passes.take(None, 1), None);
-}
-
-#[test]
-fn a_delete_takes_the_viewer_from_the_subject() {
-    let mut db = warm();
-    let before = db.subject(time(1));
-    assert_eq!(**before, [1, 3]);
-    db.grants.remove(0).changed(time(2));
-    assert_eq!(**db.subject(time(2)), [1]);
 }
 
 #[test]
@@ -159,14 +120,8 @@ fn a_new_viewer_joins_its_column() {
 
 #[test]
 fn an_outside_grant_needs_reconciliation_even_without_local_viewers() {
-    let mut db = Fake::default();
-    assert!(db.subject(time(0)).is_empty());
-    db.grants.push(grant(3, 1));
-    crate::outside_writes::lyracore_forget();
     GRANTS.with_borrow_mut(|rows| rows.unwatched = Some((0, 7)));
-    assert!(!can_skip_subject((0, 7), || !db
-        .subject(time(1))
-        .is_empty()));
+    assert!(!can_skip_subject((0, 7), || true));
     assert!(can_skip_subject((0, 7), || false));
     assert!(!can_skip_subject((0, 8), || panic!("unrelated partition")));
     start_over();
@@ -203,20 +158,16 @@ fn a_deleted_viewer_leaves_its_column() {
 }
 
 #[test]
-fn rollback_after_a_read_restores_both_directions_and_the_camera() {
+fn rollback_after_a_read_restores_the_cameras() {
     let db = warm();
-    let before = db.subject(time(1));
-    assert!(Rc::ptr_eq(&before, &db.subject(time(2))));
+    let before = db.strip(time(1), 0, 0);
+    assert!(Rc::ptr_eq(&before, &db.strip(time(2), 0, 0)));
     for now in [time(2), time(2), time(-1)] {
-        let empty = Fake::default();
-        db.grants.iter().for_each(|g| g.changed(now));
         db.cameras.iter().for_each(|v| v.changed(now, None));
-        assert!(empty.subject(now).is_empty());
-        assert!(empty.strip(now, 0, 0).is_empty());
-        assert_eq!(db.subject(now), before);
-        assert_eq!(db.strip(now, 0, 0).len(), 2);
+        assert!(Fake::default().strip(now, 0, 0).is_empty());
+        assert_eq!(db.strip(now, 0, 0), before);
     }
-    assert_eq!(db.subject(time(-2)), before);
+    assert_eq!(db.strip(time(-2), 0, 0), before);
 }
 
 #[test]
@@ -224,30 +175,29 @@ fn a_bulk_clear_can_fail_and_its_timestamp_can_return() {
     let db = warm();
     held::forget(&ReducerContext::__dummy());
     let empty = Fake::default();
-    assert!(empty.subject(time(0)).is_empty());
     assert!(empty.strip(time(0), 0, 0).is_empty());
-    assert_eq!(db.subject(time(-1)).len(), 2);
-    db.grants[2].changed(time(0));
-    assert!(empty.subject(time(1)).is_empty());
+    assert_eq!(db.strip(time(-1), 0, 0).len(), 2);
+    db.cameras[0].changed(time(0), None);
+    assert!(empty.strip(time(1), 0, 0).is_empty());
 }
 
 #[test]
 fn a_host_without_notifications_gets_a_fresh_read_each_time() {
     assert!(!held::host_reports());
     let mut db = Fake::default();
-    assert!(db.subject(time(0)).is_empty());
-    db.grants.push(grant(2, 1));
-    assert_eq!(db.subject(time(0)).len(), 1);
+    assert!(db.strip(time(0), 0, 0).is_empty());
+    db.cameras.push(camera(2));
+    assert_eq!(db.strip(time(0), 0, 0).len(), 1);
 }
 
 #[test]
 fn evicting_a_write_does_not_keep_a_read_that_rolls_back() {
     let db = warm();
     for guid in 1..=MAX_KEYS as u64 + 1 {
-        grant(1, guid).changed(time(1));
+        camera(guid).changed(time(1), None);
     }
-    assert!(Fake::default().subject(time(1)).is_empty());
-    assert_eq!(db.subject(time(2)).len(), 2);
+    assert_eq!(Fake::default().camera(time(1)), None);
+    assert_eq!(db.camera(time(2)), Some(camera(1)));
 }
 
 #[test]

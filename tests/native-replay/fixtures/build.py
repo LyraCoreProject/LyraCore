@@ -162,6 +162,12 @@ def prepare(root, work, native):
             }?;
             if let Some(id) = id { crate::trace::record("id", kind.name, &id); }
             return Ok(stored);''')
+        replace(handles, '(bound.kind.generate)(row, &mut |column| a.ctx.next(bound.id, column).map_err(errno))', '''
+            (bound.kind.generate)(row, &mut |column| {
+                let next = a.ctx.next(bound.id, column).map_err(errno)?;
+                crate::trace::record("id", bound.kind.name, &(next as u64));
+                Ok(next)
+            })''')
         replace(handles, '(kind.integrate)(own, &generated);', '''
             if !generated.is_empty() {
                 let mut bytes = [0; 8];

@@ -40,8 +40,12 @@ use around::Around;
 mod blocks;
 #[path = "aoi/held.rs"]
 pub(crate) mod held;
+#[cfg(not(target_arch = "wasm32"))]
+mod lists;
 pub(crate) mod objects;
 pub(crate) mod passes;
+#[cfg(target_arch = "wasm32")]
+mod rows;
 mod sight;
 use passes::{Settled, Step};
 
@@ -53,10 +57,12 @@ pub(crate) const TRANSPORT: u8 = 4;
 // Include the flight grey distance and viewer cell jitter.
 const KEEP_HALF_SPAN: i32 = BOX_HALF_SPAN + 1;
 
+/// The client of the viewer was told of the subject. A pair has one Grant, and the Native Host refuses a second.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[table(
     accessor = game_aoi_grant,
     name = "volatile_game_aoi_grant",
+    home = lists::Lists,
     index(accessor = by_viewer, btree(columns = [viewer_guid, layer, entity_guid])),
     index(accessor = by_subject, btree(columns = [layer, entity_guid]))
 )]

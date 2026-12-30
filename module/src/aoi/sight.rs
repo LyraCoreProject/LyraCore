@@ -45,6 +45,17 @@ impl<T: Keyed> List<T> {
     pub(crate) fn holds(&self, key: T::Key) -> bool {
         self.place(key).is_some()
     }
+
+    /// Puts the item with this key into the list, or takes it out.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn set(&mut self, key: T::Key, item: Option<T>) {
+        match (self.0.binary_search_by_key(&key, T::key), item) {
+            (Ok(at), Some(item)) => self.0[at] = item,
+            (Ok(at), None) => drop(self.0.remove(at)),
+            (Err(at), Some(item)) => self.0.insert(at, item),
+            (Err(_), None) => {}
+        }
+    }
 }
 
 impl Keyed for Held {
@@ -65,8 +76,8 @@ impl Keyed for u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Held {
     pub(crate) guid: u64,
-    /// Only the rows show it. It may start again after four billion Grants, because no list uses it.
-    id: u32,
+    /// Only the rows show it. Five bytes last 34 years at 1,000 new Grants a second.
+    id: [u8; 5],
     pub(crate) layer: u8,
     pub(crate) chest_active: Option<bool>,
     pub(crate) elevator: bool,
@@ -78,7 +89,7 @@ impl Held {
     pub(crate) fn new(grant: &AoiGrant) -> Self {
         Self {
             guid: grant.entity_guid,
-            id: grant.id as u32,
+            id: grant.id.to_le_bytes()[..5].try_into().unwrap(),
             layer: grant.layer,
             chest_active: grant.chest_active,
             elevator: grant.elevator,
@@ -86,8 +97,10 @@ impl Held {
     }
 
     pub(crate) fn row(&self, viewer: u64) -> AoiGrant {
+        let mut id = [0; 8];
+        id[..5].copy_from_slice(&self.id);
         AoiGrant {
-            id: self.id.into(),
+            id: u64::from_le_bytes(id),
             viewer_guid: viewer,
             layer: self.layer,
             entity_guid: self.guid,

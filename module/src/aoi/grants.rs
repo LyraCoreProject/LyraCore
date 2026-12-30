@@ -1,5 +1,6 @@
-//! The Grants and the viewers, held in Module memory between calls. The tables stay the record. Each
-//! write here drops the lists that it changes. [`held`] says why the writing call keeps nothing.
+//! Who sees whom. `lists.rs` or `rows.rs` keeps the Grants. The viewers have a table, and this file holds
+//! rows of it in Module memory between calls. A write to it drops the rows that it changes. [`held`] says
+//! why the writing call keeps nothing.
 
 use std::hash::Hash;
 use std::rc::Rc;
@@ -7,7 +8,11 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 use spacetimedb::Timestamp;
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::lists as home;
 use super::passes::Settled;
+#[cfg(target_arch = "wasm32")]
+use super::rows as home;
 use super::sight::{Held, Keyed, List, Subject};
 use super::*;
 
@@ -187,38 +192,32 @@ impl<K: Copy + Eq + Hash, T: std::fmt::Debug + PartialEq> Index<K, T> {
     }
 }
 
-/// How the last pass of each viewer ended. Any write to the table that is not one of [`AoiGrant`],
-/// and the undo of a write, moves its revision past the one known here.
+/// How the last pass of each viewer ended. A Grant that no function here changed, and the undo of a
+/// change, ends them all.
 #[derive(Default)]
 struct Passes {
     settled: FxHashMap<u64, Settled>,
-    revision: Option<u64>,
+    foreign: Option<u64>,
 }
 
 impl Passes {
     /// Whether this may hold anything at all.
-    fn sync(&mut self, revision: Option<u64>) -> bool {
-        if self.revision != revision {
+    fn sync(&mut self, foreign: Option<u64>) -> bool {
+        if self.foreign != foreign {
             *self = Self {
-                revision,
+                foreign,
                 ..Self::default()
             };
         }
-        revision.is_some()
+        foreign.is_some()
     }
 
-    fn written(&mut self, [before, after]: [Option<u64>; 2]) {
-        if self.sync(before) {
-            self.revision = after;
-        }
+    fn take(&mut self, foreign: Option<u64>, viewer: u64) -> Option<Settled> {
+        self.sync(foreign).then(|| self.settled.remove(&viewer))?
     }
 
-    fn take(&mut self, revision: Option<u64>, viewer: u64) -> Option<Settled> {
-        self.sync(revision).then(|| self.settled.remove(&viewer))?
-    }
-
-    fn settle(&mut self, revision: Option<u64>, viewer: u64, settled: Settled) {
-        if self.sync(revision) {
+    fn settle(&mut self, foreign: Option<u64>, viewer: u64, settled: Settled) {
+        if self.sync(foreign) {
             self.settled.insert(viewer, settled);
         }
     }
@@ -227,7 +226,6 @@ impl Passes {
 #[derive(Default)]
 struct Grants {
     passes: Passes,
-    viewers: Index<Subject, List<u64>>,
     strips: Index<StripKey, Vec<AoiViewer>>,
     cameras: Index<u64, Option<AoiViewer>>,
     unwatched: Option<(u32, u64)>,
@@ -245,7 +243,6 @@ pub(super) fn forget(now: Timestamp) {
     GRANTS.with_borrow_mut(|rows| {
         rows.unwatched = None;
         rows.passes.settled.clear();
-        rows.viewers.clear(now);
         rows.strips.clear(now);
         rows.cameras.clear(now);
     });
@@ -273,13 +270,13 @@ pub(crate) fn populating(ctx: &ReducerContext, map: u32, instance: u64) -> impl 
 
 /// `None` when something other than a pass has changed a Grant of the viewer since its last pass.
 pub(super) fn take_settled(ctx: &ReducerContext, viewer: u64) -> Option<Settled> {
-    let revision = ctx.db.game_aoi_grant().revision();
-    GRANTS.with_borrow_mut(|rows| rows.passes.take(revision, viewer))
+    let foreign = home::foreign(ctx);
+    GRANTS.with_borrow_mut(|rows| rows.passes.take(foreign, viewer))
 }
 
 pub(super) fn settle(ctx: &ReducerContext, viewer: u64, settled: Settled) {
-    let revision = ctx.db.game_aoi_grant().revision();
-    GRANTS.with_borrow_mut(|rows| rows.passes.settle(revision, viewer, settled));
+    let foreign = home::foreign(ctx);
+    GRANTS.with_borrow_mut(|rows| rows.passes.settle(foreign, viewer, settled));
 }
 
 /// No viewer knows when its last pass ended.
@@ -332,48 +329,26 @@ pub(super) fn unwatched(ctx: &ReducerContext, map: u32, instance: u64, subject: 
 }
 
 impl AoiGrant {
-    fn changed(&self, now: Timestamp) {
-        let subject = (self.layer, self.entity_guid);
-        GRANTS.with_borrow_mut(|rows| rows.viewers.changed(now, subject));
-    }
-
-    /// Every write to a Grant goes through here.
-    fn write<T>(&self, ctx: &ReducerContext, write: impl FnOnce() -> T) -> T {
-        let table = ctx.db.game_aoi_grant();
-        let before = table.revision();
-        let written = write();
-        self.changed(ctx.timestamp);
-        let revisions = [before, table.revision()];
-        GRANTS.with_borrow_mut(|rows| rows.passes.written(revisions));
-        written
-    }
-
     pub(super) fn insert(self, ctx: &ReducerContext) -> Self {
-        let row = self.clone();
-        self.write(ctx, || ctx.db.game_aoi_grant().insert(row))
+        home::store(ctx, self)
     }
 
     pub(super) fn delete(&self, ctx: &ReducerContext) {
-        self.write(ctx, || {
-            let grants = ctx.db.game_aoi_grant();
-            grants.by_viewer().delete(self.pair())
-        });
+        home::remove(ctx, self.viewer_guid, (self.layer, self.entity_guid));
     }
 
     pub(crate) fn set_chest_active(&self, ctx: &ReducerContext, active: bool) {
-        self.write(ctx, || {
-            let grants = ctx.db.game_aoi_grant();
-            for row in grants.by_viewer().filter(self.pair()) {
-                grants.id().update(Self {
-                    chest_active: Some(active),
-                    ..row
-                });
-            }
-        });
-    }
-
-    fn pair(&self) -> (u64, u8, u64) {
-        (self.viewer_guid, self.layer, self.entity_guid)
+        let held = grant_of(ctx, self.viewer_guid, self.layer, self.entity_guid);
+        if let Some(grant) = held {
+            let chest_active = Some(active);
+            home::store(
+                ctx,
+                Self {
+                    chest_active,
+                    ..grant
+                },
+            );
+        }
     }
 }
 
@@ -431,36 +406,20 @@ pub(super) fn camera_of(ctx: &ReducerContext, unit: &WorldEntity) -> Option<AoiV
 }
 
 pub(crate) fn sees_unit(ctx: &ReducerContext, viewer: u64, subject: u64) -> bool {
-    // A Character asks for its own Grant with each change of its health.
-    if viewer == subject {
-        return viewers(ctx, WORLD_ENTITY, subject).holds(viewer);
-    }
     holds_grant(ctx, viewer, WORLD_ENTITY, subject)
 }
 
 pub(super) fn held_by(ctx: &ReducerContext, viewer: u64) -> Rc<List<Held>> {
-    let grants = ctx.db.game_aoi_grant().by_viewer().filter(viewer);
-    Rc::new(grants.map(|grant| Held::new(&grant)).collect())
+    home::held_by(ctx, viewer)
 }
 
 /// In GUID order. A later write does not change a list that a caller holds.
 pub(crate) fn viewers(ctx: &ReducerContext, layer: u8, guid: u64) -> Rc<List<u64>> {
-    let key = (layer, guid);
-    let grants = ctx.db.game_aoi_grant();
-    let load = || {
-        let grants = grants.by_subject().filter(key);
-        grants.map(|grant| grant.viewer_guid).collect()
-    };
-    GRANTS.with_borrow_mut(|rows| {
-        let len = |viewers: &List<u64>| viewers.len();
-        rows.viewers.read(ctx.timestamp, key, load, len)
-    })
+    home::viewers_of(ctx, (layer, guid))
 }
 
 pub(crate) fn is_seen(ctx: &ReducerContext, layer: u8, guid: u64) -> bool {
-    let grants = ctx.db.game_aoi_grant();
-    let seen = grants.by_subject().filter((layer, guid)).next().is_some();
-    seen
+    home::is_seen(ctx, (layer, guid))
 }
 
 pub(crate) fn grant_of(
@@ -469,9 +428,7 @@ pub(crate) fn grant_of(
     layer: u8,
     guid: u64,
 ) -> Option<AoiGrant> {
-    let grants = ctx.db.game_aoi_grant();
-    let grant = grants.by_viewer().filter((viewer, layer, guid)).next();
-    grant
+    home::find(ctx, viewer, (layer, guid))
 }
 
 pub(crate) fn holds_grant(ctx: &ReducerContext, viewer: u64, layer: u8, guid: u64) -> bool {
