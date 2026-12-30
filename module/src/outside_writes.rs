@@ -23,6 +23,7 @@ pub extern "C" fn lyracore_forget() {
     crate::hunter_trap::start_over();
     crate::open_scopes::start_over();
     crate::gameobject::environment::start_over();
+    crate::creatures::cycle::start_over();
     crate::creatures::patrol::start_over();
     crate::creatures::patrol_sleep::start_over();
     crate::creatures::herd::start_over();

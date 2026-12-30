@@ -33,6 +33,7 @@ pub(crate) use ctx::instance_target::created as instance_creature_created;
 #[cfg(test)]
 pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
 pub(in crate::creatures) use ctx::instance_target::{lookup as instance_target, shield_member};
+pub(crate) use ctx::sensing::start_over;
 pub(in crate::creatures) use ctx::wake_list;
 pub(crate) use ctx::{
     character_arrived, charge_projection, direct_attack, home_of, initialize_chase, leg_position,

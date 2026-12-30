@@ -13,9 +13,10 @@ use super::super::{looks_yd, notices_npcs, AggroTarget, Point, Sensor};
 use super::{aggro_target, cannot_initiate, watches_nobody, CtxWorld};
 use crate::creatures::eventai;
 use crate::creatures::herd::{Awake, Cell, Kind};
-use crate::outside_writes::Derived;
+use crate::outside_writes::{Derived, Watched};
 use crate::{
-    game_creature_template, game_melee_attack, game_world_entity, CreatureTemplate, WorldEntity,
+    game_creature_template, game_faction, game_faction_template, game_melee_attack,
+    game_world_entity, CreatureTemplate, WorldEntity,
 };
 
 /// What its template and its faction say about a creature.
@@ -30,7 +31,6 @@ struct Senses {
 
 impl Senses {
     fn of(ctx: &ReducerContext, entry: u32, faction_template: u32) -> Self {
-        use crate::game_faction_template;
         let row = ctx.db.game_creature_template().entry().find_shared(entry);
         let template = row.as_deref();
         let faction = ctx.db.game_faction_template().id().find(faction_template);
@@ -76,12 +76,41 @@ impl Senses {
 
 type Units = Rc<[Rc<WorldEntity>]>;
 
-/// The units that guards and assistants look for.
+/// The units that guards and assistants look for, held between calls.
 #[derive(Default)]
-pub(super) struct Preys {
-    by_cell: RefCell<Derived<FxHashMap<Cell, Units>>>,
+struct Preys {
+    watched: Watched,
+    /// The faction templates of those in a cell. Most cells hold none that a looker hates.
+    factions: FxHashMap<Cell, Rc<[u32]>>,
+    units: Derived<FxHashMap<Cell, Units>>,
     /// By the faction template of the looker, whether it is a guard, and the other's faction template.
-    hostile: RefCell<FxHashMap<(u32, bool, u32), bool>>,
+    hated: Derived<FxHashMap<(u32, bool, u32), bool>>,
+}
+
+thread_local! {
+    /// By entry and faction template.
+    static SENSES: RefCell<Derived<FxHashMap<(u32, u32), Senses>>> = RefCell::default();
+    static PREYS: RefCell<Preys> = RefCell::default();
+}
+
+/// For [`crate::outside_writes::lyracore_forget`] only.
+pub(crate) fn start_over() {
+    PREYS.with_borrow_mut(|preys| preys.factions.clear());
+}
+
+fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
+    let prey = |unit: &WorldEntity| {
+        let cell = (unit.map_id, unit.instance_id, unit.cell);
+        is_prey(unit).then_some((cell, unit.faction_template))
+    };
+    let (was, is) = (before.and_then(prey), after.and_then(prey));
+    if was != is {
+        PREYS.with_borrow_mut(|preys| {
+            for (cell, _) in was.into_iter().chain(is) {
+                preys.factions.remove(&cell);
+            }
+        });
+    }
 }
 
 fn is_prey(unit: &WorldEntity) -> bool {
@@ -98,20 +127,62 @@ impl CtxWorld<'_> {
             let there = units.by_cell().filter(cell).shared();
             there.filter(|unit| is_prey(unit)).collect()
         };
-        let mut held = self.preys.by_cell.borrow_mut();
-        let cells = held.at(units.revision());
-        cells.entry(cell).or_insert_with(load).clone()
+        PREYS.with_borrow_mut(|preys| {
+            let cells = preys.units.at(units.revision());
+            cells.entry(cell).or_insert_with(load).clone()
+        })
+    }
+
+    /// `None` where the Module cannot know of every write.
+    fn factions_in(&self, cell: Cell) -> Option<Rc<[u32]>> {
+        let units = self.ctx.db.game_world_entity();
+        let watched = PREYS.with_borrow_mut(|preys| {
+            if preys.watched.register(|| units.on_write(unit_written)) {
+                preys.factions.clear();
+            }
+            preys.watched.holds()
+        });
+        if !watched {
+            return None;
+        }
+        let load = || -> Rc<[u32]> {
+            let there = units.by_cell().filter(cell).shared();
+            let mut factions: Vec<_> = there
+                .filter(|unit| is_prey(unit))
+                .map(|unit| unit.faction_template)
+                .collect();
+            factions.sort_unstable();
+            factions.dedup();
+            factions.into()
+        };
+        let held = PREYS.with_borrow_mut(|preys| {
+            let factions = preys.factions.entry(cell).or_insert_with(load);
+            factions.clone()
+        });
+        crate::pass::audit("the factions in a cell", || held.clone(), load);
+        Some(held)
     }
 
     fn hates(&self, looker: &Sensor, faction_template: u32) -> bool {
+        let db = &self.ctx.db;
+        let revisions = [
+            db.game_faction_template().revision(),
+            db.game_faction().revision(),
+        ];
+        let read = || {
+            crate::faction::is_hostile(self.ctx, looker.faction_template, faction_template)
+                || looker.guard && crate::faction::hostile_to_players(self.ctx, faction_template)
+        };
         let pair = (looker.faction_template, looker.guard, faction_template);
-        *(self.preys.hostile.borrow_mut())
-            .entry(pair)
-            .or_insert_with(|| {
-                crate::faction::is_hostile(self.ctx, looker.faction_template, faction_template)
-                    || looker.guard
-                        && crate::faction::hostile_to_players(self.ctx, faction_template)
-            })
+        PREYS.with_borrow_mut(|preys| {
+            let hated = preys.hated.at(revisions.into_iter().sum());
+            *hated.entry(pair).or_insert_with(read)
+        })
+    }
+
+    fn hates_one_in(&self, looker: &Sensor, cell: Cell) -> bool {
+        self.factions_in(cell)
+            .is_none_or(|factions| factions.iter().any(|&other| self.hates(looker, other)))
     }
 
     pub(super) fn npcs_near(&self, looker: &Sensor) -> Vec<AggroTarget> {
@@ -123,7 +194,9 @@ impl CtxWorld<'_> {
             let (gx0, gx1, gy0, gy1) = covering_cell_box(x, y, radius);
             (gx0..=gx1)
                 .flat_map(|gx| (gy0..=gy1).map(move |gy| grid_cell_id(gx, gy)))
-                .map(|cell| self.preys_in((looker.map_id, looker.instance_id, cell)))
+                .map(|cell| (looker.map_id, looker.instance_id, cell))
+                .filter(|&cell| self.hates_one_in(looker, cell))
+                .map(|cell| self.preys_in(cell))
                 .collect()
         } else {
             let (map, instance) = (looker.map_id, looker.instance_id);
@@ -159,7 +232,12 @@ impl CtxWorld<'_> {
     /// none of them and no NPC are left out before the rest of their rows are read.
     pub(super) fn sensors(&self, active: &Awake, targets: Option<&Targets>) -> Vec<Sensor> {
         let melee = self.ctx.db.game_melee_attack();
-        let mut kinds = FxHashMap::default();
+        let revisions = [
+            self.ctx.db.game_creature_template().revision(),
+            self.ctx.db.game_faction_template().revision(),
+        ];
+        let mut held = SENSES.take();
+        let kinds = held.at(revisions.into_iter().sum());
         let mut dungeons = FxHashMap::default();
         let mut sensors = Vec::new();
         for (guid, kind) in active.kinds(self.ctx) {
@@ -241,6 +319,7 @@ impl CtxWorld<'_> {
                 react_state: eventai::mobility::scripted_react_state(self.ctx, guid),
             });
         }
+        SENSES.set(held);
         sensors
     }
 }

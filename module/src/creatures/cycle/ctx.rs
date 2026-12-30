@@ -1,5 +1,5 @@
 pub(super) mod instance_target;
-mod sensing;
+pub(super) mod sensing;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -121,7 +121,6 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext, profile: bool) -> Cyc
         combat_rows: CombatRows::default(),
         legs: RefCell::new(None),
         caster_ranges: RefCell::default(),
-        preys: Default::default(),
     };
     let outcome = crate::vmap::with_query_cache(|| {
         crate::nav::with_cell_cache(|| run_cycle(&mut world, tick))
@@ -157,7 +156,6 @@ struct CtxWorld<'a> {
     // Only imported spell ranges are shared, for the lifetime of this pass.
     // The live creature's EventAI override and entry are checked each time.
     caster_ranges: RefCell<FxHashMap<u32, f32>>,
-    preys: sensing::Preys,
 }
 
 /// What the advance pass found.
@@ -868,7 +866,6 @@ impl<'a> CtxWorld<'a> {
             combat_rows: CombatRows::default(),
             legs: RefCell::new(None),
             caster_ranges: RefCell::default(),
-            preys: Default::default(),
         }
     }
 
