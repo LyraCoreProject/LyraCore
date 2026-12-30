@@ -23,6 +23,10 @@ const UPDATEFLAG_LIVING: u8 = 0x20;
 const UPDATEFLAG_HAS_POSITION: u8 = 0x40;
 
 pub(crate) const MOVEFLAG_SPLINE_ENABLED: u32 = 0x0040_0000;
+/// The movement flags of a unit that its CREATE tells to others.
+pub(crate) const CREATE_MOVE_MASK: u32 = SIMPLE_MOVE_MASK
+    | lyracore_shared::movement_flags::FLYING
+    | lyracore_shared::movement_flags::MOVED;
 
 const GAMEOBJECT_TYPE_TRANSPORT: u32 = 11;
 const GAMEOBJECT_TYPE_MO_TRANSPORT: u32 = 15;
@@ -32,6 +36,15 @@ const GAMEOBJECT_TYPE_MO_TRANSPORT: u32 = 15;
 pub enum CreateFreshness {
     New,
     Known,
+}
+
+impl CreateFreshness {
+    fn update_type(self) -> u8 {
+        match self {
+            Self::New => UPDATETYPE_CREATE_OBJECT2,
+            Self::Known => UPDATETYPE_CREATE_OBJECT,
+        }
+    }
 }
 
 /// A spline a unit is part way along as it is created.
@@ -75,22 +88,10 @@ impl CreateMovement {
         ground_speeds: [f32; 2],
         spline: Option<SplineBlock>,
     ) -> Self {
-        let mut movement_info = Vec::with_capacity(28);
-        for word in [
-            flags,
-            timestamp,
-            position.x.to_bits(),
-            position.y.to_bits(),
-            position.z.to_bits(),
-            orientation.to_bits(),
-            0,
-        ] {
-            movement_info.extend_from_slice(&word.to_le_bytes());
-        }
         Self::Living {
             is_self,
             melee_victim: None,
-            movement_info,
+            movement_info: movement_info(flags, timestamp, position, orientation).to_vec(),
             ground_speeds,
             spline,
         }
@@ -105,57 +106,14 @@ impl CreateMovement {
                 ground_speeds,
                 spline,
             } => {
-                // vmangos also flags a unit HAS_POSITION; the client reads LIVING first.
                 let self_flag = if *is_self { UPDATEFLAG_SELF } else { 0 };
                 let attacking = if melee_victim.is_some() {
                     UPDATEFLAG_MELEE_ATTACKING
                 } else {
                     0
                 };
-                out.push(
-                    UPDATEFLAG_HAS_POSITION
-                        | UPDATEFLAG_LIVING
-                        | UPDATEFLAG_ALL
-                        | self_flag
-                        | attacking,
-                );
-                out.extend_from_slice(movement_info);
-                for speed in [
-                    ground_speeds[0],
-                    ground_speeds[1],
-                    speeds::RUN_BACK,
-                    speeds::SWIM,
-                    speeds::SWIM_BACK,
-                    speeds::TURN_RATE,
-                ] {
-                    out.extend_from_slice(&speed.to_le_bytes());
-                }
-                if let Some(spline) = spline {
-                    let mode = spline.leg.unwrap_or(super::movement::CreaturePathMode {
-                        run: true,
-                        flying: true,
-                        facing: None,
-                    });
-                    let flags = (u32::from(mode.run) << 8)
-                        | (u32::from(mode.flying) << 9)
-                        | (u32::from(mode.facing.is_some()) << 18);
-                    out.extend_from_slice(&flags.to_le_bytes());
-                    if let Some(angle) = mode.facing {
-                        out.extend_from_slice(&angle.to_le_bytes());
-                    }
-                    for word in [
-                        spline.time_passed_ms,
-                        spline.duration_ms,
-                        spline.id,
-                        spline.nodes.len() as u32,
-                    ] {
-                        out.extend_from_slice(&word.to_le_bytes());
-                    }
-                    for node in spline.nodes.iter().chain([&spline.final_node]) {
-                        write_vector(out, node);
-                    }
-                }
-                out.extend_from_slice(&1u32.to_le_bytes());
+                let extra = self_flag | attacking;
+                write_living(out, extra, movement_info, *ground_speeds, spline.as_ref());
                 if let Some(victim) = melee_victim {
                     write_packed_guid_u64(out, *victim);
                 }
@@ -184,6 +142,71 @@ impl CreateMovement {
             }
         }
     }
+}
+
+/// From the flag word through the fall time.
+fn movement_info(flags: u32, timestamp: u32, position: Vector3d, orientation: f32) -> [u8; 28] {
+    let mut info = [0; 28];
+    let words = [
+        flags,
+        timestamp,
+        position.x.to_bits(),
+        position.y.to_bits(),
+        position.z.to_bits(),
+        orientation.to_bits(),
+    ];
+    for (bytes, word) in info.chunks_exact_mut(4).zip(words) {
+        bytes.copy_from_slice(&word.to_le_bytes());
+    }
+    info
+}
+
+fn write_living(
+    out: &mut Vec<u8>,
+    extra_flags: u8,
+    movement_info: &[u8],
+    ground_speeds: [f32; 2],
+    spline: Option<&SplineBlock>,
+) {
+    // vmangos also flags a unit HAS_POSITION; the client reads LIVING first.
+    out.push(UPDATEFLAG_HAS_POSITION | UPDATEFLAG_LIVING | UPDATEFLAG_ALL | extra_flags);
+    out.extend_from_slice(movement_info);
+    for speed in [
+        ground_speeds[0],
+        ground_speeds[1],
+        speeds::RUN_BACK,
+        speeds::SWIM,
+        speeds::SWIM_BACK,
+        speeds::TURN_RATE,
+    ] {
+        out.extend_from_slice(&speed.to_le_bytes());
+    }
+    if let Some(spline) = spline {
+        let mode = spline.leg.unwrap_or(super::movement::CreaturePathMode {
+            run: true,
+            flying: true,
+            facing: None,
+        });
+        let flags = (u32::from(mode.run) << 8)
+            | (u32::from(mode.flying) << 9)
+            | (u32::from(mode.facing.is_some()) << 18);
+        out.extend_from_slice(&flags.to_le_bytes());
+        if let Some(angle) = mode.facing {
+            out.extend_from_slice(&angle.to_le_bytes());
+        }
+        for word in [
+            spline.time_passed_ms,
+            spline.duration_ms,
+            spline.id,
+            spline.nodes.len() as u32,
+        ] {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        for node in spline.nodes.iter().chain([&spline.final_node]) {
+            write_vector(out, node);
+        }
+    }
+    out.extend_from_slice(&1u32.to_le_bytes());
 }
 
 fn write_vector(out: &mut Vec<u8>, vector: &Vector3d) {
@@ -320,11 +343,43 @@ impl ObjectCreate {
         sent
     }
 
+    /// `None` for a CREATE that a [`HeldPlace`] cannot complete.
+    pub fn held(&self) -> Option<HeldCreate> {
+        let (ground_speeds, mut rest) = match &self.movement {
+            CreateMovement::Living {
+                is_self: false,
+                melee_victim: None,
+                ground_speeds,
+                ..
+            } => (Some(*ground_speeds), Vec::new()),
+            CreateMovement::Position {
+                transport_progress_ms: None,
+                ..
+            } => {
+                let mut movement = Vec::new();
+                self.movement.write(&mut movement);
+                (None, movement)
+            }
+            _ => return None,
+        };
+        let fields = self.sent_fields();
+        let activation = fields
+            .iter()
+            .position(|&(index, _)| index == idx::GAMEOBJECT_DYN_FLAGS)
+            .filter(|_| self.kind == ObjectKind::GameObject)
+            .map(|at| 4 * (fields.len() - at));
+        write_mask(&mut rest, fields.into_iter());
+        Some(HeldCreate {
+            guid: self.guid,
+            kind: self.kind,
+            ground_speeds,
+            activation,
+            rest: rest.into(),
+        })
+    }
+
     fn write_block(&self, out: &mut Vec<u8>) {
-        out.push(match self.freshness {
-            CreateFreshness::New => UPDATETYPE_CREATE_OBJECT2,
-            CreateFreshness::Known => UPDATETYPE_CREATE_OBJECT,
-        });
+        out.push(self.freshness.update_type());
         write_packed_guid_u64(out, self.guid);
         out.push(self.kind.type_id());
         self.movement.write(out);
@@ -339,6 +394,73 @@ impl ObjectCreate {
                 ..
             }
         )
+    }
+}
+
+/// What a [`HeldCreate`] of a unit lacks.
+pub struct HeldPlace {
+    pub movement_flags: u32,
+    pub last_move_ms: u32,
+    /// x, y, z and the orientation.
+    pub pose: [f32; 4],
+    pub spline: Option<super::entity::CreateSpline>,
+}
+
+/// One object's finished CREATE, which many viewers get at different times.
+pub struct HeldCreate {
+    guid: u64,
+    kind: ObjectKind,
+    /// Of a unit. Its place comes with each packet.
+    ground_speeds: Option<[f32; 2]>,
+    /// How far before the end the word stands that says whether a GameObject is active.
+    activation: Option<usize>,
+    /// The mask and the values, after the place of an object that stands still.
+    rest: Box<[u8]>,
+}
+
+impl HeldCreate {
+    pub fn is_unit(&self) -> bool {
+        self.ground_speeds.is_some()
+    }
+
+    /// `active` is for GameObjects that a quest of the viewer can activate.
+    pub fn packet(
+        &self,
+        freshness: CreateFreshness,
+        place: Option<&HeldPlace>,
+        active: bool,
+    ) -> Result<Packet> {
+        ensure!(
+            place.is_some() == self.is_unit(),
+            "a unit has a place, and an object none"
+        );
+        let spline = place.and_then(|place| place.spline.as_ref());
+        let spline = spline.map(super::entity::spline_block).transpose()?;
+        let path = spline.as_ref().map_or(0, |s| 24 + 12 * (s.nodes.len() + 1));
+        // The count, the transport flag, the type, the GUID and the kind; then the place.
+        let mut body = Vec::with_capacity(16 + 57 + path + self.rest.len());
+        body.extend_from_slice(&[1, 0, 0, 0, 0, freshness.update_type()]);
+        write_packed_guid_u64(&mut body, self.guid);
+        body.push(self.kind.type_id());
+        if let (Some(ground_speeds), Some(place)) = (self.ground_speeds, place) {
+            let mut flags = place.movement_flags & CREATE_MOVE_MASK;
+            if spline.is_some() {
+                flags |= MOVEFLAG_SPLINE_ENABLED;
+            }
+            let [x, y, z, orientation] = place.pose;
+            let info = movement_info(flags, place.last_move_ms, Vector3d { x, y, z }, orientation);
+            write_living(&mut body, 0, &info, ground_speeds, spline.as_ref());
+        }
+        body.extend_from_slice(&self.rest);
+        if active {
+            let at = self.activation.map(|from_end| body.len() - from_end);
+            let at = at.ok_or_else(|| anyhow::anyhow!("only a GameObject can be active"))?;
+            body[at..at + 4].copy_from_slice(&1u32.to_le_bytes());
+        }
+        Ok(Packet {
+            opcode: SMSG_UPDATE_OBJECT_OPCODE,
+            body,
+        })
     }
 }
 
