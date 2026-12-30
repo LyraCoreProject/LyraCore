@@ -1,6 +1,6 @@
 use spacetimedb::{ReducerContext, Table};
 
-use super::{game_world_entity, WorldEntity};
+use super::{game_world_entity, placement, WorldEntity};
 use crate::native::health::Change;
 
 impl WorldEntity {
@@ -177,7 +177,10 @@ impl WorldEntity {
                 old.is_some_and(|old| old.placed_like(&self) == self)
             },
         );
-        let entity = ctx.db.game_world_entity().guid().update(self);
+        let entity = placement::write_only_the_place(|| {
+            let entities = ctx.db.game_world_entity();
+            entities.guid().update(self)
+        });
         crate::aoi::held::touched(ctx, entity.guid, Some(&entity));
         crate::aoi::entity_changed(ctx, old.as_deref(), &entity);
         if let Some(old) = old {

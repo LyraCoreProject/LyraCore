@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use lyracore_shared::{spatial, terrain::cell_index};
 use spacetimedb::ReducerContext;
 
@@ -32,6 +34,27 @@ pub(crate) struct CellCrossing(bool);
 /// lists them.
 pub(crate) const SLEEPING_LEADER: i64 = i64::MIN;
 pub(crate) const SLEEPING_FOLLOWER: i64 = i64::MIN + 1;
+
+thread_local! {
+    static ONLY_THE_PLACE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// For a watcher of the unit rows: whether this write changes only what [`WorldEntity::placed_like`] lists.
+pub(crate) fn writes_only_the_place() -> bool {
+    ONLY_THE_PLACE.get()
+}
+
+pub(super) fn write_only_the_place<T>(write: impl FnOnce() -> T) -> T {
+    struct End;
+    impl Drop for End {
+        fn drop(&mut self) {
+            ONLY_THE_PLACE.set(false);
+        }
+    }
+    ONLY_THE_PLACE.set(true);
+    let _end = End;
+    write()
+}
 
 impl WorldEntity {
     /// The unit with every field that a move alone can change taken from `moved`.
