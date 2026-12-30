@@ -18,13 +18,13 @@ use crate::{game_world_entity, WorldEntity};
 #[cfg(feature = "conformance_test_fixture")]
 mod audit;
 pub(crate) mod body;
+pub(crate) mod held_create;
 pub(crate) mod lanes;
 pub(crate) mod leg;
 #[cfg(feature = "conformance_test_fixture")]
 mod probe;
 pub(crate) mod scan;
 pub(crate) mod special;
-pub(crate) mod template;
 #[cfg(test)]
 mod tests;
 
@@ -150,7 +150,7 @@ pub(crate) fn start_over() {
     WORLD.take();
     TOO_MANY.set(false);
     special::start_over();
-    template::start_over();
+    held_create::start_over();
 }
 
 /// A body stays in the list until it is read, because a patched rule can panic in `read`.
@@ -178,7 +178,7 @@ fn watch(ctx: &ReducerContext) -> bool {
             saved_row_written(before.map(unit), after.map(unit), 0);
         })
         && special::watch(ctx)
-        && template::watch(ctx)
+        && held_create::watch(ctx)
 }
 
 fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {

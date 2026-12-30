@@ -10,7 +10,7 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 use super::game_native_player;
 use super::{game_native_packet, NativeAudience, NativePacket};
 use crate::aoi::{AoiGrant, CORPSE, DYNAMIC_OBJECT, GAME_OBJECT, TRANSPORT, WORLD_ENTITY};
-use crate::compact::template;
+use crate::compact::held_create;
 #[cfg(feature = "debug_reducers")]
 use crate::open_scopes::OPEN;
 use crate::{game_corpse, game_dynamic_object, game_gameobject, game_world_entity, WorldEntity};
@@ -33,7 +33,7 @@ pub fn debug_regrant_unit(
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     crate::aoi::remove_subject(ctx, WORLD_ENTITY, guid);
-    template::start_over();
+    held_create::start_over();
     OPEN.with(|open| open.regrant.set((refused_viewer, 0)));
     crate::aoi::refresh_entity_with_freshness(ctx, guid, newly_added);
     let (_, read) = OPEN.with(|open| open.regrant.take());
@@ -92,7 +92,7 @@ fn send_held(
     newly_added: bool,
 ) -> Result<bool, String> {
     let guid = grant.entity_guid;
-    let packet = template::with(guid, |held| {
+    let packet = held_create::with(guid, |held| {
         let place = if held.create.is_unit() {
             let unit = crate::pass::unit(ctx, guid)?;
             // A step can set this, and it keeps the CREATE.
@@ -221,7 +221,7 @@ struct Unit {
 
 impl Unit {
     /// Whether every viewer but the unit itself gets the same CREATE and nothing after it. What ends
-    /// this must drop the held CREATE: `compact::template` watches the tables, and the sender asks for
+    /// this must drop the held CREATE: `compact::held_create` watches the tables, and the sender asks for
     /// the transport.
     fn is_same_for_all(&self, ctx: &ReducerContext) -> bool {
         use crate::game_melee_attack;
@@ -573,13 +573,13 @@ impl Subject {
                 ..
             } => (create.held(), *quest_object_entry),
         };
-        let held = create.map(|create| template::Held {
+        let held = create.map(|create| held_create::Held {
             create,
             quest_object,
         });
         let holds = held.is_some();
         if let Some(held) = held {
-            template::hold(grant.entity_guid, held);
+            held_create::hold(grant.entity_guid, held);
         }
         Ok(holds)
     }

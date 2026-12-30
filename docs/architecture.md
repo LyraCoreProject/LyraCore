@@ -450,7 +450,7 @@ writes and deletes the row, and fails when the watcher misses one of the two
 ### Held CREATEs
 
 A player who walks sees new units with nearly every step. Most of them look the same to every viewer, and
-the same as an hour ago. So the Native Host [holds the finished CREATE](../module/src/compact/template.rs)
+the same as an hour ago. So the Native Host [holds the finished CREATE](../module/src/compact/held_create.rs)
 of such a unit or GameObject: its field mask and values, and the speeds of a unit.
 
 - **Held is what every viewer gets alike.** `Unit::is_same_for_all` in `module/src/native/visibility.rs`
@@ -461,10 +461,10 @@ of such a unit or GameObject: its field mask and values, and the speeds of a uni
   its path from the rows. It asks for each viewer whether a quest activates the GameObject. A unit that
   stepped onto a transport keeps its held CREATE, so the sender asks for that flag too.
 - **A write drops the CREATE.** `TABLES` has a watcher for each table that a held CREATE depends on. It
-  names the objects that the row was about and is about now. A write to a content table drops all, and so
-  does a call that wrote a saved table and was undone.
-- **A unit row is compared.** A step, a new leg and a regeneration time write the row and change nothing in
-  the CREATE. `shows_the_same` lists the fields that do.
+  names the objects that the row was about and is about now, whatever column the write changes. A write to
+  a content table drops all, and so does a call that wrote a saved table and was undone.
+- **Only a unit row is compared.** A step, a new leg and a regeneration time write the row and change
+  nothing in the CREATE. `shows_the_same` lists the fields that do, and a unit test asks for each column.
 
 A CREATE that starts to read one more table needs a watcher, and one more field of a unit needs its place in
 `shows_the_same`. Fixture builds build each held CREATE again for its viewer and fail when one byte differs.

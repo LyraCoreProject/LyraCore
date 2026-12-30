@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use lyracore_protocol::codec::{HeldCreate, ObservedSpeed};
+use lyracore_protocol::codec::HeldCreate;
 use rustc_hash::FxHashMap;
 use spacetimedb::{ReducerContext, Table};
 
@@ -25,7 +25,6 @@ use crate::gameobject::{
 };
 use crate::group::game_group_member;
 use crate::guild::game_guild_member;
-use crate::items::equip_slot;
 use crate::items::tables::{game_item_instance, game_item_query, game_item_template};
 use crate::loot::tag::game_creature_quest_tap;
 use crate::native::aura::game_native_channel_reset;
@@ -88,21 +87,6 @@ macro_rules! about {
     };
 }
 
-/// A row that is often written for something that no CREATE shows.
-macro_rules! shown {
-    ($table:ident, $of:expr, $shown:expr, $name:expr) => {
-        entry!(
-            $table,
-            |before, after| {
-                if before.is_none() || after.is_none() || before.map($shown) != after.map($shown) {
-                    written(before.map($of), after.map($of));
-                }
-            },
-            $name
-        )
-    };
-}
-
 /// Imports and edits of content write it.
 macro_rules! content {
     ($table:ident) => {
@@ -111,6 +95,7 @@ macro_rules! content {
 }
 
 /// The tables that can change a held CREATE. `visibility::Unit::is_same_for_all` says which units are held.
+/// Any write counts, whatever column it changes. Only the rows of units, which each step writes, are compared.
 const TABLES: &[Entry] = &[
     entry!(game_world_entity, unit_written, |row, guid| row.guid = guid),
     // A channel shows at its caster.
@@ -147,30 +132,9 @@ const TABLES: &[Entry] = &[
     about!(game_native_channel_reset.character_guid),
     about!(game_fishing_channel.owner_guid),
     about!(game_ground_area.caster_guid),
-    about!(
-        game_item_instance,
-        |row| [
-            if row.slot <= equip_slot::END {
-                row.owner_guid
-            } else {
-                0
-            },
-            0
-        ],
-        |row, guid| row.owner_guid = guid
-    ),
-    shown!(
-        game_creature_ai_state,
-        |row| [row.creature_guid, 0],
-        |row| row.channel_shard,
-        |row, guid| row.creature_guid = guid
-    ),
-    shown!(
-        game_native_player,
-        |row| [row.character_guid, 0],
-        |row| row.confirmed_speed(ObservedSpeed::Run).map(f32::to_bits),
-        |row, guid| row.character_guid = guid
-    ),
+    about!(game_item_instance.owner_guid),
+    about!(game_creature_ai_state.creature_guid),
+    about!(game_native_player.character_guid),
     about!(game_gameobject.guid),
     about!(game_script_object_flags.guid),
     about!(game_gameobject_summoned_spawn.guid),

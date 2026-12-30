@@ -7,7 +7,7 @@ use lyracore_package_delta::fixture_ids::{
 };
 use lyracore_protocol::codec::update_mask::idx;
 use lyracore_shared::constants::unit_dynamic_flags::{LOOTABLE, TAPPED_BY_PLAYER};
-use lyracore_shared::spell::taxonomy::{A_MOD_SPEED, A_MOD_STAT, SPEED_MOVE, STAT_STA};
+use lyracore_shared::spell::taxonomy::{A_MOD_SPEED, A_MOD_STAT, SPEED_MOVE, SPEED_SWIM, STAT_STA};
 use serde_json::{json, Value};
 use wire_client::decode::{self, Field};
 
@@ -20,6 +20,8 @@ const SMSG_UPDATE_OBJECT: u16 = 0x00A9;
 const SMSG_DESTROY_OBJECT: u16 = 0x00AA;
 const SMSG_MONSTER_MOVE: u16 = 0x00DD;
 const SMSG_FORCE_RUN_SPEED_CHANGE: u16 = 0x00E2;
+const SMSG_FORCE_RUN_BACK_SPEED_CHANGE: u16 = 0x00E4;
+const SMSG_FORCE_SWIM_SPEED_CHANGE: u16 = 0x00E6;
 const SMSG_ATTACKSTART: u16 = 0x0143;
 const SMSG_PET_SPELLS: u16 = 0x0179;
 const SMSG_SPLINE_SET_RUN_SPEED: u16 = 0x02FE;
@@ -34,6 +36,7 @@ const GO_TYPE_CHEST: u8 = 3;
 const GO_TYPE_ELEVATOR: u8 = 11;
 const STAMINA_BUFF: u32 = 5_090_420;
 const SLOW: u32 = 5_090_421;
+const FAST_SWIMMER: u32 = 5_090_422;
 
 /// Four Characters with World Sessions in one place; the Hunter and the Tagger are a party.
 struct Scene {
@@ -63,6 +66,7 @@ impl Scene {
         );
         self_aura(&shard, STAMINA_BUFF, A_MOD_STAT, 10, STAT_STA.into());
         self_aura(&shard, SLOW, A_MOD_SPEED, -30, SPEED_MOVE.into());
+        self_aura(&shard, FAST_SWIMMER, A_MOD_SPEED, 50, SPEED_SWIM.into());
         let mut scene = Self {
             shard,
             viewers: Vec::new(),
@@ -139,6 +143,45 @@ impl Scene {
     fn regrant(&mut self, guid: u64, newly_added: bool) -> Fan {
         let packets = self.step("debug_regrant_unit", json!([guid, newly_added, 0, 1]));
         self.fan(&packets, guid)
+    }
+
+    /// `name` leaves the sight of the unit `guid` and comes back. Unlike `regrant`, this keeps what the
+    /// rules hold about the unit.
+    fn visit(&mut self, name: &str, guid: u64) -> Fan {
+        let viewer = self.guid(name);
+        self.step("debug_teleport", json!([viewer, 0, 900.0, 0.0, 0.0, 0.0]));
+        let packets = self.step("debug_teleport", json!([viewer, 0, 6.0, 0.0, 0.0, 0.0]));
+        self.fan(&packets, guid)
+    }
+
+    /// The client of `name` confirms the speed that an order in `orders` forces on it.
+    fn confirm_speed(&mut self, name: &str, orders: &[NativePacket], force: u16, time: u32) {
+        let guid = self.guid(name);
+        let (x, y, z) = position(
+            &self.shard.query_rows(&format!(
+                "SELECT x, y, z FROM game_world_entity WHERE guid = {guid}"
+            ))[0],
+        );
+        let order = orders
+            .iter()
+            .find(|packet| packet.opcode == Some(force))
+            .unwrap();
+        let counter = 1 + order.body[0].count_ones() as usize;
+        let mut body = guid.to_le_bytes().to_vec();
+        body.extend(&order.body[counter..counter + 4]);
+        body.extend(0u32.to_le_bytes());
+        body.extend(time.to_le_bytes());
+        for value in [x, y, z, 0.0] {
+            body.extend(value.to_le_bytes());
+        }
+        body.extend(0u32.to_le_bytes());
+        body.extend(&order.body[counter + 4..]);
+        let client = self.viewers.iter_mut().find(|v| v.name == name).unwrap();
+        client
+            .session
+            .call("native_world_receive", json!([force + 1, body]))
+            .unwrap();
+        self.settle();
     }
 
     /// Drops what each World Session's subscription has buffered.
@@ -632,17 +675,27 @@ fn a_spawned_creature_gives_every_viewer_the_same_new_create() {
 fn a_creature_that_comes_into_view_again_is_created_as_it_is_now() {
     let mut scene = Scene::start("fan-out-again");
     let (wolf, _) = wolf(&mut scene);
-    let stranger = scene.guid("Stranger");
-    let visit = |scene: &mut Scene| {
-        scene.step("debug_teleport", json!([stranger, 0, 900.0, 0.0, 0.0, 0.0]));
-        let packets = scene.step("debug_teleport", json!([stranger, 0, 6.0, 0.0, 0.0, 0.0]));
-        scene.fan(&packets, wolf).create("Stranger")
-    };
+    let visit = |scene: &mut Scene| scene.visit("Stranger", wolf).create("Stranger");
     let [first, again] = [(); 2].map(|()| visit(&mut scene));
     assert_eq!(first, again);
     let args = [&wolf.to_string(), "5"];
     scene.shard.assert_call("debug_set_health", &args);
     assert_ne!(visit(&mut scene).health(), again.health());
+}
+
+/// Another speed than the base follows the CREATE in a packet of its own.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_viewer_who_comes_back_gets_the_swim_speed_that_was_confirmed_meanwhile() {
+    let mut scene = Scene::start("fan-out-confirmed-speed");
+    let stranger = scene.guid("Stranger");
+    let orders = scene.step("debug_force_cast", json!([stranger, FAST_SWIMMER]));
+    let ordered = scene.visit("Witness", stranger);
+    ordered.assert_sequence("Witness", &[CREATED]);
+    scene.confirm_speed("Stranger", &orders, SMSG_FORCE_SWIM_SPEED_CHANGE, 1);
+    let confirmed = scene.visit("Witness", stranger);
+    let swims = Delivery::Packet(SMSG_SPLINE_SET_SWIM_SPEED);
+    confirmed.assert_sequence("Witness", &[CREATED, swims]);
 }
 
 fn create_position(create: &Create) -> (f32, f32, f32) {
@@ -1160,27 +1213,12 @@ fn a_character_is_known_to_its_peers_and_replays_its_own_auras_to_itself() {
     scene.step("debug_force_cast", json!([hunter, STAMINA_BUFF]));
     let orders = scene.step("debug_force_cast", json!([hunter, SLOW]));
     // A peer replays only the speeds the mover has acknowledged.
-    let (x, y, z) = position(
-        &scene.shard.query_rows(&format!(
-            "SELECT x, y, z FROM game_world_entity WHERE guid = {hunter}"
-        ))[0],
-    );
-    for (time, force) in [(1u32, 0xe2u16), (2, 0xe4), (3, 0xe6)] {
-        let order = orders
-            .iter()
-            .find(|packet| packet.opcode == Some(force))
-            .unwrap();
-        let counter = 1 + order.body[0].count_ones() as usize;
-        let mut body = hunter.to_le_bytes().to_vec();
-        body.extend(&order.body[counter..counter + 4]);
-        body.extend(0u32.to_le_bytes());
-        body.extend(time.to_le_bytes());
-        for value in [x, y, z, 0.0] {
-            body.extend(value.to_le_bytes());
-        }
-        body.extend(0u32.to_le_bytes());
-        body.extend(&order.body[counter + 4..]);
-        scene.step("native_world_receive", json!([force + 1, body]));
+    for (time, force) in [
+        (1, SMSG_FORCE_RUN_SPEED_CHANGE),
+        (2, SMSG_FORCE_RUN_BACK_SPEED_CHANGE),
+        (3, SMSG_FORCE_SWIM_SPEED_CHANGE),
+    ] {
+        scene.confirm_speed("Hunter", &orders, force, time);
     }
     scene
         .shard
