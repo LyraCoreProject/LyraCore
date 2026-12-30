@@ -1,9 +1,12 @@
+mod actions;
 mod cases;
 mod compare;
+mod crowd;
 mod database;
 mod faults;
 mod native;
 pub(crate) use native::capture;
+mod reads;
 mod recovery;
 mod wasm;
 
@@ -209,6 +212,23 @@ impl Pair {
         ensure!(ended && self.calls > 0, "empty or truncated recording");
         Ok(())
     }
+}
+
+#[test]
+#[ignore = "requires the native image without checks"]
+fn count_reads() -> Result<()> {
+    let host = &native::Host::load()?;
+    // The rules use the stack of the Shard's writer, which is as large.
+    let count = |scene: fn(&native::Host) -> Result<_>| {
+        std::thread::scope(|scope| {
+            let writer = std::thread::Builder::new().stack_size(32 << 20);
+            let scene = writer.spawn_scoped(scope, || scene(host))?;
+            scene.join().expect("the rules panicked")
+        })
+    };
+    let mut found: Vec<_> = count(crowd::count)?;
+    found.extend(count(actions::count)?);
+    reads::check(&found)
 }
 
 #[test]

@@ -192,6 +192,28 @@ and detection of all planted faults. The list represents synthetic play. We have
 ranking. A restart checks saved progress across Shard Start in memory. Use the Native protocol tier
 for process and disk recovery. See the [recording format and comparison rules](../tests/native-replay/README.md).
 
+### Reads of the native rules
+
+`scripts/native-replay reads` counts what the native rules read, without a comparison and without WASM. It
+counts all lookups and rows, and which of them the Host serves. The other lookups stay in the memory of the
+rules. It plays two scenes:
+
+- **A crowd** of 80 Characters and 200 creatures in one place: the mean of 20 creature rounds and of 1,520
+  moves. One more read for each neighbour shows here.
+- **Single actions:** a creature round, a world entry, a move, a melee round, a spell cast, a spell hit, a
+  kill by a party of 2 and of 5, and a change of the loot rule in a raid of 5 and of 40. Two more lookups in
+  a move are over its limit. The check also limits what the larger party and the larger raid add.
+
+It fails above a limit in [`reads.json`](../tests/native-replay/cases/reads.json) and prints every count by
+table. The clock is fixed, so the same rules count the same on every machine. A count is no time: measure a
+change before you call it faster. The clock also seeds the random draws. So a rule that draws in another
+order can move a creature round, a melee round or a hit by a few percent without a new read.
+
+When the count fails, find the new read first: compare the tables with those of the last run on
+`native-rules`. Raise a limit only when the rule needs that read, and name the rule and the old and new count
+in the pull request. The failure prints the lines to put into `reads.json`, with limits 2% above the counts.
+Lower the limit in a change that saves reads.
+
 ## Native protocol tier
 
 `.github/workflows/native-host.yml` builds the pinned SpacetimeDB Host extension, then runs the real

@@ -1,6 +1,8 @@
 use super::peer_call::game_peer_report;
+use crate::auth::{Session, game_session};
 use crate::creatures::tick::game_creature_tick_cursor;
-use crate::{CreatureWaypoint, game_creature_waypoint};
+use crate::{CreatureWaypoint, game_account, game_character, game_creature_waypoint};
+use sha1::{Digest, Sha1};
 use spacetimedb::{ReducerContext, Table, reducer};
 
 #[reducer]
@@ -98,6 +100,51 @@ pub fn read_finished(ctx: &ReducerContext) {
         let report = ctx.db.game_peer_report().id().find(id).map(|row| row.id);
         spacetimedb::trace::record("report", "Peer Report", &report);
     }
+}
+
+/// Puts a Character that has not entered the world on the flat test map.
+#[reducer]
+pub fn replay_place(ctx: &ReducerContext, guid: u64, x: f32, y: f32) {
+    let characters = ctx.db.game_character();
+    let mut character = characters.guid().find(guid).unwrap();
+    (character.map_id, character.x, character.y, character.z) = (0, x, y, 0.);
+    characters.guid().update(character);
+}
+
+/// Opens a World Session with the proof of a client.
+#[reducer]
+pub fn replay_connect(ctx: &ReducerContext, account_id: u64) -> Result<(), String> {
+    let accounts = ctx.db.game_account();
+    let mut account = accounts.id().find(account_id).ok_or("no such Account")?;
+    account.identity = Some(ctx.sender());
+    let session_key = vec![7; 40];
+    ctx.db.game_session().insert(Session {
+        account_id,
+        session_key: session_key.clone(),
+        identity: account.identity,
+        created_at: ctx.timestamp,
+        expires_at: ctx.timestamp + std::time::Duration::from_secs(86_400),
+    });
+    let (server_seed, client_seed) = (42u32, 0u32);
+    let proof = Sha1::new()
+        .chain_update(&account.username)
+        .chain_update(0u32.to_le_bytes())
+        .chain_update(client_seed.to_le_bytes())
+        .chain_update(server_seed.to_le_bytes())
+        .chain_update(session_key)
+        .finalize();
+    let mut hello = [5875u32, 0].map(u32::to_le_bytes).concat();
+    hello.extend(account.username.as_bytes());
+    hello.push(0);
+    hello.extend(client_seed.to_le_bytes());
+    hello.extend(proof);
+    hello.extend(0u32.to_le_bytes());
+    accounts.id().update(account);
+
+    super::native_world_open(ctx, server_seed)?;
+    super::auction::native_world_peer(ctx, "::1".into())?;
+    const CMSG_AUTH_SESSION: u32 = 0x1ed;
+    super::native_world_receive(ctx, CMSG_AUTH_SESSION, hello)
 }
 
 /// Makes the next reducer of this thread fail after its last write.
