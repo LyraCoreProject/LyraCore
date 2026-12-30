@@ -519,7 +519,6 @@ pub struct NativeCipher {
 }
 
 #[table(accessor = game_native_packet, name = "volatile_game_native_packet", event)]
-#[derive(Clone)]
 pub struct NativePacket {
     #[primary_key]
     #[auto_inc]

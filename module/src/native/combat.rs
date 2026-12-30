@@ -602,7 +602,6 @@ pub(crate) fn during_death(f: impl FnOnce()) {
 }
 
 pub(super) fn deliver(ctx: &ReducerContext, packet: super::NativePacket) {
-    use super::game_native_packet;
     let immediate = DELIVERY.with_borrow_mut(|stack| {
         if let Some(frame) = stack.iter_mut().rev().find(|frame| frame.holding) {
             frame.packets.push(packet);

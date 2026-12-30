@@ -8,7 +8,8 @@ use std::io::Write;
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use std::sync::OnceLock;
 
-use spacetimedb::{bsatn, ReducerContext, Table};
+use spacetimedb::sats::bsatn;
+use spacetimedb::{ReducerContext, Table};
 
 use crate::native::{game_native_packet, NativePacket};
 use crate::{game_world_entity, WorldEntity};

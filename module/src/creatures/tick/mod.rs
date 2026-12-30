@@ -1247,3 +1247,17 @@ mod idle_bot {
         assert!(!is_idle_bot(&across_the_wrap, 5_000, || true));
     }
 }
+
+pub(crate) fn bench_sweep(ctx: &ReducerContext) -> [usize; 4] {
+    std::array::from_fn(|i| {
+        let schedules: Vec<u64> = ctx
+            .db
+            .game_creature_move_schedule()
+            .iter()
+            .map(|r| r.instance_id)
+            .collect();
+        let slice = TickSlice::of_tick(i as u64);
+        let scope = TickScope::sliced(cadence::GLOBAL_TICK_INSTANCE, schedules, slice);
+        crate::pass::run(ctx, || active_cell_creatures(ctx, &scope, false).active.len())
+    })
+}
