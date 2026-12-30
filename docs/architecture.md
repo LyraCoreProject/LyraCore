@@ -435,9 +435,10 @@ for the body, 64 for the leg of a unit, and lanes of eight bodies that a scan co
 - **The rows stay the record.** Each rule writes rows as before. Nothing but the functions that
   `Table::on_write` calls changes the compact form, so no rule has to name what it changed. An undone
   write to a Volatile Table comes to them as one more write, back to the old row.
-- **A saved table names no row when a call is undone.** `game_aura`, `game_gameobject` and `game_corpse`
-  are saved tables. A write to them marks the body, and the next reader reads its rows again. The copy
-  keeps the bodies that a call marked so, and marks them once more when that call is undone.
+- **A saved table names no row when a call is undone.** `game_aura`, `game_gameobject`,
+  `game_gameobject_copy` and `game_corpse` are saved tables. A write to them marks the body, and the next
+  reader reads its rows again. The copy keeps the bodies that a call marked so, and marks them once more
+  when that call is undone.
 - **A reader calls `compact::ready` first.** It builds the form from the rows when there is none, and
   reads again what is stale. An import and a write from outside the rules drop the whole form. So does a
   patch of the rules, because the tables drop the watchers of the old code then.

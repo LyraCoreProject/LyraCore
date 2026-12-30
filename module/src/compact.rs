@@ -10,7 +10,7 @@ use spacetimedb::{ReducerContext, Table};
 
 use crate::aoi::{object_range, passes, unit_range};
 use crate::creatures::tick::{game_creature_spline, CreatureSpline};
-use crate::gameobject::{game_gameobject, game_gameobject_sight};
+use crate::gameobject::{game_gameobject, game_gameobject_copy, game_gameobject_sight};
 use crate::outside_writes::{ended_calls, Watched};
 use crate::spell::tables::{game_aura, Aura};
 use crate::{game_corpse, game_dynamic_object, game_world_entity, WorldEntity};
@@ -182,6 +182,7 @@ fn watch(ctx: &ReducerContext) -> bool {
         && db.game_creature_spline().on_write(leg_written)
         && things!(game_gameobject.guid)
         && things!(game_gameobject_sight.go_guid)
+        && things!(game_gameobject_copy.guid)
         && things!(game_corpse.guid)
         && things!(game_dynamic_object.guid)
         && db.game_aura().on_write(|before, after| {
