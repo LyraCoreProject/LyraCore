@@ -122,18 +122,19 @@ def timers(host, saved):
         else:
             host.call('empty')
 
+    # A slow machine can only make an action later, so these checks look for one that came too early.
     offset = 1 if saved else 0
-    schedule(20, 350_000)
+    start = time.monotonic()
+    schedule(20, 1_000_000)
     refused(lambda: schedule(20, 1, abort=True))
     refused(lambda: cancel(True))
-    time.sleep(0.1)
-    assert host.history().count(20) == offset
     host.await_action(20, offset + 1)
-    schedule(30, 150_000)
-    schedule(30, 400_000)
-    time.sleep(0.25)
-    assert host.history().count(30) == offset
+    assert time.monotonic() - start > 0.5, host.history()
+    schedule(30, 1_000_000)
+    start = time.monotonic()
+    schedule(30, 2_000_000)
     host.await_action(30, offset + 1)
+    assert time.monotonic() - start > 1.5, host.history()
     schedule(40, 1_000_000)
     cancel()
     schedule(50, -1)
