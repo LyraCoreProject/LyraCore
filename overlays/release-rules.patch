@@ -1,8 +1,8 @@
 diff --git a/docs/releasing.md b/docs/releasing.md
-index a9a081d..3c27d3c 100644
+index a9a081d88..c4ea6acf8 100644
 --- a/docs/releasing.md
 +++ b/docs/releasing.md
-@@ -24,6 +24,33 @@ To ship a new Bun, change `engines.bun` in `datascripts/package.json` and the ve
+@@ -24,6 +24,34 @@ To ship a new Bun, change `engines.bun` in `datascripts/package.json` and the ve
  archive digests and the `LICENSE.md` digest in `bun-downloads.json` together. Bun publishes the
  archive digests in `SHASUMS256.txt` beside each release.
  
@@ -18,13 +18,14 @@ index a9a081d..3c27d3c 100644
 +1. It builds the rules with counters.
 +2. It starts the Host on loopback with these rules and plays
 +   [`release_load.py`](../native-host/release_load.py) to them: 40 players that run, fight and cast, and 800
-+   creatures that wander and fight. No world data is needed.
++   creatures that wander and fight on invented ground. Then five players run through a dungeon with 500
++   creatures that attack them and follow AI rules. No world data is needed.
 +3. It merges the counts into `OUT/rules.profdata`.
 +4. It builds the library again with that profile, into `OUT`.
 +
-+The script needs about 19 GB of memory and swap together, and about MINUTES minutes on a GitHub runner.
-+The compiler gives less effort to code that the load does not reach. When a new kind of work becomes
-+frequent on a Realm, add it to the load.
++The script needs about 19 GB of memory and swap together. On a GitHub runner it takes 30 to 36 minutes, half
++of them for the counters and the recording. The compiler gives less effort to code that the load does not reach.
++When a new kind of work becomes frequent on a Realm, add it to the load.
 +
 +Each build of a Release records a new profile, so the profile always fits the code. Two recordings count
 +slightly different numbers, so two builds of one commit are not equal byte for byte. Keep `rules.profdata`
@@ -37,7 +38,7 @@ index a9a081d..3c27d3c 100644
  
  [`.github/workflows/release.yml`](../.github/workflows/release.yml) makes the
 diff --git a/docs/testing.md b/docs/testing.md
-index be70650..2e03baf 100644
+index be7065040..2e03bafa3 100644
 --- a/docs/testing.md
 +++ b/docs/testing.md
 @@ -245,7 +245,7 @@ unit-cost run and what each value means.
@@ -50,7 +51,7 @@ index be70650..2e03baf 100644
  them. It fails above a limit in [`native-host/read-limits.json`](../native-host/read-limits.json). The
  counts hardly depend on the speed of the machine. The run takes about a minute after the Host starts, and
 diff --git a/native-host/host.py b/native-host/host.py
-index 70b0a7b..eb067d4 100644
+index 70b0a7baf..eb067d4c8 100644
 --- a/native-host/host.py
 +++ b/native-host/host.py
 @@ -1,6 +1,7 @@
@@ -143,9 +144,9 @@ index 70b0a7b..eb067d4 100644
          if time.monotonic() - started > 60:
              print(f'Module publish took {time.monotonic() - started:.0f} s', flush=True)
          return response
-diff --git b/native-host/release_ground.py b/native-host/release_ground.py
+diff --git a/native-host/release_ground.py b/native-host/release_ground.py
 new file mode 100644
-index 0000000..b4f0805
+index 000000000..b4f08057f
 --- /dev/null
 +++ b/native-host/release_ground.py
 @@ -0,0 +1,107 @@
@@ -256,12 +257,12 @@ index 0000000..b4f0805
 +        host.sql(f'INSERT INTO game_go_model (entry,scale,radius,blob) VALUES ({entry},1.0,4.0,0x{door})')
 +        host.call('debug_spawn_gameobject', [entry, 0, 259, 0, 0, first_x + 25 * number, y + open_yards, 0, 0, 0, 0, 0])
 +    host.call('debug_set_vmap_enabled', [True])
-diff --git b/native-host/release_load.py b/native-host/release_load.py
+diff --git a/native-host/release_load.py b/native-host/release_load.py
 new file mode 100644
-index 0000000..e8cccd6
+index 000000000..695644257
 --- /dev/null
 +++ b/native-host/release_load.py
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,168 @@
 +"""The load that a build of the native rules of a Release records; see `docs/releasing.md#native-rules`."""
 +
 +import argparse
@@ -371,6 +372,27 @@ index 0000000..e8cccd6
 +    await asyncio.gather(*(client.close() for client in clients), return_exceptions=True)
 +
 +
++async def gather(host, creatures):
++    """A crowd in one place: half of it runs, and the other half fights the creatures there. Rules that ask
++    who sees a unit then go through long lists, as on a busy Realm."""
++    clients = [await unit_bench.log_in(host, 200 + index, (3185 + 2 * (index % 15), 2990 + 2 * (index // 15), 0, 0))
++               for index in range(150)]
++    for client in clients:
++        client.send(0xfc)
++    pings = asyncio.create_task(keep_alive(clients))
++    fighters, runners = clients[:75], clients[75:]
++    for client, creature in zip(fighters, creatures, strict=True):
++        host.call('debug_engage', [client.guid, creature])
++        host.call('debug_engage', [creature, client.guid])
++    runs = unit_bench.Runs(runners, speed=7, length=40, hz=1)
++    await asyncio.sleep(15)
++    await runs.stop()
++    if any(client.closed for client in clients):
++        raise AssertionError('the crowd lost a Character')
++    pings.cancel()
++    await asyncio.gather(*(client.close() for client in clients), return_exceptions=True)
++
++
 +def cast(host, stopped):
 +    """Every Character in a fight casts the three spells about once a second."""
 +    learned = set()
@@ -403,12 +425,14 @@ index 0000000..e8cccd6
 +        casts = pool.submit(cast, host, stopped)
 +        try:
 +            asyncio.run(unit_bench.run(host, load))
++            near = host.rows('SELECT guid FROM game_world_entity WHERE entry <> 0 AND x > 3170 AND x < 3230')
++            asyncio.run(gather(host, [guid for guid, in near][:75]))
 +            asyncio.run(explore(host))
 +        finally:
 +            stopped.set()
 +        casts.result()
 diff --git a/native-host/test_host.py b/native-host/test_host.py
-index fc9a6fe..9a9bc84 100644
+index fc9a6feec..9a9bc849d 100644
 --- a/native-host/test_host.py
 +++ b/native-host/test_host.py
 @@ -1,3 +1,5 @@
@@ -438,7 +462,7 @@ index fc9a6fe..9a9bc84 100644
  if __name__ == '__main__':
      unittest.main()
 diff --git a/native-host/test_unit_bench.py b/native-host/test_unit_bench.py
-index ab5a2fc..829c466 100644
+index ab5a2fcdb..829c46694 100644
 --- a/native-host/test_unit_bench.py
 +++ b/native-host/test_unit_bench.py
 @@ -1,9 +1,10 @@
@@ -469,7 +493,7 @@ index ab5a2fc..829c466 100644
      def test_reads_labels_with_escapes_and_skips_comments(self):
          samples = parse_metrics('# TYPE x counter\nx{b="say \\"hi\\"",a="back\\\\slash"} 2.5\ny 7\n')
 diff --git a/native-host/unit_bench.py b/native-host/unit_bench.py
-index 8f3250b..c2fe5fa 100644
+index 8f3250b74..c2fe5fa2b 100644
 --- a/native-host/unit_bench.py
 +++ b/native-host/unit_bench.py
 @@ -66,7 +66,7 @@ ROOT = Path(__file__).resolve().parent.parent
@@ -504,12 +528,12 @@ index 8f3250b..c2fe5fa 100644
      client.send(0x26a, struct.pack('<Q', guid))
      host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, max_health = {HEALTH} WHERE guid = {guid}')
      return client
-diff --git b/scripts/build-release-rules.py b/scripts/build-release-rules.py
+diff --git a/scripts/build-release-rules.py b/scripts/build-release-rules.py
 new file mode 100755
-index 0000000..446a4d4
+index 000000000..e3b5d9d4c
 --- /dev/null
 +++ b/scripts/build-release-rules.py
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,91 @@
 +#!/usr/bin/env python3
 +"""Build the native rules of a Release with a profile that it records itself.
 +
@@ -526,9 +550,8 @@ index 0000000..446a4d4
 +
 +ROOT = Path(__file__).resolve().parents[1]
 +LIBRARY = 'liblyracore_module' + ('.dylib' if sys.platform == 'darwin' else '.so')
-+# LLVM 22 counts some `select` instructions wrongly, and one such count makes all other code look unused.
-+COUNTING = '-Cllvm-args=-pgo-instr-select=false'
-+# No code runs this often in a recording of about a minute.
++# No code runs this often in a recording of about a minute. LLVM 22 counts a few `select` instructions
++# wrongly, and one such count makes all other code look unused.
 +IMPOSSIBLE = 10**11
 +
 +
@@ -543,8 +566,27 @@ index 0000000..446a4d4
 +    subprocess.run(['cargo', 'build', '--locked', '--release', '-p', 'lyracore-module', '--lib',
 +                    '--features', 'debug_reducers', '--target', platform], cwd=ROOT, check=True,
 +                   env=dict(os.environ, RUSTC_WRAPPER=__file__, CARGO_TARGET_DIR=str(target),
-+                            LYRACORE_RULES_FLAGS='\x1f'.join((COUNTING, *flags))))
++                            LYRACORE_RULES_FLAGS='\x1f'.join(flags)))
 +    return target / platform / 'release' / LIBRARY
++
++
++def largest_counts(tool, profile):
++    """{function: its largest count} of the ten functions with the largest counts."""
++    text = subprocess.check_output([tool, 'show', '--topn=10', profile], text=True)
++    return {name: int(count) for name, count in re.findall(r'(?m)^  (\S+), max count = (\d+)$', text)}
++
++
++def combine(tool, counts, profile):
++    """Merges the counts, without the functions that hold an impossible one. Those get no profile."""
++    whole = profile.with_suffix('.whole')
++    subprocess.run([tool, 'merge', '--sparse', '-o', whole, *counts], check=True)
++    wrong = [name for name, count in largest_counts(tool, whole).items() if count > IMPOSSIBLE]
++    print('functions with an impossible count:', wrong or 'none', flush=True)
++    leave_out = ['--no-function=^(' + '|'.join(map(re.escape, wrong)) + ')$'] if wrong else []
++    subprocess.run([tool, 'merge', '--sparse', *leave_out, '-o', profile, whole], check=True)
++    whole.unlink()
++    if max(largest_counts(tool, profile).values()) > IMPOSSIBLE:
++        sys.exit('the profile is wrong: more than ten functions hold an impossible count')
 +
 +
 +def main():
@@ -574,11 +616,7 @@ index 0000000..446a4d4
 +    sys.path.insert(0, str(ROOT / 'native-host'))
 +    from release_load import play
 +    play(args.host.resolve(), library)
-+    subprocess.run([merge, 'merge', '--sparse', '-o', profile, *counts.glob('*.profraw')], check=True)
-+    summary = subprocess.check_output([merge, 'show', profile], text=True)
-+    largest = int(re.search(r'Maximum internal block count: (\d+)', summary)[1])
-+    if largest > IMPOSSIBLE:
-+        sys.exit(f'the profile is wrong: it says that one piece of code ran {largest} times')
++    combine(merge, counts.glob('*.profraw'), profile)
 +    shutil.rmtree(counting)
 +    shutil.copyfile(build(platform, ROOT / 'target/release-rules/final', f'-Cprofile-use={profile}'), output / LIBRARY)
 +
