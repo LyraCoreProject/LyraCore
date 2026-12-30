@@ -36,6 +36,7 @@ pub(super) fn swap(old: &mut Instance, image: crate::host::native::loader::Image
     let mut next = Instance {
         env, def: old.def.clone(), current: old.current.clone(), fenced: false, image: Some(image), world: None,
         query_panic: Default::default(), live_sizes: Default::default(), last_writer: Default::default(),
+        committed_live: Default::default(), stale: Some("start"),
     };
     let tables = old.world.as_ref().context("missing world")?.tables.clone();
     next.world = Some(World::from_tables(next.image.as_ref().unwrap(), &next.env, tables)?);

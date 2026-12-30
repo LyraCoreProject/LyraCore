@@ -546,7 +546,10 @@ fn run() -> Result<()> {
     unsafe extern "C" fn no_trace(_: abi::Sink) -> abi::Status {
         unreachable!()
     }
-    let native = Native::open(&Host { image, trace: no_trace }, &bytes)?;
+    unsafe extern "C" fn no_undo() {
+        unreachable!()
+    }
+    let native = Native::open(&Host { image, trace: no_trace, undo: no_undo }, &bytes)?;
     let tables = native.tables.clone();
     let world = std::path::PathBuf::from(var("IMAGE").context("IMAGE")?);
     let load = world.clone();
