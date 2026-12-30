@@ -78,6 +78,34 @@ fn note(which: usize) {
     }
 }
 
+/// TRIAL with the letter t: counts which tables each part of a CREATE asks.
+fn asks<T>(layer: u8, guid: u64, part: &'static str, read: impl FnOnce() -> T) -> T {
+    thread_local! {
+        static ASKED: RefCell<std::collections::BTreeMap<(u8, bool, &'static str, &'static str), u32>> = RefCell::default();
+        static PARTS: Cell<u32> = const { Cell::new(0) };
+    }
+    if !trial(b't') {
+        return read();
+    }
+    let player = layer == WORLD_ENTITY && lyracore_shared::guid::high(guid) == 0;
+    let (answer, tables) = spacetimedb::native::tables_read(read);
+    ASKED.with_borrow_mut(|asked| {
+        for table in tables {
+            *asked.entry((layer, player, part, table)).or_default() += 1;
+        }
+        PARTS.set(PARTS.get() + 1);
+        if PARTS.get() % 3000 == 0 {
+            for ((layer, player, part, table), n) in asked.iter() {
+                eprintln!(
+                    "TABLES {} layer {layer} player {player} {part} {table} {n}",
+                    PARTS.get()
+                );
+            }
+        }
+    });
+    answer
+}
+
 fn place(ctx: &ReducerContext, guid: u64) -> Option<codec::HeldPlace> {
     use lyracore_shared::movement_flags::WALK_MODE;
     let unit = crate::pass::unit(ctx, guid)?;
@@ -476,7 +504,9 @@ impl Shown {
             codec::CreateFreshness::Known
         };
         let variant = match &self.subject {
-            Subject::Unit(unit) => unit.variant(ctx, viewer, fresh),
+            Subject::Unit(unit) => asks(grant.layer, grant.entity_guid, "viewer", || {
+                unit.variant(ctx, viewer, fresh)
+            }),
             Subject::Object {
                 always_known,
                 quest_object_entry,
@@ -508,7 +538,9 @@ impl Shown {
         let packet = match self.creates.iter().find(|(seen, _)| *seen == variant) {
             Some((_, packet)) => copy(packet),
             None => {
-                let packet = self.subject.create(ctx, variant)?;
+                let packet = asks(grant.layer, grant.entity_guid, "encode", || {
+                    self.subject.create(ctx, variant)
+                })?;
                 self.creates.push((variant, copy(&packet)));
                 packet
             }
@@ -948,7 +980,9 @@ fn create_peer(
     let held = SHOWN.with(|shown| shown.borrow_mut().as_mut()?.remove(&subject));
     let mut shown = match held {
         Some(shown) => shown,
-        None => Shown::read(ctx, grant.layer, grant.entity_guid)?,
+        None => asks(grant.layer, grant.entity_guid, "unit", || {
+            Shown::read(ctx, grant.layer, grant.entity_guid)
+        })?,
     };
     let sent = shown.send(ctx, connection, grant, newly_added);
     if trial(b'c') && sent.is_ok() {
