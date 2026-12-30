@@ -170,7 +170,7 @@ pub(crate) fn use_rune(ctx: &ReducerContext, caster: u64, mut go: GameObject) {
             )
         })
         .filter(|(distance, _)| *distance <= 400.0)
-        .min_by(|a, b| a.0.total_cmp(&b.0));
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)));
     if let Some((_, mut fire)) = nearest {
         // Keep the copy and its source link together until the Instance is removed.
         fire.despawned = true;

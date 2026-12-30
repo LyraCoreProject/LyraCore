@@ -232,7 +232,7 @@ pub(crate) fn start(ctx: &ReducerContext, krug: &WorldEntity, player: u64) -> Re
     let nearest = |entry| {
         nearby(ctx, krug, entry)
             .into_iter()
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
             .map_or(0, |pair| pair.0)
     };
     ctx.db.game_krug().insert(Krug::new(

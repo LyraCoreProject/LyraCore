@@ -5,6 +5,7 @@ use super::loader::parse_u32;
 use super::{
     CastInstruction, EventAiUnit, EventContext, InstructionTarget, SpellCasterRole, SpellTargetRole,
 };
+use lyracore_shared::guid::creature_spawn_id;
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FriendlyTarget {
@@ -246,6 +247,7 @@ pub(super) fn visitors(
         nearby(reach.min(GRID) + CELL),
         |unit| {
             (
+                unit.guid,
                 unit.x,
                 unit.y,
                 unit.is_player || unit.owner_guid != 0,
@@ -260,7 +262,7 @@ pub(super) fn ordered_visitors<T>(
     cy: f32,
     reach: f32,
     nearby: Vec<T>,
-    position: impl Fn(&T) -> (f32, f32, bool, bool),
+    position: impl Fn(&T) -> (u64, f32, f32, bool, bool),
 ) -> impl Iterator<Item = T> {
     let radius = reach.min(GRID);
     let origin = cell(cx, cy);
@@ -268,9 +270,8 @@ pub(super) fn ordered_visitors<T>(
     let (right, top) = cell(cx + radius, cy + radius);
     let mut units: Vec<_> = nearby
         .into_iter()
-        .rev()
         .filter_map(|unit| {
-            let (ux, uy, world_object, is_player) = position(&unit);
+            let (guid, ux, uy, world_object, is_player) = position(&unit);
             let (x, y) = cell(ux, uy);
             if !(left..=right).contains(&x) || !(bottom..=top).contains(&y) {
                 return None;
@@ -290,11 +291,12 @@ pub(super) fn ordered_visitors<T>(
             } else {
                 (i32::from((x, y) != origin), x, y)
             };
-            // VisitAllObjects finishes the grid before world objects. GridReference
-            // inserts at the front, so preserve reverse enumeration within each cell.
-            Some(((world_object, order, !is_player), unit))
+            // VisitAllObjects finishes the grid before world objects. GridReference inserts
+            // at the front and LoadHelper loads by rising spawn id, so the newest comes first.
+            let newest = std::cmp::Reverse((creature_spawn_id(guid), guid));
+            Some(((world_object, order, !is_player, newest), unit))
         })
         .collect();
-    units.sort_by_key(|(key, _)| *key);
+    units.sort_unstable_by_key(|(key, _)| *key);
     units.into_iter().map(|(_, unit)| unit)
 }

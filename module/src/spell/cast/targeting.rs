@@ -1616,7 +1616,11 @@ fn chain_jumps<K: PartialOrd>(
             .filter(|&(_, unit)| within_jump(&last, unit))
             .map(|(i, unit)| (i, order(&last, unit)))
             .collect();
-        in_reach.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        in_reach.sort_unstable_by(|a, b| {
+            a.1.partial_cmp(&b.1)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(units[a.0].guid.cmp(&units[b.0].guid))
+        });
         let next = in_reach
             .into_iter()
             .find(|&(i, _)| may_jump(&last, &units[i]));
@@ -5434,6 +5438,13 @@ mod effect_handler_tests {
         let units = [(1, 0.0), (2, 9.0), (3, 4.0), (4, 30.0)];
         assert_eq!(nearest_chain((1, 0.0), &units, 2), vec![1, 3]);
         assert_eq!(nearest_chain((1, 0.0), &units, 10), vec![1, 3, 2]);
+    }
+
+    #[test]
+    fn a_chain_jumps_to_the_lower_guid_of_two_equally_near_units_in_any_row_order() {
+        for units in [[(2, 5.0), (3, -5.0)], [(3, -5.0), (2, 5.0)]] {
+            assert_eq!(nearest_chain((1, 0.0), &units, 2), vec![1, 2]);
+        }
     }
 
     #[test]

@@ -58,7 +58,9 @@ pub(crate) fn start(ctx: &ReducerContext, player: &WorldEntity) -> bool {
                 && world::distance_sq(ctx, u, player) < 900.
         })
         .min_by(|a, b| {
-            world::distance_sq(ctx, a, player).total_cmp(&world::distance_sq(ctx, b, player))
+            world::distance_sq(ctx, a, player)
+                .total_cmp(&world::distance_sq(ctx, b, player))
+                .then(a.guid.cmp(&b.guid))
         })
     else {
         return false;
@@ -217,10 +219,16 @@ impl Affray {
                     }
                 }
             }
-            for npc in entities.by_entry().filter(6249u32).filter(|u| {
-                in_same_partition(u, twiggy.map_id, twiggy.instance_id)
-                    && world::distance_sq(ctx, u, twiggy) < 900.
-            }) {
+            let mut crowd: Vec<_> = entities
+                .by_entry()
+                .filter(6249u32)
+                .filter(|u| {
+                    in_same_partition(u, twiggy.map_id, twiggy.instance_id)
+                        && world::distance_sq(ctx, u, twiggy) < 900.
+                })
+                .collect();
+            crowd.sort_unstable_by_key(|u| u.guid);
+            for npc in crowd {
                 let emote = match ctx.random::<u32>() % 11 {
                     0 => Emote::OneshotCheer,
                     1 => Emote::OneshotRude,

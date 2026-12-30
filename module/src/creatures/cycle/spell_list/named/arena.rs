@@ -39,22 +39,25 @@ const VA_JASHNI: &[Action] = &[
 pub(in crate::creatures::cycle) fn charge_target(
     at: Position,
     radius: f32,
-    mut players: impl Iterator<Item = (u64, Position, f32)>,
+    players: impl Iterator<Item = (u64, Position, f32)>,
 ) -> Option<u64> {
-    players.find_map(|(guid, pos, other_radius)| {
-        let minimum = 8.0 + radius + other_radius;
-        (at.dist_2d_sq(&pos) >= minimum * minimum).then_some(guid)
-    })
+    players
+        .filter(|(_, pos, other_radius)| {
+            let minimum = 8.0 + radius + other_radius;
+            at.dist_2d_sq(pos) >= minimum * minimum
+        })
+        .map(|(guid, ..)| guid)
+        .min()
 }
 
-// FindLowestHpFriendlyUnit returns the first qualifying hostile reference of the victim.
+// FindLowestHpFriendlyUnit takes the victim's newest hostile reference, here the lowest guid.
 pub(in crate::creatures::cycle::spell_list) fn heal_target(
     units: Vec<ListUnit>,
     missing_health: impl Fn(u64) -> u32,
 ) -> Option<u64> {
     units
         .into_iter()
-        .find(|u| {
+        .filter(|u| {
             !u.dead
                 && u.selectable
                 && u.stance == Stance::Friendly
@@ -62,6 +65,7 @@ pub(in crate::creatures::cycle::spell_list) fn heal_target(
                 && missing_health(u.guid) > 1
         })
         .map(|u| u.guid)
+        .min()
 }
 
 pub(super) fn actions(entry: u32) -> Option<&'static [Action]> {

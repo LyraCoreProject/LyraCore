@@ -4196,13 +4196,14 @@ fn use_resolved_gameobject(
             .game_world_entity()
             .by_entry()
             .filter(9680u32)
-            .find(|u| {
+            .filter(|u| {
                 if u.instance_id != go.instance_id || u.map_id != go.map_id || u.dead {
                     return false;
                 }
                 let p = crate::world::position(ctx, u);
                 (p.x - go.x).hypot(p.y - go.y).hypot(p.z - go.z) < 50.0
             })
+            .min_by_key(|u| u.guid)
         {
             crate::encounter::dungeons::dialogue::say(ctx, crest, 5258);
         }

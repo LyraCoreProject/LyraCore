@@ -208,12 +208,13 @@ fn meet(ctx: &ReducerContext, unit: &WorldEntity, player: u64) -> Option<u64> {
         .game_world_entity()
         .by_entry()
         .filter(entry)
-        .find(|n| {
+        .filter(|n| {
             !n.dead
                 && crate::helpers::in_same_partition(n, unit.map_id, unit.instance_id)
                 && world::distance_sq(ctx, unit, n)
                     < (distance + bounding_radius(ctx, unit) + bounding_radius(ctx, n)).powi(2)
-        })?;
+        })
+        .min_by_key(|n| n.guid)?;
     stop(ctx, unit.guid);
     if unit.entry == SHAY || quest::quest_is_incomplete(ctx, player, quest) {
         quest::group_event_happened(ctx, player, unit, quest);

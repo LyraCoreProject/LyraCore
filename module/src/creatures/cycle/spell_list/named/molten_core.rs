@@ -1,6 +1,6 @@
 //! vmangos d9173eca burning_steppes/molten_core. EventMap bosses have
 //! explicit failure delays. Countdown scripts retry on the next update.
-use super::super::{friends, in_creature_search, meets_selection, pick, ListTimers};
+use super::super::{friends, in_creature_search, meets_selection, pick_near, ListTimers};
 use super::{cast, fixed, retry, rolled, Action, ListCaster, Named, SpellListSink};
 use lyracore_shared::creature_spell_list::{
     cast_flag, select_flag,
@@ -173,11 +173,10 @@ pub(super) fn update<W: SpellListSink>(
             continue;
         }
         if id == 19779 {
-            let candidates: Vec<_> = friends(w, caster, &action.slot, 45, false)
+            let candidates = friends(w, caster, &action.slot, 45, false)
                 .filter(in_creature_search)
-                .filter(|unit| unit.in_combat && !w.list_unit_has_aura(unit.guid, id))
-                .collect();
-            if let Some(victim) = pick(w, &candidates) {
+                .filter(|unit| unit.in_combat && !w.list_unit_has_aura(unit.guid, id));
+            if let Some(victim) = pick_near(w, candidates) {
                 let aimed = ListCaster {
                     victim,
                     ..caster.clone()

@@ -566,7 +566,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
         if let Some(other) =
             crate::helpers::area_candidates(ctx, eris.map_id, eris.instance_id, at.x, at.y, 100.)
                 .into_iter()
-                .find(|u| {
+                .filter(|u| {
                     u.guid != event.player_guid
                         && !u.dead
                         && (u.is_player() || super::pet_power::is_character_pet(u))
@@ -579,6 +579,7 @@ pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
                             world::position(ctx, u).point(),
                         )
                 })
+                .min_by_key(|u| u.guid)
         {
             interfere(ctx, &event, &eris, other.guid);
             continue;

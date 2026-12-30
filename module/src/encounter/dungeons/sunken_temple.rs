@@ -261,7 +261,7 @@ pub(crate) fn statue(ctx: &ReducerContext, instance: u64, entry: u32) {
                 let d = (go.x - stone.x).hypot(go.y - stone.y).hypot(go.z - stone.z);
                 (d < 5.0 + 2.0 * 0.389).then_some((d, go))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)))
             .map(|(_, go)| go)
     };
     let count = crate::encounter::get_encounter_data(ctx, instance, STATUES);

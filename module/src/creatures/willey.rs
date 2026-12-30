@@ -55,7 +55,7 @@ fn gate(ctx: &ReducerContext, unit: &WorldEntity, open: bool) {
             let distance = (go.x - at.x).hypot(go.y - at.y).hypot(go.z - at.z);
             (distance < range).then_some((distance, go))
         })
-        .min_by(|a, b| a.0.total_cmp(&b.0));
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)));
     if let Some((_, mut door)) = nearest {
         if door.state == u8::from(!open) {
             door.state = u8::from(open);

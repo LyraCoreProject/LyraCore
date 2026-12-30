@@ -622,7 +622,7 @@ fn keeper_combat(ctx: &ReducerContext, keeper: &WorldEntity, row: &mut RemulosEs
                             Relation::SelfUnit | Relation::Friendly
                         )
                 })
-                .max_by_key(|u| u.max_health - u.health);
+                .max_by_key(|u| (u.max_health - u.health, std::cmp::Reverse(u.guid)));
         if let Some(unit) = injured {
             cast(
                 ctx,

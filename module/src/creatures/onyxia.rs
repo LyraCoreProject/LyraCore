@@ -695,13 +695,14 @@ fn wake(ctx: &ReducerContext, unit: &WorldEntity) {
         .game_world_entity()
         .by_cell()
         .filter((MAP, unit.instance_id))
-        .find(|p| {
+        .filter(|p| {
             p.is_player()
                 && !p.dead
                 && !p.godmode
                 && world::distance_sq(ctx, unit, p) < (reach + bounding_radius(ctx, p)).powi(2)
                 && crate::combat::may_harm(ctx, unit, p)
         })
+        .min_by_key(|p| p.guid)
     {
         spell::break_stealth(ctx, player.guid);
         crate::combat::answer_creature_help(ctx, unit.guid, player.guid);

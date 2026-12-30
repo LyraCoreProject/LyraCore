@@ -198,7 +198,10 @@ pub(crate) fn nearest_entity(
         }
         let d =
             crate::world::Position::stored(&e).dist_2d_sq(&crate::world::Position::stored(origin));
-        if best.as_ref().is_none_or(|(_, bd)| d < *bd) {
+        if best
+            .as_ref()
+            .is_none_or(|(b, bd)| (d, e.guid) < (*bd, b.guid))
+        {
             best = Some((e, d));
         }
     }

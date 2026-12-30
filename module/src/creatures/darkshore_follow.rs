@@ -391,7 +391,7 @@ impl DarkshoreFollow {
             .game_world_entity()
             .by_entry()
             .filter(entry)
-            .find(|npc| {
+            .filter(|npc| {
                 !npc.dead
                     && in_same_partition(npc, unit.map_id, unit.instance_id)
                     && world::distance_sq(ctx, &unit, npc)
@@ -399,7 +399,8 @@ impl DarkshoreFollow {
                             + combat::reach::bounding_radius(ctx, &unit)
                             + combat::reach::bounding_radius(ctx, npc))
                         .powi(2)
-            });
+            })
+            .min_by_key(|npc| npc.guid);
         if nearby.is_none() && !self.sleep_due(unit.entry, diff) {
             return true;
         }

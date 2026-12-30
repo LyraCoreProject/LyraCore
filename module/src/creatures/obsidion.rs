@@ -53,7 +53,7 @@ pub(crate) fn nearby(ctx: &ReducerContext, giver: &WorldEntity) -> Option<WorldE
             (yards, u)
         })
         .filter(|(yards, _)| *yards < 166.)
-        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.guid.cmp(&b.1.guid)))
         .map(|(_, u)| u)
 }
 

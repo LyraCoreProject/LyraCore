@@ -486,8 +486,7 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
                 .filter(in_creature_search)
                 .filter(|unit| !unit.dead && unit.entry == entry);
             if random {
-                let others: Vec<_> = candidates.filter(|unit| unit.guid != caster.guid).collect();
-                pick(w, &others)
+                pick_near(w, candidates.filter(|unit| unit.guid != caster.guid))
             } else {
                 nearest(candidates)
             }
@@ -531,11 +530,10 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
             radius_yd,
             except_caster,
         } => {
-            let friends: Vec<ListUnit> = friends(w, caster, slot, radius_yd, except_caster)
+            let friends = friends(w, caster, slot, radius_yd, except_caster)
                 .filter(|unit| unit.stance == Stance::Friendly && unit.in_combat)
-                .filter(|unit| w.list_line_of_sight(caster.guid, unit.guid))
-                .collect();
-            pick(w, &friends)
+                .filter(|unit| w.list_line_of_sight(caster.guid, unit.guid));
+            pick_near(w, friends)
         }
         SlotTarget::InjuredFriend {
             radius_yd,
@@ -573,7 +571,11 @@ fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) ->
 
 fn nearest(units: impl Iterator<Item = ListUnit>) -> Option<u64> {
     units
-        .min_by(|a, b| a.distance_yd.total_cmp(&b.distance_yd))
+        .min_by(|a, b| {
+            a.distance_yd
+                .total_cmp(&b.distance_yd)
+                .then(a.guid.cmp(&b.guid))
+        })
         .map(|unit| unit.guid)
 }
 
@@ -588,6 +590,13 @@ fn in_creature_search(unit: &ListUnit) -> bool {
 
 fn pick<W: SpellListSink>(w: &W, units: &[ListUnit]) -> Option<u64> {
     (!units.is_empty()).then(|| units[w.list_roll() as usize % units.len()].guid)
+}
+
+/// Draws from units that an area search found, in GUID order.
+fn pick_near<W: SpellListSink>(w: &W, units: impl Iterator<Item = ListUnit>) -> Option<u64> {
+    let mut units: Vec<_> = units.collect();
+    units.sort_unstable_by_key(guid_of);
+    pick(w, &units)
 }
 
 /// The selectable units near the caster that are not hostile to it.
@@ -1484,7 +1493,7 @@ mod tests {
             target_of(&fight, SlotTarget::of(10, 101, 10)),
             Some(CREATURE)
         );
-        assert_eq!(target_of(&fight, SlotTarget::of(28, 101, 10)), Some(FRIEND));
+        assert_eq!(target_of(&fight, SlotTarget::of(28, 101, 10)), Some(15));
         assert_eq!(target_of(&fight, SlotTarget::of(28, 101, 2)), None);
         fight.near.remove(0);
         assert_eq!(target_of(&fight, SlotTarget::of(10, 101, 10)), Some(FRIEND));
@@ -1880,6 +1889,20 @@ mod tests {
         for roll in 0..4 {
             fight.rolls.borrow_mut().push_back(roll);
             assert_eq!(target_of(&fight, random), Some(FRIEND));
+        }
+    }
+
+    #[test]
+    fn a_roll_picks_the_same_random_friend_in_any_row_order() {
+        let random = SlotTarget::RandomFriend {
+            radius_yd: 30,
+            except_caster: true,
+        };
+        for near in [[friend(FRIEND), friend(13)], [friend(13), friend(FRIEND)]] {
+            let mut fight = Fight::of(Vec::new()).rolling([0, 1]);
+            fight.near = near.to_vec();
+            assert_eq!(target_of(&fight, random), Some(FRIEND));
+            assert_eq!(target_of(&fight, random), Some(13));
         }
     }
 

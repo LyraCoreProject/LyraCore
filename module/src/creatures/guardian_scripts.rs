@@ -95,6 +95,7 @@ pub(super) fn cannons(ctx: &ReducerContext, scope: &super::TickScope) {
             }
         }
         if !targets.is_empty() {
+            targets.sort_unstable();
             super::ahnqiraj::cast(
                 ctx,
                 &gun,
@@ -146,7 +147,11 @@ fn yeti(ctx: &ReducerContext, guid: u64) {
                 && crate::helpers::in_same_partition(u, yeti.map_id, yeti.instance_id)
                 && distance(u) <= 900.
         })
-        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .min_by(|a, b| {
+            distance(a)
+                .total_cmp(&distance(b))
+                .then(a.guid.cmp(&b.guid))
+        })
     else {
         return;
     };

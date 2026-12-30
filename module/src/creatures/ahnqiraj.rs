@@ -297,7 +297,7 @@ pub(super) fn died(ctx: &ReducerContext, death: &crate::hooks::CreatureDeathPayl
                     - crate::combat::reach::bounding_radius(ctx, &p);
                 (distance.max(0.0), p.guid)
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
         else {
             return;
         };

@@ -236,6 +236,8 @@ struct Scenario {
     pulls: RefCell<Vec<(u64, u64, Pull)>>,
     ouro_spawns: Vec<u64>,
     mound_sight: Vec<(u64, u64)>,
+    guard_ranges: HashMap<u64, f32>,
+    guard_calls: Vec<(u64, u64)>,
     game_masters: HashSet<u64>,
     flagged: RefCell<Vec<u64>>,
     combat_flags: RefCell<HashMap<u64, u64>>,
@@ -4003,6 +4005,9 @@ impl EngageSink for Scenario {
         }
         targets
     }
+    fn sight_guard(&mut self, caller: u64, target: u64) {
+        self.guard_calls.push((caller, target));
+    }
     fn engage_additional(&mut self, creature: u64, targets: &[u64]) {
         let Some(current) = self
             .fights
@@ -4046,7 +4051,7 @@ impl EngageSink for Scenario {
                     map_id: c.map_id,
                     instance_id: c.instance_id,
                     pvp_only: c.pvp_only,
-                    guard_range: None,
+                    guard_range: self.guard_ranges.get(&guid).copied(),
                     aggro_range: c.aggro_range,
                     detect_range_mod: c.detect_range_mod,
                     orientation: c.orientation,
@@ -6499,6 +6504,38 @@ fn a_creature_engages_the_nearest_hostile_player_it_can_see() {
         [(WOLF, RANGER, Pull::Noticed)],
         "a creature pulls only the closest player it notices"
     );
+}
+
+/// The hunter and the ranger in both row orders, equally far from the wolf.
+fn wolf_between_two_players() -> [Scenario; 2] {
+    let (hunter, ranger) = ((HUNTER, p(6.0, 0.0, 10.0)), (RANGER, p(-6.0, 0.0, 10.0)));
+    [[hunter, ranger], [ranger, hunter]].map(|rows| {
+        rows.into_iter().fold(
+            Scenario::new(HALF_WAY)
+                .creature(WOLF, p(0.0, 0.0, 10.0))
+                .awake([WOLF])
+                .at_war(BEASTS, ALLIANCE),
+            |world, (guid, at)| world.player(guid, at),
+        )
+    })
+}
+
+#[test]
+fn a_creature_attacks_the_lower_guid_of_two_equally_near_players_in_any_row_order() {
+    for mut w in wolf_between_two_players() {
+        aggro(&mut w, &catch_all(), &Awake::from_iter([WOLF]));
+        assert_eq!(w.pulls(), [(WOLF, HUNTER.min(RANGER), Pull::Noticed)]);
+    }
+}
+
+#[test]
+fn a_civilian_calls_its_guards_to_the_lowest_enemy_guid_in_any_row_order() {
+    for w in wolf_between_two_players() {
+        let mut w = w.tweak(WOLF, |c| c.aggro_range = None);
+        w.guard_ranges.insert(WOLF, 30.0);
+        aggro(&mut w, &catch_all(), &Awake::from_iter([WOLF]));
+        assert_eq!(w.guard_calls, [(WOLF, HUNTER.min(RANGER))]);
+    }
 }
 
 #[test]

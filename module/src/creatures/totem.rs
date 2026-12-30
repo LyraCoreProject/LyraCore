@@ -386,8 +386,7 @@ fn victim(
     }
     let at = crate::world::position(ctx, unit);
     let by = owner.and_then(|o| crate::pvp::affecting_character(ctx, o));
-    let mut nearest = None;
-    let mut limit = range;
+    let mut nearest: Option<(f32, std::rc::Rc<WorldEntity>)> = None;
     for target in crate::helpers::entities_near(
         ctx,
         unit.map_id,
@@ -396,9 +395,15 @@ fn victim(
         at.y,
         range + radius,
     ) {
-        let Some(gap) = distance(&target, limit) else {
+        let Some(gap) = distance(&target, range) else {
             continue;
         };
+        if nearest
+            .as_ref()
+            .is_some_and(|(best, unit)| (gap, target.guid) >= (*best, unit.guid))
+        {
+            continue;
+        }
         if !valid(&target) || !crate::combat::is_hostile_target(ctx, unit, &target) {
             continue;
         }
@@ -413,10 +418,9 @@ fn victim(
         {
             continue;
         }
-        limit = gap;
-        nearest = Some(target);
+        nearest = Some((gap, target));
     }
-    nearest.map(std::rc::Rc::unwrap_or_clone)
+    nearest.map(|(_, unit)| std::rc::Rc::unwrap_or_clone(unit))
 }
 
 #[cfg(test)]
