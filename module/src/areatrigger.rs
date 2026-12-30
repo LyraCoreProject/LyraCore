@@ -158,6 +158,15 @@ impl AreaTriggerVolume {
                     && self.height > 0.0))
     }
 
+    /// No point that it contains is farther from its origin on the ground.
+    pub(crate) fn reach(self) -> f32 {
+        if self.radius > 0. {
+            self.radius
+        } else {
+            self.length.hypot(self.width) / 2.
+        }
+    }
+
     pub(crate) fn contains(self, origin: [f32; 3], point: [f32; 3]) -> bool {
         self.contains_with_tolerance(origin, point, 0.0)
     }

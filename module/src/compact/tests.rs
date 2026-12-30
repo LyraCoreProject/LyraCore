@@ -45,10 +45,10 @@ fn leg(guid: u64, from: f32, to: f32) -> CreatureSpline {
 
 fn stand(world: &World, guid: u64) -> Option<(u32, Stand)> {
     let body = world.bodies[*world.numbers.get(&guid)? as usize];
-    let block = world.blocks.get(body.block as usize)?;
-    let stand = world.lanes.get(*block.run(false), body.slot);
+    let (_, block) = world.blocks.at(body.block)?;
+    let stand = world.lanes.get(world.run_of(&body), body.slot);
     assert_eq!(stand.word.number(), world.numbers[&guid]);
-    Some((block.at, stand))
+    Some((block, stand))
 }
 
 /// As after a reader has read the other rows of each unit.
@@ -60,7 +60,7 @@ fn settled(world: &mut World) {
 }
 
 fn assert_empty(world: &World) {
-    assert!(world.numbers.is_empty() && world.place_at.is_empty() && world.block_at.is_empty());
+    assert!(world.numbers.is_empty() && world.place_at.is_empty() && world.blocks.is_empty());
 }
 
 #[test]
@@ -90,6 +90,35 @@ fn a_unit_on_a_leg_stands_in_its_middle_until_the_leg_ends() {
     world.leg_written(Some(&leg), None);
     let (_, standing) = stand(&world, GUID).unwrap();
     assert_eq!((standing.x, standing.word.reach_yd()), (40., 0.));
+}
+
+#[test]
+fn a_scan_knows_where_on_a_straight_leg_of_its_map_a_unit_is() {
+    let mut world = World::default();
+    let (row, leg) = (unit(GUID, 0, 40.), leg(GUID, 40., 60.));
+    world.unit_written(None, Some(&row));
+    world.leg_written(None, Some(&leg));
+    let at = |world: &World, now_micros| {
+        let met = world.met(world.body(GUID).unwrap(), now_micros);
+        met.leg.is_none().then_some(met.at.0)
+    };
+    let times = [0, 250_000, 1_000_000, 9_000_000];
+    assert_eq!(
+        times.map(|now| at(&world, now)),
+        [40., 45., 60., 60.].map(Some)
+    );
+    let elsewhere = CreatureSpline {
+        instance_id: 1,
+        ..leg.clone()
+    };
+    world.leg_written(Some(&leg), Some(&elsewhere));
+    assert_eq!(at(&world, 250_000), None);
+    world.leg_written(Some(&elsewhere), Some(&leg));
+    let moved = unit(GUID, 1, 40.);
+    world.unit_written(Some(&row), Some(&moved));
+    assert_eq!(at(&world, 250_000), None);
+    world.leg_written(Some(&leg), None);
+    assert_eq!(at(&world, 250_000), Some(40.));
 }
 
 #[test]
@@ -224,7 +253,7 @@ fn edges(from: f32, to: f32) -> lanes::Edges {
 
 fn met(from: f32, to: f32, instance: u64) -> Vec<u64> {
     let edges = edges(from, to);
-    let around = scan::around((0, instance), edges, edges.never_near());
+    let around = scan::around((0, instance), edges, edges.never_near(), 0);
     let mut guids: Vec<_> = around.met.iter().map(|met| met.body.guid).collect();
     guids.sort_unstable();
     guids
@@ -271,7 +300,7 @@ fn found_after(units: &[WorldEntity], change: impl FnOnce(&mut World)) -> (Vec<u
     WORLD.set(Some(world));
     let step = edges(0., 5.);
     with(change);
-    let around = scan::around((0, 0), step, step.never_near());
+    let around = scan::around((0, 0), step, step.never_near(), 0);
     let met = around.met.iter().map(|met| met.body.guid);
     (
         met.collect(),
@@ -318,7 +347,7 @@ fn a_body_whose_own_pass_asked_every_viewer_is_not_met_again() {
         }
     });
     let met = || {
-        let around = scan::around((0, 0), step, step.never_near());
+        let around = scan::around((0, 0), step, step.never_near(), 0);
         let guids = around.met.iter().map(|met| met.body.guid);
         guids.collect::<BTreeSet<_>>()
     };
@@ -342,7 +371,7 @@ fn a_body_that_moved_during_its_own_pass_is_met_again() {
     let began = passes::now();
     with(|world| world.unit_written(Some(&near), Some(&far)));
     scan::tested(GUID, began);
-    let met = scan::around((0, 0), step, step.never_near()).met;
+    let met = scan::around((0, 0), step, step.never_near(), 0).met;
     assert_eq!(met.first().map(|met| met.body.guid), Some(GUID));
 }
 
@@ -419,8 +448,7 @@ fn a_pass_tests_a_body_only_as_the_rows_were_when_it_began() {
     let changed = || {
         with(|world| {
             let body = world.bodies[world.numbers[&GUID] as usize];
-            let block = world.blocks[body.block as usize];
-            world.lanes.changed(*block.run(false), body.slot)
+            world.changed(&body)
         })
         .unwrap()
     };

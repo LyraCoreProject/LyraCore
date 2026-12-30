@@ -165,6 +165,14 @@ impl WorldEntity {
         self.apply(ctx, Some(&old), Some(change));
     }
 
+    /// Only the pose of a Character changed, and the caller does what follows it.
+    pub(crate) fn walk(mut self, ctx: &ReducerContext) -> Self {
+        self.stamp_simulation();
+        let entity = ctx.db.game_world_entity().guid().update(self);
+        crate::aoi::held::touched(ctx, entity.guid, Some(&entity));
+        entity
+    }
+
     fn write(mut self, ctx: &ReducerContext, show: bool) -> Self {
         let entities = ctx.db.game_world_entity();
         let mut old = crate::pass::unit(ctx, self.guid);

@@ -5,6 +5,7 @@ mod probe;
 
 use std::cell::RefCell;
 
+use lyracore_shared::constants::speeds;
 use rustc_hash::FxHashMap;
 use spacetimedb::{ReducerContext, Table};
 
@@ -14,10 +15,12 @@ use crate::creatures::tick::game_creature_spline;
 use crate::fatigue::game_fatigue_state;
 use crate::game_world_entity;
 use crate::gameobject::fishing::game_fishing_channel;
+use crate::gameobject::game_trap_approach;
 use crate::items::tables::{
     game_item_instance, game_item_set_bonus, game_item_set_item, ItemInstance,
 };
-use crate::native::game_native_player;
+use crate::native::{game_native_player, NativePlayer};
+use crate::pvp::game_pvp_flag_timer;
 use crate::quest::channel::game_quest_channel;
 use crate::spell::charm::game_charm;
 use crate::spell::knock_back::game_knock_back_flight;
@@ -62,6 +65,12 @@ const RITUAL: u32 = 1 << 21;
 const CAST: u32 = 1 << 22;
 /// An Item of a set that can give such a passive.
 pub(crate) const OUTDOOR_SET: u32 = 1 << 23;
+/// A pending check of the traps near.
+pub(crate) const TRAP: u32 = 1 << 24;
+/// A row that says whether a zone holds the PvP Flag.
+pub(crate) const PVP_TIMER: u32 = 1 << 25;
+/// For [`run_speed`]. Nothing holds this bit, and the tables only make it unsure.
+const RUN_SPEED: u32 = 1 << 26;
 pub(crate) const CHANNELS: u32 = CHANNEL_AURA
     | CHANNEL_DELAY
     | TRIGGERED_CHANNEL
@@ -133,6 +142,8 @@ const TABLES: &[Entry] = &[
     table!(QUEST_CHANNEL, game_quest_channel.caster),
     table!(FISHING, game_fishing_channel.owner_guid),
     table!(RITUAL, game_summoning_ritual_participant.character_guid),
+    table!(TRAP, game_trap_approach.guid),
+    table!(PVP_TIMER, game_pvp_flag_timer.character_guid),
     table!(
         CHARM,
         game_charm,
@@ -253,7 +264,7 @@ const TABLES: &[Entry] = &[
             ctx.db.game_aura().on_write(|before, after| {
                 let units = |aura: &Aura| [aura.target_guid, aura.caster_guid];
                 let [before, after] = [before, after].map(|aura| aura.map(units));
-                written(AURA | CHANNEL_AURA, before, after);
+                written(AURA | CHANNEL_AURA | RUN_SPEED, before, after);
             })
         },
         holds: |ctx, guid| crate::spell::auras_on(ctx, guid).any(|aura| aura.answers_moves(ctx)),
@@ -268,6 +279,22 @@ const TABLES: &[Entry] = &[
         #[cfg(feature = "conformance_test_fixture")]
         probe: probe!(game_aura: |row, guid| row.caster_guid = guid),
     },
+    Entry {
+        bit: RUN_SPEED,
+        // The entry of the Auras tells of it as well.
+        watch: |ctx| {
+            ctx.db.game_native_player().on_write(|before, after| {
+                let character = |player: &NativePlayer| [player.character_guid, 0];
+                written(RUN_SPEED, before.map(character), after.map(character));
+            })
+        },
+        holds: |_, _| false,
+        #[cfg(feature = "conformance_test_fixture")]
+        probe: probe!(
+            game_native_player: |row, guid| row.character_guid = guid,
+            game_aura: |row, guid| row.target_guid = guid
+        ),
+    },
 ];
 
 /// What the tables said when the Character last asked them.
@@ -276,11 +303,13 @@ struct Word {
     holds: u32,
     /// Bits of the tables that were written since.
     unsure: u32,
+    run_speed: f32,
 }
 
 const UNKNOWN: Word = Word {
     holds: 0,
     unsure: u32::MAX,
+    run_speed: 0.0,
 };
 
 thread_local! {
@@ -331,6 +360,28 @@ impl<T> Answer for Option<T> {
     fn is_nothing(&self) -> bool {
         self.is_none()
     }
+}
+
+/// Whether no table that a move has to ask knows the Character.
+pub(crate) fn is_plain(ctx: &ReducerContext, guid: u64) -> bool {
+    !may_have(ctx, guid, !(PVP_TIMER | RUN_SPEED))
+}
+
+/// How fast the client of the Character runs.
+pub(crate) fn run_speed(ctx: &ReducerContext, guid: u64) -> f32 {
+    let read = || crate::modifiers::effective_move_speed(ctx, guid, speeds::RUN);
+    if !super::follows() || lyracore_shared::guid::high(guid) != 0 {
+        return read();
+    }
+    let word = WORDS.with_borrow(|words| words.get(&guid).copied());
+    let mut word = word.unwrap_or(UNKNOWN);
+    if word.unsure & RUN_SPEED != 0 {
+        word.run_speed = read();
+        word.unsure &= !RUN_SPEED;
+        WORDS.with_borrow_mut(|words| words.insert(guid, word));
+    }
+    crate::pass::audit("run speed", || word.run_speed, read);
+    word.run_speed
 }
 
 /// `false` is certain. It is always `true` for other units than Characters, and in WASM.
@@ -389,8 +440,8 @@ mod tests {
 
     fn know(guid: u64) {
         let word = Word {
-            holds: 0,
             unsure: 0,
+            ..UNKNOWN
         };
         WORDS.with_borrow_mut(|words| words.insert(guid, word));
     }

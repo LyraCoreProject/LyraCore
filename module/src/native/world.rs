@@ -967,6 +967,58 @@ pub(super) fn remove_body(
     super::party::roster(ctx, guid, true);
 }
 
+/// A move of a [`super::walker::Walker`].
+pub(super) fn walk(
+    ctx: &ReducerContext,
+    guid: u64,
+    relay: super::MotionRelay,
+    opcode: u32,
+    body: &[u8],
+) -> Result<(), Rollback> {
+    let movement = codec::ClientMovement::decode(body).map_err(|error| error.to_string())?;
+    let relay_body = relayed(guid, relay, body);
+    if crate::compact::step::take(ctx, guid, opcode as u16, &movement, relay_body.as_ref()) {
+        return Ok(());
+    }
+    Ok(moved(
+        ctx,
+        guid,
+        (guid, true),
+        opcode,
+        &movement,
+        relay_body,
+    )?)
+}
+
+fn relayed(
+    sender_guid: u64,
+    relay: super::MotionRelay,
+    body: &[u8],
+) -> Option<crate::world::RelayedMotion<'_>> {
+    let by_module = relay == super::MotionRelay::Module;
+    by_module.then_some(crate::world::RelayedMotion { body, sender_guid })
+}
+
+/// `permitted`: a Motion Permit names the mover.
+fn moved(
+    ctx: &ReducerContext,
+    guid: u64,
+    (mover_guid, permitted): (u64, bool),
+    opcode: u32,
+    movement: &codec::ClientMovement,
+    relay_body: Option<crate::world::RelayedMotion<'_>>,
+) -> Result<(), String> {
+    let entities = ctx.db.game_world_entity().guid();
+    let entity = entities
+        .find(mover_guid)
+        .ok_or("Character is not in the world")?;
+    let boarding_may_change = movement.carries(lyracore_shared::movement_flags::ON_TRANSPORT)
+        != (entity.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0);
+    crate::world::apply_movement_update(ctx, entity, opcode as u16, movement, relay_body)?;
+    super::motion_permit::moved(ctx, guid, permitted, boarding_may_change);
+    Ok(())
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "World opcode dispatch stays in one routing table"
@@ -1017,26 +1069,11 @@ pub(super) fn receive(
             return Ok(());
         }
         let movement = codec::ClientMovement::decode(body).map_err(|error| error.to_string())?;
-        let Some((mover_guid, permitted)) = super::motion_permit::mover(ctx, &player) else {
+        let Some(mover) = super::motion_permit::mover(ctx, &player) else {
             return Ok(());
         };
-        let entity = ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(mover_guid)
-            .ok_or("Character is not in the world")?;
-        let boarding_may_change = movement.carries(lyracore_shared::movement_flags::ON_TRANSPORT)
-            != (entity.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0);
-        let relay_body = (!fall_reset && relay == super::MotionRelay::Module).then_some(
-            crate::world::RelayedMotion {
-                body,
-                sender_guid: guid,
-            },
-        );
-        crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, relay_body)?;
-        super::motion_permit::moved(ctx, guid, permitted, boarding_may_change);
-        return Ok(());
+        let relay_body = relayed(guid, relay, body).filter(|_| !fall_reset);
+        return Ok(moved(ctx, guid, mover, opcode, &movement, relay_body)?);
     }
     // The client names a zone; vmangos ignores it and uses the server's own position.
     if opcode == codec::CMSG_ZONEUPDATE_OPCODE {

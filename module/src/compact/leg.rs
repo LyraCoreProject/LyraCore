@@ -1,5 +1,6 @@
 //! A leg in one cache line.
 
+use crate::creatures::spline_t;
 use crate::CreatureSpline;
 
 #[repr(C, align(64))]
@@ -56,5 +57,19 @@ impl Leg {
                 | kind(row.flying, Self::FLIES)
                 | kind(row.facing, Self::FACES),
         })
+    }
+    /// Where the leg takes its unit. `None` when only the row can say.
+    pub(super) fn at(&self, now_micros: u64) -> Option<(f32, f32)> {
+        if self.kinds & Self::BENDS != 0 {
+            return None;
+        }
+        let along = spline_t(now_micros, self.start_micros, self.duration_ms);
+        let at = if along >= 1. {
+            self.to
+        } else {
+            [0, 1, 2].map(|axis| self.from[axis] + (self.to[axis] - self.from[axis]) * along)
+        };
+        let [x, y, _] = at;
+        at.iter().all(|at| at.is_finite()).then_some((x, y))
     }
 }

@@ -68,7 +68,7 @@ impl WorldEntity {
 }
 
 impl CellCrossing {
-    pub(super) fn changed(self) -> bool {
+    pub(crate) fn changed(self) -> bool {
         self.0
     }
 

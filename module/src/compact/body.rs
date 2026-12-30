@@ -48,6 +48,8 @@ impl Body {
     pub(super) const STALE: u32 = 1 << 8;
     /// Its place is all that changed since every pair with it was tested, and it changed once.
     pub(super) const WALKED: u32 = 1 << 9;
+    /// Its leg is on its map, and so moves it.
+    pub(super) const ON_ITS_LEG: u32 = 1 << 10;
 
     pub(super) fn new(guid: u64) -> Self {
         Self {
@@ -76,6 +78,7 @@ impl Body {
     pub(super) fn with_unit(self, unit: &WorldEntity, place: u32) -> Self {
         let kind = |is: bool, kind: u32| if is { kind } else { 0 };
         let stored = Position::stored(unit);
+        let leg = kind(place == self.place, Self::ON_ITS_LEG);
         Self {
             x: stored.x,
             y: stored.y,
@@ -83,7 +86,7 @@ impl Body {
             facing: stored.orientation,
             movement_flags: unit.movement_flags,
             client_ms: unit.last_move_ms,
-            state: self.state & (Self::VEILED | Self::STALE | Self::WALKED)
+            state: self.state & (Self::VEILED | Self::STALE | Self::WALKED | leg)
                 | Self::EXISTS
                 | kind(unit.is_player(), Self::CHARACTER)
                 | kind(hides(unit), Self::HIDES)

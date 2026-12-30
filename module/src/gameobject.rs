@@ -9,7 +9,7 @@ pub(crate) mod dreadsteed;
 pub(crate) mod endurance;
 pub(crate) mod environment;
 pub(crate) use environment::{
-    active_placement_in, approach, sweep_delete_game_trap_approach,
+    active_placement_in, approach, approaches, game_trap_approach, sweep_delete_game_trap_approach,
     sweep_transfer_game_trap_approach,
 };
 pub(crate) mod fishing;
@@ -282,20 +282,6 @@ fn requirement_met(ctx: &ReducerContext, object: &GameObject, user: u64) -> bool
         .guid()
         .find(guid)
         .is_none_or(|unit| (unit.map_id, unit.instance_id) != scope || unit.dead)
-}
-
-pub(crate) fn has_own_sight(
-    ctx: &ReducerContext,
-    overrides: &[GameObjectSight],
-    guid: u64,
-    (map_id, instance_id): (u32, u64),
-) -> bool {
-    !overrides.is_empty()
-        && placement_of(ctx, guid, instance_id).is_some_and(|guid| {
-            overrides
-                .iter()
-                .any(|row| row.go_guid == guid && row.map_id == map_id)
-        })
 }
 
 pub(crate) fn sight(ctx: &ReducerContext, object: &GameObject) -> Option<GameObjectSight> {
@@ -5655,28 +5641,6 @@ mod tests {
             spawn_flags: 0,
             despawned: false,
         }
-    }
-
-    #[test]
-    fn only_the_placement_with_its_own_sight_on_this_map_skips_the_near_scan() {
-        let ctx = ReducerContext::__dummy();
-        let mut object = fixture_object();
-        let overrides = [GameObjectSight {
-            go_guid: object.guid,
-            map_id: object.map_id,
-            distance_yd: 350.,
-        }];
-        let own = |object: &GameObject, overrides: &[GameObjectSight]| {
-            let partition = (object.map_id, object.instance_id);
-            has_own_sight(&ctx, overrides, object.guid, partition)
-        };
-        assert!(!own(&object, &[]));
-        assert!(own(&object, &overrides));
-        object.map_id = 0;
-        assert!(!own(&object, &overrides));
-        object.map_id = 1;
-        object.guid += 1;
-        assert!(!own(&object, &overrides));
     }
 
     #[test]

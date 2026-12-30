@@ -644,6 +644,7 @@ pub(crate) struct Settings {
     nav_enabled: bool,
     nav_coverage_enabled: bool,
     pub vmap_enabled: bool,
+    pub movement_height_checks_enabled: bool,
 }
 
 #[derive(Default)]
@@ -666,6 +667,7 @@ pub(crate) fn settings(ctx: &ReducerContext) -> Settings {
             nav_enabled: config.nav_enabled,
             nav_coverage_enabled: config.nav_coverage_enabled,
             vmap_enabled: config.vmap_enabled,
+            movement_height_checks_enabled: config.movement_height_checks_enabled,
         }
     };
     let revision = crate::vmap::or_this_query(ctx.db.game_config().revision());

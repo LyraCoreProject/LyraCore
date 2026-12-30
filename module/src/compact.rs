@@ -17,26 +17,25 @@ use crate::{game_world_entity, WorldEntity};
 
 #[cfg(feature = "conformance_test_fixture")]
 mod audit;
+mod blocks;
 pub(crate) mod body;
 pub(crate) mod lanes;
 pub(crate) mod leg;
 pub(crate) mod scan;
 pub(crate) mod special;
+pub(crate) mod step;
 #[cfg(test)]
 mod tests;
 
+use blocks::{Blocks, FAR, PER_SIDE, WIDE};
 use body::{Body, NONE};
 use lanes::{Lanes, Run, Stand, Word};
 use leg::Leg;
 
 const MAP_EDGE_YD: f32 = 32. * 533.333_3;
 const BLOCK_YD: f32 = 100.;
-const BLOCKS_PER_SIDE: u32 = 342;
 /// A body that reaches farther from its place in the lane stands in the wide block of its map.
 const SPREAD_YD: f32 = 24.;
-const WIDE: u32 = u32::MAX - 1;
-/// The block of the units with a sight range of their own.
-const FAR: u32 = u32::MAX;
 /// A viewer that has not moved for longer asks about all around it.
 const MOST_LEFT: usize = 1024;
 
@@ -44,14 +43,6 @@ struct Place {
     map: u32,
     instance: u64,
     bodies: u32,
-}
-
-#[derive(Clone, Copy)]
-struct Block {
-    place: u32,
-    at: u32,
-    units: Run,
-    objects: Run,
 }
 
 /// A body went out of a block, perhaps without a pass that asked its viewers.
@@ -76,9 +67,7 @@ struct World {
     legs: Vec<Leg>,
     free_legs: Vec<u32>,
     lanes: Lanes,
-    blocks: Vec<Block>,
-    free_blocks: Vec<u32>,
-    block_at: FxHashMap<(u32, u32), u32>,
+    blocks: Blocks,
     places: Vec<Place>,
     free_places: Vec<u32>,
     place_at: FxHashMap<(u32, u64), u32>,
@@ -243,12 +232,12 @@ fn model(unit: &WorldEntity) -> (bool, u32, u32) {
 }
 
 fn block_at(x: f32, y: f32) -> u32 {
-    side(x) * BLOCKS_PER_SIDE + side(y)
+    side(x) * PER_SIDE + side(y)
 }
 
 fn side(v: f32) -> u32 {
     // A cast keeps a place beyond the map in the outermost block.
-    (((MAP_EDGE_YD - v) / BLOCK_YD) as u32).min(BLOCKS_PER_SIDE - 1)
+    (((MAP_EDGE_YD - v) / BLOCK_YD) as u32).min(PER_SIDE - 1)
 }
 
 impl World {
@@ -407,6 +396,12 @@ impl World {
             return;
         };
         let mut body = self.bodies[number as usize];
+        let map = self.places.get(body.place as usize);
+        let map = map.map(|place| (place.map, place.instance));
+        body.state &= !Body::ON_ITS_LEG;
+        if after.is_some_and(|leg| map == Some((leg.map_id, leg.instance_id))) {
+            body.state |= Body::ON_ITS_LEG;
+        }
         match (after.and_then(Leg::of), body.leg) {
             (None, NONE) => return self.let_go(number),
             (None, leg) => {
@@ -512,10 +507,11 @@ impl World {
         let body = self.bodies[number as usize];
         let objects = body.is(Body::OBJECT);
         let mut walked = 0;
-        if let (Some(block), Some((at, now))) = (self.blocks.get(body.block as usize), stand) {
-            let run = *block.run(objects);
+        let was_at = self.blocks.at(body.block);
+        if let (Some((place, block)), Some((at, now))) = (was_at, stand) {
+            let run = self.run_of(&body);
             let before = self.lanes.get(run, body.slot);
-            let stays = (block.place, block.at) == (body.place, at);
+            let stays = (place, block) == (body.place, at);
             if stays && before == now {
                 return;
             }
@@ -525,7 +521,7 @@ impl World {
                 ..before
             };
             let tested = self.lanes.changed(run, body.slot) == passes::TESTED;
-            if tested && block.place == body.place && there == now {
+            if tested && place == body.place && there == now {
                 walked = Body::WALKED;
             }
             #[cfg(feature = "conformance_test_fixture")]
@@ -538,30 +534,25 @@ impl World {
             }
         }
         self.bodies[number as usize].state = body.state & !Body::WALKED | walked;
-        if body.block != NONE {
-            let block = self.blocks[body.block as usize];
+        if let Some((place, block)) = was_at {
             self.leave(Left {
                 at: passes::tick(),
-                place: block.place,
-                block: block.at,
+                place,
+                block,
                 guid: body.guid,
                 object: objects,
             });
-            let block = &mut self.blocks[body.block as usize];
-            let moved = self.lanes.take(block.run_mut(objects), body.slot);
-            if block.units.bodies + block.objects.bodies == 0 {
-                self.block_at.remove(&(block.place, block.at));
-                self.free_blocks.push(body.block);
-            }
+            let run = self.blocks.run_mut(body.block, objects);
+            let moved = self.lanes.take(run, body.slot);
+            self.blocks.leave(body.block);
             if let Some(word) = moved {
                 self.bodies[word.number() as usize].slot = body.slot;
             }
             self.bodies[number as usize].block = NONE;
         }
         if let Some((at, stand)) = stand {
-            let block = self.block(body.place, at);
-            let run = self.blocks[block as usize].run_mut(objects);
-            let slot = self.lanes.push(run, stand);
+            let block = self.blocks.enter(body.place, at);
+            let slot = self.lanes.push(self.blocks.run_mut(block, objects), stand);
             let body = &mut self.bodies[number as usize];
             (body.block, body.slot) = (block, slot);
         }
@@ -575,42 +566,9 @@ impl World {
         self.left.push_back(left);
     }
 
-    fn block(&mut self, place: u32, at: u32) -> u32 {
-        *self.block_at.entry((place, at)).or_insert_with(|| {
-            let block = Block {
-                place,
-                at,
-                units: Run::default(),
-                objects: Run::default(),
-            };
-            match self.free_blocks.pop() {
-                Some(free) => {
-                    self.blocks[free as usize] = block;
-                    free
-                }
-                None => {
-                    self.blocks.push(block);
-                    self.blocks.len() as u32 - 1
-                }
-            }
-        })
-    }
-}
-
-impl Block {
-    fn run(&self, objects: bool) -> &Run {
-        if objects {
-            &self.objects
-        } else {
-            &self.units
-        }
-    }
-
-    fn run_mut(&mut self, objects: bool) -> &mut Run {
-        if objects {
-            &mut self.objects
-        } else {
-            &mut self.units
-        }
+    /// The run that holds a body in a block.
+    fn run_of(&self, body: &Body) -> Run {
+        let block = self.blocks.get(body.block);
+        block.map_or_else(Run::default, |block| block.run(body.is(Body::OBJECT)))
     }
 }

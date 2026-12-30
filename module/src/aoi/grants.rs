@@ -1,6 +1,7 @@
 //! The Grants and the viewers, held in Module memory between calls. The tables stay the record. Each
 //! write here drops the lists that it changes. [`held`] says why the writing call keeps nothing.
 
+use std::collections::BTreeMap;
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -326,14 +327,54 @@ impl ViewerLists {
     }
 }
 
+/// The viewers that no pass has settled: ghosts, flyers, far cameras. A walker asks each one near.
+#[derive(Default)]
+struct Unsettled {
+    /// Of the viewers, when this last held all of them.
+    revision: Option<u64>,
+    /// `None` where the row has to be read.
+    viewers: BTreeMap<u64, Option<AoiViewer>>,
+}
+
+impl Unsettled {
+    /// Also reads the viewers again after a write, or an undo, that went past [`AoiViewer::store`].
+    fn sync(&mut self, ctx: &ReducerContext, settled: &FxHashMap<u64, Settled>) -> bool {
+        let table = ctx.db.game_aoi_viewer();
+        let revision = table.revision();
+        let all = (settled.len() + self.viewers.len()) as u64 == table.count();
+        if self.revision != revision || !all {
+            let open = table.iter().filter(|v| !settled.contains_key(&v.guid));
+            self.viewers = open.map(|viewer| (viewer.guid, Some(viewer))).collect();
+            self.revision = revision;
+        }
+        revision.is_some()
+    }
+
+    /// A write by a function of [`AoiViewer`], with the revisions before and after it.
+    fn written(&mut self, [before, after]: [Option<u64>; 2]) {
+        if self.revision == before {
+            self.revision = after;
+        }
+    }
+}
+
 #[derive(Default)]
 struct Grants {
     of_viewers: ViewerLists,
+    unsettled: Unsettled,
     by_subject: Index<SubjectKey, List<u64>>,
     strips: Index<StripKey, Vec<AoiViewer>>,
     cameras: Index<u64, Option<AoiViewer>>,
     self_grants: Index<u64, bool>,
     unwatched: Option<(u32, u64)>,
+}
+
+impl Grants {
+    fn unsettle(&mut self, viewer: u64) {
+        if self.of_viewers.settled.remove(&viewer).is_some() {
+            self.unsettled.viewers.insert(viewer, None);
+        }
+    }
 }
 
 thread_local! {
@@ -378,12 +419,51 @@ pub(crate) fn populating(ctx: &ReducerContext, map: u32, instance: u64) -> impl 
 /// `None` when something other than a pass has changed a Grant of the viewer since its last pass.
 pub(super) fn take_settled(ctx: &ReducerContext, viewer: u64) -> Option<Settled> {
     let revision = ctx.db.game_aoi_grant().revision();
-    GRANTS.with_borrow_mut(|rows| rows.of_viewers.take_settled(revision, viewer))
+    GRANTS.with_borrow_mut(|rows| {
+        let settled = rows.of_viewers.take_settled(revision, viewer);
+        if settled.is_some() {
+            rows.unsettled.viewers.insert(viewer, None);
+        }
+        settled
+    })
 }
 
 pub(super) fn settle(ctx: &ReducerContext, viewer: u64, settled: Settled) {
     let revision = ctx.db.game_aoi_grant().revision();
-    GRANTS.with_borrow_mut(|rows| rows.of_viewers.settle(revision, viewer, settled));
+    GRANTS.with_borrow_mut(|rows| {
+        rows.of_viewers.settle(revision, viewer, settled);
+        rows.unsettled.viewers.remove(&viewer);
+    });
+}
+
+/// The viewers that no pass has settled. `None` when the tables cannot tell.
+pub(super) fn unsettled(ctx: &ReducerContext) -> Option<Vec<AoiViewer>> {
+    let grants = ctx.db.game_aoi_grant().revision();
+    GRANTS.with_borrow_mut(|rows| {
+        let known = rows.of_viewers.sync(grants);
+        if !known || !rows.unsettled.sync(ctx, &rows.of_viewers.settled) {
+            return None;
+        }
+        let viewers = rows.unsettled.viewers.iter_mut();
+        let table = ctx.db.game_aoi_viewer().guid();
+        let row = |(guid, viewer): (&u64, &mut Option<AoiViewer>)| {
+            if viewer.is_none() {
+                *viewer = table.find(*guid);
+            }
+            viewer.clone()
+        };
+        Some(viewers.filter_map(row).collect())
+    })
+}
+
+/// How the last pass of a viewer ended, as [`take_settled`] would tell.
+pub(super) fn settled(ctx: &ReducerContext, viewer: u64) -> Option<Settled> {
+    let revision = ctx.db.game_aoi_grant().revision();
+    GRANTS.with_borrow_mut(|rows| {
+        let held = &mut rows.of_viewers;
+        held.sync(revision)
+            .then(|| held.settled.get(&viewer).copied())?
+    })
 }
 
 /// No viewer knows when its last pass ended.
@@ -394,18 +474,15 @@ pub(super) fn forget_passes() {
 /// Something other than a pass decided about a Grant of the viewer. Its next pass asks about all.
 pub(super) fn unsettle(viewer: u64) {
     passes::tick();
-    GRANTS.with_borrow_mut(|rows| rows.of_viewers.settled.remove(&viewer));
+    GRANTS.with_borrow_mut(|rows| rows.unsettle(viewer));
 }
 
 /// A pass of a subject used this eye of the viewer, or one away from its body.
 pub(super) fn looked(viewer: u64, eye: Option<(f32, f32)>) {
     GRANTS.with_borrow_mut(|rows| {
-        let settled = &mut rows.of_viewers.settled;
-        if settled
-            .get(&viewer)
-            .is_some_and(|last| Some(last.eye) != eye)
-        {
-            settled.remove(&viewer);
+        let last = rows.of_viewers.settled.get(&viewer);
+        if last.is_some_and(|last| Some(last.eye) != eye) {
+            rows.unsettle(viewer);
         }
     });
 }
@@ -511,6 +588,7 @@ impl AoiViewer {
 
     pub(super) fn store(&self, ctx: &ReducerContext) {
         let table = ctx.db.game_aoi_viewer();
+        let before = table.revision();
         let previous = table.guid().find(self.guid);
         if previous.is_some() {
             table.guid().update(self.clone());
@@ -518,14 +596,26 @@ impl AoiViewer {
             table.insert(self.clone());
         }
         self.changed(ctx.timestamp, previous.as_ref());
+        GRANTS.with_borrow_mut(|rows| {
+            rows.unsettled.written([before, table.revision()]);
+            if !rows.of_viewers.settled.contains_key(&self.guid) {
+                let viewer = Some(self.clone());
+                rows.unsettled.viewers.insert(self.guid, viewer);
+            }
+        });
     }
 
     pub(super) fn delete(ctx: &ReducerContext, guid: u64) {
         let table = ctx.db.game_aoi_viewer();
+        let before = table.revision();
         if let Some(old) = table.guid().find(guid) {
             table.guid().delete(guid);
             unsettle(guid);
             old.changed(ctx.timestamp, None);
+            GRANTS.with_borrow_mut(|rows| {
+                rows.unsettled.written([before, table.revision()]);
+                rows.unsettled.viewers.remove(&guid);
+            });
         }
     }
 }

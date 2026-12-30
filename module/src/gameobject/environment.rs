@@ -6,6 +6,7 @@ use std::ops::RangeInclusive;
 use super::wide::NEAR_RADIUS;
 use super::*;
 use crate::aoi::objects::{in_cell, Spot};
+use crate::compact::special;
 use crate::outside_writes::{Derived, Watched};
 use lyracore_shared::spatial::{covering_cell_box, grid_cell_id};
 use rustc_hash::FxHashMap;
@@ -666,17 +667,24 @@ pub(crate) fn approach(ctx: &ReducerContext, player: &crate::WorldEntity) -> boo
     if pending.guid().find(player.guid).is_some() {
         return true;
     }
-    if !search(
-        ctx,
-        player,
-        crate::time::now_secs(ctx),
-        &mut TrapSearch::default(),
-        true,
-    ) {
-        return false;
+    let near = is_near_trap(ctx, player);
+    if near {
+        pending.insert(TrapApproach { guid: player.guid });
     }
-    pending.insert(TrapApproach { guid: player.guid });
-    true
+    near
+}
+
+fn is_near_trap(ctx: &ReducerContext, player: &crate::WorldEntity) -> bool {
+    let now_secs = crate::time::now_secs(ctx);
+    search(ctx, player, now_secs, &mut TrapSearch::default(), true)
+}
+
+/// What [`approach`] would return, without its write.
+pub(crate) fn approaches(ctx: &ReducerContext, player: &crate::WorldEntity) -> bool {
+    let pending = special::ask(ctx, player.guid, special::TRAP, || {
+        ctx.db.game_trap_approach().guid().find(player.guid)
+    });
+    pending.is_some() || is_near_trap(ctx, player)
 }
 
 pub(super) fn check_approaches(ctx: &ReducerContext) {

@@ -295,6 +295,29 @@ fn a_write_to_a_table_of_the_special_word_makes_its_character_unsure() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_import_hides_an_object_with_its_own_sight_range() {
+    let world = World::new("aoi-walk-far-object");
+    let object = world.object();
+    world.shard.insert_row(
+        "game_gameobject_sight",
+        &[("go_guid", &object), ("map_id", &0), ("distance_yd", &200)],
+    );
+    let viewer = world.viewer("Watcher", 130., 0.);
+    world.walk(viewer, [131, 130], 0.);
+    assert!(world.sees(viewer, object));
+    let server_only = (509_001u32, true, 0u32);
+    world.shard.assert_load_rows(
+        "gameobjects",
+        "game_gameobject_visibility",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&vec![server_only]).unwrap(),
+    );
+    world.walk(viewer, [131], 0.);
+    assert!(!world.sees(viewer, object));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_walker_asks_again_about_a_unit_that_lost_what_hid_it() {
     let world = World::new("aoi-walk-unveil");
     let viewer = world.viewer("Watcher", 0., 0.);

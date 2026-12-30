@@ -80,6 +80,28 @@ impl Sleepers {
         self.by_leader.insert(leader, sleeper);
     }
 
+    /// The leaders of the groups that a watcher reaches.
+    fn near<'a>(
+        &'a self,
+        now: u32,
+        watched: &'a [WakeCenter],
+        margin: f32,
+    ) -> impl Iterator<Item = u64> + 'a {
+        let near = self
+            .routes
+            .iter()
+            .filter(move |route| route.may_be_near(watched, margin));
+        let reached = near.filter(move |route| {
+            self.get(route.leader).is_none_or(|sleeper| {
+                watched.iter().any(|&(map, instance, x, y, radius)| {
+                    (map, instance) == (sleeper.map_id, 0)
+                        && sleeper.within(now, (x, y), radius + margin)
+                })
+            })
+        });
+        reached.map(|route| route.leader)
+    }
+
     fn remove(&mut self, leader: u64) {
         self.routes.retain(|route| route.leader != leader);
         self.by_leader.remove(&leader);
@@ -303,22 +325,21 @@ pub(crate) fn wake_in_sight(ctx: &ReducerContext, map_id: u32, instance_id: u64,
     }
 }
 
+/// Whether [`wake_in_sight`] would wake a group.
+pub(crate) fn sleeps_in_sight(ctx: &ReducerContext, map_id: u32, eye: Position) -> bool {
+    let now = crate::time::now_ms_u32(ctx);
+    let watched = [(map_id, 0, eye.x, eye.y, SIGHT_YD)];
+    map_id <= 1
+        && with_sleepers(ctx, |held| {
+            let mut near = held.near(now, &watched, 0.0);
+            near.next().is_some()
+        })
+}
+
 fn wake_near(ctx: &ReducerContext, watched: &[WakeCenter], margin: f32) -> Vec<u64> {
     let now = crate::time::now_ms_u32(ctx);
     let due: Vec<u64> = with_sleepers(ctx, |held| {
-        let near = held.routes.iter();
-        let mut due: Vec<u64> = near
-            .filter(|route| route.may_be_near(watched, margin))
-            .filter(|route| {
-                held.get(route.leader).is_none_or(|sleeper| {
-                    watched.iter().any(|&(map, instance, x, y, radius)| {
-                        (map, instance) == (sleeper.map_id, 0)
-                            && sleeper.within(now, (x, y), radius + margin)
-                    })
-                })
-            })
-            .map(|route| route.leader)
-            .collect();
+        let mut due: Vec<u64> = held.near(now, watched, margin).collect();
         due.sort_unstable();
         due
     });

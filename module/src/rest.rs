@@ -49,6 +49,14 @@ impl Tavern {
     fn contains(&self, map_id: u32, point: [f32; 3]) -> bool {
         self.map_id == map_id && self.volume.contains(self.origin, point)
     }
+
+    /// Whether it can contain a point at most `half` away from `x` and from `y`.
+    fn may_reach(&self, map_id: u32, (x, y): (f32, f32), half: f32) -> bool {
+        let reach = half + self.volume.reach() + 0.1;
+        self.map_id == map_id
+            && (self.origin[0] - x).abs() <= reach
+            && (self.origin[1] - y).abs() <= reach
+    }
 }
 
 thread_local! {
@@ -74,6 +82,14 @@ fn taverns(ctx: &ReducerContext) -> Vec<Tavern> {
         .collect()
 }
 
+/// Whether a tavern reaches into a square of the map.
+pub(crate) fn has_tavern(ctx: &ReducerContext, map: u32, middle: (f32, f32), half: f32) -> bool {
+    TAVERNS.with_borrow_mut(|held| {
+        let mut taverns = held.read(ctx.timestamp, || taverns(ctx)).iter();
+        taverns.any(|tavern| tavern.may_reach(map, middle, half))
+    })
+}
+
 /// A taxi flyer enters no tavern.
 fn in_tavern(ctx: &ReducerContext, mover: &WorldEntity) -> bool {
     if mover.is_flying() {
@@ -81,8 +97,11 @@ fn in_tavern(ctx: &ReducerContext, mover: &WorldEntity) -> bool {
     }
     let at = crate::world::position(ctx, mover);
     let inside = |tavern: &Tavern| tavern.contains(mover.map_id, [at.x, at.y, at.z]);
-    let resting = TAVERNS
-        .with_borrow_mut(|held| held.read(ctx.timestamp, || taverns(ctx)).iter().any(inside));
+    let near = crate::ground::under(ctx, mover.map_id, at.x, at.y)
+        .is_none_or(|ground| ground.has_tavern(ctx));
+    let resting = near
+        && TAVERNS
+            .with_borrow_mut(|held| held.read(ctx.timestamp, || taverns(ctx)).iter().any(inside));
     #[cfg(feature = "conformance_test_fixture")]
     assert_eq!(resting, taverns(ctx).iter().any(inside));
     resting
@@ -113,17 +132,36 @@ pub(crate) fn check_rest_state(
     mover: &mut WorldEntity,
     area: Option<&GameArea>,
 ) {
-    let zone = area.and_then(|area| {
-        ctx.db
-            .game_area()
-            .id()
-            .find_shared(crate::terrain::zone_of(area))
-    });
+    let zone = zone_around(ctx, area);
     let pvp_enforced = crate::pvp::update_zone(ctx, mover, zone.as_deref());
     let resting =
         zone.is_some_and(|zone| is_rest_city(&zone, pvp_enforced)) || in_tavern(ctx, mover);
     set_resting(ctx, mover, resting);
     crate::pvp::update_area(ctx, mover, area);
+}
+
+fn zone_around(
+    ctx: &ReducerContext,
+    area: Option<&GameArea>,
+) -> Option<impl std::ops::Deref<Target = GameArea>> {
+    let zones = ctx.db.game_area().id();
+    area.and_then(|area| zones.find_shared(crate::terrain::zone_of(area)))
+}
+
+/// Whether [`check_rest_state`] would change nothing.
+pub(crate) fn is_settled(
+    ctx: &ReducerContext,
+    mover: &WorldEntity,
+    area: Option<&GameArea>,
+) -> bool {
+    let zone = zone_around(ctx, area);
+    let Some(pvp_enforced) = crate::pvp::settled_in_zone(ctx, mover, zone.as_deref()) else {
+        return false;
+    };
+    let resting =
+        zone.is_some_and(|zone| is_rest_city(&zone, pvp_enforced)) || in_tavern(ctx, mover);
+    let shown = mover.player_flags & player_flags::RESTING != 0;
+    (mover.resting, shown) == (resting, resting) && crate::pvp::settled_in_area(ctx, mover, area)
 }
 
 /// vmangos keeps a flyer's tavern rest until landing, unless a rest city replaces it.

@@ -27,7 +27,7 @@ pub(super) struct Pass<'a> {
 
 pub(super) fn scan(ctx: &ReducerContext, pass: &Pass) -> Around {
     if crate::compact::ready(ctx) {
-        pass.scan_lanes()
+        pass.scan_lanes(crate::time::now_micros(ctx))
     } else {
         pass.scan_blocks(ctx)
     }
@@ -51,7 +51,9 @@ pub(super) fn maybe_veiled(
             far: reach,
             since: u32::MAX,
         };
-        let met = scan::around(place, edges, edges).met.into_iter();
+        let met = scan::around(place, edges, edges, crate::time::now_micros(ctx))
+            .met
+            .into_iter();
         let veiled = met.filter(|met| met.body.is(Body::VEILED));
         return veiled.map(|met| met.body.guid).collect();
     }
@@ -108,6 +110,14 @@ pub(super) fn body_offset(
 }
 
 impl Around {
+    /// They can see the viewer as well.
+    pub(super) fn characters(&self) -> impl Iterator<Item = u64> + '_ {
+        let units = self.units.iter().map(|unit| unit.guid);
+        let gone = self.gone.iter().filter(|(layer, _)| *layer == WORLD_ENTITY);
+        let all = units.chain(gone.map(|(_, guid)| *guid));
+        all.filter(|guid| lyracore_shared::guid::high(*guid) == 0)
+    }
+
     fn add(&mut self, met: &Met, map: u32) {
         let body = &met.body;
         let open = !body.is(Body::HIDES | Body::VEILED);
@@ -125,8 +135,8 @@ impl Around {
         let far = body.far_milliyards != 0;
         self.units.push(Footprint {
             guid: body.guid,
-            x: body.x,
-            y: body.y,
+            x: met.at.0,
+            y: met.at.1,
             radius: if far {
                 creature_range(map, body.far_milliyards, true)
             } else {
@@ -145,7 +155,7 @@ impl Pass<'_> {
         (self.viewer.map_id, self.viewer.instance_id)
     }
 
-    fn scan_lanes(&self) -> Around {
+    fn scan_lanes(&self, now_micros: u64) -> Around {
         let (map, _) = self.place();
         let [units, objects] = match self.step {
             Some(step) => step.edges(),
@@ -155,7 +165,7 @@ impl Pass<'_> {
             own: scan::own(self.viewer.guid).unwrap_or_default(),
             ..Around::default()
         };
-        let found = scan::around(self.place(), units, objects);
+        let found = scan::around(self.place(), units, objects, now_micros);
         for met in found.met {
             if met.body.guid == self.viewer.guid {
                 continue;

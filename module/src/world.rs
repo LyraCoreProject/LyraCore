@@ -26,7 +26,7 @@ pub(crate) use character_entity::{build_player_entity, character_faction, restor
 pub(crate) use near_point::near_point;
 pub(crate) use placement::{MoveClock, SLEEPING_FOLLOWER, SLEEPING_LEADER};
 pub(crate) use plausibility::{
-    score_and_log_movement, MovementDelta, AURA_FEATHER_FALL, AURA_HOVER,
+    is_plausible, score_and_log_movement, MovementDelta, AURA_FEATHER_FALL, AURA_HOVER,
 };
 pub(crate) use position::{
     distance_sq, leg_in_flight, moving_leg, position, position_on_leg, Position,
@@ -1687,6 +1687,35 @@ fn below_map(map_id: u32, z: f32, height: Option<f32>) -> bool {
         || height.is_some_and(|ground| z + 100.0 < ground)
 }
 
+#[cfg(feature = "conformance_test_fixture")]
+pub(crate) fn safe_position(ctx: &ReducerContext, guid: u64) -> Option<[f32; 3]> {
+    let point = ctx
+        .db
+        .game_undermap_position()
+        .character_guid()
+        .find(guid)?;
+    Some([point.x, point.y, point.z])
+}
+
+pub(crate) fn remember_safe_position(ctx: &ReducerContext, mover: &WorldEntity) {
+    let positions = ctx.db.game_undermap_position();
+    let point = UndermapPosition {
+        character_guid: mover.guid,
+        x: mover.x,
+        y: mover.y,
+        z: mover.z,
+    };
+    match positions.character_guid().find(mover.guid) {
+        None => {
+            positions.insert(point);
+        }
+        Some(old) if (old.x, old.y, old.z) != (point.x, point.y, point.z) => {
+            positions.character_guid().update(point);
+        }
+        Some(_) => {}
+    }
+}
+
 fn check_undermap(ctx: &ReducerContext, mover: &WorldEntity, blocked: bool) -> bool {
     let guid = mover.guid;
     let positions = ctx.db.game_undermap_position();
@@ -1694,21 +1723,7 @@ fn check_undermap(ctx: &ReducerContext, mover: &WorldEntity, blocked: bool) -> b
     if mover.movement_flags & movement_flags::FALLING_FAR == 0 {
         // Flight, fear and confusion already reject client movement above.
         if !blocked && mover.owner_guid == 0 {
-            let point = UndermapPosition {
-                character_guid: guid,
-                x,
-                y,
-                z,
-            };
-            match positions.character_guid().find(guid) {
-                None => {
-                    positions.insert(point);
-                }
-                Some(old) if (old.x, old.y, old.z) != (x, y, z) => {
-                    positions.character_guid().update(point);
-                }
-                Some(_) => {}
-            }
+            remember_safe_position(ctx, mover);
         }
         return false;
     }

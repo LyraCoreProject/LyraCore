@@ -1,5 +1,9 @@
+use std::cell::RefCell;
+
+use rustc_hash::FxHashMap;
 use spacetimedb::{table, ReducerContext, Table};
 
+use crate::outside_writes::Watched;
 use crate::xp::XpEvent;
 use crate::WorldEntity;
 
@@ -31,24 +35,54 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_explored(ctx,
     remint = id,
 });
 
+thread_local! {
+    /// The explored area in which each Character walked last.
+    static KNOWN: RefCell<FxHashMap<u64, i32>> = RefCell::default();
+    static WATCHED: Watched = Watched::default();
+}
+
+fn knows(ctx: &ReducerContext, guid: u64, area_bit: i32) -> bool {
+    let explored = ctx.db.game_character_explored();
+    let read = || {
+        let mut rows = explored.by_area_bit().filter((guid, area_bit));
+        rows.next().is_some()
+    };
+    let watch = || {
+        explored.on_write(|before, after| {
+            KNOWN.with_borrow_mut(|known| match before.or(after) {
+                Some(row) => drop(known.remove(&row.character_guid)),
+                None => known.clear(),
+            });
+        })
+    };
+    if WATCHED.with(|watched| watched.register(watch)) {
+        KNOWN.take();
+    }
+    if !WATCHED.with(Watched::holds) {
+        return read();
+    }
+    if KNOWN.with_borrow(|known| known.get(&guid) == Some(&area_bit)) {
+        crate::pass::audit("explored area", || true, read);
+        return true;
+    }
+    let knows = read();
+    if knows {
+        KNOWN.with_borrow_mut(|known| known.insert(guid, area_bit));
+    }
+    knows
+}
+
+/// Whether the Character has nothing to discover in the area.
+pub(crate) fn is_known(ctx: &ReducerContext, guid: u64, area: &crate::GameArea) -> bool {
+    !crate::native::progression::valid_area_bit(area.area_bit) || knows(ctx, guid, area.area_bit)
+}
+
 pub(crate) fn check_area_exploration(
     ctx: &ReducerContext,
     mover: &mut WorldEntity,
     area: &crate::GameArea,
 ) {
-    if !crate::native::progression::valid_area_bit(area.area_bit)
-        || crate::native::cinematic_active(ctx, mover.guid)
-    {
-        return;
-    }
-    let already = ctx
-        .db
-        .game_character_explored()
-        .by_area_bit()
-        .filter((mover.guid, area.area_bit))
-        .next()
-        .is_some();
-    if already {
+    if is_known(ctx, mover.guid, area) || crate::native::cinematic_active(ctx, mover.guid) {
         return;
     }
     let xp = if area.exploration_level > 0 {

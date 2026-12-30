@@ -4,13 +4,15 @@
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
-use lyracore_shared::terrain::{cell_index, cell_key};
+use lyracore_shared::spatial::MAP_COORD_MAX;
+use lyracore_shared::terrain::{cell_index, cell_key, CELL_SIZE};
 use lyracore_shared::vmap::{decode, Mesh};
 use rustc_hash::FxHashMap;
 use spacetimedb::{ReducerContext, Table};
 
+use crate::config::{game_area_trigger, game_tavern_area_trigger};
 use crate::geometry_generation::game_geometry_generation;
-use crate::outside_writes::Derived;
+use crate::outside_writes::{Derived, Watched};
 use crate::terrain::{
     game_terrain_cell, game_terrain_chunk, game_terrain_deep_water, TerrainCell, CELL_HEIGHTS,
 };
@@ -36,6 +38,7 @@ pub(crate) struct Ground {
     indoor: OnceCell<bool>,
     liquid: OnceCell<bool>,
     mesh: OnceCell<Option<Rc<Mesh>>>,
+    tavern: OnceCell<bool>,
 }
 
 #[derive(Default)]
@@ -49,20 +52,39 @@ struct Memory {
 
 thread_local! {
     static MEMORY: RefCell<Derived<Memory>> = RefCell::default();
+    static WATCHED: Watched = Watched::default();
 }
 
+macro_rules! tables {
+    ($($table:ident),+) => {
+        fn revision(ctx: &ReducerContext) -> Option<u64> {
+            [$(ctx.db.$table().revision()),+].into_iter().sum()
+        }
+
+        fn watch(ctx: &ReducerContext) -> bool {
+            $(ctx.db.$table().on_write(|_, _| drop(MEMORY.take())))&&+
+        }
+    };
+}
+
+tables!(
+    game_vmap_generation,
+    game_vmap_generation_chunk,
+    game_vmap_indoor_cell,
+    game_vmap_liquid_cell,
+    game_geometry_generation,
+    game_terrain_cell,
+    game_terrain_chunk,
+    game_terrain_deep_water,
+    game_area_trigger,
+    game_tavern_area_trigger
+);
+
 fn memory<T>(ctx: &ReducerContext, read: impl FnOnce(&mut Memory) -> T) -> T {
-    let revision = [
-        ctx.db.game_vmap_generation().revision(),
-        ctx.db.game_vmap_generation_chunk().revision(),
-        ctx.db.game_vmap_indoor_cell().revision(),
-        ctx.db.game_vmap_liquid_cell().revision(),
-        ctx.db.game_geometry_generation().revision(),
-        ctx.db.game_terrain_cell().revision(),
-        ctx.db.game_terrain_chunk().revision(),
-        ctx.db.game_terrain_deep_water().revision(),
-    ];
-    let revision = crate::vmap::or_this_query(revision.into_iter().sum());
+    let revision = WATCHED.with(|watched| {
+        watched.register(|| watch(ctx));
+        watched.revision(|| crate::vmap::or_this_query(revision(ctx)))
+    });
     MEMORY.with_borrow_mut(|held| read(held.at(revision)))
 }
 
@@ -153,6 +175,7 @@ impl Ground {
             indoor: OnceCell::new(),
             liquid: OnceCell::new(),
             mesh: OnceCell::new(),
+            tavern: OnceCell::new(),
         }
     }
 
@@ -198,6 +221,16 @@ impl Ground {
         let liquid = *self.liquid.get_or_init(load);
         crate::pass::audit("liquid cell", || liquid, load);
         liquid
+    }
+
+    /// Whether a tavern reaches into the cell.
+    pub(crate) fn has_tavern(&self, ctx: &ReducerContext) -> bool {
+        let middle = |cell| MAP_COORD_MAX - (f32::from(cell) + 0.5) * CELL_SIZE;
+        let at = (middle(self.cell.0), middle(self.cell.1));
+        let load = || crate::rest::has_tavern(ctx, self.map_id, at, CELL_SIZE / 2.);
+        let tavern = *self.tavern.get_or_init(load);
+        crate::pass::audit("taverns of a cell", || tavern, load);
+        tavern
     }
 
     fn read_mesh(&self, ctx: &ReducerContext) -> Option<Rc<Mesh>> {

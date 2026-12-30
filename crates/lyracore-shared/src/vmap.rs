@@ -321,10 +321,14 @@ pub struct Mesh {
     heights: Vec<[f32; 2]>,
     /// Which groups a vertical ray can hit in each column of the cell, and all groups at the end.
     lists: Vec<Vec<u32>>,
+    /// The area that a vertical ray can find in each column: 0 for none, or [`SEVERAL_AREAS`].
+    areas: [u16; COLUMNS],
 }
 
 /// A cell has 8 by 8 columns, each over the whole height of the map.
 const COLUMNS: usize = 64;
+/// An area takes 15 bits.
+const SEVERAL_AREAS: u16 = u16::MAX;
 
 impl Mesh {
     pub fn of(cell: (u16, u16), tris: &[VmapTri]) -> Self {
@@ -339,7 +343,11 @@ impl Mesh {
             groups: Vec::new(),
             heights: Vec::new(),
             lists: vec![Vec::new(); COLUMNS + 1],
+            areas: [0; COLUMNS],
         };
+        for (reach, _, tri) in &tris {
+            mesh.add_area(reach.columns, tri.class);
+        }
         for (number, tris) in (0..).zip(tris.chunks(LANES)) {
             let mut reach = Reach::NOWHERE;
             let mut group = TriGroup::EMPTY;
@@ -359,6 +367,31 @@ impl Mesh {
         mesh
     }
 
+    fn add_area(&mut self, columns: u64, class: TriClass) {
+        let TriClass::Wmo { group_id, .. } = class else {
+            return;
+        };
+        let Some(area) = group_area(group_id).map(|area| area as u16) else {
+            return;
+        };
+        for (column, held) in self.areas.iter_mut().enumerate() {
+            if columns >> column & 1 != 0 && *held != area {
+                *held = if *held == 0 { area } else { SEVERAL_AREAS };
+            }
+        }
+    }
+
+    /// Whether [`cast_ray_area`] can find no other area than `area` above or below a point.
+    pub fn has_only_area(&self, x: f32, y: f32, area: u32) -> bool {
+        let held = self.areas[self.column(x, y)];
+        held == 0 || u32::from(held) == area
+    }
+
+    fn column(&self, x: f32, y: f32) -> usize {
+        let square = |cell, at: f32| step(cell, at.into()).clamp(0.0, 7.0) as usize;
+        square(self.cell.0, x) + 8 * square(self.cell.1, y)
+    }
+
     pub fn bytes(&self) -> usize {
         let lists = self.lists.iter().map(|list| size_of_val(&**list));
         size_of_val(&*self.groups) + size_of_val(&*self.heights) + lists.sum::<usize>()
@@ -376,8 +409,7 @@ impl Mesh {
             } else {
                 b[2]
             };
-            let square = |cell, at: f32| step(cell, at.into()).clamp(0.0, 7.0) as usize;
-            list = square(self.cell.0, a[0]) + 8 * square(self.cell.1, a[1]);
+            list = self.column(a[0], a[1]);
             (low, high) = (a[2].min(end), a[2].max(end));
         }
         let numbers = self.lists[list].iter().map(|&number| number as usize);
@@ -1331,6 +1363,41 @@ mod tests {
             }
         }
         assert!(left_out > 9_000_000, "{left_out}");
+    }
+
+    #[test]
+    fn a_column_names_the_only_area_that_a_vertical_ray_in_it_can_find() {
+        let mut state = 0x6a09_e667_f3bc_c909;
+        let mut within = |range: f32| (random(&mut state) as u32) as f32 / u32::MAX as f32 * range;
+        let floors: Vec<_> = (0..60)
+            .map(|n| {
+                let (x, y, z) = (within(30.0), within(30.0), within(20.0));
+                let area = [0, 10, 20][n % 3];
+                VmapTri {
+                    verts: [[x, y, z], [x + 3.0, y, z], [x, y + 3.0, z]],
+                    class: TriClass::Wmo {
+                        group_id: area_group(n as u32, area).unwrap(),
+                        mogp_flags: 0,
+                    },
+                }
+            })
+            .collect();
+        let cell = crate::terrain::cell_index(15.0).unwrap();
+        let mesh = Mesh::of((cell, cell), &floors);
+        let (mut found, mut alone) = (0, 0);
+        for _ in 0..4_000 {
+            let (x, y) = (within(33.0), within(33.0));
+            let hit = cast_ray_area(&mut |_, _| Some(&mesh), [x, y, 30.0], [x, y, -5.0]);
+            let hit = hit.and_then(|info| info.area_id);
+            found += usize::from(hit.is_some());
+            for area in [10, 20] {
+                if mesh.has_only_area(x, y, area) {
+                    assert!(hit.is_none_or(|hit| hit == area), "{x} {y}");
+                    alone += usize::from(hit.is_some());
+                }
+            }
+        }
+        assert!(found > 100 && alone > 100, "{found} {alone}");
     }
 
     #[test]

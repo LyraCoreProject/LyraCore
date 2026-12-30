@@ -1400,11 +1400,23 @@ fn last_area(
     info
 }
 
-/// The area that a model gives to a point of `ground`.
+/// The area that a model gives to a point of `ground`, if it is another one than that of the terrain.
 pub(crate) fn area_override(ctx: &ReducerContext, ground: &Ground, at: [f32; 3]) -> Option<u32> {
+    let [x, y, z] = at;
+    let own = ground.terrain(ctx).map_or(0, |cell| cell.area_id);
+    let needs_ray = ground.has_indoor(ctx)
+        && ground
+            .mesh(ctx)
+            .is_some_and(|mesh| !mesh.has_only_area(x, y, own));
+    if !needs_ray {
+        #[cfg(feature = "conformance_test_fixture")]
+        if let Some(area) = model_area(ctx, ground, at).and_then(|info| info.area_id) {
+            assert_eq!(area, own, "the areas of a column at {at:?}");
+        }
+        return None;
+    }
     let info = model_area(ctx, ground, at)?;
     let area = info.area_id?;
-    let [x, y, z] = at;
     // GridMap.cpp GetAreaInfo ignores model floors concealed by terrain.
     if ground
         .height(ctx, x, y)

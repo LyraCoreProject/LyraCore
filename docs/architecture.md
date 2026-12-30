@@ -413,10 +413,12 @@ its leg, and lanes of eight bodies that a scan compares at once. The
 - **WASM has no such form.** Its tables cannot tell of every write, `ready` returns `false`, and the
   caller takes the way through the rows.
 
-Blocks are 100 yards wide. A body stands in the block of its place, and a unit on a leg in the block of
-the middle of its leg, together with how far the leg reaches from there. It does not move in the lanes
-while it walks. A body that reaches more than 24 yards from its place stands in the wide block of its
-map, and a unit with a sight range of its own in the far block. A scan reads both.
+Blocks are 100 yards wide, and those that stand side by side on a map lie side by side in memory. A body
+stands in the block of its place, and a unit on a leg in the block of the middle of its leg, together with
+how far the leg reaches from there. It does not move in the lanes while it walks. When a unit on a straight
+leg is near the edge of sight, its leg says where it is now, and a scan reads no row for it. A body that
+reaches more than 24 yards from its place stands in the wide block of its map, and a unit with a sight range
+of its own in the far block. A scan reads both.
 
 Fixture builds compare each changed body with its rows at the next `ready`. Nobody tells the rules that a
 call failed, so the first `ready` of a call compares again all that the last call changed. A small Shard is
@@ -438,6 +440,8 @@ bit for each of these tables. While the bit is not set, `special::ask` leaves th
 - **The Aura bits say more than that there is an Aura.** They are set for an Aura that can stop, hide
   or mount its unit, one that ends on a move, in water, on land or indoors, and one that the Character
   channels (`Aura::answers_moves`). A written Aura is about its unit and its caster.
+- **The run speed stands beside the bits.** It is read again after a write to an Aura of the Character or
+  to its row in `game_native_player`, which holds the speed that its client confirmed.
 - **The bit of the Item sets is about what the Character wears.** It is set for one Item of a set that can
   give a passive for the outdoors. A written Item is about its owner.
 
@@ -446,6 +450,30 @@ Fixture builds ask it all the same, and fail when it does either. A question tha
 more table needs its bit. Each entry also names a row of its table about a Character. A durable test
 writes and deletes the row, and fails when the watcher misses one of the two
 (`module/src/compact/special/probe.rs`).
+
+### The ordinary move
+
+Most moves of a Character change its place and what is in sight, and nothing else.
+[`compact/step.rs`](../module/src/compact/step.rs) does such a move. Every other move runs all rules in
+`apply_movement`.
+
+- **The step decides before its first write.** `Step::plan` only reads. When it returns nothing, no row
+  has changed and no packet exists, and `apply_movement` gets the whole move.
+- **It takes a move only when each rule would do nothing.** The special word is empty. The client reports
+  that it walks, runs, strafes, turns or pitches. The area is known, the zone, the rest and the PvP state
+  stay. There is no water, no trap near and no sleeping patrol in sight, and the speed is plausible.
+- **It asks the rules themselves.** `rest::is_settled`, `exploration::is_known`, `world::is_plausible` and
+  `gameobject::approaches` stand beside the functions that write, and share their conditions. A rule that
+  starts to answer moves needs a bit in the special word or a question in `Step::plan`.
+- **One scan finds both directions.** `aoi::walk::Walk` asks what the walker comes to see and who comes to
+  see it, for the pairs that the [step of a pass](#passes-of-a-walking-viewer) does not settle. The Grants
+  keep a list of the viewers that no pass has settled, such as ghosts and flyers, and the walker asks each
+  one near it. A walker that no pass has settled itself asks about everything around it. The step takes
+  no move near a viewer that a charm or a farsight lets look through other eyes.
+
+A fixture build runs all rules for every second ordinary move and compares the unit, the Grants in both
+directions and the safe place with the plan. For the other half it runs the plan and compares the Grants
+with a full pass.
 
 ## Durable state and extension points
 

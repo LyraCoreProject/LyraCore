@@ -68,6 +68,16 @@ impl Watched {
         self.call.set(u64::MAX);
     }
 
+    /// For [`Derived::at`]: a constant while the watchers empty the memory themselves, so that no
+    /// table has to be asked for its revision. What a call reads before then goes when they hold.
+    pub(crate) fn revision(&self, ask: impl FnOnce() -> Option<u64>) -> Option<u64> {
+        if self.holds() {
+            Some(u64::MAX)
+        } else {
+            ask()
+        }
+    }
+
     fn registered(&self) -> bool {
         self.number.get() == watchers()
     }

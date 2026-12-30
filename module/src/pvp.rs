@@ -8,6 +8,7 @@ use lyracore_shared::constants::{player_flags, realm_type, unit_flags};
 use lyracore_shared::faction;
 use spacetimedb::{table, ReducerContext, ScheduleAt, Table, Timestamp};
 
+use crate::compact::special;
 use crate::outside_writes::Derived;
 use crate::spell::tables::{SPELL_ATTR_EX2_NO_INITIAL_THREAT, SPELL_ATTR_EX_NO_THREAT};
 use crate::{game_area, game_realm, game_world_entity, Character, GameArea, WorldEntity};
@@ -398,15 +399,28 @@ pub(crate) fn update_area(
     character: &mut WorldEntity,
     area: Option<&GameArea>,
 ) {
-    let arena = area.is_some_and(|area| area.flags & AREA_FLAG_ARENA != 0);
-    let realm_ffa = is_flagged(character)
-        && character.player_flags & player_flags::RESTING == 0
-        && is_ffa_realm(ctx);
-    if !character.godmode && (arena || realm_ffa) {
+    if fights_all_in(ctx, character, area) {
         character.player_flags |= player_flags::FFA_PVP;
     } else {
         character.player_flags &= !player_flags::FFA_PVP;
     }
+}
+
+fn fights_all_in(ctx: &ReducerContext, character: &WorldEntity, area: Option<&GameArea>) -> bool {
+    let arena = area.is_some_and(|area| area.flags & AREA_FLAG_ARENA != 0);
+    let realm_ffa = is_flagged(character)
+        && character.player_flags & player_flags::RESTING == 0
+        && is_ffa_realm(ctx);
+    !character.godmode && (arena || realm_ffa)
+}
+
+/// Whether [`update_area`] would change nothing.
+pub(crate) fn settled_in_area(
+    ctx: &ReducerContext,
+    character: &WorldEntity,
+    area: Option<&GameArea>,
+) -> bool {
+    fights_all_in(ctx, character, area) == is_ffa(character)
 }
 
 /// vmangos `WorldSession::HandleTogglePvP`: sets `PVP_DESIRED` to `desired`, or toggles it.
@@ -462,6 +476,24 @@ pub(crate) fn update_zone(
         }
     }
     enforced
+}
+
+/// What [`update_zone`] returns, if it would change nothing.
+pub(crate) fn settled_in_zone(
+    ctx: &ReducerContext,
+    character: &WorldEntity,
+    zone: Option<&GameArea>,
+) -> Option<bool> {
+    let enforced = zone.is_some_and(|zone| in_enforced_zone(ctx, character, zone));
+    let held = special::ask(ctx, character.guid, special::PVP_TIMER, || {
+        hold(ctx, character.guid).in_enforced_zone
+    });
+    let settled = if enforced && !character.is_flying() {
+        held && is_flagged(character)
+    } else {
+        !held
+    };
+    settled.then_some(enforced)
 }
 
 /// Restores the saved PvP Flag and `PVP_DESIRED`, then runs the zone check, before viewers build

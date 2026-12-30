@@ -212,18 +212,13 @@ pub(super) fn log_violations(ctx: &ReducerContext) {
     }
 }
 
-/// Records every implausible part of a Character's movement as a `game_movement_violation` row,
-/// and counts it for `log_violations`. It never corrects or refuses the movement.
-pub(crate) fn score_and_log_movement(
-    ctx: &ReducerContext,
-    mover: &WorldEntity,
-    delta: &MovementDelta,
-) {
+/// The implausible parts of a Character's movement, with their magnitudes.
+fn violations(ctx: &ReducerContext, mover: &WorldEntity, delta: &MovementDelta) -> Vec<(u8, f32)> {
+    let mut violations = Vec::new();
     if !mover.is_player() || mover.godmode || delta.starts_the_clock() {
-        return;
+        return violations;
     }
     let guid = mover.guid;
-    let mut violations = Vec::new();
     if !aboard(delta.flags, delta.old_flags) {
         // vmangos `CheckSpeedHack` excuses the speed of a Character a knock back threw until it
         // lands; a teleport still counts.
@@ -232,7 +227,31 @@ pub(crate) fn score_and_log_movement(
         }));
     }
     violations.extend(gravity_violations(ctx, mover, delta));
-    if violations.is_empty() || is_gm_character(ctx, guid) || on_server_leg(ctx, guid) {
+    if !violations.is_empty() && (is_gm_character(ctx, guid) || on_server_leg(ctx, guid)) {
+        violations.clear();
+    }
+    violations
+}
+
+/// Whether [`score_and_log_movement`] would record nothing.
+pub(crate) fn is_plausible(
+    ctx: &ReducerContext,
+    mover: &WorldEntity,
+    delta: &MovementDelta,
+) -> bool {
+    violations(ctx, mover, delta).is_empty()
+}
+
+/// Records every implausible part of a Character's movement as a `game_movement_violation` row,
+/// and counts it for `log_violations`. It never corrects or refuses the movement.
+pub(crate) fn score_and_log_movement(
+    ctx: &ReducerContext,
+    mover: &WorldEntity,
+    delta: &MovementDelta,
+) {
+    let guid = mover.guid;
+    let violations = violations(ctx, mover, delta);
+    if violations.is_empty() {
         return;
     }
     let created_at = crate::time::now(ctx);
@@ -265,8 +284,7 @@ fn pace_violation(ctx: &ReducerContext, guid: u64, delta: &MovementDelta) -> Opt
     if dist_2d <= TELEPORT_MAX_YD && dt_s < MIN_DT_S {
         return None;
     }
-    let max_speed =
-        crate::modifiers::effective_move_speed(ctx, guid, lyracore_shared::constants::speeds::RUN);
+    let max_speed = crate::compact::special::run_speed(ctx, guid);
     speed_violation(dist_2d, dt_s, max_speed)
 }
 
@@ -297,11 +315,7 @@ fn gravity_violations(
     if delta.opcode as u32 == lyracore_shared::opcodes::movement::MSG_MOVE_FALL_LAND
         && !aboard(delta.flags, delta.old_flags)
     {
-        let max_speed = crate::modifiers::effective_move_speed(
-            ctx,
-            mover.guid,
-            lyracore_shared::constants::speeds::RUN,
-        );
+        let max_speed = crate::compact::special::run_speed(ctx, mover.guid);
         let unfallen_ms = delta.elapsed_ms().saturating_sub(delta.fall_time_ms);
         position_violations.extend(
             fall_violation(
@@ -412,7 +426,7 @@ fn on_foot(flags: u32, old_flags: u32) -> bool {
 }
 
 fn height_checks_enabled(ctx: &ReducerContext, map_id: u32) -> bool {
-    crate::config::server_config(ctx).movement_height_checks_enabled
+    crate::nav::settings(ctx).movement_height_checks_enabled
         && crate::vmap::vmap_enabled(ctx, map_id)
 }
 

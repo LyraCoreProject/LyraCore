@@ -74,13 +74,12 @@ impl World {
         let body = self.bodies[number as usize];
         assert!(!body.is(Body::STALE), "COMPACT AUDIT: {guid} is stale");
         let place = self.places.get(body.place as usize);
-        let block = self.blocks.get(body.block as usize);
-        let stand = block.map(|block| {
-            assert_eq!(block.place, body.place, "COMPACT AUDIT: map of {guid}");
-            let stand = self.lanes.get(*block.run(body.is(Body::OBJECT)), body.slot);
+        let stand = self.blocks.at(body.block).map(|(place, at)| {
+            assert_eq!(place, body.place, "COMPACT AUDIT: map of {guid}");
+            let stand = self.lanes.get(self.run_of(&body), body.slot);
             assert_eq!(stand.word.number(), number, "COMPACT AUDIT: slot of {guid}");
             let word = stand.word.unnumbered();
-            (block.at, Stand { word, ..stand })
+            (at, Stand { word, ..stand })
         });
         Some(Known {
             body: Body {
@@ -88,7 +87,7 @@ impl World {
                 block: 0,
                 slot: 0,
                 leg: 0,
-                state: body.state & !Body::WALKED,
+                state: body.state & !(Body::WALKED | Body::ON_ITS_LEG),
                 ..body
             },
             place: place.map(|place| (place.map, place.instance)),
@@ -105,14 +104,14 @@ impl World {
     /// Where a body stands, and when that changed.
     fn stood(&self, guid: u64) -> (Stood, u32) {
         let body = self.numbers.get(&guid).map(|n| self.bodies[*n as usize]);
-        let stands = body.and_then(|body| Some((body, self.blocks.get(body.block as usize)?)));
-        let Some((body, block)) = stands else {
+        let stands = body.and_then(|body| Some((body, self.blocks.at(body.block)?)));
+        let Some((body, (map, block))) = stands else {
             return (None, passes::TESTED);
         };
-        let run = *block.run(body.is(Body::OBJECT));
+        let run = self.run_of(&body);
         let stand = self.lanes.get(run, body.slot);
         let place = [stand.x, stand.y, stand.radius].map(f32::to_bits);
-        let stood = (block.place, block.at, place, stand.word.unnumbered());
+        let stood = (map, block, place, stand.word.unnumbered());
         (Some(stood), self.lanes.changed(run, body.slot))
     }
 
@@ -193,14 +192,24 @@ impl World {
             assert_eq!(self.places[place].bodies, bodies[place]);
             assert_ne!(bodies[place], 0, "COMPACT AUDIT: an empty map {key:?}");
         }
-        let standing = |block: &u32| {
-            let block = &self.blocks[*block as usize];
-            block.units.bodies + block.objects.bodies
-        };
-        let blocks: u32 = self.block_at.values().map(standing).sum();
         let stand = |number: &&u32| self.bodies[**number as usize].block != NONE;
-        let bodies = self.numbers.values().filter(stand).count();
-        assert_eq!(blocks as usize, bodies, "COMPACT AUDIT: bodies in lanes");
+        self.blocks
+            .assert_whole(self.numbers.values().filter(stand).count());
+    }
+}
+
+/// Whether a scan would place the unit where the rows do.
+fn assert_place(ctx: &ReducerContext, guid: u64) {
+    let now = crate::time::now_micros(ctx);
+    let met = with(|world| {
+        let body = world.body(guid)?;
+        Some(world.met(body, now))
+    });
+    let met = met.flatten().filter(|met| met.leg.is_none());
+    let unit = ctx.db.game_world_entity().guid().find_shared(guid);
+    if let Some((met, unit)) = met.zip(unit).filter(|(_, unit)| !unit.sleeps()) {
+        let at = crate::world::position(ctx, &unit);
+        assert_eq!(met.at, (at.x, at.y), "COMPACT AUDIT: the place of {guid}");
     }
 }
 
@@ -208,6 +217,7 @@ pub(super) fn check(ctx: &ReducerContext) {
     let due = with(|world| world.audit.due(world.numbers.len()));
     let (due, all) = due.unwrap_or_default();
     for guid in due {
+        assert_place(ctx, guid);
         let rows = World::read_one(ctx, guid);
         with(|world| {
             world.assert_same(&rows, guid);

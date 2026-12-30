@@ -137,15 +137,22 @@ impl Lanes {
         lane.changed[slot as usize % WIDTH] = changed;
     }
 
-    pub(super) fn unsettled(&self, run: Run, edges: Edges) -> impl Iterator<Item = Word> + use<'_> {
-        self.of(run).iter().flat_map(move |lane| {
-            let mut bits = lane.unsettled(&edges);
-            std::iter::from_fn(move || {
-                let at = bits.trailing_zeros() as usize;
-                bits &= bits.wrapping_sub(1);
-                lane.word.get(at).copied()
-            })
-        })
+    /// Which bodies of some runs a step leaves open, as the number of a lane and its bits. Nothing here
+    /// waits for an answer, so the processor loads the lanes at the same time.
+    pub(super) fn unsettled(&self, runs: &[Run], edges: &Edges, open: &mut Vec<(u32, u32)>) {
+        for run in runs {
+            let lanes = (run.first..).zip(self.of(*run));
+            open.extend(lanes.map(|(at, lane)| (at, lane.unsettled(edges))));
+        }
+    }
+
+    pub(super) fn words(&self, open: &[(u32, u32)], mut each: impl FnMut(Word)) {
+        for &(lane, mut bits) in open {
+            while bits != 0 {
+                each(self.lanes[lane as usize].word[bits.trailing_zeros() as usize]);
+                bits &= bits - 1;
+            }
+        }
     }
 
     pub(super) fn set(&mut self, run: Run, slot: u32, stand: Stand) {
@@ -342,7 +349,10 @@ mod tests {
             far: 101.,
             since,
         };
-        lanes.unsettled(run, edges).map(Word::number).collect()
+        let (mut open, mut found) = (Vec::new(), Vec::new());
+        lanes.unsettled(&[run], &edges, &mut open);
+        lanes.words(&open, |word| found.push(word.number()));
+        found
     }
 
     fn lane_of(stands: &[Stand]) -> (Lanes, Run) {

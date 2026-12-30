@@ -1070,7 +1070,7 @@ mod equipped_summary_tripwire {
     const AURA_TABLES: &str = "module/src/spell/tables.rs";
     const AURA_WRITERS: [&str; 3] = ["delete_row", "insert_from_item", "update"];
     const UNIT_ROWS: &str = "module/src/world/simulation.rs";
-    const UNIT_WRITERS: [&str; 3] = ["apply", "register", "remove_from_world"];
+    const UNIT_WRITERS: [&str; 4] = ["apply", "register", "remove_from_world", "walk"];
     // Writes that change only a temporary enchantment's charges, which no summary reads.
     const CHARGE_ONLY: [&str; 1] = ["spend_one_of_several"];
     // What the summary reads; a new table or helper needs clears on its writers and an audit first.
@@ -1488,7 +1488,6 @@ mod partition_discipline_tripwire {
     ];
 
     const WHITELIST: &[(&str, usize, &str)] = &[
-        ("module/src/aoi.rs", 2, "row counts only: a viewer scan skips the lookups in each cell while the Shard has no Corpse or DynamicObject"),
         ("module/src/compact.rs", 2, "the first read of the compact world after a load of the rules; its watchers follow each later write"),
         ("module/src/debug/mod.rs", 11, "Debug fixture and Operator migration reducers inspect the whole Shard, including the DynamicObject cell backfill."),
         ("module/src/debug/instance.rs", 1, "The GameObject grid backfill reads every placement."),

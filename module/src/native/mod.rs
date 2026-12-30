@@ -103,6 +103,7 @@ mod transport;
 mod unavailable;
 mod view;
 pub(crate) mod visibility;
+mod walker;
 mod who;
 mod world;
 pub(crate) use transport::create as ship_descriptor;
@@ -892,6 +893,12 @@ fn receive(
     body: Vec<u8>,
 ) -> Result<(), Rollback> {
     let _recipients = hold_recipients();
+    if lyracore_shared::opcodes::movement::is_slice_move(opcode) {
+        if let Some(walker) = walker::of(ctx, connection_id) {
+            walker.recipient.remember(walker.guid);
+            return world::walk(ctx, walker.guid, relay, opcode, &body);
+        }
+    }
     let connection = ctx
         .db
         .game_native_world_connection()
