@@ -12,6 +12,7 @@ pub extern "C" fn lyracore_forget() {
     #[cfg(not(target_arch = "wasm32"))]
     spacetimedb::native::outside_write();
     crate::aoi::held::start_over();
+    crate::compact::start_over();
     crate::combat::reach::start_over();
     crate::hunter_trap::start_over();
     crate::creatures::patrol::start_over();

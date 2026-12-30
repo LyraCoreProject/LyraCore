@@ -9,6 +9,7 @@ use lyracore_protocol::messages::Guid;
 use spacetimedb::{reducer, table, ConnectionId, ReducerContext, ScheduleAt, Table, TimeDuration};
 
 use super::game_native_player;
+use crate::compact::special;
 use crate::spell::charm::{mover_of, Charm, Mover};
 use crate::{game_world_entity, WorldEntity};
 
@@ -92,7 +93,10 @@ fn camera_cell(reset: bool, viewer: (u32, u64), target: (u32, u64), cell: i64) -
 }
 
 pub(crate) fn possession_focus(ctx: &ReducerContext, viewer: &WorldEntity) -> Option<WorldEntity> {
-    let charm = crate::spell::charm::charm_of(ctx, viewer.guid).filter(Charm::moves_the_unit)?;
+    let charm = special::ask(ctx, viewer.guid, special::CHARM, || {
+        crate::spell::charm::charm_of(ctx, viewer.guid)
+    });
+    let charm = charm.filter(Charm::moves_the_unit)?;
     let target = ctx.db.game_world_entity().guid().find(charm.charmed_guid)?;
     camera_cell(
         charm.camera_reset,

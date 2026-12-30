@@ -9,20 +9,22 @@ use super::blocks::{block_of, columns_of, BlockKey, Cells};
 use super::grants::Index;
 use super::*;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Spot {
     pub(crate) guid: u64,
     pub(crate) entry: u32,
     /// The cell in its block.
-    cell: u8,
+    pub(super) cell: u8,
     pub(crate) x: f32,
     pub(crate) y: f32,
     pub(crate) z: f32,
     pub(crate) despawned: bool,
+    /// Range alone decides who sees the object, while no world mask exists.
+    pub(crate) open: bool,
 }
 
-impl From<&GameObject> for Spot {
-    fn from(object: &GameObject) -> Self {
+impl Spot {
+    pub(crate) fn of(ctx: &ReducerContext, object: &GameObject) -> Self {
         Self {
             guid: object.guid,
             entry: object.template_entry,
@@ -31,12 +33,26 @@ impl From<&GameObject> for Spot {
             y: object.y,
             z: object.z,
             despawned: object.despawned,
+            open: !crate::hunter_trap::may_hide(ctx, object.guid, object.template_entry),
         }
     }
 }
 
+#[derive(Debug)]
+struct Block {
+    /// The number of the scan that read the block.
+    read_at: u32,
+    spots: Vec<Spot>,
+}
+
+impl PartialEq for Block {
+    fn eq(&self, other: &Self) -> bool {
+        self.spots == other.spots
+    }
+}
+
 thread_local! {
-    static BLOCKS: RefCell<Index<BlockKey, Vec<Spot>>> = RefCell::default();
+    static BLOCKS: RefCell<Index<BlockKey, Block>> = RefCell::default();
 }
 
 pub(super) fn start_over() {
@@ -48,34 +64,40 @@ pub(super) fn forget(now: Timestamp) {
 }
 
 pub(crate) fn changed(ctx: &ReducerContext, object: &GameObject) {
+    crate::compact::object_written(object.guid);
     let (key, _) = block_of(object.map_id, object.instance_id, object.cell);
     BLOCKS.with_borrow_mut(|blocks| blocks.changed(ctx.timestamp, key));
 }
 
 /// The objects of a block, cell by cell in the order of the index.
-fn spots(ctx: &ReducerContext, key: BlockKey) -> Rc<Vec<Spot>> {
+fn block(ctx: &ReducerContext, key: BlockKey) -> Rc<Block> {
     let (map, instance, block) = key;
     let load = || {
         let table = ctx.db.game_gameobject();
         let columns = columns_of(block);
         let rows = columns.flat_map(|cells| table.by_cell().filter((map, instance, cells)));
-        let mut spots: Vec<Spot> = rows.map(|row| (&row).into()).collect();
+        let mut spots: Vec<Spot> = rows.map(|row| Spot::of(ctx, &row)).collect();
         // The rows that this call wrote come first in a column, whatever their cell is.
         spots.sort_by_key(|spot| spot.cell);
-        spots
+        Block {
+            read_at: passes::tick(),
+            spots,
+        }
     };
-    BLOCKS.with_borrow_mut(|blocks| blocks.read(ctx.timestamp, key, load, Vec::len))
+    BLOCKS
+        .with_borrow_mut(|blocks| blocks.read(ctx.timestamp, key, load, |block| block.spots.len()))
 }
 
+/// The objects in some cells of a block, and the number of the scan that read the block.
 pub(super) fn in_block(
     ctx: &ReducerContext,
     key: BlockKey,
     cells: Cells,
-) -> impl Iterator<Item = Spot> {
-    let spots = spots(ctx, key);
-    (0..spots.len())
-        .map(move |at| spots[at])
-        .filter(move |spot| cells.hold(spot.cell))
+) -> (u32, impl Iterator<Item = Spot>) {
+    let block = block(ctx, key);
+    let read_at = block.read_at;
+    let spots = (0..block.spots.len()).map(move |at| block.spots[at]);
+    (read_at, spots.filter(move |spot| cells.hold(spot.cell)))
 }
 
 pub(crate) fn in_cell(
@@ -85,9 +107,9 @@ pub(crate) fn in_cell(
     cell: i64,
 ) -> impl Iterator<Item = Spot> {
     let (key, number) = block_of(map, instance, cell);
-    let spots = spots(ctx, key);
-    let first = spots.partition_point(|spot| spot.cell < number);
-    (first..spots.len())
-        .map(move |at| spots[at])
+    let block = block(ctx, key);
+    let first = block.spots.partition_point(|spot| spot.cell < number);
+    (first..block.spots.len())
+        .map(move |at| block.spots[at])
         .take_while(move |spot| spot.cell == number)
 }

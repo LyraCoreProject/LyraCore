@@ -230,6 +230,7 @@ pub(crate) fn stat_penalties(ctx: &ReducerContext, guid: u64, stats: [EquipStat;
 /// Drops the summary of a unit whose Items changed.
 pub(crate) fn forget(owner_guid: u64) {
     crate::pass::with_open(|pass| pass.equipped.remove(&owner_guid));
+    crate::compact::items_written(owner_guid);
 }
 
 use crate::pass::audit;

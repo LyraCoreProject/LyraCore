@@ -7,6 +7,7 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 use spacetimedb::Timestamp;
 
+use super::passes::Settled;
 use super::*;
 
 type SubjectKey = (u8, u64);
@@ -97,14 +98,23 @@ impl<'a, K: Key> Seen<'a, K> {
         self.add_at(key, self.began.find(key));
     }
 
-    /// `at` is what `find` returns for the key.
     pub(super) fn add_at(&mut self, key: K, at: Option<usize>) {
+        self.set_at(key, at, true);
+    }
+
+    /// `at` is what `find` returns for the key.
+    pub(super) fn set_at(&mut self, key: K, at: Option<usize>, sees: bool) {
         match at {
-            Some(at) => self.kept[at] = true,
-            None => {
+            Some(at) => self.kept[at] = sees,
+            None if sees => {
                 self.new.insert(key);
             }
+            None => {}
         }
+    }
+
+    pub(super) fn set(&mut self, key: K, sees: bool) {
+        self.set_at(key, self.began.find(key), sees);
     }
 
     pub(super) fn gone(&self) -> impl Iterator<Item = &'a AoiGrant> + use<'_, 'a, K> {
@@ -122,10 +132,29 @@ impl<'a, K: Key> Seen<'a, K> {
     }
 }
 
-impl Seen<'_, SubjectKey> {
+impl<'a> Seen<'a, u64> {
+    /// The Grants of some viewers stay whatever the pass finds.
+    pub(super) fn keeping(began: &'a List<u64>, stays: impl Fn(u64) -> bool) -> Self {
+        let mut seen = Self::nothing(began);
+        for (grant, kept) in began.rows.iter().zip(&mut seen.kept) {
+            *kept = stays(grant.viewer_guid);
+        }
+        seen
+    }
+}
+
+impl<'a> Seen<'a, SubjectKey> {
+    /// Every Grant of a unit or a GameObject stays that the pass does not take back.
+    pub(super) fn units_and_objects_of(began: &'a List<SubjectKey>) -> Self {
+        let stay = began.rows.partition_point(|row| row.layer <= GAME_OBJECT);
+        let mut seen = Self::nothing(began);
+        seen.kept[..stay].fill(true);
+        seen
+    }
+
     pub(super) fn keep_elevators(&mut self) {
-        for grant in self.began.rows.iter().filter(|grant| grant.elevator) {
-            self.add((GAME_OBJECT, grant.entity_guid));
+        for (grant, kept) in self.began.rows.iter().zip(&mut self.kept) {
+            *kept = *kept || grant.elevator;
         }
     }
 }
@@ -214,6 +243,7 @@ struct ViewerLists {
     lists: FxHashMap<u64, Rc<List<SubjectKey>>>,
     rows: usize,
     revision: Option<u64>,
+    settled: FxHashMap<u64, Settled>,
 }
 
 impl ViewerLists {
@@ -266,6 +296,16 @@ impl ViewerLists {
         }
         self.rows += rows.len();
     }
+
+    fn take_settled(&mut self, revision: Option<u64>, viewer: u64) -> Option<Settled> {
+        self.sync(revision).then(|| self.settled.remove(&viewer))?
+    }
+
+    fn settle(&mut self, revision: Option<u64>, viewer: u64, settled: Settled) {
+        if self.sync(revision) {
+            self.settled.insert(viewer, settled);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -289,6 +329,7 @@ pub(super) fn start_over() {
 pub(super) fn forget(now: Timestamp) {
     GRANTS.with_borrow_mut(|rows| {
         rows.unwatched = None;
+        rows.of_viewers.settled.clear();
         rows.by_subject.clear(now);
         rows.strips.clear(now);
         rows.cameras.clear(now);
@@ -314,6 +355,49 @@ pub(crate) fn populating(ctx: &ReducerContext, map: u32, instance: u64) -> impl 
         .is_none();
     GRANTS.with_borrow_mut(|rows| rows.unwatched = empty.then_some(partition));
     Population
+}
+
+/// `None` when something other than a pass has changed a Grant of the viewer since its last pass.
+pub(super) fn take_settled(ctx: &ReducerContext, viewer: u64) -> Option<Settled> {
+    let revision = ctx.db.game_aoi_grant().revision();
+    GRANTS.with_borrow_mut(|rows| rows.of_viewers.take_settled(revision, viewer))
+}
+
+pub(super) fn settle(ctx: &ReducerContext, viewer: u64, settled: Settled) {
+    let revision = ctx.db.game_aoi_grant().revision();
+    GRANTS.with_borrow_mut(|rows| rows.of_viewers.settle(revision, viewer, settled));
+}
+
+/// No viewer knows when its last pass ended.
+pub(super) fn forget_passes() {
+    GRANTS.with_borrow_mut(|rows| rows.of_viewers.settled.clear());
+}
+
+/// Something other than a pass decided about a Grant of the viewer. Its next pass asks about all.
+pub(super) fn unsettle(viewer: u64) {
+    passes::tick();
+    GRANTS.with_borrow_mut(|rows| rows.of_viewers.settled.remove(&viewer));
+}
+
+/// A pass of a subject used this eye of the viewer, or one away from its body.
+pub(super) fn looked(viewer: u64, eye: Option<(f32, f32)>) {
+    GRANTS.with_borrow_mut(|rows| {
+        let settled = &mut rows.of_viewers.settled;
+        if settled
+            .get(&viewer)
+            .is_some_and(|last| Some(last.eye) != eye)
+        {
+            settled.remove(&viewer);
+        }
+    });
+}
+
+pub(super) fn is_settled(viewer: u64) -> bool {
+    GRANTS.with_borrow(|rows| rows.of_viewers.settled.contains_key(&viewer))
+}
+
+pub(super) fn settled_viewers() -> u64 {
+    GRANTS.with_borrow(|rows| rows.of_viewers.settled.len() as u64)
 }
 
 fn can_skip_subject(partition: (u32, u64), has_grant: impl FnOnce() -> bool) -> bool {
@@ -422,6 +506,7 @@ impl AoiViewer {
         let table = ctx.db.game_aoi_viewer();
         if let Some(old) = table.guid().find(guid) {
             table.guid().delete(guid);
+            unsettle(guid);
             old.changed(ctx.timestamp, None);
         }
     }

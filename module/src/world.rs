@@ -10,6 +10,7 @@ use lyracore_shared::spell::taxonomy::A_FLAG;
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use crate::character::{persist_entity, RUN_SPEED_BP_1X};
+use crate::compact::special;
 use crate::game_character;
 use crate::{game_ground_area, game_pending_spell_impact};
 
@@ -1219,6 +1220,7 @@ pub(crate) fn apply_movement_update(
     movement: &ClientMovement,
     relay_body: Option<RelayedMotion<'_>>,
 ) -> Result<(), String> {
+    crate::compact::ready(ctx);
     crate::vmap::with_query_cache(|| {
         crate::nav::with_cell_cache(|| {
             apply_movement(ctx, mover, opcode, movement, relay_body, false)
@@ -1242,6 +1244,43 @@ pub(crate) fn complete_spline(
     })
 }
 
+fn ignores_report(
+    ctx: &ReducerContext,
+    mover: &WorldEntity,
+    opcode: u16,
+    movement: &ClientMovement,
+    spline_done: bool,
+    blocked: bool,
+) -> bool {
+    if mover.instance_id != 0 && crate::battleground::match_ended(ctx, mover.guid) {
+        return true;
+    }
+    if !spline_done && crate::taxi::is_in_flight(ctx, mover.guid) {
+        return true;
+    }
+    if mover.dead && mover.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
+        return true;
+    }
+    // vmangos drops a packet for a mover the server moves.
+    if !spline_done
+        && special::ask(ctx, mover.guid, special::AURA, || {
+            crate::spell::charm::moves_on_its_own(ctx, mover)
+        })
+    {
+        return true;
+    }
+
+    // Rooted landings still need fall damage; stop receipts and turning remain accepted.
+    if movement.carries(movement_flags::STEERING)
+        && opcode as u32 != lyracore_shared::opcodes::movement::MSG_MOVE_FALL_LAND
+        && blocked
+    {
+        return true;
+    }
+
+    !spline_done && !valid_movement(mover.last_move_ms, movement)
+}
+
 fn apply_movement(
     ctx: &ReducerContext,
     mut mover: WorldEntity,
@@ -1253,31 +1292,11 @@ fn apply_movement(
     let info = movement.info();
     let (x, y, z) = (info.position.x, info.position.y, info.position.z);
     let (o, move_time_ms) = (info.orientation, info.timestamp);
-    if mover.instance_id != 0 && crate::battleground::match_ended(ctx, mover.guid) {
-        return Ok(());
-    }
-    if !spline_done && crate::taxi::is_in_flight(ctx, mover.guid) {
-        return Ok(());
-    }
-    if mover.dead && mover.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
-        return Ok(());
-    }
     let _reads = crate::pass::hold_reads();
-    // vmangos drops a packet for a mover the server moves.
-    if !spline_done && crate::spell::charm::moves_on_its_own(ctx, &mover) {
-        return Ok(());
-    }
-
-    // Rooted landings still need fall damage; stop receipts and turning remain accepted.
-    let blocked = crate::spell::is_movement_blocked(ctx, mover.guid);
-    if movement.carries(movement_flags::STEERING)
-        && opcode as u32 != lyracore_shared::opcodes::movement::MSG_MOVE_FALL_LAND
-        && blocked
-    {
-        return Ok(());
-    }
-
-    if !spline_done && !valid_movement(mover.last_move_ms, movement) {
+    let blocked = special::ask(ctx, mover.guid, special::AURA, || {
+        crate::spell::is_movement_blocked(ctx, mover.guid)
+    });
+    if ignores_report(ctx, &mover, opcode, movement, spline_done, blocked) {
         return Ok(());
     }
 
@@ -1294,13 +1313,20 @@ fn apply_movement(
         MoveClock::At(move_time_ms)
     };
     let reported = [x, y, z, o];
-    let carried = crate::transport::passenger_moved(
-        ctx,
-        &mover,
-        crate::transport::ground_before(old_flags, old_move_ms, [old_x, old_y, old_z]),
-        movement.transport(),
-        reported,
-    );
+    let board = || {
+        crate::transport::passenger_moved(
+            ctx,
+            &mover,
+            crate::transport::ground_before(old_flags, old_move_ms, [old_x, old_y, old_z]),
+            movement.transport(),
+            reported,
+        )
+    };
+    let carried = if movement.transport().is_some() {
+        board()
+    } else {
+        special::ask(ctx, mover.guid, special::PASSENGER, board)
+    };
     // Never relay a rejected boarding as movement on a different or absent lift.
     if carried.is_none()
         && movement.transport().is_some_and(|t| {
@@ -1399,7 +1425,9 @@ fn apply_movement(
     }
     // Releasing corpse loot clears UNIT_FLAG_LOOTING on the stored entity.
     if mover.is_player() && mover.movement_flags & movement_flags::MASK_MOVING != 0 {
-        crate::native::loot::close_on_move(ctx, mover_guid);
+        special::ask(ctx, mover_guid, special::LOOT, || {
+            crate::native::loot::close_on_move(ctx, mover_guid);
+        });
     }
     // After the entity write, which the damage and its reactions would otherwise overwrite.
     // A fall that deals 0 damage is no damage event in vmangos and keeps stealth.
@@ -1416,24 +1444,37 @@ fn apply_movement(
 
     // Aura changes project onto the stored entity, so apply them after the snapshot write.
     if mover.is_player() && relocated {
-        crate::trade::check_trade_distance(ctx, &mover);
-        crate::mount::check_area_auras(ctx, mover_guid, map_id, [x, y, z], false);
+        special::ask(ctx, mover_guid, special::TRADE, || {
+            crate::trade::check_trade_distance(ctx, &mover);
+        });
+        let area_auras = special::AURA | special::OUTDOOR_PASSIVE;
+        special::ask(ctx, mover_guid, area_auras, || {
+            crate::mount::check_area_auras(ctx, mover_guid, map_id, [x, y, z], false);
+        });
     }
 
     if moved {
-        crate::spell::break_channel(ctx, mover_guid);
+        special::ask(ctx, mover_guid, special::CHANNELS, || {
+            crate::spell::break_channel(ctx, mover_guid)
+        });
     }
     // Use client flags: a late stop can change stored position without breaking Shadowmeld.
     if mover.movement_flags & movement_flags::MOVING != 0 {
-        crate::spell::break_auras_on_move(ctx, mover_guid);
+        special::ask(ctx, mover_guid, special::AURA, || {
+            crate::spell::break_auras_on_move(ctx, mover_guid);
+        });
     }
 
     if moved && carried.is_none() {
         score_and_log_movement(ctx, &mover, &delta);
     }
     // After the score, which forgives the report that ends a server leg or a knock back.
-    crate::creatures::leg::drop_finished(ctx, &mover);
-    crate::spell::knock_back::landed(ctx, mover_guid, opcode, delta.flags);
+    special::ask(ctx, mover_guid, special::LEG, || {
+        crate::creatures::leg::drop_finished(ctx, &mover);
+    });
+    special::ask(ctx, mover_guid, special::KNOCK_BACK, || {
+        crate::spell::knock_back::landed(ctx, mover_guid, opcode, delta.flags);
+    });
     if moved {
         crate::battleground::moved(ctx, &mover, [old_x, old_y, old_z]);
     }
@@ -1448,13 +1489,17 @@ fn apply_movement(
     }
 
     if moved && mover.is_player() {
-        crate::creatures::cycle::stealth_relocated(ctx, &mover, old_flags);
+        special::ask(ctx, mover_guid, special::AURA, || {
+            crate::creatures::cycle::stealth_relocated(ctx, &mover, old_flags);
+        });
     }
 
     let changed_course = old_flags != mover.movement_flags
         || (turned && mover.movement_flags & movement_flags::MASK_MOVING != 0);
     if mover.is_player() && (moved || changed_course) {
-        crate::creatures::pet::owner_moved(ctx, mover.guid, changed_course);
+        special::ask(ctx, mover_guid, special::PET, || {
+            crate::creatures::pet::owner_moved(ctx, mover_guid, changed_course);
+        });
     }
     if let Some(relay_body) = relay_body {
         crate::native::visibility::motion(ctx, mover_guid, opcode, &relay_body);

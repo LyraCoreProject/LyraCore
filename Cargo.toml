@@ -96,6 +96,6 @@ opt-level = 3
 [patch.crates-io]
 # The fork binds generated handles to the Native Host on non-WASM targets.
 # Raise it together with the `spacetimedb` version in module/Cargo.toml.
-spacetimedb = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "6808a1b0fac3a33a2c07a244d16e47c31679b54b" }
+spacetimedb = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "ad253d239fdc1fed296268cef429e7a080349296" }
 # The fork builds flate2 without C zlib, which macOS cannot archive for wasm32.
 wow_world_messages = { git = "https://github.com/LyraCoreProject/wow_world_messages", rev = "111f37aed698b2f24cf529d21a08180254237fed" }

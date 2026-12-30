@@ -108,9 +108,9 @@ pub(crate) fn end_of_leg(now_ms: u64, leg_ends_ms: u32) -> u64 {
     now_ms + u64::from(leg_ends_ms.wrapping_sub(now_ms as u32))
 }
 
-/// For [`crate::outside_writes::lyracore_forget`] only.
+/// For [`crate::outside_writes::lyracore_forget`] only. The tables keep their watchers.
 pub(crate) fn start_over() {
-    NOTES.take();
+    NOTES.with_borrow_mut(|notes| notes.of.clear());
 }
 
 /// Names the rows that notes follow from. Run it before the first pass of a call.

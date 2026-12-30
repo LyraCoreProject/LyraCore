@@ -1069,6 +1069,7 @@ impl Aura {
         let aura = ctx.db.game_aura().insert(self);
         crate::pass::forget_auras(aura.target_guid);
         crate::aoi::held::touched(ctx, aura.target_guid, None);
+        crate::compact::aura_written(&aura);
         crate::encounter::blackrock_depths::exploding_heart::applied(ctx, &aura);
         super::periodic_tick::arm_for(ctx, &aura);
         super::delayed_script::watch_heartbeat(ctx, &aura, true);
@@ -1184,9 +1185,11 @@ impl Aura {
         if let Some(old) = &previous {
             crate::pass::forget_auras(old.target_guid);
             crate::aoi::held::touched(ctx, old.target_guid, None);
+            crate::compact::aura_written(old);
         }
         crate::pass::forget_auras(aura.target_guid);
         crate::aoi::held::touched(ctx, aura.target_guid, None);
+        crate::compact::aura_written(&aura);
         if previous.as_ref().is_none_or(|old| {
             old.next_tick_micros != aura.next_tick_micros || old.expires_at != aura.expires_at
         }) {
@@ -1229,6 +1232,7 @@ impl Aura {
             crate::encounter::blackrock_depths::exploding_heart::removed(ctx, aura);
             crate::pass::forget_auras(aura.target_guid);
             crate::aoi::held::touched(ctx, aura.target_guid, None);
+            crate::compact::aura_written(aura);
         }
         super::stacking::dr_window_on_removal(ctx, id);
         ctx.db.game_paused_aura().aura_id().delete(id);

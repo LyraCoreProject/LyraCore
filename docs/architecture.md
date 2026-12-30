@@ -324,6 +324,90 @@ A scope's Aura VALUES is valid wherever it lands in the delivery order. A viewer
 unit inside the scope receives its CREATE first, with the Auras of that moment, and a viewer that
 loses it no longer receives it.
 
+### Passes of a walking viewer
+
+A pass settles the Grants of one viewer, or of one subject. A full pass asks about every unit and
+object in the cells around it. A viewer that walks asks about most of them again without need: a step
+is a few yards long, and only the pairs near the edge of sight can change. The [code](../module/src/aoi/passes.rs)
+leaves out a pair when all of this holds:
+
+- The last pass of the viewer ended as it stood on the ground in its own body, alive, with its own
+  camera, and it now walks on from that place in one step of at most 20 yards. The size of its body is
+  the same.
+- The unit or object has not changed since that pass, or it had a pass of its own since. That pass
+  asked every viewer.
+- Both ends of the step are clearly inside the range of sight, or both are clearly outside. The band
+  between the range for a new Grant and the range for a held one counts as neither. If the unit walks a
+  leg, this holds for the whole leg.
+- For a pair in range, range alone decides. Stealth, ghosts, GM invisibility, traps and world masks
+  are asked about every time.
+
+The full pass would find the same answer for such a pair as the pass before it, so its Grant, or the
+lack of one, stays.
+
+The scan of the viewer also tells who can see the walker. Sight between two Characters has the same
+range in both directions, so a Character whose pair is left out keeps its Grant of the walker too. The
+pass of the walker then asks only the viewers near the edge, those that look from elsewhere, and those
+whose own last pass is not known. This needs a walker whose rows say nothing new but its place.
+
+The scan reads the lanes of [the compact world](#the-compact-world), where each body has the time of its
+last change. Time here is a count of passes. A pass that has asked every viewer clears the time of its
+subject. A viewer keeps the time of its own last pass, so a body with a later time is asked about. The
+viewer forgets that time after a write to its Grants outside a pass, all viewers do after a failed call
+or an edit by SQL, and so does a pass in which another pass ran. The next pass is then a full one. Fixture
+builds compare every pass with a full read (`module/src/aoi/audit.rs`).
+
+WASM has no lanes. It scans the held blocks of units and objects with the same rule, and
+[`aoi/around.rs`](../module/src/aoi/around.rs) is the one place that chooses.
+
+### The compact world
+
+A row of a unit has 640 bytes, and the rows that one scan needs lie all over the memory. On the Native
+Host the rules therefore keep a second form of each unit and GameObject: 64 bytes for the body, 64 for
+its leg, and lanes of eight bodies that a scan compares at once. The
+[code](../module/src/compact.rs) follows these rules:
+
+- **The rows stay the record.** Each rule writes rows as before. Nothing but the functions that
+  `Table::on_write` calls changes the compact form, so no rule has to name what it changed. An undone
+  write comes to them as one more write, back to the old row.
+- **Two tables cannot tell which row they wrote.** `game_aura` and `game_gameobject` are saved tables.
+  Every write to them goes through `Aura` or `GameObject`, which name the body. A reader reads it
+  again, and once more after the end of the call, because the call can have failed.
+- **A reader calls `compact::ready` first.** It builds the form from the rows when there is none, and
+  reads again what is stale. An import and a write from outside the rules drop the whole form.
+- **WASM has no such form.** Its tables cannot tell of every write, `ready` returns `false`, and the
+  caller takes the way through the rows.
+
+Blocks are 100 yards wide. A body stands in the block of its place, and a unit on a leg in the block of
+the middle of its leg, together with how far the leg reaches from there. It does not move in the lanes
+while it walks. A body that reaches more than 24 yards from its place stands in the wide block of its
+map, and a unit with a sight range of its own in the far block. A scan reads both.
+
+Fixture builds compare each changed body with its rows at the next `ready`, and all of them at every
+200th (`module/src/compact/audit.rs`).
+
+### The special word
+
+A move of a Character asks some twenty tables that seldom hold anything about it: a trade, a taxi
+flight, a cast, a pet, an open Loot Window. The [special word](../module/src/compact/special.rs) has one
+bit for each of these tables. While the bit is not set, `special::ask` leaves the question out.
+
+- **A write makes a bit unsure.** A watcher of the table names the Characters that the row was about
+  and is about now. The next question with this bit asks the table itself, so nobody counts rows, and
+  an undone write needs no care. A write to a saved table names nobody, and all Characters are unsure.
+- **A bit that is not set is certain.** One that is set only means that the question is asked as
+  before. The same goes for a unit that is no Character, and for WASM, where no table can tell of a
+  write.
+- **The Aura bits say more than that there is an Aura.** They are set for an Aura that can stop, hide
+  or mount its unit, one that ends on a move, in water, on land or indoors, and one that the Character
+  channels (`Aura::answers_moves`). The writers of an Aura name both its unit and its caster.
+- **The bit of the Item sets is about what the Character wears.** It is set for one Item of a set that can
+  give a passive for the outdoors. The writers of an Item name its owner.
+
+A question must get nothing for an answer and change nothing when none of its tables holds anything.
+Fixture builds ask it all the same, and fail when it does either. A question that starts to read one
+more table needs its bit.
+
 ## Durable state and extension points
 
 The Module owns Characters, Accounts, inventory, groups, guilds, Mail and auction state in one

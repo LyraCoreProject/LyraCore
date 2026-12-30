@@ -155,3 +155,27 @@ fn a_set_that_requires_a_skill_gives_nothing_below_its_rank() {
         "with Tailoring 5 the set gives its bonus"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_walk_outdoors_gives_back_the_outdoor_passive_of_a_set_put_on_since_the_last_step() {
+    const ONLY_OUTDOORS: u32 = 0x8000;
+    let shard = fixture("item-set-outdoors");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = {} WHERE spell_id = {JUDGEMENT_OF_LIGHT}",
+        PASSIVE_HIDDEN | ONLY_OUTDOORS
+    ));
+    let step = |x: &str| {
+        shard.assert_call("debug_teleport", &["1", "0", x, "0", "0", "0"]);
+    };
+    shard.assert_call("debug_register_aoi_viewer", &["1"]);
+    step("1");
+    step("2");
+    wear(&shard, RECRUITS_TUNIC);
+    wear(&shard, FIXTURE_BLADE);
+    let spell = JUDGEMENT_OF_LIGHT.to_string();
+    shard.assert_call("debug_shed_spell_auras", &["1", &spell]);
+    assert!(set_bonuses(&shard).is_empty());
+    step("3");
+    assert_eq!(set_bonuses(&shard), [JUDGEMENT_OF_LIGHT]);
+}

@@ -301,6 +301,7 @@ mod vmap;
 mod world_rows;
 
 mod aoi;
+mod compact;
 mod native;
 mod weather;
 mod world;

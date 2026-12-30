@@ -29,7 +29,7 @@ pub struct ChannelDelay {
 #[table(accessor = game_triggered_channel, name = "volatile_game_triggered_channel")]
 pub struct TriggeredChannel {
     #[primary_key]
-    caster_guid: u64,
+    pub(crate) caster_guid: u64,
     spell_id: u32,
 }
 
@@ -1183,6 +1183,18 @@ impl Aura {
             source_aura(self.eff_kind, self.eff_p1),
             Some(AURA_MOD_STEALTH | AURA_MOD_INVISIBILITY)
         ) || self.spell_id == crate::npc_interaction::CREATURE_GHOST_AURA
+    }
+
+    /// Every Aura that a question with [`crate::compact::special::AURA`] can depend on.
+    pub(crate) fn answers_moves(&self, ctx: &ReducerContext) -> bool {
+        self.can_stop_or_hide_its_unit() || MovementSpell::get(ctx, self.spell_id).answers_moves()
+    }
+
+    fn can_stop_or_hide_its_unit(&self) -> bool {
+        matches!(self.eff_kind, A_CONTROL | A_MOUNTED)
+            || crate::modifiers::concealment(std::iter::once(self.into()))
+                .1
+                .is_some()
     }
 }
 
@@ -2936,6 +2948,26 @@ mod tests {
             [magic].into_iter(),
             Some(256)
         ));
+    }
+
+    #[test]
+    fn every_aura_that_stops_or_hides_its_unit_answers_a_move() {
+        let kinds = 0..=u8::MAX;
+        let kinds = kinds.flat_map(|kind| (0..40).map(move |mechanic| (kind, mechanic)));
+        for (kind, mechanic) in kinds {
+            for source in 0..200 {
+                let aura = aura(kind, mechanic, source);
+                let amount = std::iter::once((&aura).into());
+                let matters = kind == crate::spell::A_MOUNTED
+                    || crate::spell::charm::roots(&aura)
+                    || crate::spell::flees_or_confuses(kind, mechanic, source)
+                    || crate::modifiers::concealment(amount).1.is_some();
+                assert!(
+                    !matters || aura.can_stop_or_hide_its_unit(),
+                    "{kind} {mechanic} {source}"
+                );
+            }
+        }
     }
 
     fn aura(eff_kind: u8, eff_p0: i32, eff_p1: i32) -> crate::Aura {

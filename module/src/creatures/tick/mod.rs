@@ -346,6 +346,7 @@ pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) -> R
     if crate::time::scheduler_authorized(ctx) && crate::shard_start::pass_may_run(ctx)? {
         super::quiet::watch(ctx);
         crate::pass::run(ctx, || {
+            crate::compact::ready(ctx);
             creature_pass(ctx, &schedule);
             if crate::doze::dozing(&schedule) {
                 crate::doze::advance_objects(ctx);

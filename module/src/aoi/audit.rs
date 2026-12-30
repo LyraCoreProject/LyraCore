@@ -141,7 +141,7 @@ pub(super) fn viewer(
                 && view.in_object_range(object.x, object.y, 0., || {
                     view.holds(ctx, GAME_OBJECT, object.guid)
                 })
-                && ViewerWorld::new(viewer.guid).sees(ctx, &(&object).into())
+                && ViewerWorld::new(viewer.guid).sees(ctx, &objects::Spot::of(ctx, &object))
             {
                 full.insert((GAME_OBJECT, object.guid));
             }
