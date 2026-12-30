@@ -14,7 +14,7 @@ thread_local! {
 }
 
 /// Do the next lines of this thread go through the queue? The others go straight to the log.
-pub(super) fn queue(queued: bool) {
+pub fn queue(queued: bool) {
     QUEUED.set(queued);
 }
 
