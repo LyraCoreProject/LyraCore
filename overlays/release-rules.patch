@@ -258,10 +258,10 @@ index 0000000..b4f0805
 +    host.call('debug_set_vmap_enabled', [True])
 diff --git b/native-host/release_load.py b/native-host/release_load.py
 new file mode 100644
-index 0000000..482082b
+index 0000000..e8cccd6
 --- /dev/null
 +++ b/native-host/release_load.py
-@@ -0,0 +1,143 @@
+@@ -0,0 +1,145 @@
 +"""The load that a build of the native rules of a Release records; see `docs/releasing.md#native-rules`."""
 +
 +import argparse
@@ -286,13 +286,15 @@ index 0000000..482082b
 +AREA_DAMAGE, DAMAGE_OVER_TIME, HEAL_OVER_TIME = 5090901, 5090902, 5090903
 +# Any map of `lyracore_shared::instance::DUNGEON_MAPS`; the load puts its own creatures there.
 +DUNGEON, DUNGEON_CREATURE, HUMAN, HOSTILE = 36, 5090920, 1, 5090921
-+DUNGEON_RULES = '~'.join((
-+    f'5090920,aggro,100,4294967295,once,all,ordinary,any-posture,combat-movement:1+spawn-at-actor:{CREATURE["entry"]}:self:9000',
-+    f'5090921,timer:1000:2000,100,4294967295,repeat:2000:4000,all,ordinary,any-posture,cast:{AREA_DAMAGE}:self:0:1:0:0:0',
-+    f'5090922,health:0:99,100,4294967295,repeat:3000:5000,all,ordinary,any-posture,cast:{HEAL_OVER_TIME}:self:0:1:1:0:0',
-+    f'5090923,timer-ooc:1000:5000,100,4294967295,repeat:5000:9000,all,ordinary,any-posture,cast:{HEAL_OVER_TIME}:self:0:1:1:0:0'))
++DUNGEON_RULES = '~'.join(f'{DUNGEON_CREATURE + number},{event},100,4294967295,{again},all,ordinary,any-posture,{actions}'
++                         for number, (event, again, actions) in enumerate((
++    ('spawn:always', 'once', 'walking:run-chase'),
++    ('aggro', 'once', f'spawn-at-actor:{CREATURE["entry"]}:self:9000'),
++    ('timer:1000:2000', 'repeat:2000:4000', f'cast:{AREA_DAMAGE}:self:0:1:0:0:0'),
++    ('health:0:99', 'repeat:3000:5000', f'cast:{HEAL_OVER_TIME}:self:0:1:1:0:0'),
++    ('timer-ooc:1000:5000', 'repeat:5000:9000', f'cast:{HEAL_OVER_TIME}:self:0:1:1:0:0'))))
 +# The Module refuses other rules and names the revision that it expects.
-+DUNGEON_REVISION = 15993496725660687420
++DUNGEON_REVISION = 7436898831314819892
 +# Effect kinds and targets of `lyracore_shared::spell::taxonomy`.
 +EFFECTS = {AREA_DAMAGE: (0x01, 40, 19), DAMAGE_OVER_TIME: (0x90, 20, 1), HEAL_OVER_TIME: (0x91, 5, 2)}
 +
