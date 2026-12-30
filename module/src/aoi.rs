@@ -1,5 +1,6 @@
 #![expect(clippy::disallowed_fields, reason = "AOI grants from the stored cell")]
 
+use crate::ladder;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::ops::RangeInclusive;
@@ -1018,6 +1019,9 @@ pub(crate) fn entity_changed(
     old: Option<&WorldEntity>,
     entity: &WorldEntity,
 ) {
+    if ladder::cut(ladder::SIGHT) && ladder::mover_is(entity.guid) {
+        return recorded_sight(ctx, entity);
+    }
     // Compare the two writes. Live positions for both would sample the same
     // spline and miss an update. Visibility below uses the current pose.
     let moved = old.is_some_and(|old| {
@@ -1067,6 +1071,9 @@ pub(crate) fn entity_changed(
                 && moved_viewer == viewer
                 && near_cell(previous.cell, entity.x, entity.y, AOI_HYSTERESIS_YD);
             if previous != viewer && !jitter {
+                if ladder::mover_is(entity.guid) {
+                    ladder::note_eye();
+                }
                 viewer.store(ctx);
             }
             if previous != viewer
@@ -1200,6 +1207,9 @@ fn refresh_subject(
 ) {
     if DISAPPEARING.with_borrow(|stack| stack.contains(&guid)) {
         return;
+    }
+    if ladder::cut(ladder::SUBJECT) && ladder::mover_is(guid) {
+        return recorded_viewers(ctx, guid);
     }
     if ctx.db.game_aoi_viewer().count() == 0 {
         return;
@@ -1626,7 +1636,14 @@ fn refresh_from(
         .filter(|(last, _)| Some(last.eye) == from && around::may_step(place))
         .and_then(|(last, now)| Step::new(last, now, viewer.map_id));
     let mut edge = Vec::new();
-    crate::creatures::patrol_sleep::wake_in_sight(ctx, viewer.map_id, viewer.instance_id, view.eye);
+    if !ladder::cut(ladder::WAKE) {
+        crate::creatures::patrol_sleep::wake_in_sight(
+            ctx,
+            viewer.map_id,
+            viewer.instance_id,
+            view.eye,
+        );
+    }
     let existing = grants::by_viewer(ctx, viewer.guid);
     let mut seen = if step.is_some() {
         Seen::units_and_objects_of(&existing)
@@ -1795,6 +1812,11 @@ fn refresh_from(
         .into_iter()
         .map(|(layer, id)| new_grant(ctx, viewer.guid, layer, id))
         .partition(|g| g.layer == TRANSPORT || g.elevator);
+    ladder::note_own(
+        viewer.guid,
+        gone.iter().map(noted).collect(),
+        transports.iter().chain(&others).map(noted).collect(),
+    );
     for row in transports.into_iter().chain(others) {
         publish_grant(ctx, row, false);
     }
@@ -1803,6 +1825,83 @@ fn refresh_from(
         grants::settle(ctx, viewer.guid, Settled { clock, ..settled });
     }
     (step.is_some() && around.own.only_walked).then_some(edge)
+}
+
+fn noted(grant: &AoiGrant) -> [u64; 2] {
+    [
+        u64::from(grant.layer) | u64::from(grant.elevator) << 8,
+        grant.entity_guid,
+    ]
+}
+
+/// The writes and packets of both sight passes of the mover, with the recorded answers.
+fn recorded_sight(ctx: &ReducerContext, entity: &WorldEntity) {
+    if ladder::cut(ladder::GRANTS) {
+        return;
+    }
+    let guid = entity.guid;
+    if ladder::eye_moves() {
+        AoiViewer::of(ctx, entity).store(ctx);
+    }
+    let [gone, new] = ladder::own();
+    let row = |[kind, entity_guid]: [u64; 2]| AoiGrant {
+        id: 0,
+        viewer_guid: guid,
+        layer: kind as u8,
+        entity_guid,
+        chest_active: None,
+        elevator: kind >> 8 != 0,
+    };
+    let existing = grants::by_viewer(ctx, guid);
+    let gone: Vec<_> = gone
+        .into_iter()
+        .map(row)
+        .filter_map(|g| Some(existing.rows[existing.find((g.layer, g.entity_guid))?].clone()))
+        .collect();
+    drop(existing);
+    for grant in &gone {
+        grant.delete(ctx);
+    }
+    let sends = !ladder::cut(ladder::PACKETS);
+    if sends {
+        crate::native::visibility::out_of_range(ctx, &gone);
+    }
+    for grant in new.into_iter().map(row) {
+        if sends {
+            publish_grant(ctx, grant, false);
+        } else {
+            grant.insert(ctx);
+        }
+    }
+    recorded_viewers(ctx, guid);
+}
+
+fn recorded_viewers(ctx: &ReducerContext, guid: u64) {
+    let [gone, new] = ladder::others();
+    let sends = !ladder::cut(ladder::PACKETS);
+    if !gone.is_empty() {
+        let existing = grants::by_subject(ctx, WORLD_ENTITY, guid);
+        let rows = gone.into_iter().filter_map(|v| existing.find(v));
+        for grant in rows.map(|at| &existing.rows[at]) {
+            if sends {
+                revoke(ctx, grant);
+            } else {
+                grant.delete(ctx);
+            }
+        }
+    }
+    if new.is_empty() {
+        return;
+    }
+    crate::native::visibility::with_shared_creates(ctx, new.len() > 1, || {
+        for viewer in new {
+            if sends {
+                grant(ctx, viewer, WORLD_ENTITY, guid, false);
+            } else {
+                new_grant(ctx, viewer, WORLD_ENTITY, guid).insert(ctx);
+            }
+        }
+    });
 }
 
 fn replace_subject(
@@ -1825,6 +1924,13 @@ fn settle_subject(
     seen: Seen<u64>,
     newly_added: bool,
 ) {
+    if layer == WORLD_ENTITY {
+        ladder::note_subject(
+            entity_guid,
+            seen.gone().map(|grant| grant.viewer_guid).collect(),
+            seen.new.iter().copied().collect(),
+        );
+    }
     for grant in seen.gone() {
         revoke(ctx, grant);
     }

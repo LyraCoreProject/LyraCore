@@ -612,7 +612,7 @@ pub(super) fn deliver(ctx: &ReducerContext, packet: super::NativePacket) {
         }
     });
     if let Some(packet) = immediate {
-        ctx.db.game_native_packet().insert_shared(packet);
+        crate::ladder::packet(ctx, packet);
     }
 }
 

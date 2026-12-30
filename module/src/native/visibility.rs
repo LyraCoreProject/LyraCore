@@ -677,9 +677,9 @@ fn recipient_packet(
         layer: grant.layer,
         entity_guid: grant.entity_guid,
     };
-    ctx.db
-        .game_native_packet()
-        .insert_shared(NativePacket {
+    crate::ladder::packet(
+        ctx,
+        NativePacket {
             id: 0,
             audience: if create {
                 NativeAudience::Grant(recipient)
@@ -691,8 +691,8 @@ fn recipient_packet(
             close_after: false,
             not_before_micros: 0,
             authentication_complete: false,
-        })
-        .id
+        },
+    )
 }
 
 /// The viewer's own CREATE is built separately by world entry. For every

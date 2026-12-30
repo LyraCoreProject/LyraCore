@@ -343,6 +343,7 @@ pub(crate) fn arm_creature_tick(ctx: &ReducerContext, interval: spacetimedb::Tim
 
 #[reducer]
 pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) -> Result<(), String> {
+    crate::ladder::round();
     if crate::time::scheduler_authorized(ctx) && crate::shard_start::pass_may_run(ctx)? {
         super::quiet::watch(ctx);
         crate::pass::run(ctx, || {

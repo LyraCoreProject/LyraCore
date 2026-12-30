@@ -1,4 +1,5 @@
 use lyracore_protocol::codec;
+use crate::ladder;
 use lyracore_protocol::messages::vanilla::opcodes::{ClientOpcodeMessage, ServerOpcodeMessage};
 use spacetimedb::{reducer, table, ConnectionId, ReducerContext, Table};
 
@@ -980,7 +981,11 @@ pub(super) fn receive(
     body: &[u8],
 ) -> Result<(), Rollback> {
     let guid = player.character_guid;
-    let player = super::teleport::expire(ctx, player)?;
+    let player = if ladder::cut(ladder::BEFORE) {
+        player
+    } else {
+        super::teleport::expire(ctx, player)?
+    };
     if matches!(
         opcode,
         codec::MSG_MOVE_TELEPORT_ACK_OPCODE | codec::MSG_MOVE_WORLDPORT_ACK_OPCODE
@@ -1020,6 +1025,7 @@ pub(super) fn receive(
         let Some((mover_guid, permitted)) = super::motion_permit::mover(ctx, &player) else {
             return Ok(());
         };
+        ladder::moves(mover_guid);
         let entity = ctx
             .db
             .game_world_entity()
@@ -1035,7 +1041,9 @@ pub(super) fn receive(
             },
         );
         crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, relay_body)?;
-        super::motion_permit::moved(ctx, guid, permitted, boarding_may_change);
+        if !ladder::cut(ladder::AFTER) {
+            super::motion_permit::moved(ctx, guid, permitted, boarding_may_change);
+        }
         return Ok(());
     }
     // The client names a zone; vmangos ignores it and uses the server's own position.

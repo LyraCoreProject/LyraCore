@@ -82,6 +82,7 @@ pub(crate) mod realm_report;
 pub(crate) mod realm_shard;
 mod recipient;
 pub(crate) use recipient::hold_recipients;
+use crate::ladder;
 use recipient::recipient;
 pub(crate) mod replacement;
 pub(crate) mod reputation;
@@ -518,6 +519,7 @@ pub struct NativeCipher {
 }
 
 #[table(accessor = game_native_packet, name = "volatile_game_native_packet", event)]
+#[derive(Clone)]
 pub struct NativePacket {
     #[primary_key]
     #[auto_inc]
@@ -571,10 +573,7 @@ fn send_raw_with_id(
     body: Vec<u8>,
     close_after: bool,
 ) -> u64 {
-    ctx.db
-        .game_native_packet()
-        .insert_shared(direct_packet(connection_id, opcode, body, close_after))
-        .id
+    ladder::packet(ctx, direct_packet(connection_id, opcode, body, close_after))
 }
 
 fn direct_packet(
@@ -853,6 +852,16 @@ pub(crate) enum MotionRelay {
 /// Applies movement the Host already relayed under the connection's Motion Permit.
 #[reducer]
 pub fn native_world_motion(ctx: &ReducerContext, opcode: u32, body: Vec<u8>) -> Result<(), String> {
+    let _move = ladder::begin();
+    if ladder::cut(ladder::NOTHING) {
+        return Ok(());
+    }
+    if ladder::cut(ladder::READS) {
+        let movement = codec::ClientMovement::decode(&body).map_err(|error| error.to_string())?;
+        std::hint::black_box(&movement);
+        ladder::send_recorded(ctx);
+        return Ok(());
+    }
     let connection_id = connection_id(ctx)?;
     if !crate::motion::is_client_motion(opcode) {
         return Err(format!("native motion carries opcode 0x{opcode:03x}"));
@@ -1448,3 +1457,5 @@ mod tests {
         assert_eq!(bsatn::to_vec(&permit).unwrap(), MOTION_PERMIT);
     }
 }
+
+mod bench;

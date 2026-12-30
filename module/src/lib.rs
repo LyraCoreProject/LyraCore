@@ -170,6 +170,7 @@ mod client_state;
 mod combat;
 mod condition;
 mod config;
+mod ladder;
 mod corpse;
 mod creatures;
 mod exploration;

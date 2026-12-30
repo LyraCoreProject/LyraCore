@@ -53,7 +53,7 @@ impl WorldEntity {
         removed
     }
 
-    fn stamp_simulation(&mut self) {
+    pub(crate) fn stamp_simulation(&mut self) {
         use lyracore_shared::packing::power_type;
 
         self.combat_active =
@@ -238,7 +238,7 @@ impl WorldEntity {
             if crate::fatigue::feels_fatigue(old) && !crate::fatigue::feels_fatigue(&entity) {
                 crate::fatigue::clear(ctx, entity.guid);
             }
-            if let Some(change) = show {
+            if let Some(change) = show.filter(|_| !crate::ladder::cut(crate::ladder::PACKETS)) {
                 crate::native::visibility::entity_changed(ctx, old, &entity, change);
             }
             // Interruption hooks and equipment removal can both rewrite vitals.

@@ -3,6 +3,7 @@
     reason = "the world module owns the stored position: placement and movement updates"
 )]
 
+use crate::ladder;
 use lyracore_protocol::codec::ClientMovement;
 use lyracore_shared::constants::sheath_state;
 use lyracore_shared::movement_flags;
@@ -1293,10 +1294,13 @@ fn apply_movement(
     let (x, y, z) = (info.position.x, info.position.y, info.position.z);
     let (o, move_time_ms) = (info.orientation, info.timestamp);
     let _reads = crate::pass::hold_reads();
-    let blocked = special::ask(ctx, mover.guid, special::AURA, || {
-        crate::spell::is_movement_blocked(ctx, mover.guid)
-    });
-    if ignores_report(ctx, &mover, opcode, movement, spline_done, blocked) {
+    let before = !ladder::cut(ladder::BEFORE);
+    let after = !ladder::cut(ladder::AFTER);
+    let blocked = before
+        && special::ask(ctx, mover.guid, special::AURA, || {
+            crate::spell::is_movement_blocked(ctx, mover.guid)
+        });
+    if before && ignores_report(ctx, &mover, opcode, movement, spline_done, blocked) {
         return Ok(());
     }
 
@@ -1322,7 +1326,9 @@ fn apply_movement(
             reported,
         )
     };
-    let carried = if movement.transport().is_some() {
+    let carried = if !before {
+        None
+    } else if movement.transport().is_some() {
         board()
     } else {
         special::ask(ctx, mover.guid, special::PASSENGER, board)
@@ -1341,23 +1347,36 @@ fn apply_movement(
     let turned = mover.orientation != o;
     mover.orientation = o;
     mover.movement_flags = movement_flags::corrected(movement.flags());
-    crate::native::movement_orders::remember(
-        ctx,
-        relay_body
-            .as_ref()
-            .map_or(mover.guid, |relay| relay.sender_guid),
-        mover.guid,
-        old_flags,
-        movement,
-    );
-    let rose = mover.rise_on_move(mover.movement_flags);
+    if before {
+        crate::native::movement_orders::remember(
+            ctx,
+            relay_body
+                .as_ref()
+                .map_or(mover.guid, |relay| relay.sender_guid),
+            mover.guid,
+            old_flags,
+            movement,
+        );
+    }
+    let rose = before && mover.rise_on_move(mover.movement_flags);
     let mover_guid = mover.guid;
     let map_id = mover.map_id;
-    let fall_dmg = update_fall(ctx, &mover, old_flags, opcode.into(), movement);
+    let fall_dmg = if before {
+        update_fall(ctx, &mover, old_flags, opcode.into(), movement)
+    } else {
+        0
+    };
     let relocated = (x, y, z) != (old_x, old_y, old_z);
     let unexplored = (mover.level, mover.xp, mover.zone_id);
-    let sampled_area = crossing.explore(ctx, &mut mover, relocated);
-    if mover.is_player() && (move_time_ms / 1000 != old_move_ms / 1000) {
+    let sampled_area = if ladder::cut(ladder::AREA) {
+        ladder::area_of(&mut mover);
+        None
+    } else {
+        crossing.explore(ctx, &mut mover, relocated)
+    };
+    if ladder::cut(ladder::REST) {
+        ladder::rest_of(&mut mover);
+    } else if mover.is_player() && (move_time_ms / 1000 != old_move_ms / 1000) {
         let area = sampled_area.or_else(|| {
             crate::terrain::area_at_height(ctx, mover.map_id, mover.x, mover.y, mover.z)
         });
@@ -1367,6 +1386,7 @@ fn apply_movement(
             crate::rest::check_rest_state(ctx, &mut mover, area.as_deref());
         }
     }
+    ladder::note_mover(&mover);
     let check_environment = relocated
         || old_flags != mover.movement_flags
         || move_time_ms / 1000 != old_move_ms / 1000
@@ -1395,8 +1415,8 @@ fn apply_movement(
 
     let in_void = mover.is_player() && z < -500.0 && !crate::auth::is_game_master(ctx, mover_guid);
     // The heartbeat write threshold can exceed a trap's entire trigger radius.
-    let trap_nearby =
-        relocated && mover.is_player() && !mover.dead && crate::gameobject::approach(ctx, &mover);
+    let trap_nearby = !ladder::cut(ladder::TRAPS)
+        && relocated && mover.is_player() && !mover.dead && crate::gameobject::approach(ctx, &mover);
     // Even a short heartbeat can move a combatant across melee reach.
     // Chase and swing checks read the stored pose on the next tick.
     let mover = if spline_done
@@ -1414,17 +1434,23 @@ fn apply_movement(
                 || (mover.unit_flags, mover.player_flags) != old_pvp_state,
             drift_sq,
         ) {
-        mover.update(ctx)
+        if ladder::cut(ladder::UNIT) {
+            mover
+        } else if ladder::cut(ladder::HOOKS) {
+            ladder::bare_update(ctx, mover)
+        } else {
+            mover.update(ctx)
+        }
     } else {
         mover
     };
     // Water interrupts can dismount or change form. Publish the movement snapshot first
     // so it cannot overwrite the new display and speed projected by aura removal.
-    if check_environment {
+    if after && check_environment {
         crate::breath::update_environment(ctx, &mover);
     }
     // Releasing corpse loot clears UNIT_FLAG_LOOTING on the stored entity.
-    if mover.is_player() && mover.movement_flags & movement_flags::MASK_MOVING != 0 {
+    if after && mover.is_player() && mover.movement_flags & movement_flags::MASK_MOVING != 0 {
         special::ask(ctx, mover_guid, special::LOOT, || {
             crate::native::loot::close_on_move(ctx, mover_guid);
         });
@@ -1443,7 +1469,7 @@ fn apply_movement(
     }
 
     // Aura changes project onto the stored entity, so apply them after the snapshot write.
-    if mover.is_player() && relocated {
+    if after && mover.is_player() && relocated {
         special::ask(ctx, mover_guid, special::TRADE, || {
             crate::trade::check_trade_distance(ctx, &mover);
         });
@@ -1453,29 +1479,31 @@ fn apply_movement(
         });
     }
 
-    if moved {
+    if after && moved {
         special::ask(ctx, mover_guid, special::CHANNELS, || {
             crate::spell::break_channel(ctx, mover_guid)
         });
     }
     // Use client flags: a late stop can change stored position without breaking Shadowmeld.
-    if mover.movement_flags & movement_flags::MOVING != 0 {
+    if after && mover.movement_flags & movement_flags::MOVING != 0 {
         special::ask(ctx, mover_guid, special::AURA, || {
             crate::spell::break_auras_on_move(ctx, mover_guid);
         });
     }
 
-    if moved && carried.is_none() {
+    if after && moved && carried.is_none() {
         score_and_log_movement(ctx, &mover, &delta);
     }
     // After the score, which forgives the report that ends a server leg or a knock back.
-    special::ask(ctx, mover_guid, special::LEG, || {
-        crate::creatures::leg::drop_finished(ctx, &mover);
-    });
-    special::ask(ctx, mover_guid, special::KNOCK_BACK, || {
-        crate::spell::knock_back::landed(ctx, mover_guid, opcode, delta.flags);
-    });
-    if moved {
+    if after {
+        special::ask(ctx, mover_guid, special::LEG, || {
+            crate::creatures::leg::drop_finished(ctx, &mover);
+        });
+        special::ask(ctx, mover_guid, special::KNOCK_BACK, || {
+            crate::spell::knock_back::landed(ctx, mover_guid, opcode, delta.flags);
+        });
+    }
+    if after && moved {
         crate::battleground::moved(ctx, &mover, [old_x, old_y, old_z]);
     }
 
@@ -1484,11 +1512,11 @@ fn apply_movement(
         return fall_to_void(ctx, mover_guid);
     }
 
-    if mover.is_player() && check_undermap(ctx, &mover, blocked) {
+    if !ladder::cut(ladder::UNDERMAP) && mover.is_player() && check_undermap(ctx, &mover, blocked) {
         return Ok(());
     }
 
-    if moved && mover.is_player() {
+    if after && moved && mover.is_player() {
         special::ask(ctx, mover_guid, special::AURA, || {
             crate::creatures::cycle::stealth_relocated(ctx, &mover, old_flags);
         });
@@ -1496,13 +1524,16 @@ fn apply_movement(
 
     let changed_course = old_flags != mover.movement_flags
         || (turned && mover.movement_flags & movement_flags::MASK_MOVING != 0);
-    if mover.is_player() && (moved || changed_course) {
+    if after && mover.is_player() && (moved || changed_course) {
         special::ask(ctx, mover_guid, special::PET, || {
             crate::creatures::pet::owner_moved(ctx, mover_guid, changed_course);
         });
     }
     if let Some(relay_body) = relay_body {
         crate::native::visibility::motion(ctx, mover_guid, opcode, &relay_body);
+    }
+    if ladder::cut(ladder::PACKETS) {
+        ladder::send_recorded(ctx);
     }
 
     Ok(())
