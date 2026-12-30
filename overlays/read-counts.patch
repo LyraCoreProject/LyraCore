@@ -829,7 +829,7 @@ index 000000000..1dfad3142
 +  "loot rule, for 35 more raid members": {"lookups": 178.5, "rows": 214.2, "Host lookups": 36.8, "Host rows": 112.2}
 +}
 diff --git a/tests/native-replay/fixtures/build.py b/tests/native-replay/fixtures/build.py
-index e6a9f3ffd..b6b4f51b0 100644
+index eb51f8f21..dbc5b78e4 100644
 --- a/tests/native-replay/fixtures/build.py
 +++ b/tests/native-replay/fixtures/build.py
 @@ -97,6 +97,19 @@ def table_calls(path):
@@ -867,8 +867,8 @@ index e6a9f3ffd..b6b4f51b0 100644
      if native:
 +        host_reads(bindings / 'native/durable.rs')
          handles = bindings / 'native/handles.rs'
-         replace(handles, 'let mut next = |col|', 'let mut generated = None; let mut next = |col|')
-         replace(handles, '.next(bound.id, col).map_err(errno)',
+         replace(handles, '(kind.generate)(own, &mut |column| a.ctx.next(bound.id, column).map_err(errno))?;', '''
+             let mut id = None;
 diff --git a/tests/native-replay/fixtures/fixtures.rs b/tests/native-replay/fixtures/fixtures.rs
 index fd0aff2b5..f6e4c37db 100644
 --- a/tests/native-replay/fixtures/fixtures.rs
@@ -1129,7 +1129,7 @@ index 000000000..6d4e01ae9
 +    Ok(found)
 +}
 diff --git a/tests/native-replay/src/cases.rs b/tests/native-replay/src/cases.rs
-index 20c446c91..754f29d66 100644
+index ada06f722..e52021c7f 100644
 --- a/tests/native-replay/src/cases.rs
 +++ b/tests/native-replay/src/cases.rs
 @@ -8,8 +8,8 @@ use spacetimedb_sats::{
@@ -1143,7 +1143,7 @@ index 20c446c91..754f29d66 100644
  
  #[derive(Deserialize, Default, Clone)]
  #[serde(default, deny_unknown_fields)]
-@@ -128,7 +128,7 @@ fn example(def: &ModuleDef, ty: &AlgebraicType, field: &str) -> Value {
+@@ -147,7 +147,7 @@ fn example(def: &ModuleDef, ty: &AlgebraicType, field: &str) -> Value {
      }
  }
  
@@ -1152,7 +1152,7 @@ index 20c446c91..754f29d66 100644
      def.tables()
          .find_map(|t| (&*t.schedule.as_ref()?.function_name == name).then_some(&*t.accessor_name))
  }
-@@ -164,6 +164,8 @@ const CUSTOM: &[&str] = &[
+@@ -183,6 +183,8 @@ const CUSTOM: &[&str] = &[
      "replay_held",
      "replay_delete",
      "read_finished",
@@ -1161,7 +1161,7 @@ index 20c446c91..754f29d66 100644
  ];
  
  pub fn suite(def: &ModuleDef) -> Result<Vec<String>> {
-@@ -275,6 +277,56 @@ fn scenario(def: &ModuleDef, case: &str) -> Result<Vec<Step>> {
+@@ -294,6 +296,56 @@ fn scenario(def: &ModuleDef, case: &str) -> Result<Vec<Step>> {
      Ok(calls)
  }
  
@@ -1218,7 +1218,7 @@ index 20c446c91..754f29d66 100644
  struct Recording<'a> {
      pair: &'a mut Pair,
      summary: &'a mut Summary,
-@@ -386,34 +438,8 @@ impl Recording<'_> {
+@@ -405,34 +457,8 @@ impl Recording<'_> {
          Ok(())
      }
  
@@ -1254,7 +1254,7 @@ index 20c446c91..754f29d66 100644
      }
  
      fn substitute(&self, arg: &mut Value) -> Result<()> {
-@@ -482,7 +508,7 @@ impl Recording<'_> {
+@@ -501,7 +527,7 @@ impl Recording<'_> {
          let Some(rows) = self.pair.rows.get(table) else {
              return Ok(vec![]);
          };
@@ -1263,7 +1263,7 @@ index 20c446c91..754f29d66 100644
          let col = schema
              .get_column_id_by_name("scheduled_at")
              .context("missing scheduled_at")?;
-@@ -531,14 +557,11 @@ impl Recording<'_> {
+@@ -550,14 +576,11 @@ impl Recording<'_> {
      }
  
      fn insert(&mut self, name: &str, fields: Value) -> Result<()> {
@@ -1280,7 +1280,7 @@ index 20c446c91..754f29d66 100644
              },
              Expect::Commit,
          )
-@@ -652,12 +675,8 @@ impl Recording<'_> {
+@@ -671,12 +694,8 @@ impl Recording<'_> {
                  return self.call(name, 0, args, step.expect);
              }
          }
@@ -1366,7 +1366,7 @@ index 000000000..735d68c67
 +    ])
 +}
 diff --git a/tests/native-replay/src/mod.rs b/tests/native-replay/src/mod.rs
-index f605c2e87..e9ee99502 100644
+index bebb009fb..268f00af6 100644
 --- a/tests/native-replay/src/mod.rs
 +++ b/tests/native-replay/src/mod.rs
 @@ -1,9 +1,12 @@
@@ -1382,7 +1382,7 @@ index f605c2e87..e9ee99502 100644
  mod recovery;
  mod wasm;
  
-@@ -211,6 +214,23 @@ impl Pair {
+@@ -217,6 +220,23 @@ impl Pair {
      }
  }
  
