@@ -40,10 +40,25 @@ pub(crate) const UNTIL_CHANGED: u64 = u64::MAX;
 
 /// Map, Instance, and the first and last column and row of what keeps cells awake.
 pub(crate) type CellBox = (u32, u64, (i32, i32, i32, i32));
-type Cell = (u32, u64, i64);
+/// Map, Instance and cell.
+pub(crate) type Cell = (u32, u64, i64);
 
-fn cell_of(unit: &WorldEntity) -> Cell {
-    (unit.map_id, unit.instance_id, unit.cell)
+/// What a pass can ask of a creature before it reads its row.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Kind {
+    pub(crate) entry: u32,
+    pub(crate) faction_template: u32,
+    pub(crate) cell: Cell,
+}
+
+impl From<&WorldEntity> for Kind {
+    fn from(unit: &WorldEntity) -> Self {
+        Self {
+            entry: unit.entry,
+            faction_template: unit.faction_template,
+            cell: (unit.map_id, unit.instance_id, unit.cell),
+        }
+    }
 }
 
 fn cells_in((map, instance, (gx0, gx1, gy0, gy1)): CellBox) -> impl Iterator<Item = Cell> {
@@ -54,6 +69,7 @@ fn cells_in((map, instance, (gx0, gx1, gy0, gy1)): CellBox) -> impl Iterator<Ite
 #[derive(Default)]
 struct Beast {
     guid: u64,
+    kind: Kind,
     /// For each [`Pass`]. The clock can step back, and a note says nothing about then.
     quiet_ms: [Range<u64>; 3],
     /// Its note for [`Pass::Idle`] is one of [`note_wait`]. True also if a viewer ends the wait.
@@ -137,29 +153,31 @@ impl Herd {
         changed
     }
 
-    /// Whether the creature is awake follows from its cell, or `None` for one that is not there.
-    fn settle(&mut self, guid: u64, cell: Option<Cell>) {
+    /// Whether the creature is awake follows from its cell. `kind` is `None` for one that is not there.
+    fn settle(&mut self, guid: u64, kind: Option<Kind>) {
         let slice = slice_of(guid);
-        let awake = cell.is_some_and(|cell| {
-            self.cells.contains_key(&cell) || self.lone[slice].binary_search(&guid).is_ok()
+        let kind = kind.filter(|kind| {
+            self.cells.contains_key(&kind.cell) || self.lone[slice].binary_search(&guid).is_ok()
         });
         let beasts = &mut self.slices[slice];
-        match self.places.entry(guid) {
-            Entry::Vacant(place) if awake => {
+        match (self.places.entry(guid), kind) {
+            (Entry::Vacant(place), Some(kind)) => {
                 place.insert(beasts.len() as u32);
                 beasts.push(Beast {
                     guid,
+                    kind,
                     ..Beast::default()
                 });
             }
-            Entry::Occupied(place) if !awake => {
+            (Entry::Occupied(place), Some(kind)) => beasts[*place.get() as usize].kind = kind,
+            (Entry::Occupied(place), None) => {
                 let place = place.remove();
                 beasts.swap_remove(place as usize);
                 if let Some(last) = beasts.get(place as usize) {
                     self.places.insert(last.guid, place);
                 }
             }
-            _ => {}
+            (Entry::Vacant(_), None) => {}
         }
     }
 
@@ -189,7 +207,7 @@ impl Herd {
             self.woken.push(Beast {
                 guid,
                 quiet_ms,
-                waits: None,
+                ..Beast::default()
             });
         }
     }
@@ -258,6 +276,31 @@ impl Awake {
                 .with_borrow(|herd| herd.slices[*slice].iter().map(|beast| beast.guid).collect()),
             Self::Listed(guids) => guids.iter().copied().collect(),
         }
+    }
+
+    /// What each of them is and in which cell it stands, in no order.
+    pub(crate) fn kinds(&self, ctx: &ReducerContext) -> Vec<(u64, Kind)> {
+        let Self::Slice(slice) = self else {
+            let read = |guid| {
+                let unit = crate::pass::unit(ctx, guid)?;
+                let mut kind = Kind::from(&*unit);
+                // Its row can name the cell that it left since the last firing of its slice.
+                let at = crate::world::position(ctx, &unit);
+                kind.cell.2 = lyracore_shared::spatial::cell_id_at(at.x, at.y);
+                Some((guid, kind))
+            };
+            return self.guids().into_iter().filter_map(read).collect();
+        };
+        let held: Vec<_> = HERD.with_borrow(|herd| {
+            let beasts = herd.slices[*slice].iter();
+            beasts.map(|beast| (beast.guid, beast.kind)).collect()
+        });
+        for &(guid, kind) in &held {
+            // One can be gone since the start of the firing.
+            let read = || crate::pass::unit(ctx, guid).map_or(kind, |unit| Kind::from(&*unit));
+            crate::pass::audit("the kind of an awake creature", || kind, read);
+        }
+        held
     }
 
     /// Those with a note of [`note_wait`], and whether a viewer ends it.
@@ -351,18 +394,18 @@ pub(crate) fn gather(
             .into_iter()
             .map(|(map, at, cell)| (map, at, cell, cell)),
     );
-    let mut creatures: Vec<(u64, Option<Cell>)> = Vec::new();
+    let mut creatures: Vec<(u64, Option<Kind>)> = Vec::new();
     for (map, instance, first, last) in cells {
         let there = units.by_cell().filter((map, instance, first..=last));
         let there = there.shared().filter(|unit| !unit.is_player());
-        creatures.extend(there.map(|unit| (unit.guid, Some(cell_of(&unit)))));
+        creatures.extend(there.map(|unit| (unit.guid, Some(Kind::from(&*unit)))));
     }
     creatures.extend(guids.into_iter().map(|guid| {
         let unit = crate::pass::unit(ctx, guid).filter(|unit| !unit.is_player());
-        (guid, unit.map(|unit| cell_of(&unit)))
+        (guid, unit.map(|unit| Kind::from(&*unit)))
     }));
-    for (guid, cell) in creatures {
-        herd.settle(guid, cell);
+    for (guid, kind) in creatures {
+        herd.settle(guid, kind);
     }
     HERD.with_borrow_mut(|held| {
         herd.watched = std::mem::take(&mut held.watched);
@@ -449,7 +492,7 @@ pub(crate) fn start_over() {
     drop(HERD.with_borrow_mut(Herd::start_over));
 }
 
-/// A write to a unit. It alone moves a creature to another cell.
+/// A write to a unit. It alone moves a creature to another cell or makes it another [`Kind`].
 fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
     let Some(unit) = after.or(before) else {
         return start_over();
@@ -463,6 +506,7 @@ fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
     };
     let same = before.map(is) == after.map(is);
     let same_leg = before.map(|unit| unit.leg_ends_ms) == after.map(|unit| unit.leg_ends_ms);
+    let (was, kind) = (before.map(Kind::from), after.map(Kind::from));
     HERD.with_borrow_mut(|herd| {
         herd.end_notes_if(unit.guid, |pass, quiet_ms| match pass {
             _ if !same => true,
@@ -474,8 +518,14 @@ fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
         if !same {
             herd.sets_off(unit.guid);
         }
-        if before.map(cell_of) != after.map(cell_of) {
+        if was == kind {
+            return;
+        }
+        if was.map(|was| was.cell) != kind.map(|kind| kind.cell) {
             herd.moved.insert(unit.guid);
+        }
+        if let (Some(&place), Some(kind)) = (herd.places.get(&unit.guid), kind) {
+            herd.slices[slice_of(unit.guid)][place as usize].kind = kind;
         }
     });
 }
@@ -557,6 +607,13 @@ mod tests {
     const AT: Cell = (1, 0, 0);
     const AROUND: CellBox = (1, 0, (-1, 1, -1, 1));
 
+    fn at(cell: Cell) -> Option<Kind> {
+        Some(Kind {
+            cell,
+            ..Kind::default()
+        })
+    }
+
     fn awake(herd: &Herd) -> Vec<u64> {
         let mut guids: Vec<u64> = herd.slices.iter().flatten().map(|b| b.guid).collect();
         guids.sort_unstable();
@@ -569,18 +626,18 @@ mod tests {
 
     #[test]
     fn a_note_holds_for_its_time_and_its_pass_until_a_row_changes() {
-        let at = |pass, now| has_nothing_to_do(7, pass, now);
+        let quiet = |pass, now| has_nothing_to_do(7, pass, now);
         note(7, Pass::Patrol, 100..200);
-        assert!(!at(Pass::Patrol, 150), "it sleeps");
+        assert!(!quiet(Pass::Patrol, 150), "it sleeps");
         HERD.with_borrow_mut(|herd| {
             herd.take_boxes(vec![AROUND]);
             for guid in [3, 7, 8] {
-                herd.settle(guid, Some(AT));
+                herd.settle(guid, at(AT));
             }
         });
         note(7, Pass::Patrol, 100..200);
-        assert!(at(Pass::Patrol, 100) && at(Pass::Patrol, 199));
-        assert!(!at(Pass::Patrol, 99) && !at(Pass::Patrol, 200) && !at(Pass::Idle, 150));
+        assert!(quiet(Pass::Patrol, 100) && quiet(Pass::Patrol, 199));
+        assert!(!quiet(Pass::Patrol, 99) && !quiet(Pass::Patrol, 200) && !quiet(Pass::Idle, 150));
         let slice = Awake::Slice(3);
         assert_eq!(slice.due(Pass::Idle, 150), [3, 7], "8 is of another slice");
         if !cfg!(feature = "conformance_test_fixture") {
@@ -588,7 +645,7 @@ mod tests {
         }
 
         HERD.with_borrow_mut(|herd| herd.end_notes(7));
-        assert!(!at(Pass::Patrol, 150));
+        assert!(!quiet(Pass::Patrol, 150));
         for (pass, now, visited, woken) in [
             (Pass::Patrol, 150, 3, vec![7]),
             (Pass::Patrol, 150, 7, vec![]),
@@ -609,7 +666,7 @@ mod tests {
     fn a_leg_ends_only_the_notes_that_follow_from_it() {
         HERD.with_borrow_mut(|herd| {
             herd.take_boxes(vec![AROUND]);
-            herd.settle(7, Some(AT));
+            herd.settle(7, at(AT));
         });
         let mut unit = WorldEntity::blank(7, 0, 0, [0.; 4]);
         unit.health = 1;
@@ -647,7 +704,7 @@ mod tests {
         HERD.with_borrow_mut(|herd| {
             herd.take_boxes(vec![AROUND]);
             for guid in [7, 8] {
-                herd.settle(guid, Some(AT));
+                herd.settle(guid, at(AT));
             }
         });
         let waits = || has_nothing_to_do(8, Pass::Idle, 150);
@@ -680,7 +737,7 @@ mod tests {
         HERD.with_borrow_mut(|herd| {
             herd.take_boxes(vec![AROUND]);
             for guid in [3, 7] {
-                herd.settle(guid, Some(AT));
+                herd.settle(guid, at(AT));
             }
         });
         note(3, Pass::Idle, 100..UNTIL_CHANGED);
@@ -703,11 +760,11 @@ mod tests {
     fn a_creature_is_awake_while_a_box_covers_its_cell_or_as_an_active_object() {
         let mut herd = Herd::default();
         assert_eq!(herd.take_boxes(vec![AROUND, AROUND]).len(), 9);
-        herd.settle(4, Some(AT));
-        herd.settle(5, Some((1, 9, 0)));
+        herd.settle(4, at(AT));
+        herd.settle(5, at((1, 9, 0)));
         herd.settle(6, None);
         herd.lone[1] = vec![9];
-        herd.settle(9, Some((2, 0, 77)));
+        herd.settle(9, at((2, 0, 77)));
         assert_eq!(awake(&herd), [4, 9]);
 
         assert!(herd.take_boxes(vec![AROUND]).is_empty(), "one box remains");
@@ -716,7 +773,7 @@ mod tests {
         assert!(!changed.contains(&AT));
         assert!(herd.take_boxes(Vec::new()).contains(&AT));
         assert!(herd.cells.is_empty());
-        herd.settle(4, Some(AT));
+        herd.settle(4, at(AT));
         assert_eq!(awake(&herd), [9]);
         herd.settle(9, None);
         assert!(awake(&herd).is_empty(), "an active object that is gone");
@@ -727,12 +784,12 @@ mod tests {
         let mut herd = Herd::default();
         herd.take_boxes(vec![AROUND]);
         for guid in [0, 4, 8, 12] {
-            herd.settle(guid, Some(AT));
+            herd.settle(guid, at(AT));
         }
-        herd.settle(4, Some((1, 0, 500)));
+        herd.settle(4, at((1, 0, 500)));
         assert_eq!(awake(&herd), [0, 8, 12]);
         herd.settle(12, None);
-        herd.settle(8, Some(AT));
+        herd.settle(8, at(AT));
         assert_eq!(awake(&herd), [0, 8]);
     }
 

@@ -155,7 +155,7 @@ fn in_sight(dx: f32, dy: f32, radii: f32) -> bool {
     dx * dx + dy * dy < (29.0 + radii).powi(2)
 }
 
-pub(super) fn notice(w: &impl EngageSink, s: &Sensor, targets: &[AggroTarget]) -> Option<u64> {
+pub(super) fn notice(w: &impl EngageSink, s: &Sensor, targets: &[&AggroTarget]) -> Option<u64> {
     if s.victim.is_some() {
         return None;
     }

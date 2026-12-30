@@ -299,7 +299,7 @@ fn ruptures(dx: f32, dy: f32, radii: f32) -> bool {
 pub(super) fn notice<W: EngageSink + IdleSink>(
     w: &W,
     s: &Sensor,
-    targets: &[AggroTarget],
+    targets: &[&AggroTarget],
 ) -> Option<u64> {
     if (s.entry == SCARAB && s.victim.is_some()) || s.cannot_act {
         return None;

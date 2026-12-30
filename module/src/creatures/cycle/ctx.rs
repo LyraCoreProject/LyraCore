@@ -1,4 +1,5 @@
 pub(super) mod instance_target;
+mod sensing;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -11,6 +12,7 @@ use rustc_hash::FxHashMap;
 use spacetimedb::{ReducerContext, Table};
 
 use super::spell_list::SlotRefusal;
+use super::targets::Targets;
 use super::{
     run_cycle, AggroTarget, CastSink, CastWhen, Caster, Combatant, CreatureWorld, CycleOutcome,
     EngageSink, Engagement, FearSink, Fighter, Gait, Home, IdleCreature, IdleSink, Leg,
@@ -119,6 +121,7 @@ pub(crate) fn run(ctx: &ReducerContext, tick: TickContext, profile: bool) -> Cyc
         combat_rows: CombatRows::default(),
         legs: RefCell::new(None),
         caster_ranges: RefCell::default(),
+        preys: Default::default(),
     };
     let outcome = crate::vmap::with_query_cache(|| {
         crate::nav::with_cell_cache(|| run_cycle(&mut world, tick))
@@ -154,6 +157,7 @@ struct CtxWorld<'a> {
     // Only imported spell ranges are shared, for the lifetime of this pass.
     // The live creature's EventAI override and entry are checked each time.
     caster_ranges: RefCell<FxHashMap<u32, f32>>,
+    preys: sensing::Preys,
 }
 
 /// What the advance pass found.
@@ -865,6 +869,7 @@ impl<'a> CtxWorld<'a> {
             combat_rows: CombatRows::default(),
             legs: RefCell::new(None),
             caster_ranges: RefCell::default(),
+            preys: Default::default(),
         }
     }
 
@@ -2218,6 +2223,13 @@ impl IdleSink for CtxWorld<'_> {
     }
 }
 
+/// Whether a script alone says whom the creature fights.
+fn watches_nobody(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    unit.entry == crate::creatures::spirit_shade::ENTRY
+        || crate::creatures::blackwing::ignores_sight(ctx, unit)
+        || crate::creatures::aq_actors::manages_target(ctx, unit)
+}
+
 fn cannot_initiate(flags: u32, feigning: bool) -> bool {
     use constants::unit_flags::{NOT_SELECTABLE, SPAWNING};
     flags & (NOT_SELECTABLE | SPAWNING) != 0 || feigning
@@ -2230,32 +2242,6 @@ fn spawning_unselectable_and_feigning_creatures_cannot_initiate_an_attack() {
     assert!(cannot_initiate(NOT_SELECTABLE, false));
     assert!(cannot_initiate(0, true));
     assert!(!cannot_initiate(0, false));
-}
-
-impl CtxWorld<'_> {
-    fn npc_candidates(&self, sensor: &Sensor, units: &[Rc<WorldEntity>]) -> Vec<AggroTarget> {
-        let mut hostile = FxHashMap::default();
-        units
-            .iter()
-            .filter(|u| {
-                !u.is_player()
-                    && u.owner_guid == 0
-                    && u.guid != sensor.guid
-                    && super::is_aggro_candidate(u.dead, u.godmode, u.is_flying())
-                    && !u.has_trait(constants::creature_traits::INVISIBLE)
-                    && *hostile.entry(u.faction_template).or_insert_with(|| {
-                        crate::faction::is_hostile(
-                            self.ctx,
-                            sensor.faction_template,
-                            u.faction_template,
-                        ) || sensor.guard
-                            && crate::faction::hostile_to_players(self.ctx, u.faction_template)
-                    })
-                    && !eventai::movement::returning_home(self.ctx, u.guid)
-            })
-            .map(|unit| aggro_target(self.ctx, unit, self.position_of(unit)))
-            .collect()
-    }
 }
 
 /// Why the idle pass leaves a creature alone.
@@ -2440,18 +2426,7 @@ impl CtxWorld<'_> {
 
 impl EngageSink for CtxWorld<'_> {
     fn npc_targets(&self, sensor: &Sensor) -> Vec<AggroTarget> {
-        let radius =
-            crate::creatures::ai::combat_active_radius(sensor.aggro_range.unwrap_or_default())
-                + sensor.detect_range_mod.max(0.);
-        let units = crate::helpers::area_candidates(
-            self.ctx,
-            sensor.map_id,
-            sensor.instance_id,
-            sensor.at.x,
-            sensor.at.y,
-            radius,
-        );
-        self.npc_candidates(sensor, &units)
+        self.npcs_near(sensor)
     }
 
     fn escort_assists(&self, active: &Awake) -> Vec<(u64, Vec<u64>)> {
@@ -2541,112 +2516,10 @@ impl EngageSink for CtxWorld<'_> {
         crate::creatures::guard_posts::sight(self.ctx, caller, target);
     }
     fn sensing_creatures(&self, active: &Awake) -> Vec<Sensor> {
-        self.sensing_for_targets(active, false)
+        self.sensors(active, None)
     }
-    fn sensing_for_targets(&self, active: &Awake, npc_only: bool) -> Vec<Sensor> {
-        let melee = self.ctx.db.game_melee_attack();
-        let templates = self.ctx.db.game_creature_template();
-        let mut by_entry = FxHashMap::default();
-        let mut dungeons = FxHashMap::default();
-        let mut faction_flags = FxHashMap::default();
-        (active.guids().into_iter())
-            .filter_map(|guid| crate::pass::unit(self.ctx, guid))
-            .filter(|c| !c.is_player() && !c.dead && c.owner_guid == 0)
-            .filter(|c| c.entry != crate::creatures::spirit_shade::ENTRY)
-            .filter(|c| !crate::creatures::blackwing::ignores_sight(self.ctx, c))
-            .filter(|c| !crate::creatures::aq_actors::manages_target(self.ctx, c))
-            .filter_map(|c| {
-                let template = by_entry
-                    .entry(c.entry)
-                    .or_insert_with(|| templates.entry().find_shared(c.entry))
-                    .as_ref();
-                let guard_range = template
-                    .filter(|t| t.calls_guards)
-                    .map(|t| t.detection_range());
-                let guard =
-                    template.is_some_and(|t| t.traits & constants::creature_traits::GUARD_AI != 0);
-                let flags = *faction_flags.entry(c.faction_template).or_insert_with(|| {
-                    use crate::game_faction_template;
-                    self.ctx
-                        .db
-                        .game_faction_template()
-                        .id()
-                        .find(c.faction_template)
-                        .map_or(0, |f| f.flags)
-                });
-                let can_assist = crate::creatures::assistance::can_assist_players(
-                    template.map_or(0, |t| t.extra_flags),
-                    flags,
-                );
-                let aggro_range = template
-                    .filter(|t| {
-                        t.attacks_on_sight()
-                            && t.traits & constants::creature_traits::NO_PROXIMITY == 0
-                    })
-                    .map(|t| t.detection_range());
-                if npc_only && !super::notices_npcs(guard, can_assist, aggro_range) {
-                    return None;
-                }
-                let victim = melee
-                    .attacker_guid()
-                    .find(c.guid)
-                    .map(|row| row.target_guid);
-                let dungeon = *dungeons
-                    .entry(c.map_id)
-                    .or_insert_with(|| crate::instance::dungeon_row(self.ctx, c.map_id).is_some());
-                if template.is_some_and(|t| t.creature_type == crate::spell::CRITTER_TYPE)
-                    && eventai::mobility::ordinary_critter(self.ctx, c.guid)
-                {
-                    return None;
-                }
-                let notices_additional = super::notices_additional(
-                    dungeon,
-                    guard,
-                    c.has_trait(constants::creature_traits::NO_LEASH_EVADE),
-                );
-                if victim.is_some() && (guard || (!notices_additional && guard_range.is_none())) {
-                    return None;
-                }
-                let at = self.position_of(&c);
-                let (detect_range_mod, detect_bonus) = crate::modifiers::detection(
-                    crate::modifiers::aura_amounts(self.ctx, c.guid),
-                    c.level,
-                );
-                Some(Sensor {
-                    guard_range,
-                    can_assist,
-                    entry: c.entry,
-                    victim,
-                    notices_additional,
-                    guid: c.guid,
-                    at: Point {
-                        x: at.x,
-                        y: at.y,
-                        z: at.z,
-                    },
-                    orientation: at.orientation,
-                    level: c.level,
-                    faction_template: c.faction_template,
-                    map_id: c.map_id,
-                    instance_id: c.instance_id,
-                    unit_flags: c.unit_flags,
-                    guard,
-                    inhabit_type: template.map_or(3, |t| t.inhabit_type),
-                    can_alert: template.is_some_and(|t| !t.civilian && t.attacks_on_sight()),
-                    flying: template
-                        .is_some_and(|t| t.traits & constants::creature_traits::CAN_FLY != 0),
-                    pvp_only: c.has_trait(constants::creature_traits::PVP_PROXIMITY_ONLY),
-                    aggro_range,
-                    detect_range_mod,
-                    detect_bonus,
-                    cannot_act: cannot_initiate(
-                        c.unit_flags,
-                        crate::spell::feigns_death(self.ctx, c.guid),
-                    ) || crate::spell::is_action_blocked(self.ctx, c.guid),
-                    react_state: eventai::mobility::scripted_react_state(self.ctx, c.guid),
-                })
-            })
-            .collect()
+    fn sensing_for_targets(&self, active: &Awake, targets: &Targets) -> Vec<Sensor> {
+        self.sensors(active, Some(targets))
     }
     fn valid_guard_target(&self, sensor: &Sensor, target: &AggroTarget) -> bool {
         crate::pass::unit(self.ctx, sensor.guid)
