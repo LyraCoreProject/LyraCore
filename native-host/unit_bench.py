@@ -24,7 +24,7 @@ from unittest.mock import patch
 
 from headless import AUTH_CHALLENGE, KEY, auth_session
 from host import MODULE, Host
-from load import Client, keep_alive, usage
+from load import Client, character_name, keep_alive, usage
 from operator_creatures import creature_fields
 
 TRACKED_REDUCERS = ('tick_creatures', 'tick_melee', 'native_world_motion', 'native_world_receive')
@@ -393,14 +393,6 @@ def commit_log_bytes(data):
     return sum(path.stat().st_size for path in data.glob('replicas/*/clog/*') if path.is_file())
 
 
-def character_name(index):
-    letters = ''
-    for _ in range(4):
-        letters += chr(ord('a') + index % 26)
-        index //= 26
-    return 'Bench' + letters
-
-
 class Layout:
     """Where each Character and creature stands. Group g centres at (x0 + g * spacing, y0). Each
     Character faces +y, and its paired creature stands 1.5 yd in front of it facing back."""
@@ -651,8 +643,7 @@ def lookup_cases(host, directory):
     host.sql('INSERT INTO game_creature_loot (id,creature_entry,item_entry,chance_bp,count,group_id,quest_only) '
              'VALUES (5090901,51000,5090050,10000,1,0,false)')
     for i, (kind, size) in enumerate((('party', 2), ('party', 5), ('raid', 5), ('raid', 40))):
-        # Two letters suffice here. Padding with more 'a's can trigger a rename at login.
-        members = [host.enter_world(character_name(i * 40 + j)[:-2], at=(0, 4000 + i * 500, 3000, 0)).guid for j in range(size)]
+        members = [host.enter_world(character_name('Bench', i * 40 + j), at=(0, 4000 + i * 500, 3000, 0)).guid for j in range(size)]
         leader = members[0]
         host.call('debug_stage_meeting_stone_group', [leader, members[1:], kind == 'raid'])
         if kind == 'party':
@@ -695,7 +686,7 @@ def wounds(host, guids):
 
 
 async def log_in(host, index, place):
-    name = character_name(index)
+    name = character_name('Bench', index)
     x, y, z, orientation = place
     guid = host.character(name, at=(0, x, y, z))
     host.sql(f'UPDATE game_character SET orientation = {orientation} WHERE guid = {guid}')
@@ -711,6 +702,7 @@ async def log_in(host, index, place):
     client.task = asyncio.create_task(client.drain())
     client.send(0x3d, struct.pack('<Q', guid))
     await client.fence()
+    assert host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}'), f'{name} did not enter the world'
     client.send(0x26a, struct.pack('<Q', guid))
     host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, max_health = {HEALTH} WHERE guid = {guid}')
     return client

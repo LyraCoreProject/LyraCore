@@ -1,9 +1,9 @@
 {
   "crowd": {
-    "index_seeks per creature round": 540,
-    "index_seeks per move": 247,
-    "rows_scanned per creature round": 329,
-    "rows_scanned per move": 284
+    "index_seeks per creature round": 630,
+    "index_seeks per move": 294,
+    "rows_scanned per creature round": 403,
+    "rows_scanned per move": 314
   },
   "operations": {
     "creatures tick_creatures": {

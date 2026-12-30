@@ -226,12 +226,11 @@ unit-cost run and what each value means.
 
 #### Database reads per move and creature round
 
-`native-host/unit_bench.py --host <binary> --check-reads` creates 80 Characters and 200 creatures.
-The limits reflect 54 Characters in the world. The other 26 names have three consecutive identical
-letters and require a rename. The check counts index lookups and rows read per creature round while the
-Characters stand still. To estimate the cost of a move, it subtracts that cost for each round in the
-movement window and divides the remaining reads by the number of moves. The estimate varies with the
-work that the creatures do during movement. The Native Host workflow runs this check alone.
+`native-host/unit_bench.py --host <binary> --check-reads` puts 80 Characters and 200 creatures in one place.
+The check counts index lookups and rows read per creature round while the Characters stand still. To estimate
+the cost of a move, it subtracts that cost for each round in the movement window and divides the remaining
+reads by the number of moves. The estimate varies with the work that the creatures do during movement. The
+Native Host workflow runs this check alone.
 
 When the check fails, find the new read first. Raise a limit only when the rule needs that read, and name
 the rule and the old and new count in the pull request. Lower the limit in a change that saves reads.
