@@ -6,8 +6,8 @@ everything a Realm needs, so you install no compiler and no database. You connec
 1.12.1 client, build 5875.
 
 This is an early release for your own machine, or a home network of people you trust. Do not host a public
-Realm with it. You can expect missing and wrong behavior. A Realm can move to a later 0.1 release.
-We plan for 0.2 to take over the Accounts and Characters of a 0.1 Realm, with a new import of the world.
+Realm with it. You can expect missing and wrong behavior. A Realm can move to a later 0.1 release. 0.2 is
+not out yet. A 0.1 Realm will keep its database when it moves there.
 
 To install it, follow [Run the Official Release](./quickstart-release.md).
 
@@ -121,8 +121,8 @@ those edits.
 - **Dungeons and raids are uneven.** The import brings in the available instance content, but some
   encounters have no gameplay support yet.
 - **You can update only inside 0.1.** [Updating a Realm](./updating.md) has the steps. A Realm made with
-  a build before 0.1.0 cannot be carried over. We plan for 0.2 to take over the Accounts and Characters of
-  a 0.1 Realm. It will need a new import of the world.
+  a build before 0.1.0 cannot be carried over. 0.2 is not out yet. When it is, `lyracore update` moves the
+  Realm to the last 0.1 release first and then offers 0.2. The Realm keeps its database.
 - **A Realm has one Shard.** Split Realms, with several Shards, are not supported in 0.1.
 - **It is not safe for a public Realm.** A modified client can cheat its movement, because the Module
   records impossible movement but does not refuse it. Several clients together can slow the Realm for
@@ -377,10 +377,8 @@ steps.
 
 ### Running a Realm
 
-- We changed the plan for 0.2: it should take over the Accounts and Characters of a 0.1 Realm. The notes of
-  0.1.1 said that such a Realm cannot move. The move is not built yet, and it will need a new import of the
-  world. Until 0.2 is out, there is nothing for you to do.
-  ([#2235](https://github.com/LyraCoreProject/LyraCore/issues/2235))
+- We changed the plan for 0.2: a 0.1 Realm can move to it and keeps its database. The notes of 0.1.1 said
+  that such a Realm cannot move. The move is not built yet. Until 0.2 is out, there is nothing for you to do.
 - When 0.2 is out, `lyracore update` offers it after the last 0.1 release, and downloads it only if you type
   `yes` or pass `--yes`. Without a terminal it names 0.2 and changes nothing, so a script that updates your
   Realm goes on working. ([lyracore-cli#153](https://github.com/LyraCoreProject/lyracore-cli/pull/153))
