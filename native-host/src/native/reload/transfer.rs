@@ -1,4 +1,4 @@
-use super::{Instance, World};
+use super::Instance;
 use crate::host::native::{callbacks, tx::all};
 use anyhow::{Context, Result, ensure};
 use lyracore_rules_abi as abi;
@@ -6,12 +6,12 @@ use spacetimedb_primitives::TableId;
 use spacetimedb_sats::bsatn;
 
 impl Instance {
-    pub(super) fn transfer(&mut self, old: &Self) -> Result<()> {
+    pub(in crate::host::native) fn transfer(&mut self, old: &Self) -> Result<()> {
         let target = self.world.as_ref().context("unopened candidate")?;
         for (&id, table) in &target.tables.0 {
             if table.live() && !table.schema.is_event {
                 ensure!(
-                    target.count(id)? == 0,
+                    self.live_count(id)? == 0,
                     "nonempty new table {}",
                     table.schema.table_name
                 );
@@ -23,6 +23,7 @@ impl Instance {
         let image = self.image.as_ref().context("missing candidate")?;
         let mut bytes = Vec::new();
         let mut ends = Vec::new();
+        let (mut shown, mut shown_ends) = (Vec::new(), Vec::new());
         for (&id, table) in &source.tables.0 {
             if !table.live() || table.schema.is_event {
                 continue;
@@ -59,16 +60,14 @@ impl Instance {
             }
             bytes.clear();
             ends.clear();
-            let count = source.count(id)?;
+            let count = old.live_count(id)?;
             ends.try_reserve(count.try_into()?)?;
-            source
-                .scan_rows(id, |row| {
-                    bytes.extend_from_slice(row);
-                    bytes.extend_from_slice(&suffix);
-                    ends.push(bytes.len());
-                    abi::OK
-                })
-                .with_context(|| format!("exporting {name}"))?;
+            old.scan_live(id, |row| {
+                bytes.extend_from_slice(row);
+                bytes.extend_from_slice(&suffix);
+                ends.push(bytes.len());
+            })
+            .with_context(|| format!("exporting {name}"))?;
             ensure!(ends.len() as u64 == count, "live count mismatch for {name}");
             if count == 0 {
                 continue;
@@ -86,23 +85,18 @@ impl Instance {
             };
             ensure!(status == abi::OK, "import of {name} failed ({status})");
 
-            // Compare the complete ordered stream while the table buffer is still available.
-            let mut start = 0;
-            let mut expected = ends.iter();
-            let actual = target
-                .scan_rows(next_id, |row| {
-                    let Some(&end) = expected.next() else {
-                        return abi::FAILURE;
-                    };
-                    if bytes[start..end] != *row {
-                        return abi::FAILURE;
-                    }
-                    start = end;
-                    abi::OK
-                })
-                .with_context(|| format!("live rows changed in {name}"))?;
+            shown.clear();
+            shown_ends.clear();
+            self.scan_live(next_id, |row| {
+                shown.extend_from_slice(row);
+                shown_ends.push(shown.len());
+            })
+            .with_context(|| format!("reading {name} again"))?;
+            // A home may give the rows of an ordinary table in another order.
             ensure!(
-                actual == count && target.count(next_id)? == count,
+                self.live_count(next_id)? == count
+                    && ((&bytes, &ends) == (&shown, &shown_ends)
+                        || sorted(&bytes, &ends) == sorted(&shown, &shown_ends)),
                 "live rows changed in {name}"
             );
         }
@@ -110,49 +104,49 @@ impl Instance {
     }
 }
 
-impl World {
-    fn count(&self, id: TableId) -> Result<u64> {
+fn sorted<'a>(bytes: &'a [u8], ends: &[usize]) -> Vec<&'a [u8]> {
+    let mut start = 0;
+    let mut rows: Vec<_> = ends
+        .iter()
+        .map(|&end| &bytes[std::mem::replace(&mut start, end)..end])
+        .collect();
+    rows.sort_unstable();
+    rows
+}
+
+impl Instance {
+    fn live_count(&self, id: TableId) -> Result<u64> {
+        let world = self.world.as_ref().context("unopened native world")?;
         let mut count = 0;
-        let status = unsafe { (self.rules.count)(self.handle, id.0, &mut count) };
-        ensure!(status == abi::OK, "cannot count live table {id} ({status})");
+        self.check_read(unsafe { (world.rules.count)(world.handle, id.0, &mut count) })?;
         Ok(count)
     }
 
-    fn scan_rows(&self, id: TableId, f: impl FnMut(&[u8]) -> abi::Status) -> Result<u64> {
-        struct Scan<F> {
-            visit: F,
-            count: u64,
-            status: abi::Status,
-        }
-        unsafe extern "C" fn visit<F: FnMut(&[u8]) -> abi::Status>(
-            ctx: abi::Handle,
+    fn scan_live<F: FnMut(&[u8])>(&self, id: TableId, mut each: F) -> Result<()> {
+        unsafe extern "C" fn row<F: FnMut(&[u8])>(
+            each: abi::Handle,
             bytes: abi::Bytes,
             _: abi::Slice<u16>,
         ) -> abi::Status {
-            let scan = unsafe { &mut *ctx.cast::<Scan<F>>() };
-            if scan.status == abi::OK {
-                scan.count += 1;
-                scan.status = callbacks::catch(|| (scan.visit)(unsafe { bytes.get() }));
-            }
-            scan.status
+            callbacks::catch(|| {
+                unsafe { (*each.cast::<F>())(bytes.get()) };
+                abi::OK
+            })
         }
-        fn rows<F: FnMut(&[u8]) -> abi::Status>(scan: &mut Scan<F>) -> abi::Rows {
-            abi::Rows {
-                ctx: std::ptr::from_mut(scan).cast(),
-                row: visit::<F>,
-            }
-        }
-        let mut scan = Scan {
-            visit: f,
-            count: 0,
-            status: abi::OK,
+        let world = self.world.as_ref().context("unopened native world")?;
+        let rows = abi::Rows {
+            ctx: std::ptr::from_mut(&mut each).cast(),
+            row: row::<F>,
         };
-        let status = unsafe { (self.rules.scan)(self.handle, all(id), rows(&mut scan)) };
-        ensure!(
-            status == abi::OK && scan.status == abi::OK,
-            "live scan {id} failed ({status}, {})",
-            scan.status
-        );
-        Ok(scan.count)
+        self.check_read(unsafe { (world.rules.scan)(world.handle, all(id), rows) })
+    }
+
+    /// After a panic no call may use the rules again.
+    fn check_read(&self, status: abi::Status) -> Result<()> {
+        if status == abi::PANIC {
+            self.query_panic.set(true);
+        }
+        ensure!(status == abi::OK, "cannot read a live table ({status})");
+        Ok(())
     }
 }
