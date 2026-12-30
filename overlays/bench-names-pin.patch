@@ -1,3 +1,55 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 1ed844ff8..3f52327d9 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1512,7 +1512,7 @@ dependencies = [
+ [[package]]
+ name = "lyracore-rules-abi"
+ version = "1.0.0"
+-source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073#ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073"
++source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=dab7ca011ae5ed1a712698bc4aca025f67a83b69#dab7ca011ae5ed1a712698bc4aca025f67a83b69"
+ 
+ [[package]]
+ name = "lyracore-shared"
+@@ -2589,7 +2589,7 @@ dependencies = [
+ [[package]]
+ name = "spacetimedb"
+ version = "2.14.0"
+-source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073#ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073"
++source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=dab7ca011ae5ed1a712698bc4aca025f67a83b69#dab7ca011ae5ed1a712698bc4aca025f67a83b69"
+ dependencies = [
+  "anyhow",
+  "bytemuck",
+@@ -2604,7 +2604,7 @@ dependencies = [
+  "rustc-hash",
+  "serde_json",
+  "smallvec",
+- "spacetimedb-bindings-macro 2.14.0 (git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073)",
++ "spacetimedb-bindings-macro 2.14.0 (git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=dab7ca011ae5ed1a712698bc4aca025f67a83b69)",
+  "spacetimedb-bindings-sys",
+  "spacetimedb-lib",
+  "spacetimedb-primitives",
+@@ -2627,7 +2627,7 @@ dependencies = [
+ [[package]]
+ name = "spacetimedb-bindings-macro"
+ version = "2.14.0"
+-source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073#ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073"
++source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=dab7ca011ae5ed1a712698bc4aca025f67a83b69#dab7ca011ae5ed1a712698bc4aca025f67a83b69"
+ dependencies = [
+  "heck 0.4.1",
+  "humantime",
+diff --git a/Cargo.toml b/Cargo.toml
+index 2cfce50be..220d22c3e 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -96,6 +96,6 @@ opt-level = 3
+ [patch.crates-io]
+ # The fork binds generated handles to the Native Host on non-WASM targets.
+ # Raise it together with the `spacetimedb` version in module/Cargo.toml.
+-spacetimedb = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073" }
++spacetimedb = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "dab7ca011ae5ed1a712698bc4aca025f67a83b69" }
+ # The fork builds flate2 without C zlib, which macOS cannot archive for wasm32.
+ wow_world_messages = { git = "https://github.com/LyraCoreProject/wow_world_messages", rev = "111f37aed698b2f24cf529d21a08180254237fed" }
 diff --git a/native-host/load.py b/native-host/load.py
 index 29a862279..30ecb970a 100644
 --- a/native-host/load.py
@@ -104,71 +156,3 @@ index 8f3250b74..c4b70c329 100644
      client.send(0x26a, struct.pack('<Q', guid))
      host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, max_health = {HEALTH} WHERE guid = {guid}')
      return client
-diff --git a/Cargo.lock b/Cargo.lock
-index 1ed844ff8..c5650b4fb 100644
---- a/Cargo.lock
-+++ b/Cargo.lock
-@@ -1470,6 +1470,7 @@ dependencies = [
-  "lyracore-test-support",
-  "piccolo",
-  "regex",
-+ "rustc-hash",
-  "serde",
-  "serde_json",
-  "spacetimedb",
-@@ -1512,7 +1513,7 @@ dependencies = [
- [[package]]
- name = "lyracore-rules-abi"
- version = "1.0.0"
--source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073#ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073"
-+source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=dab7ca011ae5ed1a712698bc4aca025f67a83b69#dab7ca011ae5ed1a712698bc4aca025f67a83b69"
- 
- [[package]]
- name = "lyracore-shared"
-@@ -1540,6 +1541,7 @@ dependencies = [
-  "lyracore-shared",
-  "serde",
-  "serde_json",
-+ "sha2",
-  "tungstenite",
- ]
- 
-@@ -2589,7 +2591,7 @@ dependencies = [
- [[package]]
- name = "spacetimedb"
- version = "2.14.0"
--source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073#ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073"
-+source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=dab7ca011ae5ed1a712698bc4aca025f67a83b69#dab7ca011ae5ed1a712698bc4aca025f67a83b69"
- dependencies = [
-  "anyhow",
-  "bytemuck",
-@@ -2604,7 +2606,7 @@ dependencies = [
-  "rustc-hash",
-  "serde_json",
-  "smallvec",
-- "spacetimedb-bindings-macro 2.14.0 (git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073)",
-+ "spacetimedb-bindings-macro 2.14.0 (git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=dab7ca011ae5ed1a712698bc4aca025f67a83b69)",
-  "spacetimedb-bindings-sys",
-  "spacetimedb-lib",
-  "spacetimedb-primitives",
-@@ -2627,7 +2629,7 @@ dependencies = [
- [[package]]
- name = "spacetimedb-bindings-macro"
- version = "2.14.0"
--source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073#ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073"
-+source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=dab7ca011ae5ed1a712698bc4aca025f67a83b69#dab7ca011ae5ed1a712698bc4aca025f67a83b69"
- dependencies = [
-  "heck 0.4.1",
-  "humantime",
-diff --git a/Cargo.toml b/Cargo.toml
-index 2cfce50be..220d22c3e 100644
---- a/Cargo.toml
-+++ b/Cargo.toml
-@@ -96,6 +96,6 @@ opt-level = 3
- [patch.crates-io]
- # The fork binds generated handles to the Native Host on non-WASM targets.
- # Raise it together with the `spacetimedb` version in module/Cargo.toml.
--spacetimedb = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "ea1c8f3fe2c7aa9827c2d8813b90d06b68f67073" }
-+spacetimedb = { git = "https://github.com/LyraCoreProject/spacetimedb-bindings", rev = "dab7ca011ae5ed1a712698bc4aca025f67a83b69" }
- # The fork builds flate2 without C zlib, which macOS cannot archive for wasm32.
- wow_world_messages = { git = "https://github.com/LyraCoreProject/wow_world_messages", rev = "111f37aed698b2f24cf529d21a08180254237fed" }

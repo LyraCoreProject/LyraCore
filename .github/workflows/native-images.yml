@@ -28,6 +28,9 @@ on:
       overlay:
         description: A script overlays/<name>.py of this branch that changes the sources before the build
         default: ""
+      cases:
+        description: Only these cases of the replay, with overlays/<overlay>.patch
+        default: ""
       label:
         description: A word for the names of the run and of the artifacts
         default: ""
@@ -148,14 +151,19 @@ jobs:
       - run: |
           sudo fallocate -l 10G /mnt/image-swap && sudo chmod 600 /mnt/image-swap
           sudo mkswap /mnt/image-swap && sudo swapon /mnt/image-swap && free -m
-      - run: python3 .ci-images/overlays/replay-optimized.py .
+      - if: inputs.overlay == ''
+        run: python3 .ci-images/overlays/replay-optimized.py .
+      - if: inputs.overlay != ''
+        run: git apply ".ci-images/overlays/$OVERLAY.patch"
       - name: Replay
         env:
           FLAGS: ${{ inputs.rules_flags }}
+          CASES: ${{ inputs.cases }}
           CARGO_BUILD_JOBS: 4
         run: |
           export IMAGE_FLAGS=${FLAGS//profiles\//$PWD/.ci-images/profiles/} IMAGE_WRAPPER=$PWD/.ci-images/rustc-flags
-          scripts/native-replay
+          read -ra cases <<< "$CASES"
+          scripts/native-replay "${cases[@]}"
 
   # A trial of the release step: only its recording, with images of earlier runs, or the whole step.
   release:
