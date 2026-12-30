@@ -293,6 +293,11 @@ impl Owner {
         }
         for event in &self.events {
             let token = event.token();
+            // A reset can leave a flood of readable frames behind a throttle. A FIN alone keeps them.
+            if event.is_error() && !*self.stopping.borrow() {
+                self.entries.remove(&token);
+                continue;
+            }
             if let Some(entry) = self.entries.get(&token) {
                 if !entry.signal.queued.swap(true, Ordering::AcqRel) {
                     self.turn.push(token);
@@ -461,6 +466,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_reset_ends_a_throttled_session_but_a_half_close_keeps_the_unread_frames() {
+        let (stop, stopping) = watch::channel(false);
+        let world = World::start(stopping).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        for (reset, stopping) in [(true, false), (false, false), (true, true)] {
+            stop.send_replace(stopping);
+            let (socket, mut peer) = pair(&listener).await;
+            let (paused, waiting) = oneshot::channel();
+            let (resume, throttle) = oneshot::channel();
+            let (report, mut done) = oneshot::channel();
+            world
+                .enter(socket, Silence::Queued, move |mut socket, _| async move {
+                    socket.read_u8().await?;
+                    paused.send(()).unwrap();
+                    throttle.await?;
+                    let mut frames = Vec::new();
+                    socket.read_to_end(&mut frames).await?;
+                    report.send(frames).unwrap();
+                    Ok(())
+                })
+                .unwrap();
+            peer.write_all(&[1; 8192]).await.unwrap();
+            timeout(SCAN * 2, waiting).await.unwrap().unwrap();
+            if reset {
+                peer.set_linger(Some(Duration::ZERO)).unwrap();
+                drop(peer);
+            } else {
+                peer.shutdown().await.unwrap();
+            }
+            if stopping {
+                assert!(timeout(Duration::from_millis(100), &mut done)
+                    .await
+                    .is_err());
+            } else if reset {
+                assert!(timeout(SCAN * 2, done).await.unwrap().is_err());
+            } else {
+                resume.send(()).unwrap();
+                assert_eq!(timeout(SCAN * 2, done).await.unwrap().unwrap(), [1; 8191]);
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_peer_that_closes_or_never_drains_ends_only_its_own_write() {
         let (_stop, stopping) = watch::channel(false);
         let world = World::start(stopping).unwrap();
@@ -498,11 +546,14 @@ mod tests {
             if close {
                 drop(peer.take());
             }
-            let error = timeout(SCAN * 6, done).await.unwrap().unwrap();
+            let result = timeout(SCAN * 6, done).await.unwrap();
             if close {
-                assert!(error.is::<io::Error>());
+                // Either the owner saw the reset first or the pending write returned an error.
+                if let Ok(error) = result {
+                    assert!(error.is::<io::Error>());
+                }
             } else {
-                assert!(error.is::<tokio::time::error::Elapsed>());
+                assert!(result.unwrap().is::<tokio::time::error::Elapsed>());
             }
         }
         let mut peer = echo(&world, &listener).await;

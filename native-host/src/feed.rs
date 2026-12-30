@@ -1343,6 +1343,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_failed_direct_write_ends_the_session_without_another_read() {
+        let feed = Arc::new(Feed::default());
+        let (_registration, mut deliveries) = feed.register(VIEWER).unwrap();
+        let (line, _peer, _) = line().await;
+        line.socket
+            .duplicate()
+            .shutdown(std::net::Shutdown::Write)
+            .unwrap();
+        let mut line = Some(line);
+        let mut waiting = std::pin::pin!(deliveries.recv(&mut line));
+        tokio::select! {
+            biased;
+            _ = &mut waiting => panic!("nothing was sent"),
+            _ = std::future::ready(()) => {}
+        }
+        let packet = row(1, Audience::Connection(VIEWER), Some(0x1dd), vec![0; 4]);
+        feed.apply(transaction(packet)).unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(2), waiting)
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    #[tokio::test]
     async fn the_world_session_sends_what_the_socket_refused_in_order() {
         const LARGE: usize = 50_000;
         let feed = Arc::new(Feed::default());
