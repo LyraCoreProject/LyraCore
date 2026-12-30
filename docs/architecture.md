@@ -71,8 +71,19 @@ gameplay errors. A failure rollback returns plain text, and the Host closes the 
 
 The host extension pins SpacetimeDB in [`prepare-host.py`](../native-host/prepare-host.py), and the
 Module uses the same version. A listener whose address environment variable is absent is off.
-Socket deadlines, the connection cap per listener and the accept backoff are in
-`native-host/src/mod.rs` and `wire.rs`.
+Tokio accepts the connections, serves logon and checks the world proof. One
+[thread](../native-host/src/sockets.rs) then owns all encrypted world sockets and runs each Shard's
+[Feed](../native-host/src/feed.rs). Linux epoll reports which sockets can make progress. Writer
+replies and commits wake the same thread. In one turn the Feed joins ready output for each viewer
+in one write. A reply never waits for the next relay pass. A partial write waits for that socket
+alone. The same path serves native and WebAssembly rules.
+
+The thread checks silence and unfinished frames once a second. During a Shard Stop the Host keeps
+the connections open. A player gives others a turn after sixteen frames. Even within a frame,
+each turn allows at most 128 read attempts and 128 write attempts. A reset discards pending input.
+An orderly half-close lets the Host drain it. All players share the same thread up to the listener
+limit in [mod.rs](../native-host/src/mod.rs).
+A Feed error closes its Shard's connections. A panic on the socket thread ends the Host process.
 
 [`limits.rs`](../native-host/src/limits.rs) holds the limits for one Account and one address. The Host
 checks them before a request reaches the Module. It reads the next packet of a World Session only after it

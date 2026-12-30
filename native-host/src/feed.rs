@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::future::{poll_fn, Future};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,6 +11,7 @@ use spacetimedb_data_structures::map::{HashMap, HashSet};
 use spacetimedb_lib::{bsatn, ConnectionId, Identity, SpacetimeType};
 use tokio::sync::{mpsc::Receiver, watch};
 
+use super::sockets::World;
 use super::wire::Line;
 use crate::StandaloneEnv;
 
@@ -130,7 +132,7 @@ impl Packet {
     }
 
     /// Whether more than the write follows from this packet.
-    fn needs_task(&self) -> bool {
+    fn needs_session(&self) -> bool {
         self.close_after || self.handoff().is_some() || super::changes_silence(self.opcode)
     }
 }
@@ -153,9 +155,10 @@ pub(super) struct Delivery {
 /// Output one connection has not taken yet; superseded Coalescible Motion leaves an empty slot.
 #[derive(Default)]
 struct Queue {
-    /// Lent by the connection's task while it waits.
+    /// The Feed borrows the line while the World Session waits for output.
     line: Option<Line>,
-    needs_task: bool,
+    needs_session: bool,
+    scheduled: bool,
     unsent: Vec<u8>,
     cipher: Option<Cipher>,
     slots: VecDeque<Option<Arc<Packet>>>,
@@ -165,16 +168,26 @@ struct Queue {
 }
 
 impl Queue {
-    /// Queues one transaction's packets; returns false when the connection exceeds its byte limit
-    /// or already holds a queued cipher.
+    /// A rejected transaction closes the connection. Earlier queued frames can still drain.
     fn push(&mut self, cipher: Option<Cipher>, packets: Vec<Arc<Packet>>) -> bool {
         if let Some(cipher) = cipher {
-            if self.cipher.is_some() {
+            if self.cipher.is_some() || self.bytes + cipher.size() > OUTPUT_BYTES {
                 return false;
             }
             self.bytes += cipher.size();
             self.cipher = Some(cipher);
-            self.needs_task = true;
+            self.needs_session = true;
+        }
+        // Keep each commit's framing. A later commit in this turn may share the write.
+        if self.can_frame() && packets.iter().all(|packet| !packet.needs_session()) {
+            if let Some(line) = &mut self.line {
+                if let Err(error) = line.frame(&mut self.unsent, packets) {
+                    self.unsent.truncate(self.bytes);
+                    log::debug!("native world output: {error:#}");
+                    return false;
+                }
+                return self.accept_frames();
+            }
         }
         for packet in packets {
             if let Some(mover) = packet.motion_mover() {
@@ -184,23 +197,40 @@ impl Queue {
                     }
                 }
             }
-            self.needs_task |= packet.needs_task();
-            self.bytes += SLOT_BYTES + packet.size();
+            let bytes = self.bytes + SLOT_BYTES + packet.size();
+            if bytes > OUTPUT_BYTES {
+                return false;
+            }
+            self.needs_session |= packet.needs_session();
+            self.bytes = bytes;
             self.slots.push_back(Some(packet));
         }
-        self.bytes <= OUTPUT_BYTES
+        true
     }
 
-    /// Encodes relays at once for a connection that has nothing else to send.
-    fn push_relays(&mut self, relays: Vec<&Arc<Packet>>) -> bool {
-        let empty = self.cipher.is_none() && self.slots.is_empty() && self.unsent.is_empty();
+    fn accept_frames(&mut self) -> bool {
+        if self.unsent.len() > OUTPUT_BYTES {
+            // A previous commit may already have scheduled this write.
+            self.unsent.truncate(self.bytes);
+            return false;
+        }
+        self.bytes = self.unsent.len();
+        true
+    }
+
+    fn can_frame(&self) -> bool {
+        !self.needs_session && self.slots.is_empty() && (self.unsent.is_empty() || self.scheduled)
+    }
+
+    /// Append to earlier frames from the same turn, never to a blocked write.
+    fn push_relays<'a>(&mut self, relays: impl Iterator<Item = &'a Arc<Packet>>) -> bool {
+        let direct = self.can_frame();
         match &mut self.line {
-            Some(line) if empty => {
-                self.unsent = line.encode(&relays);
-                self.bytes = self.unsent.len();
-                self.bytes <= OUTPUT_BYTES
+            Some(line) if direct => {
+                line.encode(&mut self.unsent, relays);
+                self.accept_frames()
             }
-            _ => self.push(None, relays.into_iter().cloned().collect()),
+            _ => self.push(None, relays.cloned().collect()),
         }
     }
 
@@ -210,7 +240,7 @@ impl Queue {
         }
         self.motion.clear();
         self.bytes = 0;
-        self.needs_task = false;
+        self.needs_session = false;
         Some(Delivery {
             unsent: std::mem::take(&mut self.unsent),
             cipher: self.cipher.take(),
@@ -237,16 +267,22 @@ impl Outbox {
         self.ready.notify_one();
     }
 
-    /// Writes the queued packets, or wakes the connection's task if only that can.
+    /// Only the World Session can handle control packets and wait for a blocked socket.
     fn flush(&self) {
         let mut queue = self.lock();
-        if queue.line.is_some() && !queue.needs_task {
+        queue.scheduled = false;
+        if queue.line.is_some() && !queue.needs_session {
             let Delivery {
                 unsent, packets, ..
             } = queue.take().unwrap_or_default();
             let line = queue.line.as_mut().expect("nobody else takes the line");
             match line.try_send(unsent, packets) {
-                Ok(unsent) if unsent.is_empty() => return,
+                Ok(unsent) if unsent.is_empty() => {
+                    if unsent.capacity() <= super::RETAINED_BUFFER_BYTES {
+                        queue.unsent = unsent;
+                    }
+                    return;
+                }
                 Ok(unsent) => {
                     queue.bytes = unsent.len();
                     queue.unsent = unsent;
@@ -267,7 +303,7 @@ pub(super) struct Deliveries(Arc<Outbox>);
 
 impl Deliveries {
     /// The next Delivery, or None once the connection's output has closed and drained. While it waits,
-    /// the `Feed` has the line and sends what needs no task.
+    /// the Feed can send ordinary packets directly.
     pub(super) async fn recv(&mut self, line: &mut Option<Line>) -> Option<Delivery> {
         loop {
             {
@@ -288,7 +324,7 @@ impl Deliveries {
     }
 }
 
-struct Client(Arc<Outbox>);
+struct Client(Arc<Outbox>, Vec<usize>);
 
 impl Drop for Client {
     fn drop(&mut self) {
@@ -303,6 +339,9 @@ struct State {
     router: Router,
     permits: HashMap<ConnectionId, u64>,
     relays: Vec<Relay>,
+    newest_motion: HashMap<u64, usize>,
+    viewers: Vec<ConnectionId>,
+    ready: Vec<Arc<Outbox>>,
     // Each connection's last queued relay; newer Coalescible Motion replaces it there.
     last_relay: HashMap<ConnectionId, usize>,
 }
@@ -319,49 +358,76 @@ impl State {
         self.router.clear(connection);
     }
 
-    /// Returns the outboxes to flush once the state is unlocked.
-    fn queue_relays(&mut self) -> Vec<Arc<Outbox>> {
+    /// Keep each viewer's scratch space from one relay pass for the next.
+    fn queue_relays(&mut self) -> usize {
         self.last_relay.clear();
         let mut relays = std::mem::take(&mut self.relays);
         relays.retain(|relay| self.permits.get(&relay.connection) == Some(&relay.mover));
-        let newest_motion: HashMap<u64, usize> = relays
-            .iter()
-            .enumerate()
-            .filter_map(|(index, relay)| Some((relay.packet.motion_mover()?, index)))
-            .collect();
-        let mut seen = HashMap::<ConnectionId, Vec<&Arc<Packet>>>::default();
+        self.newest_motion.clear();
         for (index, relay) in relays.iter().enumerate() {
-            let motion = relay.packet.motion_mover();
-            if motion.is_some_and(|mover| newest_motion[&mover] != index) {
+            if let Some(mover) = relay.packet.motion_mover() {
+                self.newest_motion.insert(mover, index);
+            }
+        }
+        for (index, relay) in relays.iter().enumerate() {
+            if relay
+                .packet
+                .motion_mover()
+                .is_some_and(|mover| self.newest_motion[&mover] != index)
+            {
                 continue;
             }
             let viewers = self.router.recipients.get(&(WORLD_ENTITY, relay.mover));
             for &viewer in viewers.into_iter().flatten() {
-                if viewer != relay.connection {
-                    seen.entry(viewer)
-                        .or_insert_with(|| Vec::with_capacity(relays.len() - index))
-                        .push(&relay.packet);
+                if viewer == relay.connection {
+                    continue;
+                }
+                if let Some(client) = self.clients.get_mut(&viewer) {
+                    if client.1.is_empty() {
+                        self.viewers.push(viewer);
+                    }
+                    client.1.push(index);
                 }
             }
         }
-        seen.into_iter()
-            .filter_map(|(viewer, relays)| self.queue(viewer, |queue| queue.push_relays(relays)))
-            .collect()
+        let mut viewers = std::mem::take(&mut self.viewers);
+        let count = viewers.len();
+        for viewer in viewers.drain(..) {
+            self.queue(viewer, |queue, indices| {
+                queue.push_relays(indices.drain(..).map(|index| &relays[index].packet))
+            });
+        }
+        self.viewers = viewers;
+        relays.clear();
+        self.relays = relays;
+        count
     }
 
-    /// Returns the connection's outbox. A connection over its byte limit loses it.
+    /// Each connection writes once at the end of this turn, including earlier unsent bytes.
     fn queue(
         &mut self,
         connection: ConnectionId,
-        push: impl FnOnce(&mut Queue) -> bool,
-    ) -> Option<Arc<Outbox>> {
-        let outbox = self.clients.get(&connection)?.0.clone();
-        let within_limit = push(&mut outbox.lock());
-        if !within_limit {
+        push: impl FnOnce(&mut Queue, &mut Vec<usize>) -> bool,
+    ) {
+        let Some(Client(outbox, indices)) = self.clients.get_mut(&connection) else {
+            return;
+        };
+        let mut queue = outbox.lock();
+        if !push(&mut queue, indices) {
+            drop(queue);
             self.remove(connection);
-            log::warn!("native output byte limit reached for connection {connection}");
+            log::warn!("could not queue native output for connection {connection}");
+            return;
         }
-        within_limit.then_some(outbox)
+        Self::schedule_write(&mut self.ready, outbox, &mut queue);
+    }
+
+    /// Every ready viewer writes this turn. In particular, a reply never waits for the relay clock.
+    fn schedule_write(ready: &mut Vec<Arc<Outbox>>, outbox: &Arc<Outbox>, queue: &mut Queue) {
+        if !queue.scheduled {
+            queue.scheduled = true;
+            ready.push(outbox.clone());
+        }
     }
 }
 
@@ -600,13 +666,32 @@ fn relay_pause(connections: usize) -> Duration {
 impl Feed {
     /// Returns how many connections the relays went to.
     fn flush_relays(&self) -> usize {
-        let queued = self
+        let count = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .queue_relays();
-        queued.iter().for_each(|outbox| outbox.flush());
-        queued.len()
+        self.flush_ready();
+        count
+    }
+
+    fn flush_ready(&self) {
+        let mut state = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.ready.is_empty() {
+            return;
+        }
+        let mut ready = std::mem::take(&mut state.ready);
+        drop(state);
+        for outbox in ready.drain(..) {
+            outbox.flush();
+        }
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .ready = ready;
     }
 
     fn closed(&self) -> bool {
@@ -630,7 +715,9 @@ impl Feed {
             "native connection id collision"
         );
         let outbox = Arc::new(Outbox::default());
-        state.clients.insert(connection_id, Client(outbox.clone()));
+        state
+            .clients
+            .insert(connection_id, Client(outbox.clone(), Vec::new()));
         Ok((
             Registration {
                 feed: self.clone(),
@@ -640,8 +727,15 @@ impl Feed {
         ))
     }
 
-    /// Delivers the packets of one commit.
+    #[cfg(test)]
     fn apply(&self, commit: LiveCommit) -> Result<()> {
+        self.queue_commit(commit)?;
+        self.flush_ready();
+        Ok(())
+    }
+
+    /// Keeps the packets of each commit in order until the end of the turn.
+    fn queue_commit(&self, commit: LiveCommit) -> Result<()> {
         let mut deliveries = HashMap::<ConnectionId, Delivery>::default();
         let mut packets = Vec::<Arc<Packet>>::new();
         let mut permits = Vec::<(MotionPermit, bool)>::new();
@@ -675,9 +769,8 @@ impl Feed {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // Relays the Host queued before a permit change precede that transaction's packets.
-        let mut queued = Vec::new();
         if !permits.is_empty() {
-            queued = state.queue_relays();
+            state.queue_relays();
         }
         for (permit, insert) in permits {
             if insert {
@@ -702,10 +795,8 @@ impl Feed {
             },
         ) in deliveries
         {
-            queued.extend(state.queue(connection, |queue| queue.push(cipher, packets)));
+            state.queue(connection, |queue, _| queue.push(cipher, packets));
         }
-        drop(state);
-        queued.iter().for_each(|outbox| outbox.flush());
         Ok(())
     }
 }
@@ -744,18 +835,22 @@ impl Feeds {
     }
 }
 
-pub(super) async fn shared(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>> {
+pub(super) async fn shared(
+    ctx: Arc<StandaloneEnv>,
+    database: Identity,
+    world: World,
+) -> Result<Arc<Feed>> {
     static FEEDS: Feeds = Feeds(Mutex::new(BTreeMap::new()));
     FEEDS
         .open(database, move || async move {
-            tokio::time::timeout(Duration::from_secs(10), create(ctx, database))
+            tokio::time::timeout(Duration::from_secs(10), create(ctx, database, world))
                 .await
                 .context("native output timed out")?
         })
         .await
 }
 
-async fn create(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>> {
+async fn create(ctx: Arc<StandaloneEnv>, database: Identity, world: World) -> Result<Arc<Feed>> {
     let db = ctx
         .get_database_by_identity(&database)
         .await?
@@ -767,22 +862,33 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity) -> Result<Arc<Feed>
     spacetimedb::util::asyncify(move || module.read_live(&TABLES, sender)).await?;
     let feed = Arc::new(Feed::default());
     let lifetime = FeedLifetime(feed.clone());
-    tokio::spawn(async move {
-        let _lifetime = lifetime;
+    world.feed(async move {
+        let feed = &lifetime.0;
         let module_gone = async {
             let mut module_rx = module_rx.clone();
             while module_rx.changed().await.is_ok() {}
         };
+        let mut input = std::pin::pin!(read_commits(feed, commits, &module_rx));
+        let mut relays = std::pin::pin!(send_relays(feed.clone()));
+        // Poll both before writing. A ready relay pass takes the commits of this turn along.
+        let deliver = poll_fn(|cx| {
+            let result = input.as_mut().poll(cx);
+            if result.is_pending() && relays.as_mut().poll(cx).is_ready() {
+                return std::task::Poll::Ready(Ok(()));
+            }
+            feed.flush_ready();
+            result
+        });
         tokio::select! {
-            result = read_commits(&_lifetime.0, commits, &module_rx) => {
+            result = deliver => {
                 if let Err(error) = result {
                     log::error!("native output: {error:#}");
                 }
             }
             _ = module_gone => {}
         }
-    });
-    tokio::spawn(send_relays(feed.clone()));
+        Ok(())
+    })?;
     Ok(feed)
 }
 
@@ -799,7 +905,7 @@ async fn read_commits(
             durable.wait_for(last.offset).await?;
         }
         for commit in batch.drain(..) {
-            feed.apply(commit)?;
+            feed.queue_commit(commit)?;
         }
         tokio::task::yield_now().await;
     }
@@ -1211,8 +1317,9 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let client = tokio::net::TcpStream::connect(address).await.unwrap();
-        let (_, socket) = listener.accept().await.unwrap().0.into_split();
-        socket.writable().await.unwrap();
+        let socket = super::super::sockets::Socket::new(
+            listener.accept().await.unwrap().0.into_std().unwrap(),
+        );
         let name = wow_srp::normalized_string::NormalizedString::new("A").unwrap();
         let (client_seed, server_seed) = (ProofSeed::new(), ProofSeed::new());
         let (seed, server) = (client_seed.seed(), server_seed.seed());
@@ -1236,7 +1343,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_commit_writes_to_a_waiting_connection_and_its_task_sends_what_the_socket_refused() {
+    async fn a_failed_direct_write_ends_the_session_without_another_read() {
+        let feed = Arc::new(Feed::default());
+        let (_registration, mut deliveries) = feed.register(VIEWER).unwrap();
+        let (line, _peer, _) = line().await;
+        line.socket
+            .duplicate()
+            .shutdown(std::net::Shutdown::Write)
+            .unwrap();
+        let mut line = Some(line);
+        let mut waiting = std::pin::pin!(deliveries.recv(&mut line));
+        tokio::select! {
+            biased;
+            _ = &mut waiting => panic!("nothing was sent"),
+            _ = std::future::ready(()) => {}
+        }
+        let packet = row(1, Audience::Connection(VIEWER), Some(0x1dd), vec![0; 4]);
+        feed.apply(transaction(packet)).unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(2), waiting)
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn the_world_session_sends_what_the_socket_refused_in_order() {
         const LARGE: usize = 50_000;
         let feed = Arc::new(Feed::default());
         let (_registration, mut deliveries) = feed.register(VIEWER).unwrap();
@@ -1270,15 +1401,91 @@ mod tests {
             send(sent + 1, 0);
             waiting.await.unwrap()
         };
-        let task = tokio::spawn(async move {
-            let mut line = line.unwrap();
-            line.send(delivery.unsent, delivery.packets).await.unwrap();
-        });
+        let (_stop, stopping) = watch::channel(false);
+        let world = World::start(stopping).unwrap();
+        let (sent_all, done) = tokio::sync::oneshot::channel();
+        let mut line = line.unwrap();
+        let stream = line.socket.duplicate();
+        world
+            .enter(
+                stream,
+                super::super::Silence::Queued,
+                move |_, _| async move {
+                    line.send(delivery.unsent, delivery.packets).await?;
+                    sent_all.send(()).unwrap();
+                    Ok(())
+                },
+            )
+            .unwrap();
         for id in 1..=sent + 1 {
             let (_, body) = read(&mut client, &mut crypto).await;
             assert_eq!(body[..8], id.to_le_bytes());
         }
-        task.await.unwrap();
+        done.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn two_commits_and_a_due_relay_share_one_write_in_order() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let (mover, _deliveries) = feed.register(OTHER_VIEWER).unwrap();
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        let (line, mut client, mut crypto) = line().await;
+        deliveries.0.lock().line = Some(line);
+        for id in 1..=2 {
+            let packet = row(
+                id,
+                Audience::Connection(VIEWER),
+                Some(0x1dd),
+                vec![id as u8],
+            );
+            feed.queue_commit(transaction(packet)).unwrap();
+        }
+        assert!(mover.relay(0x0ee, &[3]));
+        {
+            let mut state = feed.0.lock().unwrap();
+            assert_eq!(state.queue_relays(), 1);
+            assert_eq!(state.ready.len(), 1);
+        }
+        assert_eq!(
+            client.try_read(&mut [0]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        feed.flush_ready();
+        for id in 1..=2 {
+            assert_eq!(read(&mut client, &mut crypto).await, (0x1dd, vec![id]));
+        }
+        assert_eq!(
+            read(&mut client, &mut crypto).await,
+            (0x0ee, vec![1, 100, 3])
+        );
+        assert!(deliveries.0.lock().unsent.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_oversized_commit_cannot_leave_with_an_already_scheduled_write() {
+        let feed = Arc::new(Feed::default());
+        let (_registration, deliveries) = feed.register(VIEWER).unwrap();
+        let (line, mut client, mut crypto) = line().await;
+        deliveries.0.lock().line = Some(line);
+        let packet = |id, bytes| {
+            row(
+                id,
+                Audience::Connection(VIEWER),
+                Some(0x1dd),
+                vec![7; bytes],
+            )
+        };
+        feed.queue_commit(transaction(packet(1, 1))).unwrap();
+        let large = (2..40).map(|id| Arc::new(packet(id, 60_000))).collect();
+        feed.0
+            .lock()
+            .unwrap()
+            .queue(VIEWER, |queue, _| queue.push(None, large));
+        assert!(closed(&deliveries));
+        assert_eq!(deliveries.0.lock().unsent.len(), 5);
+        feed.flush_ready();
+        assert_eq!(read(&mut client, &mut crypto).await, (0x1dd, vec![7]));
+        assert!(deliveries.0.lock().unsent.is_empty());
     }
 
     #[tokio::test]

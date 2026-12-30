@@ -23,6 +23,8 @@ mod http_door_tests;
 mod limits;
 #[path = "native_motion.rs"]
 mod motion;
+#[path = "native_sockets.rs"]
+mod sockets;
 #[path = "native_stop.rs"]
 mod stop;
 #[path = "native_update_object.rs"]
@@ -45,6 +47,8 @@ const LOADING_LIMIT: Duration = Duration::from_secs(300);
 const UNREAD_BYTES: u32 = 64 * 1024;
 /// Room for the packets that a playing client sends in one moment.
 const CLIENT_BUFFER: usize = 512;
+/// Keep room for ordinary traffic, but release large buffers after a login or a large request.
+const RETAINED_BUFFER_BYTES: usize = 4 * 1024;
 /// How long an entry waits for its turn. A Handoff waits 30 s for its adoption.
 const ENTRY_TURN_LIMIT: Duration = Duration::from_secs(10);
 
@@ -183,6 +187,7 @@ async fn serve_ports(
             closed.join(", ")
         );
     }
+    let world = sockets::World::start(stopping.clone())?;
     // Dropping the set ends the tasks and closes the ports.
     let mut accepting = JoinSet::new();
     for port in ports {
@@ -194,7 +199,7 @@ async fn serve_ports(
                 process_start.elapsed()
             );
         }
-        accepting.spawn(accept(ctx.clone(), port, stopping.clone()));
+        accepting.spawn(accept(ctx.clone(), port, stopping.clone(), world.clone()));
     }
     while accepting.join_next().await.is_some() {}
     Ok(())
@@ -266,7 +271,14 @@ async fn open_shards(ctx: &StandaloneEnv) -> Result<()> {
     Ok(())
 }
 
-async fn accept(ctx: Arc<StandaloneEnv>, port: GamePort, stopping: stop::Stopping) {
+type Slots = (OwnedSemaphorePermit, Option<OwnedSemaphorePermit>);
+
+async fn accept(
+    ctx: Arc<StandaloneEnv>,
+    port: GamePort,
+    stopping: stop::Stopping,
+    world: sockets::World,
+) {
     let GamePort {
         kind,
         database,
@@ -302,10 +314,11 @@ async fn accept(ctx: Arc<StandaloneEnv>, port: GamePort, stopping: stop::Stoppin
             continue;
         };
         let slot = (slot, address_slot);
+        let world = world.clone();
         let (ctx, database, stopping) = (ctx.clone(), database.clone(), stopping.clone());
         tokio::spawn(async move {
             tokio::time::sleep(opening.wait).await;
-            if let Err(error) = connect(ctx, socket, &database, kind, slot, stopping).await {
+            if let Err(error) = connect(ctx, socket, &database, kind, slot, stopping, world).await {
                 log::debug!("native {kind:?} connection: {error:#}");
             }
         });
@@ -357,12 +370,13 @@ async fn attach(
     ctx: &Arc<StandaloneEnv>,
     database: Identity,
     connection_id: ConnectionId,
+    world: &sockets::World,
 ) -> Result<Shard> {
     let db = ctx
         .get_database_by_identity(&database)
         .await?
         .context("native database missing")?;
-    let feed = feed::shared(ctx.clone(), database).await?;
+    let feed = feed::shared(ctx.clone(), database, world.clone()).await?;
     let leader = ctx.leader(db.id).await?;
     let mut module_rx = leader.module_watcher().await?;
     let replica_id = leader.replica_id;
@@ -427,8 +441,9 @@ async fn connect(
     socket: TcpStream,
     database: &str,
     kind: Listener,
-    slot: (OwnedSemaphorePermit, Option<OwnedSemaphorePermit>),
+    slot: Slots,
     stopping: stop::Stopping,
+    world: sockets::World,
 ) -> Result<()> {
     admit(&ctx).await?;
     socket.set_nodelay(true)?;
@@ -440,15 +455,16 @@ async fn connect(
     // An attach its caller gave up on keeps its slots until its Core client disconnects.
     let attaching = tokio::spawn({
         let ctx = ctx.clone();
-        async move { (attach(&ctx, database, connection_id).await, slot) }
+        let world = world.clone();
+        async move { (attach(&ctx, database, connection_id, &world).await, slot) }
     });
-    let (shard, _slot) = tokio::time::timeout(Duration::from_secs(10), attaching)
+    let (shard, slots) = tokio::time::timeout(Duration::from_secs(10), attaching)
         .await
         .context("native Shard attach timed out")?
         .context("native Shard attach stopped")?;
     let shard = shard?;
     let served = match kind {
-        Listener::World => serve(&ctx, shard, connection_id, socket, stopping).await,
+        Listener::World => serve(&ctx, shard, connection_id, socket, stopping, world, slots).await,
         Listener::Logon => serve_logon(&ctx, shard, socket, stopping).await,
     };
     if let Err(error) = served {
@@ -526,6 +542,8 @@ async fn serve(
     connection_id: ConnectionId,
     mut socket: TcpStream,
     mut stopping: stop::Stopping,
+    world: sockets::World,
+    slots: Slots,
 ) -> Result<()> {
     let peer = socket.peer_addr()?.ip().to_string();
     let seed = ProofSeed::new();
@@ -538,8 +556,9 @@ async fn serve(
             .await
             .context("native feed closed")?;
         wire::write_plain(&mut socket, challenge).await?;
-        let proof = wire::read_client(&mut socket, None);
-        let (opcode, body) = stop::unless_begun(&mut stopping, proof).await?;
+        let mut body = Vec::new();
+        let proof = wire::read_client(&mut socket, None, &mut body);
+        let opcode = stop::unless_begun(&mut stopping, proof).await?;
         // The client can take its time, and a Shard may have closed since it connected.
         admit(ctx).await?;
         request(client, "native_world_receive", &(opcode, body)).await?;
@@ -578,145 +597,146 @@ async fn serve(
         result = tokio::time::timeout(Duration::from_secs(10), handshake) => result??,
         _ = closed => return Ok(()),
     };
-    let (reader, writer) = socket.into_split();
-    let mut reader = tokio::io::BufReader::with_capacity(CLIENT_BUFFER, reader);
-    let mut line = Some(wire::Line {
-        socket: writer,
-        cipher: encrypt,
-    });
-    let (silence, mut silence_rx) = watch::channel(silence);
-    let output_silence = silence.clone();
-    // A request that was in flight to the Shard before a Handoff may fail once that Shard lets go.
-    let (current, current_rx) = watch::channel((0u64, shard.client.clone(), shard.feed.clone()));
-    let mut idle_stopping = stopping.clone();
-    let allowance = ACCOUNTS.allowance(&established.username, Instant::now());
-    let username = established.username.clone();
-    let input = async move {
-        let mut mover = motion::Mover::default();
-        loop {
-            // During a stop the connection stays, because losing it would log the Character out.
-            let packet = wire::read_client(&mut reader, Some(&mut decrypt));
-            let (opcode, body) = stop::unless_begun(&mut stopping, packet).await?;
-            let now = std::time::Instant::now();
-            // `idle` finds a later deadline itself.
-            silence.send_if_modified(|silence| {
-                let before = silence.deadline();
-                silence.heard(opcode, now.into());
-                silence.deadline() < before
+    let ctx = ctx.clone();
+    let handoffs = world.clone();
+    world.enter(
+        socket.into_std()?,
+        silence,
+        move |writer, clock| async move {
+            let _slots = slots;
+            let ctx = &ctx;
+            let reader = writer.clone();
+            let mut reader = tokio::io::BufReader::with_capacity(CLIENT_BUFFER, reader);
+            let mut line = Some(wire::Line {
+                socket: writer,
+                cipher: encrypt,
             });
-            let slowdown = allowance.lock().receive(motion::is_movement(opcode), now);
-            for limit in slowdown.report {
-                log::warn!("Account {username} reached its {limit}, so the Host slows it down");
-            }
-            if !slowdown.wait.is_zero() {
-                stop::unless_begun(&mut stopping, tokio::time::sleep(slowdown.wait)).await;
-            }
-            // The client can stay at the Character list for as long as it likes.
-            if opcode == CMSG_PLAYER_LOGIN {
-                admit(ctx).await?;
-            }
-            let (generation, client, feed) = current_rx.borrow().clone();
-            let _turn = match opcode {
-                CMSG_PLAYER_LOGIN => feed.entry_turn(ENTRY_TURN_LIMIT).await,
-                _ => None,
-            };
-            if opcode == motion::TIME_SKIPPED {
-                mover.skip_time(feed.permitted_mover(), &body);
-            }
-            let pose = motion::pose(opcode, &body).filter(|pose| mover.follows(pose));
-            let mut used = Duration::ZERO;
-            let result = match pose {
-                Some(pose) if feed.relay(pose.opcode(), &body) => {
-                    if mover.accept(pose, now) {
-                        metered_request(&client, "native_world_motion", &(opcode, body), &mut used)
+            let output_clock = clock.clone();
+            // A request that was in flight to the Shard before a Handoff may fail once that Shard lets go.
+            let (current, current_rx) =
+                watch::channel((0u64, shard.client.clone(), shard.feed.clone()));
+            let allowance = ACCOUNTS.allowance(&established.username, Instant::now());
+            let username = established.username.clone();
+            let input = async move {
+                let mut mover = motion::Mover::default();
+                let mut body = Vec::with_capacity(CLIENT_BUFFER);
+                let mut budget = 0;
+                loop {
+                    // During a stop the connection stays, because losing it would log the Character out.
+                    let packet =
+                        wire::read_client(&mut reader, Some((&mut decrypt, &clock)), &mut body);
+                    let opcode = stop::unless_begun(&mut stopping, packet).await?;
+                    let now = Instant::now();
+                    clock.heard(opcode, now.into());
+                    let slowdown = allowance.lock().receive(motion::is_movement(opcode), now);
+                    for limit in slowdown.report {
+                        log::warn!(
+                            "Account {username} reached its {limit}, so the Host slows it down"
+                        );
+                    }
+                    if !slowdown.wait.is_zero() {
+                        stop::unless_begun(&mut stopping, tokio::time::sleep(slowdown.wait)).await;
+                    }
+                    // The client can stay at the Character list for as long as it likes.
+                    if opcode == CMSG_PLAYER_LOGIN {
+                        admit(ctx).await?;
+                    }
+                    let (generation, client, feed) = current_rx.borrow().clone();
+                    let _turn = match opcode {
+                        CMSG_PLAYER_LOGIN => feed.entry_turn(ENTRY_TURN_LIMIT).await,
+                        _ => None,
+                    };
+                    if opcode == motion::TIME_SKIPPED {
+                        mover.skip_time(feed.permitted_mover(), &body);
+                    }
+                    let pose = motion::pose(opcode, &body).filter(|pose| mover.follows(pose));
+                    let mut used = Duration::ZERO;
+                    let result = match pose {
+                        Some(pose) if feed.relay(pose.opcode(), &body) => {
+                            if mover.accept(pose, now) {
+                                metered_request(
+                                    &client,
+                                    "native_world_motion",
+                                    &(opcode, &body),
+                                    &mut used,
+                                )
+                                .await
+                            } else {
+                                Ok(())
+                            }
+                        }
+                        _ => {
+                            if let Some(pose) = pose {
+                                mover.accept(pose, now);
+                            }
+                            metered_request(
+                                &client,
+                                "native_world_receive",
+                                &(opcode, &body),
+                                &mut used,
+                            )
                             .await
-                    } else {
-                        Ok(())
+                        }
+                    };
+                    allowance.lock().used_module(used, Instant::now());
+                    if result.is_err() && current_rx.borrow().0 == generation {
+                        return result;
+                    }
+                    if body.capacity() > RETAINED_BUFFER_BYTES {
+                        body = Vec::with_capacity(CLIENT_BUFFER);
+                    }
+                    sockets::yield_after_burst(&mut budget).await;
+                }
+                #[allow(unreachable_code)]
+                Ok::<(), anyhow::Error>(())
+            };
+            let output = async move {
+                let mut generation = 0;
+                let mut adopting = false;
+                loop {
+                    let delivery = tokio::select! {
+                        delivery = shard.deliveries.recv(&mut line) => delivery,
+                        _ = &mut shard.closed => None,
+                    };
+                    let Some(delivery) = delivery else {
+                        return Ok(());
+                    };
+                    // The target of a Handoff records the cipher it adopts; it must be the one in use.
+                    if let Some(cipher) = delivery.cipher {
+                        ensure!(
+                            std::mem::take(&mut adopting) && cipher == established,
+                            "native cipher changed after authentication"
+                        );
+                    }
+                    let mut packets = delivery.packets;
+                    let handoff = packets.iter().position(|packet| packet.handoff().is_some());
+                    let target = handoff.and_then(|at| packets[at].handoff());
+                    // Packets after the marker belong to the World Session this Shard no longer holds.
+                    packets.truncate(handoff.unwrap_or(packets.len()));
+                    // Before the write, so that the answer cannot come first.
+                    let now = tokio::time::Instant::now();
+                    for packet in &packets {
+                        output_clock.sent(packet.opcode, &packet.body, now);
+                    }
+                    let line = line.as_mut().context("the Feed kept the socket")?;
+                    line.send(delivery.unsent, packets).await?;
+                    if let Some(database) = target {
+                        let next = attach(ctx, database, connection_id, &handoffs).await?;
+                        {
+                            let _turn = next.feed.entry_turn(ENTRY_TURN_LIMIT).await;
+                            request(&next.client, "native_world_adopt", &()).await?;
+                        }
+                        request(&next.client, "native_world_peer", &(peer.as_str(),)).await?;
+                        generation += 1;
+                        current.send_replace((generation, next.client.clone(), next.feed.clone()));
+                        shard = next;
+                        adopting = true;
                     }
                 }
-                _ => {
-                    if let Some(pose) = pose {
-                        mover.accept(pose, now);
-                    }
-                    metered_request(&client, "native_world_receive", &(opcode, body), &mut used)
-                        .await
-                }
             };
-            allowance.lock().used_module(used, Instant::now());
-            if result.is_err() && current_rx.borrow().0 == generation {
-                return result;
-            }
-        }
-        #[allow(unreachable_code)]
-        Ok::<(), anyhow::Error>(())
-    };
-    let output = async move {
-        let mut generation = 0;
-        let mut adopting = false;
-        loop {
-            let delivery = tokio::select! {
-                delivery = shard.deliveries.recv(&mut line) => delivery,
-                _ = &mut shard.closed => None,
-            };
-            let Some(delivery) = delivery else {
-                return Ok(());
-            };
-            // The target of a Handoff records the cipher it adopts; it must be the one in use.
-            if let Some(cipher) = delivery.cipher {
-                ensure!(
-                    std::mem::take(&mut adopting) && cipher == established,
-                    "native cipher changed after authentication"
-                );
-            }
-            let mut packets = delivery.packets;
-            let handoff = packets.iter().position(|packet| packet.handoff().is_some());
-            let target = handoff.and_then(|at| packets[at].handoff());
-            // Packets after the marker belong to the World Session this Shard no longer holds.
-            packets.truncate(handoff.unwrap_or(packets.len()));
-            // Before the write, so that the answer cannot come first.
-            let now = tokio::time::Instant::now();
-            output_silence.send_if_modified(|silence| {
-                packets.iter().fold(false, |changed, packet| {
-                    silence.sent(packet.opcode, &packet.body, now) || changed
-                })
-            });
-            let line = line.as_mut().context("the Feed kept the socket")?;
-            line.send(delivery.unsent, packets).await?;
-            if let Some(database) = target {
-                let next = attach(ctx, database, connection_id).await?;
-                {
-                    let _turn = next.feed.entry_turn(ENTRY_TURN_LIMIT).await;
-                    request(&next.client, "native_world_adopt", &()).await?;
-                }
-                request(&next.client, "native_world_peer", &(peer.as_str(),)).await?;
-                generation += 1;
-                current.send_replace((generation, next.client.clone(), next.feed.clone()));
-                shard = next;
-                adopting = true;
-            }
-        }
-    };
-    let idle = async move {
-        loop {
-            let deadline = silence_rx.borrow_and_update().deadline();
-            ensure!(
-                deadline.is_none_or(|end| end > tokio::time::Instant::now()),
-                "the client went silent"
-            );
-            let changed = async {
-                match deadline {
-                    Some(end) => tokio::time::timeout_at(end, silence_rx.changed())
-                        .await
-                        .unwrap_or(Ok(())),
-                    None => silence_rx.changed().await,
-                }
-            };
-            stop::unless_begun(&mut idle_stopping, changed).await?;
-        }
-        #[allow(unreachable_code)]
-        Ok::<(), anyhow::Error>(())
-    };
-    tokio::select! { result = input => result, result = output => result, result = idle => result }
+            tokio::select! { result = input => result, result = output => result }
+        },
+    )
 }
 
 async fn serve_logon(
