@@ -102,6 +102,7 @@ impl Actor {
             live_sizes: Default::default(),
             committed_live: Default::default(),
             last_writer: Default::default(),
+            unreported: Default::default(),
             stale: Some("start"),
         };
         let writer = Writer::new_native(instance, &module);
@@ -215,6 +216,7 @@ pub struct Instance {
     pub(super) live_sizes: super::subscription::LiveSizes,
     pub(super) committed_live: Vec<super::subscription::LiveDelta>,
     pub(crate) last_writer: spacetimedb_engine::writers::LastWriter,
+    pub(super) unreported: super::short::Unreported,
     /// Why the rules must drop all that they hold before the next call.
     pub(crate) stale: Option<&'static str>,
 }
@@ -255,6 +257,16 @@ impl Instance {
         forgets
             .with_label_values(self.env.database_identity(), cause)
             .inc();
+    }
+
+    pub(super) fn run(&mut self, op: ReducerOp<'_>) -> Result<Option<Bytes>, ExecutionError> {
+        self.current.store(op.id.0, Relaxed);
+        self.env
+            .start_funcall(op.name().clone(), op.timestamp, op.call_type());
+        let result = self.invoke(op);
+        self.env.finish_funcall();
+        self.current.store(u32::MAX, Relaxed);
+        result.unwrap_or_else(|err| Err(ExecutionError::Recoverable(err)))
     }
 
     fn invoke(&mut self, op: ReducerOp<'_>) -> Result<Result<Option<Bytes>, ExecutionError>> {
@@ -357,15 +369,8 @@ impl WasmInstance for Instance {
     }
 
     fn call_reducer(&mut self, op: ReducerOp<'_>, budget: FunctionBudget) -> ReducerExecuteResult {
-        self.current.store(op.id.0, Relaxed);
         let start = Instant::now();
-        self.env
-            .start_funcall(op.name().clone(), op.timestamp, op.call_type());
-        let call_result = self
-            .invoke(op)
-            .unwrap_or_else(|err| Err(ExecutionError::Recoverable(err)));
-        self.env.finish_funcall();
-        self.current.store(u32::MAX, Relaxed);
+        let call_result = self.run(op);
         let mut stats = ExecutionStats {
             energy: EnergyStats::from_used(budget, FunctionBudget::ZERO),
             ..Default::default()

@@ -174,21 +174,12 @@ impl LiveReader {
 pub(super) struct LiveSizes(HashMap<TableId, (u64, usize)>);
 
 impl LiveSizes {
-    pub(super) fn add_columns(&mut self, old: TableId, new: TableId, added: usize) {
-        if let Some((rows, bytes)) = self.0.remove(&old) {
-            self.0.insert(new, (rows, bytes + added * rows as usize));
-        }
-    }
-}
-
-impl Instance {
-    /// Takes the live rows of the last commit and adds them to its metrics.
-    pub(crate) fn report_live(&mut self, metrics: &mut TxMetrics) -> Vec<LiveDelta> {
-        let deltas = std::mem::take(&mut self.committed_live);
-        for delta in &deltas {
+    /// Follows the rows of a commit. `add` gets each table and the bytes that it gained.
+    pub(super) fn count(&mut self, deltas: &[LiveDelta], mut add: impl FnMut(TableReport, usize)) {
+        for delta in deltas {
             let schema = &delta.schema;
             let (inserted, deleted) = (delta.added.ends.len(), delta.removed.ends.len());
-            let (rows, bytes) = self.live_sizes.0.entry(schema.table_id).or_default();
+            let (rows, bytes) = self.0.entry(schema.table_id).or_default();
             if !schema.is_event {
                 *rows = (*rows + inserted as u64).saturating_sub(deleted as u64);
                 *bytes =
@@ -203,8 +194,24 @@ impl Instance {
                 inserted: inserted as u64,
                 deleted: deleted as u64,
             };
-            metrics.add_live_table(report, delta.added.bytes.len());
+            add(report, delta.added.bytes.len());
         }
+    }
+
+    pub(super) fn add_columns(&mut self, old: TableId, new: TableId, added: usize) {
+        if let Some((rows, bytes)) = self.0.remove(&old) {
+            self.0.insert(new, (rows, bytes + added * rows as usize));
+        }
+    }
+}
+
+impl Instance {
+    /// Takes the live rows of the last commit and adds them to its metrics.
+    pub(crate) fn report_live(&mut self, metrics: &mut TxMetrics) -> Vec<LiveDelta> {
+        let deltas = std::mem::take(&mut self.committed_live);
+        self.live_sizes.count(&deltas, |table, bytes| {
+            metrics.add_live_table(table, bytes);
+        });
         deltas
     }
 }

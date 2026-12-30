@@ -1,0 +1,299 @@
+diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
+index f896d9e..3e5e4bb 100644
+--- a/crates/core/src/host/wasm_common/module_host_actor.rs
++++ b/crates/core/src/host/wasm_common/module_host_actor.rs
+@@ -553,6 +553,9 @@ impl<T: WasmInstance> WasmModuleInstance<T> {
+     }
+ 
+     pub fn call_reducer(&mut self, params: CallReducerParams) -> ReducerCallResult {
++        if self.instance.native().is_some() && crate::host::native::short_path(&params) {
++            return self.call_reducer_with_offset(params).result;
++        }
+         let (res, trapped) = self.call_reducer_with_tx(None, params);
+         self.trapped = trapped;
+         res
+@@ -560,7 +563,11 @@ impl<T: WasmInstance> WasmModuleInstance<T> {
+ 
+     /// Like [`Self::call_reducer`], but also returns the offset of the reducer's transaction.
+     pub fn call_reducer_with_offset(&mut self, params: CallReducerParams) -> ReducerCallResultWithTxOffset {
+-        let (res, trapped) = self.call_reducer_with_tx_offset(None, params);
++        let (res, trapped) = if self.instance.native().is_some() && crate::host::native::short_path(&params) {
++            self.common.call_native(params, &mut self.instance)
++        } else {
++            self.call_reducer_with_tx_offset(None, params)
++        };
+         self.trapped = trapped;
+         res
+     }
+@@ -1225,11 +1232,9 @@ impl InstanceCommon {
+             timestamp,
+             caller_identity,
+             caller_connection_id,
+-            client,
+-            request_id,
+             reducer_id,
+-            args,
+-            timer,
++            ref args,
++            ..
+         } = params;
+         let caller_connection_id_opt = (caller_connection_id != ConnectionId::ZERO).then_some(caller_connection_id);
+ 
+@@ -1249,7 +1254,7 @@ impl InstanceCommon {
+             caller_identity: &caller_identity,
+             caller_connection_id: &caller_connection_id,
+             timestamp,
+-            args: &args,
++            args,
+         };
+ 
+         let workload = Workload::Reducer(ReducerContext::from(op.clone()));
+@@ -1260,10 +1265,77 @@ impl InstanceCommon {
+         let _guard = vm_metrics.timer_guard_for_reducer_plus_query(tx.timer);
+ 
+         tx_slot.clear_timers();
+-        let (mut tx, result) = tx_slot.set(tx, || {
++        let (tx, result) = tx_slot.set(tx, || {
+             self.call_function(caller_identity, reducer_name, |budget| inst.call_reducer(op, budget))
+         });
+ 
++        self.end_call(params, tx, result, inst, on_success, None)
++    }
++
++    /// Calls native rules. If the call saves nothing and nobody reads its live rows, it ends without a commit.
++    fn call_native<I: WasmInstance>(
++        &mut self,
++        params: CallReducerParams,
++        inst: &mut I,
++    ) -> (ReducerCallResultWithTxOffset, bool) {
++        let native = inst.native().expect("native rules");
++        let reducer = self.info.module_def.reducer_by_id(params.reducer_id);
++        let op = ReducerOp {
++            id: params.reducer_id,
++            name: &reducer.name,
++            caller_identity: &params.caller_identity,
++            caller_connection_id: &params.caller_connection_id,
++            timestamp: params.timestamp,
++            args: &params.args,
++        };
++        let (mut tx, call_result, duration, prepared) =
++            match native.call_unsaved(op.clone(), reducer.lifecycle.is_some(), &self.info) {
++                Ok(done) => return (done, false),
++                Err(late) => late,
++            };
++        // From here on this is a normal call: the same transaction, and `prepare` does not run again.
++        tx.ctx = execution_context::ExecutionContext::with_workload(
++            tx.ctx.database_identity(),
++            Workload::Reducer(ReducerContext::from(op)),
++        );
++        let vm_metrics = self.vm_metrics.get_for_reducer_id(params.reducer_id);
++        let _guard = vm_metrics.timer_guard_for_reducer_plus_query(tx.timer);
++        let mut stats = ExecutionStats {
++            energy: EnergyStats::from_used(FunctionBudget::DEFAULT_BUDGET, FunctionBudget::ZERO),
++            ..Default::default()
++        };
++        stats.timings.total_duration = duration;
++        let result = ExecutionResult { stats, call_result };
++        self.end_call(params, tx, result, inst, None::<ReducerSuccessAction>, prepared)
++    }
++
++    /// Commits a call or rolls it back.
++    fn end_call<I: WasmInstance>(
++        &mut self,
++        params: CallReducerParams,
++        mut tx: MutTxId,
++        result: ReducerExecuteResult,
++        inst: &mut I,
++        on_success: Option<impl FnOnce(&mut MutTxId, &Option<Bytes>) -> anyhow::Result<()>>,
++        prepared: Option<anyhow::Result<crate::host::native::Prepared>>,
++    ) -> (ReducerCallResultWithTxOffset, bool) {
++        let CallReducerParams {
++            timestamp,
++            caller_identity,
++            caller_connection_id,
++            client,
++            request_id,
++            reducer_id,
++            args,
++            timer,
++        } = params;
++        let caller_connection_id_opt = (caller_connection_id != ConnectionId::ZERO).then_some(caller_connection_id);
++        let info = self.info.clone();
++        let reducer_def = info.module_def.reducer_by_id(reducer_id);
++        let reducer_name = &reducer_def.name;
++        let vm_metrics = self.vm_metrics.get_for_reducer_id(reducer_id);
++        let tx_slot = inst.tx_slot();
++
+         // Report execution metrics on each reducer call.
+         vm_metrics.report(&result.stats);
+ 
+@@ -1374,7 +1446,7 @@ impl InstanceCommon {
+         };
+         let CommitAndBroadcastEventSuccess { event, tx_offset, .. } = info
+             .subscriptions
+-            .commit_with_live(client, event, out.tx, inst.native())
++            .commit_with_live(client, event, out.tx, inst.native(), prepared)
+             .expect("commit and broadcast")
+             .unwrap_or_else(|_| unreachable!("serializable writer"));
+ 
+@@ -1794,7 +1866,7 @@ impl InstanceCommon {
+             .info
+             .subscriptions
+             // Saved cleanup after a trap must commit without entering the fenced world.
+-            .commit_with_live(None, event, view_result.tx, inst.native().filter(|writer| !writer.fenced))
++            .commit_with_live(None, event, view_result.tx, inst.native().filter(|writer| !writer.fenced), None)
+             .map(|_| ())
+             .map_err(anyhow::Error::from)
+             .and(outcome);
+diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/core/src/subscription/module_subscription_actor.rs
+index 8764b43..da6fd0d 100644
+--- a/crates/core/src/subscription/module_subscription_actor.rs
++++ b/crates/core/src/subscription/module_subscription_actor.rs
+@@ -2094,7 +2094,24 @@ impl ModuleSubscriptions {
+         event: ModuleEvent,
+         tx: MutTx,
+     ) -> Result<CommitAndBroadcastEventResult, DBError> {
+-        self.commit_with_live(caller, event, tx, None)
++        self.commit_with_live(caller, event, tx, None, None)
++    }
++
++    /// Hands the live rows of a call that saved nothing to the reader. The caller holds the transaction.
++    pub(crate) fn finish_unsaved(
++        &self,
++        caller: Option<spacetimedb_lib::ConnectionId>,
++        offset: TxOffset,
++        finish: impl FnOnce() -> Vec<crate::host::native::LiveDelta>,
++    ) {
++        // The same order as in a commit, so that a new reader gets each row once.
++        let subscriptions = self.subscriptions.read();
++        let live = finish();
++        if !live.is_empty()
++            && let Some(reader) = &subscriptions.live_reader
++        {
++            reader.send(caller, offset, &TxData::default(), live);
++        }
+     }
+ 
+     pub(crate) fn commit_with_live(
+@@ -2103,12 +2120,13 @@ impl ModuleSubscriptions {
+         mut event: ModuleEvent,
+         tx: MutTx,
+         mut writer: Option<&mut crate::host::native::Instance>,
++        already: Option<anyhow::Result<crate::host::native::Prepared>>,
+     ) -> Result<CommitAndBroadcastEventResult, DBError> {
+         let mut prepared = None;
+         if matches!(event.status, EventStatus::Committed(_))
+             && let Some(instance) = writer.as_deref_mut()
+         {
+-            match instance.prepare() {
++            match already.unwrap_or_else(|| instance.prepare()) {
+                 Ok(live) => prepared = Some(live),
+                 Err(err) => {
+                     event.status = EventStatus::FailedInternal(err.to_string());
+diff --git a/crates/datastore/src/locking_tx_datastore/datastore.rs b/crates/datastore/src/locking_tx_datastore/datastore.rs
+index fed10ff..ba19cb1 100644
+--- a/crates/datastore/src/locking_tx_datastore/datastore.rs
++++ b/crates/datastore/src/locking_tx_datastore/datastore.rs
+@@ -830,6 +830,8 @@ pub struct TxMetrics {
+     lock_wait_time: Duration,
+     committed: bool,
+     exec_metrics: ExecutionMetrics,
++    /// Elapsed time and lock wait of more transactions that saved nothing.
++    more: Vec<[Duration; 2]>,
+ }
+ 
+ #[cfg_attr(not(feature = "metrics"), allow(dead_code))]
+@@ -913,9 +915,31 @@ impl TxMetrics {
+             lock_wait_time,
+             exec_metrics,
+             committed,
++            more: Vec::new(),
+         }
+     }
+ 
++    /// The metrics of several transactions of one reducer that saved nothing.
++    pub fn of_unsaved(
++        database_identity: Identity,
++        mut calls: Vec<[Duration; 2]>,
++        exec_metrics: ExecutionMetrics,
++        live_tables: Vec<TableReport>,
++    ) -> Option<Self> {
++        let [elapsed_time, lock_wait_time] = calls.pop()?;
++        Some(Self {
++            table_stats: HashMap::default(),
++            live_tables,
++            workload: WorkloadType::Reducer,
++            database_identity,
++            elapsed_time,
++            lock_wait_time,
++            exec_metrics,
++            committed: true,
++            more: calls,
++        })
++    }
++
+     /// Reports the metrics for `reducer` using `get_exec_counter` to retrieve the metrics counters.
+     #[cfg(feature = "metrics")]
+     pub fn report<'a, R: MetricsRecorder + 'a>(
+@@ -949,6 +973,11 @@ impl TxMetrics {
+         call.transactions.inc();
+         call.cpu_time.observe(cpu_time);
+         call.elapsed_time.observe(elapsed_time);
++        for [elapsed, wait] in &self.more {
++            call.transactions.inc();
++            call.cpu_time.observe((*elapsed - *wait).as_secs_f64());
++            call.elapsed_time.observe(elapsed.as_secs_f64());
++        }
+         let mut report_table = |table: &TableReport| {
+             call.tables
+                 .entry(table.table_id)
+diff --git a/crates/datastore/src/locking_tx_datastore/mut_tx.rs b/crates/datastore/src/locking_tx_datastore/mut_tx.rs
+index 0943448..d1b4556 100644
+--- a/crates/datastore/src/locking_tx_datastore/mut_tx.rs
++++ b/crates/datastore/src/locking_tx_datastore/mut_tx.rs
+@@ -3009,6 +3009,29 @@ impl MutTxId {
+         (tx_data, tx_metrics, tx, datastore_memory_bytes)
+     }
+ 
++    /// Whether a commit of this transaction has nothing to save. Ids from a reserved block are not saved.
++    pub fn saves_nothing(&self) -> bool {
++        let state = &self.tx_state;
++        state.insert_tables.is_empty()
++            && state.delete_tables.is_empty()
++            && state.pending_schema_changes.is_empty()
++            && self.read_sets.is_empty()
++            && self.view_instances.changes.is_empty()
++    }
++
++    /// The offset of the last transaction that went to the log.
++    pub fn last_tx_offset(&self) -> TxOffset {
++        self.committed_state_write_lock.next_tx_offset.saturating_sub(1)
++    }
++
++    /// Commits a transaction that [`Self::saves_nothing`]. Only the ids that it took stay.
++    pub fn end_unsaved(mut self) -> (ExecutionMetrics, Duration) {
++        debug_assert!(self.saves_nothing());
++        let reservations = std::mem::take(&mut self.tx_state.reservations);
++        self.committed_state_write_lock.reservations.extend(reservations);
++        (self.metrics, self.lock_wait_time)
++    }
++
+     /// Rolls back this transaction, discarding its changes.
+     ///
+     /// Returns:
+diff --git a/crates/engine/src/relational_db.rs b/crates/engine/src/relational_db.rs
+index 7c7af4c..0920d84 100644
+--- a/crates/engine/src/relational_db.rs
++++ b/crates/engine/src/relational_db.rs
+@@ -883,6 +883,11 @@ impl RelationalDB {
+         r
+     }
+ 
++    /// [`Self::begin_mut_tx`] without a trace span, which runs code even when nobody traces.
++    pub fn begin_mut_tx_untraced(&self, isolation_level: IsolationLevel, workload: Workload) -> MutTx {
++        self.inner.begin_mut_tx(isolation_level, workload)
++    }
++
+     #[cfg(any(feature = "test", test))]
+     #[tracing::instrument(level = "trace", skip_all)]
+     pub fn try_begin_mut_tx(&self, isolation_level: IsolationLevel, workload: Workload) -> Option<MutTx> {

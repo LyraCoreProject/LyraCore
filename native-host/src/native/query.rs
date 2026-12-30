@@ -382,7 +382,7 @@ impl Instance {
     ) -> Result<CommitAndBroadcastEventSuccess> {
         let subs = self.env.replica_ctx.subscriptions.clone();
         let outcome = subs
-            .commit_with_live(None, event, tx, Some(self))?
+            .commit_with_live(None, event, tx, Some(self), None)?
             .map_err(|_| anyhow::anyhow!("SQL commit conflict"))?;
         if let EventStatus::FailedInternal(reason) = &outcome.event.status {
             bail!("{reason}");

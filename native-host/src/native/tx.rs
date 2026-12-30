@@ -166,6 +166,8 @@ struct Staging<'a> {
     env: &'a InstanceEnv,
     rows: Vec<LiveDelta>,
     timers: Vec<ArmedTimer>,
+    /// Whether a subscription or a timer reads one of the rows.
+    read: bool,
     failure: Option<abi::Status>,
 }
 
@@ -176,9 +178,10 @@ impl Staging<'_> {
             Some(at) => at,
             None => {
                 let schema = self.tables.live(id)?.schema.clone();
-                let decoded = schema.schedule.is_some()
+                let read = schema.schedule.is_some()
                     || self.env.replica_ctx.subscriptions.queries_read_table(id);
-                self.rows.push(LiveDelta::new(schema, decoded));
+                self.read |= read;
+                self.rows.push(LiveDelta::new(schema, read));
                 self.rows.len() - 1
             }
         };
@@ -244,6 +247,14 @@ pub(crate) struct Prepared {
     changes: TxData,
     rows: Vec<LiveDelta>,
     timers: Vec<ArmedTimer>,
+    read: bool,
+}
+
+impl Prepared {
+    /// Whether no subscription and no timer reads a row of this call.
+    pub(crate) fn unread(&self) -> bool {
+        !self.read
+    }
 }
 
 impl Instance {
@@ -255,6 +266,7 @@ impl Instance {
             env: &self.env,
             rows: Vec::new(),
             timers: Vec::new(),
+            read: false,
             failure: None,
         };
         let sink = abi::Changes {
@@ -279,6 +291,7 @@ impl Instance {
             changes,
             rows: stage.rows,
             timers: stage.timers,
+            read: stage.read,
         })
     }
 
@@ -289,15 +302,27 @@ impl Instance {
         self.env.tx.clear_timers();
     }
 
-    pub(crate) fn finish(&mut self, mut prepared: Prepared, saved: Arc<TxData>) -> Arc<TxData> {
+    /// Ends the call for the rules.
+    fn finish_rules(&mut self) -> bool {
         let world = self.world.as_ref().expect("prepared native world");
-        if unsafe { (world.rules.finish)(world.handle) } != abi::OK {
+        self.fenced = unsafe { (world.rules.finish)(world.handle) } != abi::OK;
+        if self.fenced {
             // The commit is final. Fence this writer and suppress unconfirmed live output.
             log::error!("native finish failed after commit, writer fenced");
+        }
+        !self.fenced
+    }
+
+    /// [`Self::finish`] for a call that saved nothing and whose live rows only a reader takes.
+    pub(crate) fn finish_unsaved(&mut self, prepared: Prepared) -> Vec<LiveDelta> {
+        if self.finish_rules() { prepared.rows } else { Vec::new() }
+    }
+
+    pub(crate) fn finish(&mut self, mut prepared: Prepared, saved: Arc<TxData>) -> Arc<TxData> {
+        if !self.finish_rules() {
             self.env.tx.clear_timers();
             return saved;
         }
-        self.fenced = false;
         self.committed_live = prepared.rows;
         self.commit_timers(&saved, &prepared.changes);
         for timer in prepared.timers {

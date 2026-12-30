@@ -10,7 +10,19 @@ router=feed[feed.index('#[derive(Default)]\nstruct Router {'):feed.index('#[deri
 write(replay/'route.rs',(types.replace('struct MotionPermit {','#[allow(dead_code)]\nstruct MotionPermit {')+router).encode())
 for source in TEST.glob('src/*.rs'):
     data=source.read_bytes()
-    if source.name=='native.rs': data+=b'\n#[path = "bench.rs"]\nmod bench;\n'
+    if source.name=='native.rs':
+        data+=b'\n#[path = "bench.rs"]\nmod bench;\n'
+        memory=b'let db = TestDB::in_memory()?.db;'
+        assert data.count(memory)==1
+        # METRICS=1: as in the live Host, a task takes the metrics of each transaction.
+        data=data.replace(memory,b"""let db = if std::env::var_os("METRICS").is_none() {
+            TestDB::in_memory()?.db
+        } else {
+            let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build()?;
+            let runtime = spacetimedb_runtime::Handle::tokio(Box::leak(Box::new(runtime)).handle().clone());
+            let (queue, _) = crate::db::spawn_tx_metrics_recorder(&runtime);
+            Arc::new(TestDB::open_db(spacetimedb_durability::EmptyHistory::new(), None, Some(queue), 0)?)
+        };""")
     write(replay/source.name,data)
 write(replay/'bench.rs',(S/'bench.rs').read_bytes())
 mod=(ROOT/'native-host/src/native/mod.rs').read_text()
@@ -36,7 +48,7 @@ pub(super) fn swap(old: &mut Instance, image: crate::host::native::loader::Image
     let mut next = Instance {
         env, def: old.def.clone(), current: old.current.clone(), fenced: false, image: Some(image), world: None,
         query_panic: Default::default(), live_sizes: Default::default(), last_writer: Default::default(),
-        committed_live: Default::default(), stale: Some("start"),
+        committed_live: Default::default(), unreported: Default::default(), stale: Some("start"),
     };
     let tables = old.world.as_ref().context("missing world")?.tables.clone();
     next.world = Some(World::from_tables(next.image.as_ref().unwrap(), &next.env, tables)?);
