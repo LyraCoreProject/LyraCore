@@ -67,6 +67,8 @@ impl Route {
 struct Sleepers {
     by_leader: BTreeMap<u64, Option<Sleeper>>,
     routes: Vec<Route>,
+    /// The leaders that the last creature pass woke. If its call was undone, they still sleep.
+    woken: Vec<u64>,
 }
 
 impl Sleepers {
@@ -86,11 +88,19 @@ impl Sleepers {
     fn get(&self, leader: u64) -> Option<&Sleeper> {
         self.by_leader.get(&leader)?.as_ref()
     }
+
+    fn forget_woken(&mut self, sleeps: impl Fn(u64) -> bool) {
+        for leader in std::mem::take(&mut self.woken) {
+            if !sleeps(leader) {
+                self.remove(leader);
+            }
+        }
+    }
 }
 
 thread_local! {
-    /// The sleeping leaders. A rolled back call leaves them, so the unit row decides, and only the
-    /// creature pass, which never fails, removes one.
+    /// The sleeping leaders. A rolled back call leaves them, so the unit row decides, and only a
+    /// creature pass removes one, after the call that woke it.
     static SLEEPERS: RefCell<Option<Sleepers>> = const { RefCell::new(None) };
     /// The last call that wrote imported creature data.
     static IMPORTED: Cell<Option<Timestamp>> = const { Cell::new(None) };
@@ -326,12 +336,10 @@ pub(super) fn pass(ctx: &ReducerContext, watched: &[WakeCenter], sense: bool) {
     if sense && !memory_matches(ctx) {
         SLEEPERS.take();
     }
+    let sleeps = |guid| crate::pass::unit(ctx, guid).is_some_and(|unit| unit.sleeps());
+    with_sleepers(ctx, |held| held.forget_woken(sleeps));
     let woken = wake_near(ctx, watched, WAKE_MARGIN_YD);
-    with_sleepers(ctx, |held| {
-        for leader in woken {
-            held.remove(leader);
-        }
-    });
+    with_sleepers(ctx, |held| held.woken = woken);
     if !sense {
         return;
     }
@@ -579,5 +587,22 @@ fn audit(ctx: &ReducerContext) {
             "{} sleeps while something acts on it: call `awake_unit` first",
             unit.guid
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_leader_whose_wake_was_undone_stays_in_memory() {
+        let mut held = Sleepers::default();
+        for leader in [3, 7] {
+            held.insert(leader, None);
+        }
+        held.woken = vec![3, 7];
+        held.forget_woken(|leader| leader == 7);
+        assert!(held.by_leader.keys().eq([&7]) && held.woken.is_empty());
+        assert_eq!(held.routes.len(), 1);
     }
 }
