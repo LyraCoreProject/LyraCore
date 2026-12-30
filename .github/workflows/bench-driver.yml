@@ -1,7 +1,7 @@
 name: Bench driver
 on:
   push:
-    branches: [ci/finished-record-driver]
+    branches: ['ci/finished-record-driver*']
 permissions:
   contents: read
 jobs:
