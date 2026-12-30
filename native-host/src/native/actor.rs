@@ -186,9 +186,6 @@ impl Actor {
 
 /// Runs one job. The debug log names each job that kept all players waiting for long.
 fn logged<R>(writer: &mut Writer, job: impl FnOnce(&mut Writer) -> R) -> R {
-    if !log::log_enabled!(log::Level::Debug) {
-        return job(writer);
-    }
     writer.native_instance().last = None;
     let start = Instant::now();
     let result = job(writer);
