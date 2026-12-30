@@ -27,9 +27,11 @@ transaction: keep the fast path out of the database and cross into it on purpose
    It withdraws the permit in the transaction that ends any
    of those, and when the World Session leaves the world. Without a permit, movement takes the
    Module path, which relays each movement in the transaction that applies it (since 2026-11-29;
-   it was staged for a 50 ms motion tick before). A Host relay can overtake a Module relay only
-   while the Host has not yet applied that transaction, which affects at most the first movement
-   after a permit is granted.
+   it was staged for a 50 ms motion tick before). A call can return before the Feed routes its
+   packets. The writer numbers each update the Feed receives and records the latest number for the
+   calling connection. A Host relay waits for the Feed to route that update. Other connections can
+   relay in the meantime. Two updates can share a disk offset, so the numbers count updates even
+   when the transaction saved no rows.
 3. The Host checks what the Module's movement Gate checks before it relays: a client movement
    opcode, a complete MovementInfo with finite position, no Transport flag, and a client time newer
    than the last accepted one. A message that fails goes to the Module, which decides.
@@ -48,8 +50,10 @@ transaction: keep the fast path out of the database and cross into it on purpose
    slow readers. The Host wakes writers for queued relays every 20 ms, so one write carries many
    movers instead of one socket write per heartbeat per recipient. A connection keeps at most one
    queued Coalescible Motion relay after its last discrete one, so a client that floods heartbeats
-   adds no routing work. A transaction that changes a permit first sends the queued relays, so a
-   relay accepted before a withdrawal reaches observers before that transaction's packets.
+   adds no routing work. The Feed sends ready relays before it applies a permit change or routes
+   movement that the Module sent for a connection with an earlier relay still queued.
+   Withdrawing a permit also sends any waiting relays accepted under that permit before the
+   withdrawal’s packets. Otherwise a later grant could replay the old pose after a teleport.
 7. Movement opcode lists the Host and Module share live in `native-host/src/motion_opcodes.rs`.
    A Module test checks them against `lyracore-shared`.
 8. A Module must be published before a Host that subscribes to `game_native_motion_permit`. An

@@ -335,6 +335,10 @@ steps.
   ([#2282](https://github.com/LyraCoreProject/LyraCore/pull/2282))
 - With two damage over time spells on one target, neither ticks up to a second late any more. The end of an
   Aura and the end of a quest channel are on time too. ([#2276](https://github.com/LyraCoreProject/LyraCore/pull/2276))
+- Other players no longer see you turn back to your old direction for a moment when you start to run and turn
+  at once. In 0.1.1 your turn could reach them before your first step. In a test with 301 players in one
+  place, about 11 of a million movement packets arrived that way.
+  ([#2298](https://github.com/LyraCoreProject/LyraCore/pull/2298))
 
 ### Speed
 
