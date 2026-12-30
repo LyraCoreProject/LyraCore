@@ -393,10 +393,16 @@ pub(super) fn formation_at(
     Some((slot, leader))
 }
 
+/// Whether a script can take the creature out of a group or put it into one without a write to a row
+/// of the creature.
+pub(super) fn has_scripted_group(entry: u32, spawn: Option<&crate::CreatureSpawn>) -> bool {
+    has_scripted_formation(entry) || spawn.is_some_and(super::students::can_unlink)
+}
+
 const SCOURGE_CITY_GUARD: u32 = 16383;
 
 /// Entries that a script can put in a formation. Any other member has a row or an import for it.
-pub(super) fn has_scripted_formation(entry: u32) -> bool {
+fn has_scripted_formation(entry: u32) -> bool {
     matches!(
         entry,
         1098 | 1099

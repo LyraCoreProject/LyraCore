@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use lyracore_shared::spatial;
@@ -8,11 +9,11 @@ use crate::{
     WorldEntity,
 };
 
+use super::herd::{self, Awake, CellBox};
 use super::*;
 use crate::aoi::game_aoi_viewer;
 use crate::encounter::dungeons::blackrock_spire;
 use crate::game_creature_template;
-use crate::world::game_creature_tick_cell;
 
 pub(crate) mod cadence;
 pub(crate) mod critter;
@@ -344,7 +345,7 @@ pub(crate) fn arm_creature_tick(ctx: &ReducerContext, interval: spacetimedb::Tim
 #[reducer]
 pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) -> Result<(), String> {
     if crate::time::scheduler_authorized(ctx) && crate::shard_start::pass_may_run(ctx)? {
-        super::quiet::watch(ctx);
+        herd::watch(ctx);
         crate::pass::run(ctx, || {
             crate::compact::ready(ctx);
             creature_pass(ctx, &schedule);
@@ -580,12 +581,12 @@ fn character_centers<'a>(
         })
 }
 
-/// The cells that active placements and `others` keep awake.
-fn awake_ranges(
+/// What active placements and `others` keep awake.
+fn awake_boxes(
     ctx: &ReducerContext,
     scope: &TickScope,
     others: impl IntoIterator<Item = WakeCenter>,
-) -> Vec<CellRange> {
+) -> Vec<CellBox> {
     let placements = crate::gameobject::active_placements(ctx, |instance| scope.covers(instance))
         .map(|go| {
             (
@@ -596,7 +597,15 @@ fn awake_ranges(
                 crate::combat::grid_activation_distance(go.map_id),
             )
         });
-    active_cell_ranges(others.into_iter().chain(placements))
+    others
+        .into_iter()
+        .chain(placements)
+        .map(box_around)
+        .collect()
+}
+
+fn box_around((map, instance, x, y, radius): WakeCenter) -> CellBox {
+    (map, instance, spatial::covering_cell_box(x, y, radius))
 }
 
 /// The cells the creature tick runs, over every tick scope and slice, and those around what a
@@ -644,7 +653,7 @@ impl AwakeCells {
                 }),
         );
         others.extend(character_centers(ctx, &scope, radius, characters));
-        Self(awake_ranges(ctx, &scope, others))
+        Self(cell_ranges(awake_boxes(ctx, &scope, others)))
     }
 
     pub(crate) fn contains(&self, ctx: &ReducerContext, unit: &WorldEntity) -> bool {
@@ -660,18 +669,12 @@ impl AwakeCells {
     /// Whether the creature stands in an awake cell. An active object in a sleeping cell does not:
     /// it runs, but nobody sees it.
     pub(crate) fn cover(&self, ctx: &ReducerContext, creature_guid: u64) -> bool {
-        // The small row of the open world saves a read of the whole unit.
-        let row = ctx.db.game_creature_tick_cell().creature_guid();
-        let at = row.find(creature_guid).map(|at| (at.map_id, 0, at.cell));
-        let at = at.or_else(|| {
-            let unit = ctx.db.game_world_entity().guid().find(creature_guid)?;
-            Some((unit.map_id, unit.instance_id, unit.cell))
-        });
-        at.is_some_and(|at| in_ranges(&self.0, at))
+        crate::pass::unit(ctx, creature_guid)
+            .is_some_and(|unit| in_ranges(&self.0, (unit.map_id, unit.instance_id, unit.cell)))
     }
 }
 
-/// `ranges` are sorted and disjoint, as `active_cell_ranges` returns them.
+/// `ranges` are sorted and disjoint, as `cell_ranges` returns them.
 fn in_ranges(ranges: &[CellRange], (map, instance, cell): (u32, u64, i64)) -> bool {
     let after = ranges.partition_point(|&(m, i, first, _)| (m, i, first) <= (map, instance, cell));
     ranges[..after]
@@ -686,8 +689,6 @@ pub(crate) fn active_cell_creatures(
 ) -> TickSweep {
     let entities = ctx.db.game_world_entity();
     let radius = active_cell_radius(ctx);
-    let mut awake = std::collections::HashSet::new();
-    let mut beasts = Vec::new();
     let mut pets: Vec<u64> = Vec::new();
     let mut in_combat: Vec<u64> = Vec::new();
 
@@ -755,9 +756,9 @@ pub(crate) fn active_cell_creatures(
         super::patrol_sleep::pass(ctx, &seen, sense);
     }
 
-    // Map::UpdateCellsAroundObject visits the union once. A creature on another
-    // slice can wake this slice's neighbours, so only slice the cell contents.
+    // A creature on another slice can wake this slice's neighbours, so only slice the cell contents.
     let mut objects = Vec::new();
+    let mut lone = Vec::new();
     for state in ctx
         .db
         .game_creature_ai_state()
@@ -774,50 +775,66 @@ pub(crate) fn active_cell_creatures(
         } else if scope.slice().owns(guid)
             && crate::pass::unit(ctx, guid).is_some_and(|e| scope.owns(guid, e.instance_id))
         {
-            awake.insert(guid);
+            lone.push(guid);
         }
     }
-    let ranges = awake_ranges(ctx, scope, watched.into_iter().chain(objects));
-    let slice = scope.slice();
-    let cells = ctx.db.game_creature_tick_cell();
-    for (map, instance, first, last) in ranges {
-        // Instance sweeps can trigger Immolate in cell order. Keep their
-        // original scan, as well as the unsliced sweep.
-        if instance == 0 && slice.count == cadence::TICK_SLICES {
-            for row in cells
-                .by_slice_cell()
-                .filter((map, slice.index, first..=last))
-                .shared()
-            {
-                // An edit by SQL can delete a unit and leave its cell row.
-                if crate::pass::unit(ctx, row.creature_guid).is_some() {
-                    awake.insert(row.creature_guid);
-                }
-            }
-            continue;
-        }
-        let cells = entities.by_cell().filter((map, instance, first..=last));
-        for creature in cells.shared() {
-            if !creature.is_player()
-                && slice.owns(creature.guid)
-                && awake.insert(creature.guid)
-                && sense
-                && blackrock_spire::needs_immolate(&creature, |id| {
-                    crate::spell::has_aura(ctx, creature.guid, id)
-                })
-            {
-                beasts.push((creature.guid, creature.level as u8));
+    let boxes = awake_boxes(ctx, scope, watched.into_iter().chain(objects));
+    if sense {
+        maintain_immolate(ctx, scope.slice(), &boxes);
+    }
+    let sliced = scope.slice().count == cadence::TICK_SLICES;
+    let active = if sliced && herd::holds() {
+        let fresh = cfg!(feature = "conformance_test_fixture")
+            .then(|| list_awake(ctx, scope.slice(), &boxes, &lone));
+        let active = herd::gather(ctx, scope.slice(), boxes, lone);
+        crate::pass::audit(
+            "the awake creatures",
+            || active.guids().into_iter().collect(),
+            || fresh.unwrap_or_default(),
+        );
+        active
+    } else {
+        Awake::Listed(list_awake(ctx, scope.slice(), &boxes, &lone))
+    };
+    TickSweep {
+        active,
+        pets,
+        in_combat,
+    }
+}
+
+fn list_awake(
+    ctx: &ReducerContext,
+    slice: cadence::TickSlice,
+    boxes: &[CellBox],
+    lone: &[u64],
+) -> HashSet<u64> {
+    let units = ctx.db.game_world_entity();
+    let mut awake: HashSet<u64> = lone.iter().copied().collect();
+    // Map::UpdateCellsAroundObject visits the union once.
+    for (map, instance, first, last) in cell_ranges(boxes.iter().copied()) {
+        let there = units.by_cell().filter((map, instance, first..=last));
+        let there = there.shared().filter(|unit| !unit.is_player());
+        awake.extend(there.map(|unit| unit.guid).filter(|&guid| slice.owns(guid)));
+    }
+    awake
+}
+
+fn maintain_immolate(ctx: &ReducerContext, slice: cadence::TickSlice, boxes: &[CellBox]) {
+    let here = boxes.iter().filter(|at| at.0 == blackrock_spire::MAP);
+    let mut beasts = Vec::new();
+    for (map, instance, first, last) in cell_ranges(here.copied()) {
+        let there = (ctx.db.game_world_entity().by_cell()).filter((map, instance, first..=last));
+        for unit in there.shared().filter(|unit| slice.owns(unit.guid)) {
+            let has = |id| crate::spell::has_aura(ctx, unit.guid, id);
+            if blackrock_spire::needs_immolate(&unit, has) {
+                beasts.push((unit.guid, unit.level as u8));
             }
         }
     }
     // Finish reading the cell index before a triggered cast can change its rows.
     for (guid, level) in beasts {
         blackrock_spire::maintain_immolate(ctx, guid, level);
-    }
-    TickSweep {
-        active: awake,
-        pets,
-        in_combat,
     }
 }
 
@@ -836,7 +853,7 @@ fn is_idle_bot(
 #[derive(Default)]
 pub(crate) struct TickSweep {
     /// The awake creatures this tick's slice runs.
-    pub(crate) active: std::collections::HashSet<u64>,
+    pub(crate) active: Awake,
     pub(crate) pets: Vec<u64>,
     pub(crate) in_combat: Vec<u64>,
 }
@@ -1000,18 +1017,9 @@ fn active_object_center(
     ))
 }
 
-// Merge the columns of the boxes directly in by_cell index order.
-fn active_cell_ranges(positions: impl IntoIterator<Item = WakeCenter>) -> Vec<CellRange> {
-    let mut ranges = Vec::new();
-    for (map, instance, x, y, radius) in positions {
-        let (gx0, gx1, gy0, gy1) = spatial::covering_cell_box(x, y, radius);
-        for gx in gx0..=gx1 {
-            ranges.extend(
-                spatial::column_ranges(gx, gy0, gy1)
-                    .map(|cells| (map, instance, *cells.start(), *cells.end())),
-            );
-        }
-    }
+/// Ranges in `by_cell` index order, each cell once.
+pub(super) fn merged(ranges: impl IntoIterator<Item = CellRange>) -> Vec<CellRange> {
+    let mut ranges: Vec<_> = ranges.into_iter().collect();
     ranges.sort_unstable();
     ranges.dedup_by(|next, prev| {
         if (next.0, next.1) != (prev.0, prev.1) || next.2 > prev.3.saturating_add(1) {
@@ -1023,11 +1031,24 @@ fn active_cell_ranges(positions: impl IntoIterator<Item = WakeCenter>) -> Vec<Ce
     ranges
 }
 
+fn cell_ranges(boxes: impl IntoIterator<Item = CellBox>) -> Vec<CellRange> {
+    merged(
+        boxes
+            .into_iter()
+            .flat_map(|(map, instance, (gx0, gx1, gy0, gy1))| {
+                (gx0..=gx1).flat_map(move |gx| {
+                    spatial::column_ranges(gx, gy0, gy1)
+                        .map(move |cells| (map, instance, *cells.start(), *cells.end()))
+                })
+            }),
+    )
+}
+
 #[cfg(test)]
 fn active_cells(
     positions: impl IntoIterator<Item = (u32, u64, f32, f32, f32)>,
 ) -> Vec<(u32, u64, i64)> {
-    active_cell_ranges(positions)
+    cell_ranges(positions.into_iter().map(box_around))
         .into_iter()
         .flat_map(|(map, instance, first, last)| {
             (first..=last).map(move |cell| (map, instance, cell))

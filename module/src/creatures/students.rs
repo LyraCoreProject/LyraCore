@@ -36,10 +36,13 @@ pub(crate) fn clear(ctx: &ReducerContext, instance: u64) {
         .delete(instance);
 }
 
+/// Whether its room can take the creature out of its group, which writes no row of the creature.
+pub(crate) fn can_unlink(spawn: &CreatureSpawn) -> bool {
+    spawn.map_id == MAP && spawn.instance_id != 0 && BOSSES.contains(&super::source_of(spawn))
+}
+
 pub(crate) fn unlinked(ctx: &ReducerContext, spawn: &CreatureSpawn) -> bool {
-    spawn.map_id == MAP
-        && spawn.instance_id != 0
-        && BOSSES.contains(&super::source_of(spawn))
+    can_unlink(spawn)
         && ctx
             .db
             .game_scholomance_viewing_room()

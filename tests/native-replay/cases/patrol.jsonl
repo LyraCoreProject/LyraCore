@@ -1,0 +1,27 @@
+{"call": "$pair"}
+{"call": "operator_create_creature_spawn", "args": [620, [0, -8945.0, -132.0, 83.5, 0.0, 0, 300, null]]}
+{"call": "operator_set_creature_waypoints", "args": ["$creature", [[0, 0.0, 0.0, 0, 0, -8944.0, -132.0, 83.5], [1000, 0.0, 0.0, 0, 0, -8942.0, -132.0, 83.5]]]}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}
+{"call": "tick_creatures", "ms": 500}

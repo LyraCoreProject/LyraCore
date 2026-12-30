@@ -147,10 +147,6 @@ fn a_held_pulse_resumes_where_a_character_or_its_camera_is() {
              WHERE guid = {CREATURE}",
             cell_id_at(x, y)
         ));
-        // SQL does not keep the creature tick's own row of the cell in step.
-        shard.assert_sql(&format!(
-            "DELETE FROM game_creature_tick_cell WHERE creature_guid = {CREATURE}"
-        ));
     };
     moved(77);
     sleep();

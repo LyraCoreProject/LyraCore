@@ -444,7 +444,7 @@ fn out_of_combat_health_rules_still_run() {
         &mut scenario,
         EventAiRequest::Cycle {
             scope: &scope(),
-            active: &HashSet::from([CREATURE]),
+            active: &Awake::from_iter([CREATURE]),
         },
     );
     assert!(scenario.eventai_state(CREATURE, 1).is_none());
@@ -468,7 +468,7 @@ fn an_idle_creature_is_quiet_until_its_first_timer() {
             .eventai_native_definition(definition);
         let request = EventAiRequest::Cycle {
             scope: &scope(),
-            active: &HashSet::from([CREATURE]),
+            active: &Awake::from_iter([CREATURE]),
         };
         evaluate(&mut scenario, request);
         let (definition, state) = scenario.eventai_definition_and_state(CREATURE);
@@ -2467,7 +2467,7 @@ fn sight_visits_the_standing_cell_before_a_nearer_player_across_the_boundary() {
         &mut scenario,
         EventAiRequest::Cycle {
             scope: &scope(),
-            active: &HashSet::from([CREATURE]),
+            active: &Awake::from_iter([CREATURE]),
         },
     );
     assert_eq!(
@@ -2509,7 +2509,7 @@ fn out_of_combat_sight_filters_conditions_before_choosing_an_invoker() {
         .eventai_quest_taken(farther, quest_entry)
         .eventai_native_definition(definition);
 
-    let active = HashSet::from([CREATURE]);
+    let active = Awake::from_iter([CREATURE]);
     let scope = scope();
     evaluate(
         &mut scenario,
@@ -2659,7 +2659,7 @@ fn any_reaction_sight_tests_the_visible_invoker_before_selecting_the_warning_tar
             &mut scenario,
             EventAiRequest::Cycle {
                 scope: &scope(),
-                active: &HashSet::from([CREATURE]),
+                active: &Awake::from_iter([CREATURE]),
             },
         );
 
