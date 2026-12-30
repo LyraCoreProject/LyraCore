@@ -257,6 +257,9 @@ have nothing to do.
 [`late-metrics.patch`](../native-host/late-metrics.patch) and
 [`recorder.rs`](../native-host/src/recorder.rs) let a call write its numbers into one list. A task adds
 them to the metrics up to 100 ms later.
+[`unsaved-calls.patch`](../native-host/unsaved-calls.patch) and
+[`unsaved.rs`](../native-host/src/native/unsaved.rs) end a call of the native rules without a commit, if
+it saves no row and no subscription or timer needs its live rows.
 [`timer-rollback.patch`](../native-host/timer-rollback.patch) puts a timer in the queue when its
 transaction commits, so a call that changes a timer and then fails leaves the timer as it was. It
 also numbers the changes in commit order. The end of an older firing then cannot replace a newer entry,

@@ -18,7 +18,10 @@ use spacetimedb_datastore::{
 use spacetimedb_lib::{ConnectionId, Hash, Identity, Timestamp};
 use spacetimedb_primitives::TableId;
 use spacetimedb_sats::bsatn::ToBsatn;
-use std::{cell::RefCell, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    sync::Arc,
+};
 use tokio::runtime::Runtime;
 
 type Trace = unsafe extern "C" fn(abi::Sink) -> abi::Status;
@@ -26,10 +29,18 @@ type Undo = unsafe extern "C" fn();
 
 thread_local! {
     static COMMITTED: RefCell<Option<Arc<TxData>>> = const { RefCell::new(None) };
+    static UNSAVED: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn capture(changes: Arc<TxData>) {
     COMMITTED.with_borrow_mut(|slot| assert!(slot.replace(changes).is_none()));
+}
+
+/// The live rows of a call that ends without a commit.
+pub fn capture_unsaved(changes: Option<TxData>) {
+    let changes = changes.expect("the rules ended the call");
+    UNSAVED.set(changes.num_tables_affected() > 0);
+    capture(Arc::new(changes));
 }
 
 pub struct Host {
@@ -75,6 +86,8 @@ pub struct Native {
     pub untold: Option<&'static str>,
     /// Each lookup of the last call that the Host served: the table, and how many rows.
     pub host_reads: Vec<(u32, u64)>,
+    /// Whether the last call changed only live rows and ended without a commit.
+    pub unsaved: bool,
     tables: Arc<BTreeMap<String, Table>>,
     // The recording supplies timer calls. Do not race them with wall-clock delivery.
     _timers: SchedulerStarter,
@@ -133,6 +146,7 @@ impl Native {
             undo: source.undo,
             untold: None,
             host_reads: vec![],
+            unsaved: false,
             tables: Arc::new(tables),
             _timers: timers,
             runtime,
@@ -169,7 +183,7 @@ impl Native {
             ConnectionId::from_le_byte_array(call.connection.to_le_bytes());
         let trace = self.trace;
         let undo = call.undo.then_some(self.undo);
-        let (result, reads) = self.runtime.block_on(self.actor.run(move |writer| {
+        let (result, reads, unsaved) = self.runtime.block_on(self.actor.run(move |writer| {
             if let Some(undo) = undo {
                 unsafe { undo() };
             }
@@ -201,9 +215,10 @@ impl Native {
                     _ => result.effects.push((op, name, value)),
                 }
             }
-            anyhow::Ok((result, reads))
+            anyhow::Ok((result, reads, UNSAVED.take()))
         }))??;
         self.host_reads = reads;
+        self.unsaved = unsaved;
         Ok(result)
     }
 

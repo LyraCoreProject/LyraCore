@@ -30,10 +30,11 @@ enum Expect {
     Either,
 }
 
-/// Every kind that `build.py` traces. A silent one would hide a difference.
-const TRACED: [&str; 14] = [
+/// Every kind that `build.py` traces, and the calls that changed only live rows and ended without a commit.
+/// A silent one would hide a difference.
+const TRACED: [&str; 15] = [
     "clear", "count", "delete", "deleted", "draw", "find", "id", "insert", "key", "read", "remove",
-    "scan", "update", "upsert",
+    "scan", "unsaved", "update", "upsert",
 ];
 
 #[derive(Default)]
