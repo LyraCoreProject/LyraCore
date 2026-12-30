@@ -62,9 +62,9 @@ pub(crate) fn tested(guid: u64, at: u32) {
         world.set_changed(guid, changed);
         if changed == passes::TESTED {
             world.forget_left(guid);
+            #[cfg(feature = "conformance_test_fixture")]
+            world.audit_tested(guid);
         }
-        #[cfg(feature = "conformance_test_fixture")]
-        world.audit_tested(guid);
     });
 }
 

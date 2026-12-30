@@ -15,7 +15,8 @@ pub(super) struct Audit {
     in_call: BTreeSet<u64>,
     call: u64,
     calls_since_all: usize,
-    /// Where each body stood when the last check looked, and the time then.
+    /// Where each body stood at the last check, or when a later pass of its own asked every viewer, and
+    /// the time then.
     stood: FxHashMap<u64, (Stood, u32)>,
     /// Where each body stood when a pass had asked every viewer about it, and its moves since.
     tested: FxHashMap<u64, (Stood, u32)>,
@@ -116,10 +117,9 @@ impl World {
     }
 
     pub(super) fn audit_tested(&mut self, guid: u64) {
-        let (stood, changed) = self.stood(guid);
-        if changed == passes::TESTED {
-            self.audit.tested.insert(guid, (stood, 0));
-        }
+        let (stood, _) = self.stood(guid);
+        self.audit.tested.insert(guid, (stood, 0));
+        self.audit.stood.insert(guid, (stood, passes::now()));
     }
 
     /// Whether a pass can learn from the lanes that the body changed since the last check.
@@ -154,8 +154,7 @@ impl World {
         };
         let mut left = self.left.iter().rev().take_while(|left| left.at > at);
         assert!(
-            now.is_some() && changed == passes::TESTED
-                || at < self.left_unnamed
+            at < self.left_unnamed
                 || left.any(|left| (left.guid, left.place, left.block) == (guid, place, block)),
             "COMPACT AUDIT: {guid} left block {block} of place {place} in silence"
         );
