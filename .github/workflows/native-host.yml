@@ -55,7 +55,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: spacetimedb-standalone
-          key: native-host-bench-${{ hashFiles('native-host/bench/reads.patch', 'native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
+          key: native-host-${{ hashFiles('native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-host-toolchain
       - if: steps.cache.outputs.cache-hit != 'true'
@@ -67,7 +67,6 @@ jobs:
       - name: Build the native Host
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          git -C "$HOST_CHECKOUT" apply "$PWD/native-host/bench/reads.patch"
           python3 native-host/prepare-host.py --checkout "$HOST_CHECKOUT" --build
           cp "$HOST_CHECKOUT/target/release/spacetimedb-standalone" .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -350,13 +349,3 @@ jobs:
             grep -h '^LOCATION ' "$RUNNER_TEMP"/checks-*.log || true
           fi
           exit "$status"
-      - name: Count lookups, empty or repeated reads and rows per action
-        run: >-
-          LYRACORE_CHECK_WASM_CACHE="$RUNNER_TEMP/wasmtime-cache"
-          python3 native-host/unit_bench.py --host "$RUNNER_TEMP/host/spacetimedb-standalone"
-          --module "$RUNNER_TEMP/module/lyracore_module.wasm" --check-lookups
-      # Alone, because a busy machine delays creature rounds.
-      - name: Count the database reads of a move and a creature round
-        run: >-
-          python3 native-host/unit_bench.py --host "$RUNNER_TEMP/host/spacetimedb-standalone"
-          --module "$RUNNER_TEMP/module/lyracore_module.wasm" --check-reads

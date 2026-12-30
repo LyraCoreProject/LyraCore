@@ -192,6 +192,28 @@ and detection of all planted faults. The list represents synthetic play. We have
 ranking. A restart checks saved progress across Shard Start in memory. Use the Native protocol tier
 for process and disk recovery. See the [recording format and comparison rules](../tests/native-replay/README.md).
 
+### Reads of the native rules
+
+`scripts/native-replay reads` counts what the native rules read, without a comparison and without WASM. It
+counts all lookups and rows, and which of them the Host serves. The other lookups stay in the memory of the
+rules. It plays two scenes:
+
+- **A crowd** of 80 Characters and 200 creatures in one place: the mean of 20 creature rounds and of 1,520
+  moves. One more read for each neighbour shows here.
+- **Single actions:** a creature round, a world entry, a move, a melee round, a spell cast, a spell hit, a
+  kill by a party of 2 and of 5, and a change of the loot rule in a raid of 5 and of 40. Two more lookups in
+  a move are over its limit. The check also limits what the larger party and the larger raid add.
+
+It fails above a limit in [`reads.json`](../tests/native-replay/cases/reads.json) and prints every count by
+table. The clock is fixed, so the same rules count the same on every machine. A count is no time: measure a
+change before you call it faster. The clock also seeds the random draws. So a rule that draws in another
+order can move a creature round, a melee round or a hit by a few percent without a new read.
+
+When the count fails, find the new read first: compare the tables with those of the last run on
+`native-rules`. Raise a limit only when the rule needs that read, and name the rule and the old and new count
+in the pull request. The failure prints the lines to put into `reads.json`, with limits 2% above the counts.
+Lower the limit in a change that saves reads.
+
 ## Native protocol tier
 
 `.github/workflows/native-host.yml` builds the pinned SpacetimeDB Host extension, then runs the real
@@ -242,40 +264,6 @@ holds the Disposable Host; `native-host/headless.py` holds the Headless Client a
 `native-host/load.py` and `native-host/unit_bench.py` measure movement load and unit cost; their
 `--help` gives the arguments. [ADR 0012](./adr/0012-narrow-unit-rows.md) §2 states the phases of the
 unit-cost run and what each value means.
-
-#### Database reads per move and creature round
-
-`native-host/unit_bench.py --host <binary> --check-reads` puts 80 Characters and 200 creatures in one place.
-The check counts index lookups and rows read per creature round while the Characters stand still. To estimate
-the cost of a move, it subtracts that cost for each round in the movement window and divides the remaining
-reads by the number of moves. The estimate varies with the work that the creatures do during movement. The
-Native Host workflow runs this check alone.
-
-When the check fails, find the new read first. Raise a limit only when the rule needs that read, and name
-the rule and the old and new count in the pull request. Lower the limit in a change that saves reads.
-Set each limit in the `crowd` section of [`native-host/read-limits.json`](../native-host/read-limits.json)
-3% to 5% above the highest count of three runs. One extra lookup per move fits in this margin.
-The separate check below measures individual calls.
-
-#### Reads in one reducer call
-
-The Native Host workflow also runs synthetic actions with a fixed Module clock. To reproduce it
-with the same fixture Module, use a fresh checkout for the benchmark Host.
-
-```sh
-bench=.lyracore/bench/SpacetimeDB
-python3 native-host/prepare-host.py --checkout "$bench"
-git -C "$bench" apply "$PWD/native-host/bench/reads.patch"
-python3 native-host/prepare-host.py --checkout "$bench" --build
-python3 native-host/unit_bench.py --host "$bench/target/release/spacetimedb-standalone" --check-lookups
-```
-
-Each table in `operations` records lookups, empty or repeated lookups counted once, and rows returned.
-Lookups include scans and counts. A repeat asks the same index and key or bounds, scans the same
-table or counts it again, with an unchanged answer in that call. The limit is 2% above each sum,
-rounded down. Party kills and raid loot changes also limit the increase from the smaller Group.
-After a saving, replace `--check-lookups` with `--update-lookups` and review the new counts in
-`read-limits.json` before committing them. Explain any increase in the pull request.
 
 The independent Benilla codec checks and opcode inventory are described in
 [`benilla-compatibility.md`](./benilla-compatibility.md).
@@ -370,8 +358,6 @@ presentation or world capacity.
 | Slow readers | Add `slow-readers` | A blocked output connection closes while another client stays responsive |
 | Movement load | `native-host/load.py` | Throughput, latency and final observer positions for the stated fixture |
 | Unit cost | `native-host/unit_bench.py` | Reducer time, rows and index entries written, commit log growth and Host CPU per phase ([ADR 0012](./adr/0012-narrow-unit-rows.md) §2) |
-| Database reads | `native-host/unit_bench.py --host <binary> --check-reads` | Index lookups and rows read by one move in a crowd and by one creature round stay under their limits |
-| Reducer reads | `native-host/unit_bench.py --host <binary> --check-lookups` | Limits reads by creature rounds, world entry, movement, melee, spell casts and hits, party kills and raid changes |
 | Real client | WoW build 5875 | Presentation and client interaction |
 
 The load check uses the full Module with seed fixtures, pre-established world-session keys and

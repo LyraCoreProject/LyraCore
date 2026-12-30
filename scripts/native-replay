@@ -65,7 +65,7 @@ def driver():
                 if a.get('executable') and a['target']['name'] == 'spacetimedb')
 
 
-def build(target):
+def build(target, checks=True):
     work = WORK / target
     stamp = WORK / (target + '-inputs')
     sources = [Path(__file__), *TEST.glob('fixtures/*'), ROOT / 'Cargo.toml', ROOT / 'Cargo.lock',
@@ -79,11 +79,11 @@ def build(target):
         stamp.unlink(missing_ok=True)
         subprocess.run([sys.executable, TEST / 'fixtures/build.py', ROOT, work, target], check=True)
         stamp.write_bytes(digest.digest())
-    command = ['cargo', 'build', '-j', JOBS, '--lib', '-p', 'lyracore-module',
-               '--features', 'conformance_test_fixture,package_test_fixture']
+    features = 'conformance_test_fixture,package_test_fixture' if checks else 'package_test_fixture'
+    command = ['cargo', 'build', '-j', JOBS, '--lib', '-p', 'lyracore-module', '--features', features]
     if target == 'wasm':
         command += ['--target', 'wasm32-unknown-unknown']
-    else:
+    elif checks:
         # Compare each held row with a fresh read.
         command += ['--config', 'profile.dev.package.spacetimedb.debug-assertions=true']
     env = dict(os.environ, CARGO_PROFILE_DEV_DEBUG_ASSERTIONS='false')
@@ -95,6 +95,7 @@ def main():
         print(__doc__)
         print('Usage: scripts/native-replay [CASE | RECORDING.jsonl] ...')
         print('Without arguments, compare all cases and run every planted fault.')
+        print('scripts/native-replay reads counts what the native rules read, without a comparison.')
         return
     if sys.platform != 'linux':
         sys.exit('The replay runner loads a Linux shared library.')
@@ -104,8 +105,10 @@ def main():
     subprocess.run([sys.executable, ROOT / 'native-host/prepare-host.py', '--checkout',
                     WORK / 'engine'], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
     runner = driver()
-    build('wasm')
-    build('native')
+    reads = sys.argv[1:] == ['reads']
+    if not reads:
+        build('wasm')
+    build('native', checks=not reads)
     cases = WORK / 'cases'
     if cases.is_symlink():
         cases.unlink()
@@ -114,7 +117,7 @@ def main():
     os.environ.update(LYRACORE_REPLAY_CASES=json.dumps(args), RUST_MIN_STACK=str(32 << 20))
     print(f'Recordings and coverage under {WORK}', flush=True)
     os.chdir(WORK)
-    test = 'host::native::replay::compare_rules'
+    test = 'host::native::replay::' + ('count_reads' if reads else 'compare_rules')
     args = [runner, '--ignored', '--exact', test]
     if f'{test}: test' not in subprocess.check_output(args + ['--list'], text=True).splitlines():
         sys.exit('missing Host replay test')

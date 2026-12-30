@@ -50,6 +50,14 @@ impl Host {
             Ok(Self { image, trace, undo })
         }
     }
+
+    pub fn def(&self) -> Result<ModuleDef> {
+        Ok(ModuleDef::try_from(self.image.describe()?)?)
+    }
+
+    pub fn schema(&self) -> Result<Vec<u8>> {
+        Ok(bsatn::to_vec(&self.image.describe()?)?)
+    }
 }
 
 #[derive(Clone)]
@@ -65,6 +73,8 @@ pub struct Native {
     undo: Undo,
     /// A planted fault: the Host deletes rows of this table and does not tell the rules.
     pub untold: Option<&'static str>,
+    /// Each lookup of the last call that the Host served: the table, and how many rows.
+    pub host_reads: Vec<(u32, u64)>,
     tables: Arc<BTreeMap<String, Table>>,
     // The recording supplies timer calls. Do not race them with wall-clock delivery.
     _timers: SchedulerStarter,
@@ -81,10 +91,7 @@ fn observe(tables: &BTreeMap<String, Table>, delta: &TxData, result: &mut Observ
 
 impl Native {
     pub fn open(source: &Host, schema: &[u8]) -> Result<Self> {
-        ensure!(
-            bsatn::to_vec(&source.image.describe()?)? == schema,
-            "different V10 schemas"
-        );
+        ensure!(source.schema()? == schema, "different V10 schemas");
         let db = TestDB::in_memory()?.db;
         let (env, runtime) = instance_env(db.clone())?;
         let _entered = runtime.enter();
@@ -125,6 +132,7 @@ impl Native {
             trace: source.trace,
             undo: source.undo,
             untold: None,
+            host_reads: vec![],
             tables: Arc::new(tables),
             _timers: timers,
             runtime,
@@ -161,11 +169,11 @@ impl Native {
             ConnectionId::from_le_byte_array(call.connection.to_le_bytes());
         let trace = self.trace;
         let undo = call.undo.then_some(self.undo);
-        self.runtime.block_on(self.actor.run(move |writer| {
+        let (result, reads) = self.runtime.block_on(self.actor.run(move |writer| {
             if let Some(undo) = undo {
                 unsafe { undo() };
             }
-            let mut result = Observed::default();
+            let (mut result, mut reads) = (Observed::default(), vec![]);
             let outcome = writer.call_reducer(params).outcome.into_result();
             let committed = COMMITTED.take();
             ensure!(
@@ -186,14 +194,22 @@ impl Native {
             for (op, name, value) in bsatn::from_slice::<Vec<(String, String, Vec<u8>)>>(
                 &bytes.context("missing trace")?,
             )? {
-                if op == "id" {
-                    result.ids.push((name, bsatn::from_slice(&value)?));
-                } else {
-                    result.effects.push((op, name, value));
+                match op.as_str() {
+                    "id" => result.ids.push((name, bsatn::from_slice(&value)?)),
+                    "host" => reads.push((bsatn::from_slice(&value)?, 0)),
+                    "host_row" => reads.last_mut().context("a row without a lookup")?.1 += 1,
+                    _ => result.effects.push((op, name, value)),
                 }
             }
-            Ok(result)
-        }))?
+            anyhow::Ok((result, reads))
+        }))??;
+        self.host_reads = reads;
+        Ok(result)
+    }
+
+    pub fn table_name(&self, id: u32) -> String {
+        let table = self.tables.iter().find(|(_, table)| table.id.0 == id);
+        table.map_or_else(|| id.to_string(), |(name, _)| name.clone())
     }
 
     pub fn snapshot(&mut self) -> Result<Tables> {
