@@ -19,7 +19,7 @@ use crate::creatures::{
 use crate::{game_world_entity, spell, WorldEntity};
 use spacetimedb::ReducerContext;
 
-pub(super) const MAP: u32 = 229;
+pub(crate) const MAP: u32 = 229;
 const BEAST: u32 = 10430;
 const IMMOLATE: u32 = 15506;
 const SUMMON_FINKLE: u32 = 16710;

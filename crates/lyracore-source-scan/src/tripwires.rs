@@ -2651,13 +2651,6 @@ mod creature_teardown_architecture_test {
             &[("module/src/creatures/tick/mod.rs", "remove")],
         ),
         (
-            "game_creature_tick_cell",
-            &[
-                ("module/src/world/simulation.rs", "delete"),
-                ("module/src/world/simulation.rs", "remove_from_world"),
-            ],
-        ),
-        (
             "game_creature_movement_counter",
             &[(
                 "module/src/native/movement_orders.rs",
@@ -3267,6 +3260,9 @@ mod creature_teardown_architecture_test {
     ),(
         "game_creature_spread",
         "the next global pass of the creature cycle deletes it, because the teardown ends its attack",
+    ),(
+        "game_creature_tick_cell",
+        "retired: nothing writes it",
     )];
 
     fn body<'a>(code: &'a str, function: &str) -> Option<&'a str> {
@@ -4926,13 +4922,13 @@ mod creature_script_tripwire {
         "creatures::ai", "creatures::assistance", "creatures::catalogue",
         "creatures::current_summon", "creatures::cycle", "creatures::distraction",
         "creatures::event_data", "creatures::eventai", "creatures::guard_posts",
-        "creatures::guardian", "creatures::habitat", "creatures::hostile_summon",
+        "creatures::guardian", "creatures::habitat", "creatures::herd", "creatures::hostile_summon",
         "creatures::hunter_pet", "creatures::hunter_pet_aura", "creatures::leg",
         "creatures::linking", "creatures::mini_pet", "creatures::patrol", "creatures::patrol_sleep",
         "creatures::pet",
         "creatures::pet_care", "creatures::pet_power", "creatures::pet_progression",
         "creatures::pet_spell", "creatures::pet_stats", "creatures::pet_training",
-        "creatures::population", "creatures::presentation", "creatures::quiet", "creatures::rest",
+        "creatures::population", "creatures::presentation", "creatures::rest",
         "creatures::spawn", "creatures::spell_list", "creatures::stable", "creatures::tick", "creatures::totem",
         "encounter::conditions", "encounter::script",
     ];

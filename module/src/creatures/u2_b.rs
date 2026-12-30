@@ -401,7 +401,7 @@ fn a_group_broken_up_by_its_room_concerns_no_creature_with_a_standing_note() {
             let group = |broken_up| effective_slot(change.map(joined), || broken_up, || imported);
             let (before, after) = (group(false), group(true));
             assert!(after.is_none() || after == before, "a room only removes");
-            assert_eq!(super::quiet::can_stand(before.as_ref()), before.is_none());
+            assert_eq!(super::herd::can_stand(before.as_ref()), before.is_none());
         }
     }
 }

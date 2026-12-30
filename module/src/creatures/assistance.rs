@@ -461,10 +461,7 @@ pub(super) fn can_assist_players(extra: u32, faction: u32) -> bool {
 
 /// Only an active escort or follower has AssistPlayerInCombat. Its own quest
 /// starter enables the AI, but any player's attacker can become the victim.
-pub(super) fn escort_ranges(
-    ctx: &ReducerContext,
-    active: &std::collections::HashSet<u64>,
-) -> Vec<(u64, f32)> {
+pub(super) fn escort_ranges(ctx: &ReducerContext, active: &super::herd::Awake) -> Vec<(u64, f32)> {
     use super::{
         darkshore_follow::{game_darkshore_follow, DarkshoreStage},
         felwood::game_felwood_escort,
@@ -506,12 +503,12 @@ pub(super) fn escort_ranges(
                 .map(|e| (e.actor, e.starter, e.life)),
         )
     {
-        if player != 0 && active.contains(&guid) && super::current_life_seq(ctx, guid) == life {
+        if player != 0 && active.contains(guid) && super::current_life_seq(ctx, guid) == life {
             ranges.push((guid, 40.0));
         }
     }
     for row in ctx.db.game_darkshore_follow().iter() {
-        if active.contains(&row.creature_guid)
+        if active.contains(row.creature_guid)
             && row.player != 0
             && row.stage == DarkshoreStage::Following
         {
@@ -519,7 +516,7 @@ pub(super) fn escort_ranges(
         }
     }
     for row in ctx.db.game_creature_reaction().iter() {
-        if active.contains(&row.creature_guid)
+        if active.contains(row.creature_guid)
             && row.escort.is_some_and(|e| {
                 e.player != 0 && matches!(e.stage, Stage::Following | Stage::Wandering)
             })
