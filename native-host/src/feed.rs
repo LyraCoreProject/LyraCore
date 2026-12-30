@@ -412,6 +412,17 @@ impl State {
         }
     }
 
+    // Drain in commit order before the withdrawal, even if another connection caused it.
+    fn release_before_withdrawal(&mut self, connection: ConnectionId) {
+        self.held.retain(|_, held| {
+            if held[0].connection != connection {
+                return true;
+            }
+            self.relays.append(held);
+            false
+        });
+    }
+
     fn remove(&mut self, connection: ConnectionId) {
         self.clients.remove(&connection);
         self.router.clear(connection);
@@ -876,13 +887,31 @@ impl Feed {
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Movement can also go back to the Module while a permit still holds, such as on a long fall.
+        for (permit, insert) in &permits {
+            let Some(&current) = state.permits.get(&permit.connection_id) else {
+                continue;
+            };
+            let withdrawn = match insert {
+                true => permit.character_guid != current,
+                false => permit.character_guid == current,
+            };
+            if withdrawn {
+                state.release_before_withdrawal(permit.connection_id);
+            }
+        }
+        // A long fall can send the next movement through the Module while the permit still holds.
         let follows_relay = !state.last_relay.is_empty()
             && packets.iter().any(|packet| {
-                matches!(packet.audience, Audience::Aoi(Aoi {
-                layer: WORLD_ENTITY, exclude_connection: Some(connection), ..
-            }) if state.last_relay.contains_key(&connection)
-                && packet.opcode.is_some_and(|opcode| super::motion::is_movement(opcode.into())))
+                let Audience::Aoi(aoi) = packet.audience else {
+                    return false;
+                };
+                aoi.layer == WORLD_ENTITY
+                    && aoi
+                        .exclude_connection
+                        .is_some_and(|id| state.last_relay.contains_key(&id))
+                    && packet
+                        .opcode
+                        .is_some_and(|opcode| super::motion::is_movement(opcode.into()))
             });
         if !permits.is_empty() || follows_relay {
             state.queue_relays();
@@ -1201,6 +1230,16 @@ mod tests {
     }
 
     fn permit(feed: &Feed, connection_id: ConnectionId, character_guid: u64, insert: bool) {
+        change_permit(feed, connection_id, character_guid, insert, None);
+    }
+
+    fn change_permit(
+        feed: &Feed,
+        connection_id: ConnectionId,
+        character_guid: u64,
+        insert: bool,
+        packet: Option<Packet>,
+    ) {
         let permit = bsatn::to_vec(&MotionPermit {
             connection_id,
             character_guid,
@@ -1210,7 +1249,11 @@ mod tests {
             true => (changed, rows(None)),
             false => (rows(None), changed),
         };
-        feed.apply(commit(PERMITS, added, removed)).unwrap();
+        let mut change = commit(PERMITS, added, removed);
+        if let Some(packet) = packet {
+            change.tables.extend(transaction(packet).tables);
+        }
+        feed.apply(change).unwrap();
     }
 
     fn relayed(opcode: u16, time: u8) -> Packet {
@@ -1273,6 +1316,45 @@ mod tests {
         feed.3.publish(Some(CONNECTION));
         feed.apply(transaction(relayed(0xda, 43))).unwrap();
         assert_eq!(observed(&deliveries), [(0xc5, 42), (0xda, 43)]);
+    }
+
+    #[test]
+    fn another_callers_teleport_or_logout_ends_the_old_movers_relays() {
+        for logout in [false, true] {
+            let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+            let (mover, _receiver) = feed.register(CONNECTION).unwrap();
+            feed.3.publish(Some(CONNECTION));
+            permit(&feed, CONNECTION, SUBJECT, true);
+
+            // The withdrawal and a later answer to the mover have both committed.
+            feed.3.publish(Some(OTHER_VIEWER));
+            feed.3.publish(Some(CONNECTION));
+            assert!(mover.relay(0xda, &relayed(0xda, 43).body[2..]));
+            let opcode = if logout { 0xaa } else { 0xc5 };
+            let mut end = relayed(opcode, 44);
+            if logout {
+                drop(mover);
+                end.audience = revoke(1, VIEWER, SUBJECT).audience;
+            }
+            change_permit(&feed, CONNECTION, SUBJECT, false, Some(end));
+            assert_eq!(observed(&deliveries), [(0xda, 43), (opcode, 44)]);
+
+            // The same GUID can receive a fresh permit before the next relay pass.
+            let answer = row(3, Audience::Connection(CONNECTION), Some(0x1dd), Vec::new());
+            if logout {
+                feed.apply(transaction(answer)).unwrap();
+            } else {
+                change_permit(&feed, CONNECTION, SUBJECT, true, Some(answer));
+            }
+            {
+                let state = feed.0.lock().unwrap();
+                assert!(state.held.is_empty());
+                assert!(state.last_relay.is_empty());
+                assert!(state.relays.is_empty());
+            }
+            feed.flush_relays();
+            assert!(take(&deliveries).is_none());
+        }
     }
 
     #[test]
