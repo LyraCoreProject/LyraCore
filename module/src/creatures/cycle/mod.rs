@@ -9,7 +9,7 @@ use super::ai::{
 };
 use super::cast_condition;
 use super::eventai::{EventAiRequest, MovementInform};
-use super::herd::{take_turns, Awake};
+use super::herd::{take_turns, Awake, Pass};
 use super::pet;
 use super::tick::cadence::{
     IdleBeat, TickCadence, TickScope, MOVE_TICK_MICROS, MOVE_TICK_SECS, SENSE_EVERY_N_TICKS,
@@ -465,12 +465,6 @@ impl Formation {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum IdlePass {
-    Patrol,
-    Movement,
-}
-
 pub(crate) trait IdleSink {
     type Spawn;
     fn idle_spawn(&self, guid: u64) -> Self::Spawn;
@@ -478,8 +472,8 @@ pub(crate) trait IdleSink {
     fn ground_slot(&self, _leader: &LegInFlight, slot: Point) -> Point {
         slot
     }
-    fn idle_creatures(&self, active: &Awake, pass: IdlePass) -> Vec<IdleCreature>;
-    /// Those of [`IdlePass::Movement`] after `visited` that rested until an earlier creature of the
+    fn idle_creatures(&self, active: &Awake, pass: Pass) -> Vec<IdleCreature>;
+    /// Those of [`Pass::Idle`] after `visited` that rested until an earlier creature of the
     /// pass changed one of their rows.
     fn idle_woken(&self, _active: &Awake, _visited: u64) -> Vec<IdleCreature> {
         Vec::new()
@@ -1271,9 +1265,9 @@ const WANDER_HOP_SECS: f32 = MOVE_TICK_SECS * SENSE_EVERY_N_TICKS as f32;
 
 fn idle_order(w: &impl IdleSink, active: &Awake, returns: Option<&TickScope>) -> Vec<IdleCreature> {
     let pass = if returns.is_some() {
-        IdlePass::Movement
+        Pass::Idle
     } else {
-        IdlePass::Patrol
+        Pass::Patrol
     };
     let mut candidates = w.idle_creatures(active, pass);
     // Losing the last nearby player can itself trigger an evade. Finish those trips without

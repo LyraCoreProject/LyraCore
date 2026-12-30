@@ -28,7 +28,7 @@ use super::tick::merged;
 use crate::outside_writes::Watched;
 use crate::{game_world_entity, WorldEntity};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Pass {
     Patrol,
     Idle,

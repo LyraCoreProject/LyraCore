@@ -3555,7 +3555,7 @@ impl IdleSink for Scenario {
             })
             .collect()
     }
-    fn idle_creatures(&self, active: &Awake, pass: IdlePass) -> Vec<IdleCreature> {
+    fn idle_creatures(&self, active: &Awake, pass: Pass) -> Vec<IdleCreature> {
         let creatures = self.creatures.borrow();
         let routes = self.routes.borrow();
         (active.guids().into_iter())
@@ -3575,7 +3575,7 @@ impl IdleSink for Scenario {
                     None => routes.contains_key(&guid),
                 },
             })
-            .filter(|c| c.patrols || pass == IdlePass::Movement)
+            .filter(|c| c.patrols || pass == Pass::Idle)
             .collect()
     }
     fn route_of(&self, guid: u64) -> Vec<Waypoint> {
@@ -6652,7 +6652,7 @@ fn kernobee_runs_to_the_follow_offset_and_walks_short_adjustments() {
         let mut tick = w.tick(false, catch_all());
         tick.tick_secs = 1.;
         let escort = w
-            .idle_creatures(&Awake::from_iter([WOLF]), IdlePass::Movement)
+            .idle_creatures(&Awake::from_iter([WOLF]), Pass::Idle)
             .pop()
             .unwrap();
         follow_authored(&mut w, &tick, &escort, FollowTarget::Escort(escort.at));
@@ -6694,7 +6694,7 @@ fn ouro_mound_queues_only_visible_players_in_its_run_and_follows_to_zero_gap() {
 
     let mut tick = w.tick(false, catch_all());
     tick.tick_secs = 1.0;
-    let mound = w.idle_creatures(&active, IdlePass::Movement).pop().unwrap();
+    let mound = w.idle_creatures(&active, Pass::Idle).pop().unwrap();
     follow_authored(&mut w, &tick, &mound, FollowTarget::MoundPlayer(at));
     let legs = w.effects();
     assert_eq!(legs.len(), 1);

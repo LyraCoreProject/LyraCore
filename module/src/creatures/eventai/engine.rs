@@ -2163,15 +2163,18 @@ impl EventAiWorld for DatabaseWorld<'_> {
         };
         let mut actors = BTreeMap::new();
         for guid in due {
+            let Some(creature) = crate::pass::unit(self.ctx, guid) else {
+                continue;
+            };
+            if creature.dead {
+                herd::note(guid, herd::Pass::EventAi, now..herd::UNTIL_CHANGED);
+                continue;
+            }
             if self.eventai_quiet(guid) {
                 actors.insert(guid, CycleActor::idle(guid));
                 continue;
             }
-            let Some(creature) = crate::pass::unit(self.ctx, guid) else {
-                continue;
-            };
-            if creature.dead
-                || !scope.owns(creature.guid, creature.instance_id)
+            if !scope.owns(creature.guid, creature.instance_id)
                 || !super::runs_eventai(self.ctx, &creature)
             {
                 continue;
