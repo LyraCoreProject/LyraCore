@@ -13,7 +13,6 @@ import retention
 from host import CACHE_ENV, MODULE, Host
 
 VOLUME_BYTES = 1 << 30
-SEGMENT_BYTES = 33554432
 WARNING = r'is low on disk space: (\d+) MiB free, (\d+) MiB needed'
 INSIDE = 'LYRACORE_FULL_DISK_NAMESPACE'
 
@@ -53,7 +52,7 @@ def check(host):
     assert not re.search(WARNING, host.log_text()), 'the Host warned while the volume had space'
 
     ballast = host.data / 'ballast'
-    next_round = snapshot_bytes + SEGMENT_BYTES
+    next_round = snapshot_bytes + host.segment_bytes
     assert free_bytes(host) > 2 * next_round, 'the volume is too small for this Module'
     host.restart(lambda: fill(ballast, free_bytes(host) - next_round * 3 // 2))
     free, needed = host.wait_until(lambda: re.search(WARNING, host.log_text()), 'the Host did not warn').groups()
@@ -97,7 +96,7 @@ def main():
         enter_namespace()
     with tempfile.TemporaryDirectory(prefix='lyracore-full-disk-cache-') as cache:
         os.environ.setdefault(CACHE_ENV, cache)
-        with SmallVolumeHost(args.host, args.module, seeded=True, config=retention.CONFIG) as host:
+        with SmallVolumeHost(args.host, args.module, seeded=True, short_log=True) as host:
             check(host)
 
 

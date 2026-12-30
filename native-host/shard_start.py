@@ -45,8 +45,9 @@ def check_player_who_comes_early(host, other):
         f'one Shard waited for the other: {lines}')
     for start in starts:
         fuel, budget, _, wasm_before, wasm_after, resident, peak, resident_after, peak_after = start.groups()
-        assert 0 < int(fuel) < int(budget) == FUEL, start[0]
-        assert 0 < int(wasm_before) <= int(wasm_after), start[0]
+        # Native rules use no fuel and no WASM memory.
+        assert int(budget) == FUEL and (int(fuel) == 0 if host.native else 0 < int(fuel) < FUEL), start[0]
+        assert host.native or 0 < int(wasm_before) <= int(wasm_after), start[0]
         assert 0 < int(resident) <= int(peak) <= int(peak_after) and int(resident_after) <= int(peak_after), start[0]
     assert sorted(port for port in ACCEPTS.findall(lines)) == ['Logon', 'World'], lines
     assert ACCEPTS.search(lines).start() > starts[-1].start(), lines
@@ -112,7 +113,8 @@ def check_player_during_a_publish(host, shard):
         publish.result()
     # The Host gives up after 5 seconds, so a slow publish can still turn a player away.
     assert all(greeted or waited > 4 for greeted, waited in players), players
-    assert max(waited for _, waited in players) > 0.2, f'no player met the publish: {players}'
+    # Native rules open in a few milliseconds, which a player can miss.
+    assert host.native or max(waited for _, waited in players) > 0.2, f'no player met the publish: {players}'
     assert lets_in(host)[0], 'the game ports refuse players after the publish'
 
 

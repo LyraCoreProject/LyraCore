@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import secrets
 import signal
@@ -57,13 +58,15 @@ class Host:
     address, because the Host does not limit the connections of loopback. A `module` that is not WASM is
     a library of native rules."""
 
-    def __init__(self, binary, module=MODULE, dev=False, seeded=False, config='', own_cache=False, lan=False):
+    def __init__(self, binary, module=MODULE, dev=False, seeded=False, short_log=False, own_cache=False, lan=False):
         self.binary = Path(binary)
         self.module = Path(module)
         self.native = self.module.suffix != '.wasm'
         self.dev = dev
         self.seeded = seeded
-        self.config = config
+        # With a `short_log`, each publish ends a segment of the log and little else does. A publish writes
+        # a WASM Module, but only the description of a native library.
+        self.segment_bytes = (1 << 16 if self.native else 1 << 25) if short_log else None
         self.own_cache = own_cache
         self.game_address = lan_address() if lan else '127.0.0.1'
         self.clients = []
@@ -92,7 +95,9 @@ class Host:
         config = ('[logs]\nlevel = "WARN"\n'
                   'directives = ["spacetimedb_standalone::native_world=debug", "spacetimedb_engine::snapshot=info", '
                   '"spacetimedb_engine::retention=warn", "spacetimedb::host::host_controller=info"]\n')
-        (self.data / 'config.toml').write_text(config + self.config)
+        if self.segment_bytes:
+            config += f'[commitlog]\nmax-segment-size = {self.segment_bytes}\n'
+        (self.data / 'config.toml').write_text(config)
         self.log_path = run / 'host.log'
         self.log = self.log_path.open('w')
         try:
@@ -255,9 +260,9 @@ class Host:
             rules = image / ('rules' + self.module.suffix)
             rules.write_bytes(library)
             rules.chmod(0o500)
-            compiler = subprocess.check_output(['rustc', '-vV'], text=True)
-            platform = re.search('^host: (.+)$', compiler, re.MULTILINE)[1]
-            (image / 'receipt.json').write_text(json.dumps(dict(sha256=digest, abi=1, version='check', platform=platform)))
+            system = 'apple-darwin' if sys.platform == 'darwin' else 'unknown-linux-gnu'
+            target = f"{platform.machine().replace('arm64', 'aarch64')}-{system}"
+            (image / 'receipt.json').write_text(json.dumps(dict(sha256=digest, abi=1, version='check', platform=target)))
         return digest
 
     def variant(self, mark):

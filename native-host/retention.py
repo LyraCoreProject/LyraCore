@@ -8,8 +8,6 @@ from unittest.mock import patch
 
 import reload
 
-CONFIG = '[commitlog]\nmax-segment-size = 33554432\n'
-
 
 def check(host):
     reload.run(host)
