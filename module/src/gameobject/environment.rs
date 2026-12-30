@@ -361,12 +361,11 @@ fn advance_arming(ctx: &ReducerContext) {
         return;
     }
     let entities = ctx.db.game_world_entity();
-    let players = entities.by_entry().filter(0u32).filter(|e| e.is_player());
+    let players = entities.by_entry().filter(0u32).shared();
+    let players = players.filter(|unit| unit.is_player());
     let states = ctx.db.game_creature_ai_state();
-    let active = states
-        .by_active_object()
-        .filter(&true)
-        .filter_map(|state| entities.guid().find(state.creature_guid));
+    let active = states.by_active_object().filter(&true).shared();
+    let active = active.filter_map(|state| entities.guid().find_shared(state.creature_guid));
     for entity in players.chain(active) {
         let at = crate::world::position(ctx, &entity);
         visit_pending(ctx, entity.map_id, entity.instance_id, at.x, at.y, |row| {
