@@ -33,6 +33,40 @@ pub(super) fn scan(ctx: &ReducerContext, pass: &Pass) -> Around {
     }
 }
 
+/// Every unit with a veil within `reach` of the eye, and maybe more units.
+pub(super) fn maybe_veiled(
+    ctx: &ReducerContext,
+    viewer: &AoiViewer,
+    view: &Sight,
+    reach: f32,
+) -> Vec<u64> {
+    let place = (viewer.map_id, viewer.instance_id);
+    let eye = (view.eye.x, view.eye.y);
+    if crate::compact::ready(ctx) {
+        // The scan leaves out all in reach that range alone decides.
+        let edges = Edges {
+            from: eye,
+            to: eye,
+            near: f32::INFINITY,
+            far: reach,
+            since: u32::MAX,
+        };
+        let met = scan::around(place, edges, edges).met.into_iter();
+        let veiled = met.filter(|met| met.body.is(Body::VEILED));
+        return veiled.map(|met| met.body.guid).collect();
+    }
+    let cells = covering_cell_disc(eye.0, eye.1, reach + GRID_CELL_SIZE)
+        .flat_map(|(x, low, high)| column_ranges(x, low, high))
+        .map(|cells| (place.0, place.1, cells));
+    let mut found = Vec::new();
+    held::units_in(ctx, cells, place, |unit, _| {
+        if !unit.open {
+            found.push(unit.guid);
+        }
+    });
+    found
+}
+
 /// Whether a scan can leave out what a step settles since a pass that ended at `clock`.
 pub(super) fn may_step(place: (u32, u64), clock: u32) -> bool {
     if crate::compact::follows() {

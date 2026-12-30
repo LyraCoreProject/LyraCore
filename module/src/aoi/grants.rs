@@ -94,6 +94,18 @@ impl<'a, K: Key> Seen<'a, K> {
         }
     }
 
+    /// Keeps every Grant that [`Self::drop_at`] does not name.
+    pub(super) fn everything(began: &'a List<K>) -> Self {
+        Self {
+            kept: vec![true; began.rows.len()],
+            ..Self::nothing(began)
+        }
+    }
+
+    pub(super) fn drop_at(&mut self, at: usize) {
+        self.kept[at] = false;
+    }
+
     pub(super) fn add(&mut self, key: K) {
         self.add_at(key, self.began.find(key));
     }
@@ -120,6 +132,11 @@ impl<'a, K: Key> Seen<'a, K> {
     pub(super) fn gone(&self) -> impl Iterator<Item = &'a AoiGrant> + use<'_, 'a, K> {
         let rows = self.began.rows.iter().zip(&self.kept);
         rows.filter(|(_, kept)| !**kept).map(|(grant, _)| grant)
+    }
+
+    /// The Grants to end and the keys to grant.
+    pub(super) fn ends(self) -> (Vec<AoiGrant>, BTreeSet<K>) {
+        (self.gone().cloned().collect(), self.new)
     }
 
     #[cfg(any(test, feature = "conformance_test_fixture"))]
@@ -164,7 +181,8 @@ enum Entry<T> {
     Held(Rc<T>, usize),
 }
 
-pub(super) struct Index<K, T> {
+/// What was read of each key, held between calls until a write names the key.
+pub(crate) struct Index<K, T> {
     entries: FxHashMap<K, Entry<T>>,
     rows: usize,
     cleared: Option<Timestamp>,
@@ -181,13 +199,13 @@ impl<K, T> Default for Index<K, T> {
 }
 
 impl<K: Copy + Eq + Hash, T: std::fmt::Debug + PartialEq> Index<K, T> {
-    pub(super) fn clear(&mut self, now: Timestamp) {
+    pub(crate) fn clear(&mut self, now: Timestamp) {
         self.entries.clear();
         self.rows = 0;
         self.cleared = Some(now);
     }
 
-    pub(super) fn changed(&mut self, now: Timestamp, key: K) {
+    pub(crate) fn changed(&mut self, now: Timestamp, key: K) {
         if !held::host_reports() || self.cleared == Some(now) {
             return;
         }
@@ -198,7 +216,7 @@ impl<K: Copy + Eq + Hash, T: std::fmt::Debug + PartialEq> Index<K, T> {
         }
     }
 
-    pub(super) fn read(
+    pub(crate) fn read(
         &mut self,
         now: Timestamp,
         key: K,

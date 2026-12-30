@@ -70,6 +70,9 @@ pub fn load_rows(
     if table == "game_spell" {
         crate::spell::movement::forget(ctx);
     }
+    if table == "game_item_set_item" {
+        crate::items::forget_sets(ctx);
+    }
     if family == lyracore_package_delta::QUEST_FAMILY {
         crate::quest::reward_casts::forget();
     }

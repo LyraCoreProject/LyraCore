@@ -16,6 +16,7 @@ STOP_MOVING = 0xb7
 PER_SECOND = 200
 ADDRESS_CONNECTIONS = 100
 QUIET_SECONDS, FLOOD_SECONDS = 3, 5
+DRAIN_SECONDS = 120
 FEWEST_ANSWERS = 20
 # A player does not notice an answer that comes this soon.
 UNNOTICED_SECONDS = 0.1
@@ -55,6 +56,9 @@ def check(host):
                 assert slow_answer(answers) <= max(UNNOTICED_SECONDS, 3 * slow_answer(quiet)), result
             assert len(line.findall(host.log_text())) == 1, 'the Host repeated the log line within a minute'
     assert 'Account NORMAL reached' not in host.log_text(), 'the normal client reached a limit'
+    # The Host still handles what it received, at PER_SECOND. A full receive queue holds thousands of pings.
+    host.wait_until(lambda: len(host.rows('SELECT account_id FROM game_native_player')) <= 1,
+                    'a flooding client stayed in the world', timeout=DRAIN_SECONDS)
     print(json.dumps(result, indent=2))
 
 

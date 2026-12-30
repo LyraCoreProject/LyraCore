@@ -1129,7 +1129,7 @@ mod equipped_summary_tripwire {
     /// The clears that drop what a pass holds of each table.
     fn clears(table: &str) -> &'static [&'static str] {
         match table {
-            "game_item_instance" => &["equipped::forget", "forget_owners("],
+            "game_item_instance" => &["forget_owners("],
             "game_temporary_enchantment" => &["equipped::forget", "forget_owner("],
             "game_aura" => &["pass::forget_auras("],
             _ => &[],
@@ -1429,13 +1429,13 @@ mod equipped_summary_tripwire {
         let source = r#"
             fn kept(ctx: &ReducerContext) {
                 let row = ctx.db.game_item_instance().insert(row);
-                super::equipped::forget(row.owner_guid);
+                forget_owners(ctx, None, &row);
             }
             fn dropped(ctx: &ReducerContext) {
                 ctx.db.game_item_instance().guid().delete(guid);
             }
             fn later(ctx: &ReducerContext) {
-                super::equipped::forget(1);
+                forget_owners(ctx, None, &row);
                 ctx.db.game_item_instance().guid().delete(guid);
             }
             fn spend_one_of_several(ctx: &ReducerContext, row: TemporaryEnchantment) {

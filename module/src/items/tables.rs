@@ -335,7 +335,7 @@ impl ItemInstance {
         merged: &[u64],
     ) -> Self {
         let row = ctx.db.game_item_instance().insert(row);
-        super::equipped::forget(row.owner_guid);
+        forget_owners(ctx, None, &row);
         crate::native::query::discovery::mark(ctx, row.entry);
         super::lifetime::inserted(ctx, &row, original.unwrap_or(row.guid));
         crate::native::inventory::item_changed(ctx, None, Some(&row), source, None, merged);
@@ -363,7 +363,7 @@ impl ItemInstance {
         if self.address() != slot {
             self.relocate(slot);
             let row = ctx.db.game_item_instance().guid().update(self);
-            super::equipped::forget(row.owner_guid);
+            forget_owners(ctx, None, &row);
         }
     }
 
@@ -420,7 +420,7 @@ impl ItemInstance {
             .as_ref()
             .and_then(|old| crate::native::inventory::before_move(ctx, old, &self));
         let row = items.guid().update(self);
-        forget_owners(previous.as_ref(), &row);
+        forget_owners(ctx, previous.as_ref(), &row);
         if let Some(old) = &previous {
             super::lifetime::changed(ctx, old, &row);
         }
@@ -445,10 +445,10 @@ impl ItemInstance {
     ) {
         if let Some(remaining) = &remaining {
             ctx.db.game_item_instance().guid().update(remaining.clone());
-            forget_owners(Some(&self), remaining);
+            forget_owners(ctx, Some(&self), remaining);
         } else {
             ctx.db.game_item_instance().guid().delete(self.guid);
-            super::equipped::forget(self.owner_guid);
+            forget_owners(ctx, None, &self);
             release_cast_item(ctx, &self);
         }
         // Sale preserves Petitions and pauses enchantments; see docs/schema.md when changing buyback.
@@ -463,7 +463,7 @@ impl ItemInstance {
 
     pub(super) fn insert_restored(self, ctx: &ReducerContext) {
         let row = ctx.db.game_item_instance().insert(self);
-        super::equipped::forget(row.owner_guid);
+        forget_owners(ctx, None, &row);
         crate::native::query::discovery::mark(ctx, row.entry);
         super::lifetime::inserted(ctx, &row, row.guid);
         crate::native::inventory::item_restored(ctx, &row, true, row.stack_count);
@@ -474,7 +474,7 @@ impl ItemInstance {
     pub(super) fn update_restored(self, ctx: &ReducerContext) {
         let previous = ctx.db.game_item_instance().guid().find(self.guid);
         let row = ctx.db.game_item_instance().guid().update(self);
-        forget_owners(previous.as_ref(), &row);
+        forget_owners(ctx, previous.as_ref(), &row);
         let count = row
             .stack_count
             .saturating_sub(previous.as_ref().map_or(0, |item| item.stack_count));
@@ -506,7 +506,7 @@ impl ItemInstance {
         let previous = items.guid().find(guid);
         items.guid().delete(guid);
         if let Some(row) = &previous {
-            super::equipped::forget(row.owner_guid);
+            forget_owners(ctx, None, row);
         }
         super::lifetime::forget(ctx, guid);
         if let Some(item) = previous
@@ -538,12 +538,12 @@ impl ItemInstance {
     }
 }
 
-// A row write drops the equipped summaries of the Item's owners before anything reads them.
-fn forget_owners(previous: Option<&ItemInstance>, current: &ItemInstance) {
-    if let Some(previous) = previous {
-        super::equipped::forget(previous.owner_guid);
+// A row write drops what is held of the Item's owners before anything reads it.
+fn forget_owners(ctx: &ReducerContext, previous: Option<&ItemInstance>, row: &ItemInstance) {
+    for item in previous.into_iter().chain([row]) {
+        super::equipped::forget(item.owner_guid);
+        super::set_bonus::forget_worn(ctx, item.owner_guid);
     }
-    super::equipped::forget(current.owner_guid);
 }
 
 fn written(ctx: &ReducerContext, previous: Option<&ItemInstance>, current: Option<&ItemInstance>) {
@@ -595,7 +595,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_item_instance(ctx, char
         || ctx.db.game_item_instance().by_owner_guid().filter(&character_guid).collect::<Vec<_>>(),
         |ctx: &ReducerContext, row: ItemInstance| {
             let row = ctx.db.game_item_instance().insert(row);
-            super::equipped::forget(row.owner_guid);
+            forget_owners(ctx, None, &row);
             crate::native::query::discovery::mark(ctx,row.entry);
         },
     );
