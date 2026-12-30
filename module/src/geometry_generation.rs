@@ -67,8 +67,11 @@ pub struct GeometryGeneration {
 
 crate::outside_table_catalog!(game_geometry_generation);
 
+/// The active generation of each (kind, map).
+type ActiveByMap = FxHashMap<(u8, u32), Option<u64>>;
+
 thread_local! {
-    static HELD: RefCell<Derived<FxHashMap<(u8, u32), Option<u64>>>> = RefCell::default();
+    static HELD: RefCell<Derived<ActiveByMap>> = RefCell::default();
 }
 
 /// The active generation of `kind` for `map_id`, if one was ever activated.
