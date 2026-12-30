@@ -25,7 +25,7 @@ use spacetimedb::{ReducerContext, Table};
 
 use super::cycle::Home;
 use super::tick::cadence::{TickSlice, TICK_SLICES};
-use super::tick::{merged, CreatureSpline};
+use super::tick::{game_creature_spline, merged, CreatureSpline};
 use crate::outside_writes::Watched;
 use crate::{game_world_entity, WorldEntity};
 
@@ -102,7 +102,11 @@ struct Herd {
     behind: FxHashMap<u64, Vec<u64>>,
     /// The places that [`place_of`] gave of creatures on no leg.
     standing: FxHashMap<u64, Place>,
+    /// The creatures of each slice with a leg, also those asleep. `None` until [`walkers`] reads them.
+    walkers: Option<Walkers>,
 }
+
+type Walkers = [FxHashSet<u64>; TICK_SLICES as usize];
 
 thread_local! {
     static HERD: RefCell<Herd> = RefCell::default();
@@ -559,6 +563,25 @@ pub(crate) fn place_of(ctx: &ReducerContext, guid: u64) -> Option<Place> {
     Some(place)
 }
 
+/// The creatures of `slice` with a leg, in no order. `None` if the tables do not tell of each write.
+pub(crate) fn walkers(ctx: &ReducerContext, slice: TickSlice) -> Option<Vec<u64>> {
+    if slice.count != TICK_SLICES || !holds() {
+        return None;
+    }
+    let read = || {
+        let mut walkers = Walkers::default();
+        for leg in ctx.db.game_creature_spline().iter().shared() {
+            walkers[slice_of(leg.guid)].insert(leg.guid);
+        }
+        walkers
+    };
+    HERD.with_borrow_mut(|herd| {
+        let held = herd.walkers.get_or_insert_with(read);
+        crate::pass::audit("the creatures on a leg", || held.clone(), read);
+        Some(held[slice.index as usize].iter().copied().collect())
+    })
+}
+
 /// A write to a unit. It alone moves a creature to another cell or makes it another [`Kind`].
 fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
     let Some(unit) = after.or(before) else {
@@ -608,6 +631,14 @@ fn leg_written(before: Option<&CreatureSpline>, after: Option<&CreatureSpline>) 
         return start_over();
     };
     HERD.with_borrow_mut(|herd| {
+        if let Some(walkers) = &mut herd.walkers {
+            let walkers = &mut walkers[slice_of(leg.guid)];
+            if after.is_some() {
+                walkers.insert(leg.guid);
+            } else {
+                walkers.remove(&leg.guid);
+            }
+        }
         herd.standing.remove(&leg.guid);
         // The other passes follow from `leg_ends_ms` of the unit. A note at home knew where this ends.
         let landed = after.is_none() && herd.is_at_home(leg.guid, leg.dx, leg.dy);
@@ -632,7 +663,6 @@ fn watch_rows(ctx: &ReducerContext) -> bool {
     use super::eventai::stored::game_creature_ai_script_policy;
     use super::eventai::tables::*;
     use super::patrol::game_creature_formation;
-    use super::tick::game_creature_spline;
     use super::u2_b::game_patrol_member;
     use crate::*;
 
@@ -735,6 +765,24 @@ mod tests {
         }
         start_over();
         assert_eq!(slice.len(), 0);
+    }
+
+    #[test]
+    fn the_walkers_follow_each_write_of_a_leg_until_one_names_no_row() {
+        let walkers = || HERD.with_borrow(|herd| herd.walkers.clone());
+        let leg = |guid| CreatureSpline::blank(guid);
+        leg_written(None, Some(&leg(7)));
+        assert_eq!(walkers(), None, "nobody asked yet");
+        HERD.with_borrow_mut(|herd| herd.walkers = Some(Walkers::default()));
+        leg_written(None, Some(&leg(7)));
+        leg_written(Some(&leg(7)), Some(&leg(7)));
+        leg_written(None, Some(&leg(8)));
+        let of = |guids: [&[u64]; 4]| Some(guids.map(|of| of.iter().copied().collect()));
+        assert_eq!(walkers(), of([&[8], &[], &[], &[7]]));
+        leg_written(Some(&leg(7)), None);
+        assert_eq!(walkers(), of([&[8], &[], &[], &[]]));
+        leg_written(None, None);
+        assert_eq!(walkers(), None);
     }
 
     #[test]

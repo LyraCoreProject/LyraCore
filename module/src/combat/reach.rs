@@ -393,32 +393,12 @@ mod tests {
     fn a_landed_chaser_loses_leeway_before_its_leg_row_is_removed() {
         let wolf = crate::helpers::tests::entity(lyracore_shared::guid::creature(1, 1), 0, 0, 0, 0);
         let leg = CreatureSpline {
-            guid: wolf.guid,
             start_micros: 1_000_000,
             dur_ms: 1_000,
-            sx: 0.,
-            sy: 0.,
-            sz: 0.,
             dx: 7.,
-            dy: 0.,
-            dz: 0.,
-            map_id: 0,
-            instance_id: 0,
-            grid_x: 0,
-            grid_y: 0,
-            spline_id: 1,
             run: true,
             cell: wolf.cell,
-            facing: false,
-            facing_angle: 0.,
-            path: None,
-            back_off_from: 0,
-            inform_point: None,
-            flying: false,
-            ignore_ground: false,
-            scripted_point: false,
-            charge_victim: 0,
-            walk_speed: 2.5,
+            ..CreatureSpline::blank(wolf.guid)
         };
         let chaser = |now| place_on_leg(&wolf, Some(&leg), now, 1.5).body;
         let runner = moving(character(13.));

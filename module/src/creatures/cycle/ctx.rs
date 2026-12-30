@@ -1215,19 +1215,28 @@ impl MotionSink for CtxWorld<'_> {
     }
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight> {
         let splines = self.ctx.db.game_creature_spline();
-        let rows = match scope {
-            TickScope::Only(instance_id) => splines.by_instance().filter(instance_id),
-            TickScope::CatchAll { .. } => splines.iter(),
-        };
         let mut movers = FxHashMap::default();
         let mut legs = Vec::new();
-        for s in rows.shared() {
+        let take = |s: Rc<CreatureSpline>| {
             if scope.owns(s.guid, s.instance_id) {
                 let mover = crate::pass::unit(self.ctx, s.guid);
                 let gone = mover.is_none();
                 movers.extend(mover.map(|mover| (mover.guid, mover)));
                 legs.push(as_leg(&s, gone));
             }
+        };
+        match scope {
+            TickScope::Only(instance_id) => {
+                let rows = splines.by_instance().filter(instance_id);
+                rows.shared().for_each(take);
+            }
+            TickScope::CatchAll { slice, .. } => match herd::walkers(self.ctx, *slice) {
+                Some(guids) => {
+                    let row = |guid| splines.guid().find_shared(guid);
+                    guids.into_iter().filter_map(row).for_each(take);
+                }
+                None => splines.iter().shared().for_each(take),
+            },
         }
         legs.sort_unstable_by_key(|leg| leg.guid);
         *self.legs.borrow_mut() = Some(LegsInScope {

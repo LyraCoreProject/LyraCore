@@ -95,6 +95,38 @@ pub struct CreatureSpline {
 }
 
 impl CreatureSpline {
+    #[cfg(test)]
+    pub(crate) fn blank(guid: u64) -> Self {
+        Self {
+            guid,
+            start_micros: 0,
+            dur_ms: 0,
+            sx: 0.,
+            sy: 0.,
+            sz: 0.,
+            dx: 0.,
+            dy: 0.,
+            dz: 0.,
+            map_id: 0,
+            instance_id: 0,
+            grid_x: 0,
+            grid_y: 0,
+            spline_id: 1,
+            run: false,
+            cell: 0,
+            facing: false,
+            facing_angle: 0.,
+            path: None,
+            back_off_from: 0,
+            inform_point: None,
+            flying: false,
+            ignore_ground: false,
+            scripted_point: false,
+            charge_victim: 0,
+            walk_speed: lyracore_shared::constants::speeds::WALK,
+        }
+    }
+
     pub(crate) fn find(ctx: &ReducerContext, guid: u64) -> Option<Rc<Self>> {
         ctx.db.game_creature_spline().guid().find_shared(guid)
     }
