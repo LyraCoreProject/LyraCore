@@ -160,11 +160,22 @@ impl Herd {
     }
 
     fn end_notes(&mut self, guid: u64) {
+        self.end_notes_if(guid, |_, _| true);
+    }
+
+    fn end_notes_if(&mut self, guid: u64, ends: impl Fn(Pass, &Range<u64>) -> bool) {
         let Some(&place) = self.places.get(&guid) else {
             return;
         };
-        let beast = &mut self.slices[slice_of(guid)][place as usize];
-        let quiet_ms = std::mem::take(&mut beast.quiet_ms);
+        let notes = &mut self.slices[slice_of(guid)][place as usize].quiet_ms;
+        let quiet_ms = [Pass::Patrol, Pass::Idle, Pass::EventAi].map(|pass| {
+            let note = &mut notes[pass as usize];
+            if ends(pass, note) {
+                std::mem::take(note)
+            } else {
+                Range::default()
+            }
+        });
         if quiet_ms.iter().any(|quiet_ms| !quiet_ms.is_empty()) {
             self.woken.push(Beast { guid, quiet_ms });
         }
@@ -382,8 +393,20 @@ fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
     if unit.is_player() {
         return;
     }
+    let is = |unit: &WorldEntity| {
+        let at = (unit.map_id, unit.instance_id);
+        (unit.entry, at, unit.owner_guid, unit.dead)
+    };
+    let same = before.map(is) == after.map(is);
+    let same_leg = before.map(|unit| unit.leg_ends_ms) == after.map(|unit| unit.leg_ends_ms);
     HERD.with_borrow_mut(|herd| {
-        herd.end_notes(unit.guid);
+        herd.end_notes_if(unit.guid, |pass, quiet_ms| match pass {
+            _ if !same => true,
+            Pass::Idle => true,
+            // Without a route, a leg does not matter to it.
+            Pass::Patrol => !same_leg && quiet_ms.end != UNTIL_CHANGED,
+            Pass::EventAi => false,
+        });
         if before.map(cell_of) != after.map(cell_of) {
             herd.moved.insert(unit.guid);
         }
@@ -502,6 +525,41 @@ mod tests {
         }
         start_over();
         assert_eq!(slice.len(), 0);
+    }
+
+    #[test]
+    fn a_leg_ends_only_the_notes_that_follow_from_it() {
+        HERD.with_borrow_mut(|herd| {
+            herd.take_boxes(vec![AROUND]);
+            herd.settle(7, Some(AT));
+        });
+        let unit = WorldEntity::blank(7, 0, 0, [0.; 4]);
+        let ended = |change: fn(&mut WorldEntity), patrol_until| {
+            let mut after = unit.clone();
+            change(&mut after);
+            for (pass, until) in [
+                (Pass::Patrol, patrol_until),
+                (Pass::Idle, UNTIL_CHANGED),
+                (Pass::EventAi, UNTIL_CHANGED),
+            ] {
+                note(7, pass, 100..until);
+            }
+            unit_written(Some(&unit), Some(&after));
+            [Pass::Patrol, Pass::Idle, Pass::EventAi].map(|pass| !has_nothing_to_do(7, pass, 150))
+        };
+        let leg: fn(&mut WorldEntity) = |unit| unit.leg_ends_ms = 900;
+        assert_eq!(ended(leg, UNTIL_CHANGED), [false, true, false]);
+        assert_eq!(ended(leg, 200), [true, true, false], "a patrol");
+        assert_eq!(ended(|unit| unit.health += 1, 200), [false, true, false]);
+        for change in [
+            (|unit| unit.dead = true) as fn(&mut WorldEntity),
+            |unit| unit.owner_guid = 5,
+            |unit| unit.entry += 1,
+            |unit| unit.map_id += 1,
+            |unit| unit.instance_id += 1,
+        ] {
+            assert_eq!(ended(change, UNTIL_CHANGED), [true; 3]);
+        }
     }
 
     #[test]
