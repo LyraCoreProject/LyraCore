@@ -233,6 +233,7 @@ struct Scenario {
     at_war: RefCell<HashSet<(u32, u32)>>,
     forced_friendly: HashSet<(u64, u64)>,
     blind: RefCell<HashSet<(u64, u64)>>,
+    eventai_rays: RefCell<Vec<(u64, u64)>>,
     pulls: RefCell<Vec<(u64, u64, Pull)>>,
     ouro_spawns: Vec<u64>,
     mound_sight: Vec<(u64, u64)>,
@@ -541,6 +542,10 @@ impl Scenario {
 
     fn eventai_speech_targets(&self) -> Vec<(u64, u64)> {
         self.eventai_speech_targets.borrow().clone()
+    }
+
+    fn eventai_rays(&self) -> Vec<(u64, u64)> {
+        self.eventai_rays.borrow().clone()
     }
 
     fn eventai_emotes(&self) -> Vec<(u64, u32, u32, u64)> {
@@ -2004,6 +2009,9 @@ impl EventAiWorld for Scenario {
     }
 
     fn eventai_line_of_sight(&self, first: &EventAiUnit, second: &EventAiUnit) -> bool {
+        self.eventai_rays
+            .borrow_mut()
+            .push((first.guid, second.guid));
         !self.blind.borrow().contains(&(first.guid, second.guid))
     }
 

@@ -2616,6 +2616,8 @@ fn a_once_only_movement_event_rearms_on_aggro_instead_of_combat_exit() {
 
 #[test]
 fn any_reaction_sight_tests_the_visible_invoker_before_selecting_the_warning_target() {
+    // The newest creature comes first, and its condition does not hold.
+    const REFUSED: u64 = 8_105;
     for faction in [BEASTS, ALLIANCE] {
         let mut rule = condition_rule(143_202, EventCondition::OutOfCombatSightAny(50));
         rule.execution = ExecutionPolicy::ScriptEvent(ScriptEventPolicy {
@@ -2646,6 +2648,7 @@ fn any_reaction_sight_tests_the_visible_invoker_before_selecting_the_warning_tar
             .player(TARGET, point(1.0))
             .creature(FRIEND, point(2.0))
             .wall_between(CREATURE, FRIEND)
+            .creature(REFUSED, point(3.0))
             .creature(SECOND_TARGET, point(4.0))
             .entry(SECOND_TARGET, 16394)
             .faction(SECOND_TARGET, faction)
@@ -2666,6 +2669,11 @@ fn any_reaction_sight_tests_the_visible_invoker_before_selecting_the_warning_tar
         assert_eq!(
             scenario.eventai_speech_targets(),
             [(CREATURE, SECOND_TARGET)]
+        );
+        assert_eq!(
+            scenario.eventai_rays(),
+            [(CREATURE, SECOND_TARGET)],
+            "a unit that fails the condition costs no ray"
         );
     }
 }

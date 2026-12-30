@@ -365,10 +365,6 @@ fn sight_context<W: EventAiWorld>(
             return None;
         }
     }
-    // The ray costs far more than the checks before it.
-    if !world.eventai_line_of_sight(creature, &candidate) {
-        return None;
-    }
     if let super::ExecutionPolicy::ScriptEvent(policy) = rule.execution {
         if !super::engine::script_predicate_holds(
             world,
@@ -378,6 +374,10 @@ fn sight_context<W: EventAiWorld>(
         ) {
             return None;
         }
+    }
+    // The ray costs far more than the checks before it.
+    if !world.eventai_line_of_sight(creature, &candidate) {
+        return None;
     }
     Some(EventContext {
         invoker_guid: Some(candidate.guid),
