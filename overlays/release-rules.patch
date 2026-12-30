@@ -1,3 +1,38 @@
+diff --git a/docs/releasing.md b/docs/releasing.md
+index a9a081d88..a4bec8bb6 100644
+--- a/docs/releasing.md
++++ b/docs/releasing.md
+@@ -24,6 +24,30 @@ To ship a new Bun, change `engines.bun` in `datascripts/package.json` and the ve
+ archive digests and the `LICENSE.md` digest in `bun-downloads.json` together. Bun publishes the
+ archive digests in `SHASUMS256.txt` beside each release.
+ 
++## Native rules
++
++The compiler makes faster rules when it knows which code runs often. This script measures that and uses it:
++
++```sh
++rustup component add llvm-tools
++scripts/build-release-rules.py OUT --host path/to/spacetimedb-standalone
++```
++
++1. It builds the rules with counters.
++2. It starts the Host on loopback with these rules and plays the load of
++   [`unit_bench.py`](../native-host/unit_bench.py) to them: 40 players that run and fight, and 800 creatures.
++   No world data is needed.
++3. It merges the counts into `OUT/rules.profdata`.
++4. It builds the library again with that profile, into `OUT`.
++
++The script needs about 19 GB of memory and swap together, and about MINUTES minutes on a GitHub runner.
++Each build of a Release records a new profile, so the profile always fits the code. Two recordings count
++slightly different numbers, so two builds of one commit are not equal byte for byte. Keep `rules.profdata`
++with the Release: it shows what the build used, and it holds only function names and counts.
++
++No other build uses a profile. `dev watch` compiles with the `dev-reload` profile of `Cargo.toml` and stays
++as fast as before.
++
+ ## The Official Release
+ 
+ [`.github/workflows/release.yml`](../.github/workflows/release.yml) makes the
 diff --git a/native-host/host.py b/native-host/host.py
 index 70b0a7baf..eb067d4c8 100644
 --- a/native-host/host.py
@@ -92,12 +127,183 @@ index 70b0a7baf..eb067d4c8 100644
          if time.monotonic() - started > 60:
              print(f'Module publish took {time.monotonic() - started:.0f} s', flush=True)
          return response
+diff --git a/native-host/release_load.py b/native-host/release_load.py
+new file mode 100644
+index 000000000..a1b3d785d
+--- /dev/null
++++ b/native-host/release_load.py
+@@ -0,0 +1,68 @@
++"""The load that a build of the native rules of a Release records; see `docs/releasing.md#native-rules`."""
++
++import argparse
++import asyncio
++from concurrent.futures import ThreadPoolExecutor
++import threading
++
++from host import Host
++from realm_petition import insert
++import unit_bench
++
++# Rules of a Release have no test world, so the load brings what `unit_bench.py` and its own casts need.
++CREATURE = dict(entry=620, name='Test creature', subname='', display_id=304, level=1, health=42, faction_template=14,
++                npc_flags=0, unit_flags=0, creature_type=8, creature_family=0, type_flags=0, rank=0, scale=1.0,
++                base_attack_time_ms=1500)
++ARMOR = {'entry': 5090900, 'class': 4, 'subclass': 3, 'name': 'Test armor', 'display_id': 1, 'quality': 1,
++         'inventory_type': 5, 'item_level': 1, 'required_level': 0, 'max_durability': 100, 'buy_price': 1,
++         'sell_price': 1, 'max_stack': 1, 'damage_min': 0.0, 'damage_max': 0.0, 'delay_ms': 0}
++AREA_DAMAGE, DAMAGE_OVER_TIME, HEAL_OVER_TIME = 5090901, 5090902, 5090903
++# Effect kinds and targets of `lyracore_shared::spell::taxonomy`.
++EFFECTS = {AREA_DAMAGE: (0x01, 40, 19), DAMAGE_OVER_TIME: (0x90, 20, 1), HEAL_OVER_TIME: (0x91, 5, 2)}
++
++
++def prepare(host):
++    insert(host, None, 'game_creature_template', CREATURE)
++    insert(host, None, 'game_creature_spawn_map', dict(map_id=0))
++    insert(host, None, 'game_item_template', ARMOR)
++    for spell, (kind, amount, target) in EFFECTS.items():
++        over_time = kind >= 0x90
++        insert(host, None, 'game_spell', dict(
++            spell_id=spell, name=f'Test spell {spell}', power_type=0, cost=0, cast_time_ms=0, gcd_ms=0, cooldown_ms=0,
++            range_yd=30, duration_ms=9000 * over_time, school_mask=4, dispel_type=0, mechanic=0, max_stacks=0,
++            aura_interrupt=0, attributes=0, spell_level=1, max_level=0, is_negative=spell != HEAL_OVER_TIME))
++        insert(host, None, 'game_spell_effect', dict(
++            id=spell << 2, spell_id=spell, effect_index=0, kind=kind, base_points=amount, die_sides=0, per_level=0.0,
++            period_ms=3000 * over_time, target=target, radius_yd=10.0, chain_targets=0, trigger_spell=0,
++            effect_mechanic=0, p0=4, p0_kind=2, p1=0, script_id=0))
++
++
++def cast(host, stopped):
++    """Every Character in a fight casts the three spells about once a second."""
++    learned = set()
++    while not stopped.wait(1):
++        for fight in host.rows('SELECT attacker_guid, target_guid FROM game_melee_attack'):
++            character, foe = sorted(fight)
++            if character >= 1 << 32:
++                continue
++            for spell in EFFECTS:
++                if (character, spell) not in learned:
++                    host.call('debug_learn_spell', [character, spell])
++                    learned.add((character, spell))
++                host.call('debug_cast_spell', [character, spell, foe if spell == DAMAGE_OVER_TIME else character])
++
++
++def play(host_binary, library):
++    """Plays players that run, fight and cast, and creatures that wander and fight."""
++    load = argparse.Namespace(characters=40, creatures=800, groups=4, group_spacing=200, radius=60, pairs=40,
++                              warmup=2, seconds=8, repeat=1, hz=2, speed=7, run_length=40, circle_radius=8,
++                              outfit=True, raid=False, phases=('idle', 'wander', 'motion', 'combat', 'chase'))
++    with Host(host_binary, library, seeded=True) as host, ThreadPoolExecutor() as pool:
++        prepare(host)
++        stopped = threading.Event()
++        casts = pool.submit(cast, host, stopped)
++        try:
++            asyncio.run(unit_bench.run(host, load))
++        finally:
++            stopped.set()
++        casts.result()
+diff --git a/native-host/test_host.py b/native-host/test_host.py
+index fc9a6feec..9a9bc849d 100644
+--- a/native-host/test_host.py
++++ b/native-host/test_host.py
+@@ -1,3 +1,5 @@
++import hashlib
++import json
+ import os
+ from pathlib import Path
+ import tempfile
+@@ -39,5 +41,19 @@ class CompileCacheTest(unittest.TestCase):
+                 self.assertFalse((Path(directory) / 'shared').exists())
+ 
+ 
++class NativeRulesTest(unittest.TestCase):
++    def test_a_library_is_published_by_its_digest(self):
++        with tempfile.TemporaryDirectory() as directory:
++            checked = host.Host('binary', Path(directory) / 'liblyracore_module.so')
++            checked.rules, checked.database = Path(directory), 'world'
++            with patch.object(checked, 'request') as request:
++                checked.publish(b'library')
++            path, body, *_ = request.call_args.args
++            self.assertEqual(path, '/v1/database/world?host_type=Native')
++            image = checked.rules / body.decode()
++            self.assertEqual((image / 'rules.so').read_bytes(), b'library')
++            self.assertEqual(json.loads((image / 'receipt.json').read_text())['sha256'], hashlib.sha256(b'library').hexdigest())
++
++
+ if __name__ == '__main__':
+     unittest.main()
+diff --git a/native-host/test_unit_bench.py b/native-host/test_unit_bench.py
+index ab5a2fcdb..829c46694 100644
+--- a/native-host/test_unit_bench.py
++++ b/native-host/test_unit_bench.py
+@@ -1,9 +1,10 @@
+ import json
++import re
+ import unittest
+ 
+ from unit_bench import (
+-    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, READ_LIMITS, comparison, delta, missing_metrics, outfit,
+-    over_limit, parse_metrics, reads, stopped_early, window_costs,
++    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, READ_LIMITS, character_name, comparison, delta,
++    missing_metrics, outfit, over_limit, parse_metrics, reads, stopped_early, window_costs,
+ )
+ 
+ SHARD = 'c200aa'
+@@ -50,6 +51,13 @@ def window(after=AFTER, seconds=2):
+     return costs
+ 
+ 
++class CharacterNameTest(unittest.TestCase):
++    def test_no_name_has_three_equal_letters_in_a_row(self):
++        names = {character_name(index) for index in range(1000)}
++        self.assertEqual(len(names), 1000)
++        self.assertEqual([name for name in names if re.search(r'(.)\1\1', name)], [])
++
++
+ class ParseMetricsTest(unittest.TestCase):
+     def test_reads_labels_with_escapes_and_skips_comments(self):
+         samples = parse_metrics('# TYPE x counter\nx{b="say \\"hi\\"",a="back\\\\slash"} 2.5\ny 7\n')
+diff --git a/native-host/unit_bench.py b/native-host/unit_bench.py
+index 8f3250b74..c2fe5fa2b 100644
+--- a/native-host/unit_bench.py
++++ b/native-host/unit_bench.py
+@@ -66,7 +66,7 @@ ROOT = Path(__file__).resolve().parent.parent
+ READ_LIMITS = Path(__file__).resolve().parent / 'read-limits.json'
+ # One crowd, because the reads of a move grow with the number of units around it.
+ # A Character runs there and back in one 10 s window, so every window holds the same moves.
+-READ_CHECK = {'characters': 80, 'creatures': 200, 'groups': 1, 'pairs': 1, 'warmup': 5, 'seconds': 30, 'repeat': 3,
++READ_CHECK = {'characters': 54, 'creatures': 200, 'groups': 1, 'pairs': 1, 'warmup': 5, 'seconds': 30, 'repeat': 3,
+               'speed': 7, 'run_length': 35}
+ RESULTS = ROOT / 'native-host/results/unit-cost'
+ HEALTH = 1_000_000
+@@ -334,11 +334,9 @@ def commit_log_bytes(data):
+ 
+ 
+ def character_name(index):
+-    letters = ''
+-    for _ in range(4):
+-        letters += chr(ord('a') + index % 26)
+-        index //= 26
+-    return 'Bench' + letters
++    """A name with three equal letters in a row keeps its Character out of the world, so an x stands between them."""
++    letters = 'abcdefghijklmnopqrstuvwyz'
++    return 'Bench' + 'x'.join(letters[index // place % 25] for place in (1, 25, 625))
+ 
+ 
+ class Layout:
+@@ -560,6 +558,7 @@ async def log_in(host, index, place):
+     client.task = asyncio.create_task(client.drain())
+     client.send(0x3d, struct.pack('<Q', guid))
+     await client.fence()
++    assert host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}'), f'{name} did not enter the world'
+     client.send(0x26a, struct.pack('<Q', guid))
+     host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, max_health = {HEALTH} WHERE guid = {guid}')
+     return client
 diff --git a/scripts/build-release-rules.py b/scripts/build-release-rules.py
 new file mode 100755
-index 000000000..4e2f39a71
+index 000000000..0648b6446
 --- /dev/null
 +++ b/scripts/build-release-rules.py
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,70 @@
 +#!/usr/bin/env python3
 +"""Build the native rules of a Release with a profile that it records itself.
 +
@@ -105,7 +311,6 @@ index 000000000..4e2f39a71
 +"""
 +
 +import argparse
-+import asyncio
 +import os
 +from pathlib import Path
 +import shutil
@@ -113,18 +318,9 @@ index 000000000..4e2f39a71
 +import sys
 +
 +ROOT = Path(__file__).resolve().parents[1]
-+sys.path.insert(0, str(ROOT / 'native-host'))
-+
 +LIBRARY = 'liblyracore_module' + ('.dylib' if sys.platform == 'darwin' else '.so')
 +# LLVM 22 counts some `select` instructions wrongly, and one such count makes all other code look unused.
 +COUNTING = '-Cllvm-args=-pgo-instr-select=false'
-+# What `unit_bench.py` finds in the test world of a test build: its creature template, and a map that takes spawns.
-+TEST_WORLD = (
-+    "INSERT INTO game_creature_template (entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,"
-+    "creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms) "
-+    "VALUES (620,'Test creature','',304,1,42,14,0,0,8,0,0,0,1.0,1500)",
-+    'INSERT INTO game_creature_spawn_map (map_id) VALUES (0)',
-+)
 +
 +
 +def compile_crate(command):
@@ -140,21 +336,6 @@ index 000000000..4e2f39a71
 +                   env=dict(os.environ, RUSTC_WRAPPER=__file__, CARGO_TARGET_DIR=str(target),
 +                            LYRACORE_RULES_FLAGS='\x1f'.join((COUNTING, *flags))))
 +    return target / platform / 'release' / LIBRARY
-+
-+
-+def record(host_binary, library, counts):
-+    """Plays players, creatures and fights to the counting library, which saves its counts when the Host stops."""
-+    from host import Host
-+    import unit_bench
-+
-+    os.environ['LLVM_PROFILE_FILE'] = str(counts / '%p.profraw')
-+    load = argparse.Namespace(characters=40, creatures=800, groups=4, group_spacing=200, radius=60, pairs=40,
-+                              warmup=2, seconds=8, repeat=1, hz=2, speed=7, run_length=40, circle_radius=8,
-+                              outfit=False, raid=False, phases=unit_bench.PHASES)
-+    with Host(host_binary, library, seeded=True) as host:
-+        for row in TEST_WORLD:
-+            host.sql(row)
-+        asyncio.run(unit_bench.run(host, load))
 +
 +
 +def main():
@@ -179,7 +360,11 @@ index 000000000..4e2f39a71
 +    counts.mkdir(parents=True)
 +
 +    library = build(platform, counting, f'-Cprofile-generate={counts}')
-+    record(args.host.resolve(), library, counts)
++    # The library saves its counts there when the Host stops.
++    os.environ['LLVM_PROFILE_FILE'] = str(counts / '%p.profraw')
++    sys.path.insert(0, str(ROOT / 'native-host'))
++    from release_load import play
++    play(args.host.resolve(), library)
 +    subprocess.run([merge, 'merge', '--sparse', '-o', profile, *counts.glob('*.profraw')], check=True)
 +    shutil.rmtree(counting)
 +    shutil.copyfile(build(platform, ROOT / 'target/release-rules/final', f'-Cprofile-use={profile}'), output / LIBRARY)
