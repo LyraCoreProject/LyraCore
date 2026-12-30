@@ -143,7 +143,7 @@ fn a_retried_search_charges_the_same_budget_and_rechecks_walkability() {
 #[test]
 fn a_refused_step_does_not_search_twice() {
     let (from, to) = ((10., 10.), (20., 10.));
-    let mut ask = || step(1, &mut wall, from, to, (1.25, 0.), MIN_EXPANSIONS);
+    let ask = || step(1, &mut wall, from, to, (1.25, 0.), MIN_EXPANSIONS);
     PLANNER_CALLS.set(0);
     let first = ask();
     assert_eq!(first.1, MIN_EXPANSIONS);
