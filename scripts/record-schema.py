@@ -8,6 +8,11 @@ sections = {name: value for section in json.load(sys.stdin)['sections'] for name
 type_names = {entry['ty']: entry['source_name']['source_name'] for entry in sections['Types']}
 types = {}
 
+# The Host lists these in no fixed order.
+for table in sections['Tables']:
+    for part in ('indexes', 'constraints', 'sequences'):
+        table[part].sort(key=json.dumps)
+
 
 def named(value):
     """The value with type names in place of type numbers, which move with every new type."""
