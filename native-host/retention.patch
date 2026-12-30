@@ -85,7 +85,7 @@ index a38c80f..a4d187e 100644
  pub mod persistence;
  pub mod relational_db;
  pub mod resource;
-+mod retention;
++pub mod retention;
  pub mod snapshot;
  pub mod sql;
  pub mod update;

@@ -14,9 +14,11 @@ use std::{
 /// measured so far, a conversion, has 34 MB, so the next one begins much earlier.
 const SEARCHED: u64 = 256 << 20;
 
-/// The last transaction before the damaged place, if the log goes on after it. The next open leaves out
+/// Names the last transaction before a damaged place, if the log goes on after it. The next open leaves out
 /// everything after that transaction. A last write that a power cut stopped is no damage.
-pub async fn damaged_after(log: CommitLogDir) -> Result<Option<TxOffset>> {
+///
+/// The system reports a failed write only once, so the caller must not open the Shard after an error.
+pub async fn find(log: CommitLogDir) -> Result<Option<String>> {
     asyncify(move || {
         let Some(CommittedMeta::Prefix { metadata, .. }) = commitlog::committed_meta(log.clone())?
         else {
@@ -43,7 +45,14 @@ pub async fn damaged_after(log: CommitLogDir) -> Result<Option<TxOffset>> {
                 && checked <= SEARCHED
                 && matches!(StoredCommit::decode(&mut Cursor::new(rest)), Ok(Some(_)))
         });
-        Ok(goes_on.then(|| next - 1))
+        // The CLI looks for the first half of the first sentence.
+        Ok(goes_on.then(|| {
+            format!(
+                "the log is damaged after transaction {}. It goes on after that, but the rest cannot be \
+                 read. Those changes are lost",
+                next - 1
+            )
+        }))
     })
     .await
 }

@@ -1,6 +1,6 @@
 //! Gives a stopped Shard new rules, also in place of the WASM Module of LyraCore 0.1.
 
-use super::publish;
+use super::{damage, publish};
 use crate::{
     db::{
         persistence::{self, LocalPersistenceProvider, Persistence, PersistenceProvider},
@@ -15,7 +15,9 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use spacetimedb_commitlog::{
-    self as commitlog, DEFAULT_LOG_FORMAT_VERSION, Decoder, Transaction, error::Traversal,
+    self as commitlog, DEFAULT_LOG_FORMAT_VERSION, Decoder, Options, Transaction,
+    error::Traversal,
+    repo::{Fs, Repo},
 };
 use spacetimedb_datastore::{
     execution_context::Workload,
@@ -23,12 +25,16 @@ use spacetimedb_datastore::{
     traits::{IsolationLevel, Program},
 };
 use spacetimedb_durability::{Close, Durability, DurableOffset, History, PreparedTx, TxOffset};
+use spacetimedb_engine::retention::newest_readable_snapshot_size;
 use spacetimedb_lib::{Hash, RawModuleDef, bsatn, identity::AuthCtx};
 use spacetimedb_paths::server::{CommitLogDir, ServerDataDir};
 use spacetimedb_runtime::{Handle, sync::watch};
 use spacetimedb_schema::{auto_migrate::ponder_migrate, def::ModuleDef};
 use spacetimedb_table::page_pool::PagePool;
-use std::{collections::HashMap, io, sync::Arc};
+use std::{collections::HashMap, fs, io, sync::Arc};
+
+const CLOSED: &str =
+    "it does not open. If its files are damaged, go back to your copy of the data directory";
 
 /// New rules for the stopped Shards of one data directory.
 pub struct Conversion {
@@ -57,20 +63,34 @@ impl Conversion {
         })
     }
 
-    /// Makes the whole change in memory and saves nothing. Returns by how many bytes a save makes the log
-    /// longer, or nothing if the Shard already has these rules.
+    /// What the log of a Shard has lost.
+    pub async fn damage(&self, replica_id: u64) -> Result<Option<String>> {
+        let log = self.data_dir.replica(replica_id).commit_log();
+        damage::find(log).await.context(CLOSED)
+    }
+
+    /// Makes the whole change in memory and saves nothing. Returns how many bytes a save writes, or nothing
+    /// if the Shard already has these rules.
     pub async fn check(&mut self, database: &Database, replica_id: u64) -> Result<Option<u64>> {
-        let db = self
-            .read_only(database, replica_id)
-            .await
-            .context("it does not open. If its files are damaged, go back to your copy of the data directory")?;
+        let db = self.read_only(database, replica_id).await.context(CLOSED)?;
         let Some(tx) = self.change(&db).await? else {
             return Ok(None);
         };
         let _ = db.rollback_mut_tx(tx);
         // The log records the old rules too, because a row of the database goes away with them.
         let old = db.program()?.context("it has no rules yet")?;
-        Ok(Some((old.bytes.len() + self.program.bytes.len()) as u64))
+        let mut size = (old.bytes.len() + self.program.bytes.len()) as u64;
+        // The engine starts a new file of the log then, and takes a snapshot.
+        let directory = self.data_dir.replica(replica_id);
+        if newest_file_size(directory.commit_log())? + size >= Options::DEFAULT_MAX_SEGMENT_SIZE {
+            let snapshots = relational_db::open_snapshot_repo(
+                directory.snapshots(),
+                database.database_identity,
+                replica_id,
+            )?;
+            size += newest_readable_snapshot_size(&snapshots)?;
+        }
+        Ok(Some(size))
     }
 
     async fn read_only(&self, database: &Database, replica_id: u64) -> Result<RelationalDB> {
@@ -154,6 +174,11 @@ impl Conversion {
         })?;
         Ok(Some(tx))
     }
+}
+
+fn newest_file_size(log: CommitLogDir) -> io::Result<u64> {
+    let newest = Fs::new(log.clone(), None)?.existing_offsets()?.pop();
+    newest.map_or(Ok(0), |offset| Ok(fs::metadata(log.segment(offset))?.len()))
 }
 
 async fn open(

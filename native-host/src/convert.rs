@@ -4,7 +4,7 @@ use crate::{control_db::ControlDb, StandaloneEnv};
 use anyhow::{ensure, Context, Result};
 use clap::{ArgMatches, CommandFactory, FromArgMatches};
 use spacetimedb::config::LogConfig;
-use spacetimedb::host::native::{convert::Conversion, damage::damaged_after, watchdog};
+use spacetimedb::host::native::{convert::Conversion, watchdog};
 use spacetimedb::messages::control_db::{Database, HostType};
 use spacetimedb::startup::{configure_tracing, TracingOptions};
 use spacetimedb_fs_utils::available_space;
@@ -14,7 +14,7 @@ use std::sync::{
     Arc,
 };
 
-/// Free space for all that a save writes beside the logs of the Shards.
+/// Free space for all that a save writes beside the logs and snapshots of the Shards.
 const RESERVE: u64 = 64 << 20;
 
 /// Gives every Shard of a stopped Realm new native rules, also in place of the WASM Module of
@@ -86,13 +86,14 @@ pub async fn exec(args: &ArgMatches) -> Result<()> {
     let mut refusals = Vec::new();
     for (name, database, replica_id) in leaders(&control_db)? {
         println!("{name}: trying the new rules");
-        let log = data_dir.replica(replica_id).commit_log();
-        // The check gives the reason if the log cannot be read at all.
-        if let Ok(Some(last)) = damaged_after(log).await {
-            eprintln!("{}", damaged(&name, last));
-        }
-        match conversion.check(&database, replica_id).await {
-            Ok(growth) => shards.push((name, database, replica_id, growth)),
+        let trial = async {
+            if let Some(damage) = conversion.damage(replica_id).await? {
+                eprintln!("{name}: {damage}");
+            }
+            conversion.check(&database, replica_id).await
+        };
+        match trial.await {
+            Ok(size) => shards.push((name, database, replica_id, size)),
             Err(error) => refusals.push(format!("{name}: {error:#}")),
         }
     }
@@ -102,19 +103,19 @@ pub async fn exec(args: &ArgMatches) -> Result<()> {
         refusals.join("\n")
     );
     if args.check {
-        for (name, .., growth) in shards {
-            let answer = growth.map_or("already has", |_| "takes");
+        for (name, .., size) in shards {
+            let answer = size.map_or("already has", |_| "takes");
             println!("{name}: {answer} the new rules");
         }
         return Ok(());
     }
-    let growth: u64 = shards.iter().filter_map(|(.., growth)| *growth).sum();
-    if growth > 0 {
-        enough_space(available_space(&*data_dir)?, growth + RESERVE)?;
+    let size: u64 = shards.iter().filter_map(|(.., size)| *size).sum();
+    if size > 0 {
+        enough_space(available_space(&*data_dir)?, size + RESERVE)?;
     }
     SAVING.store(true, Relaxed);
-    for (name, database, replica_id, growth) in shards {
-        if growth.is_some() {
+    for (name, database, replica_id, size) in shards {
+        if size.is_some() {
             println!("{name}: saving");
             conversion
                 .save(&database, replica_id)
@@ -141,26 +142,6 @@ fn enough_space(free: u64, needed: u64) -> Result<()> {
         needed.div_ceil(1 << 20),
         (needed - free).div_ceil(1 << 20),
     );
-    Ok(())
-}
-
-/// The CLI looks for "the log is damaged after transaction" on stderr.
-fn damaged(name: &str, last: u64) -> String {
-    format!(
-        "{name}: the log is damaged after transaction {last}. It goes on after that, but the rest \
-         cannot be read. Those changes are lost"
-    )
-}
-
-/// Names each Shard with a damaged log. The Shard then opens without what follows the damage.
-pub async fn report_damage(ctx: &StandaloneEnv) -> Result<()> {
-    for (name, _, replica_id) in leaders(&ctx.control_db)? {
-        let log = ctx.data_dir().replica(replica_id).commit_log();
-        // The Shard gives the reason when it opens, if its log cannot be read at all.
-        if let Ok(Some(last)) = damaged_after(log).await {
-            log::warn!("{}", damaged(&name, last));
-        }
-    }
     Ok(())
 }
 

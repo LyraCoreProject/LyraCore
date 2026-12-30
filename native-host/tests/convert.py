@@ -240,7 +240,7 @@ def damaged_logs(realm):
         log[at:at + len(value)] = value
         (saved / path).write_bytes(log)
         realm.restore(saved)
-        return f'north: the log is damaged after transaction {found[-number][0] - 1}. '
+        return f': the log is damaged after transaction {found[-number][0] - 1}. '
 
     def left(native):
         realm.env = realm.native_env if native else {}
@@ -251,11 +251,11 @@ def damaged_logs(realm):
 
     line = damage(4, 22, b'\xff' * 8)
     files = realm.files()
-    assert line in realm.convert('--check') and realm.files() == files
+    assert 'north' + line in realm.convert('--check') and realm.files() == files
     kept = left(native=False)
     assert 95 < len(kept) < 103 and line in realm.log_text(), len(kept)
     realm.restore(saved)
-    assert line in realm.convert()
+    assert 'north' + line in realm.convert()
     assert left(native=True) == kept
 
     # The index of the log shows the engine that the log goes on after this place.
@@ -280,8 +280,8 @@ def failed_save(realm):
     before = min(map(len, realm.logs().values()))
     realm.convert()
     after = min(map(len, realm.logs().values()))
-    # The engine ends the process if it cannot write the change. It writes the checksum at the end later, and
-    # goes on if that fails.
+    # The engine ends the process if it cannot write the change. But it keeps the last 128 KiB in a buffer, and
+    # goes on if it cannot write those.
     for limit, message in [(before + 1000, 'not every Shard was saved'), (after - 1, 'north was not saved')]:
         realm.restore()
         done = subprocess.run(**realm.command(), stderr=subprocess.PIPE, timeout=60, restore_signals=False,

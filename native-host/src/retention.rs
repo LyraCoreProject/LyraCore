@@ -125,7 +125,7 @@ fn warn_of_low_disk_space(
 }
 
 /// A full disk can cut the newest snapshot short, which must not make the next one look small.
-fn newest_readable_snapshot_size(repo: &SnapshotRepository) -> anyhow::Result<u64> {
+pub fn newest_readable_snapshot_size(repo: &SnapshotRepository) -> anyhow::Result<u64> {
     let mut offsets: Vec<_> = repo.all_snapshots()?.collect();
     offsets.sort_unstable();
     Ok(offsets
