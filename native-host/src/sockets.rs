@@ -291,9 +291,11 @@ impl Owner {
         }
         for event in &self.events {
             let token = event.token();
-            // A reset can leave a flood of readable frames behind a throttle. A FIN alone keeps them.
+            // A reset discards unread frames, even behind a request or throttle. A FIN alone keeps them.
             if event.is_error() && !*self.stopping.borrow() {
-                self.entries.remove(&token);
+                if self.entries.remove(&token).is_some() {
+                    log::debug!("world socket {} closed after a reset or socket error", token.0);
+                }
                 continue;
             }
             if let Some(entry) = self.entries.get(&token) {
@@ -317,12 +319,16 @@ impl Owner {
         if now >= self.scan {
             self.scan = now + SCAN;
             if !*self.stopping.borrow() {
-                self.entries.retain(|_, entry| {
-                    entry
+                self.entries.retain(|token, entry| {
+                    let expired = entry
                         .arrival
                         .player
                         .as_ref()
-                        .is_none_or(|(_, activity)| !activity.expired(now))
+                        .is_some_and(|(_, activity)| activity.expired(now));
+                    if expired {
+                        log::debug!("world socket {} closed because the client went silent", token.0);
+                    }
+                    !expired
                 });
             }
         }
@@ -414,7 +420,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_blocked_write_and_a_flood_leave_room_for_the_other_998_sockets() {
+    async fn a_blocked_write_and_a_flood_leave_room_for_300_other_sockets() {
         let (_stop, stopping) = watch::channel(false);
         let world = World::start(stopping).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -441,7 +447,8 @@ mod tests {
             .unwrap();
         let mut flood = echo(&world, &listener).await;
         let mut clients = Vec::new();
-        for _ in 0..998 {
+        // Each pair needs two descriptors. Leave room under a limit of 1,024.
+        for _ in 0..300 {
             clients.push(echo(&world, &listener).await);
         }
         let sending =

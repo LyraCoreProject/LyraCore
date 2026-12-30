@@ -278,7 +278,7 @@ impl Outbox {
             let line = queue.line.as_mut().expect("nobody else takes the line");
             match line.try_send(unsent, packets) {
                 Ok(unsent) if unsent.is_empty() => {
-                    if unsent.capacity() <= 64 * 1024 {
+                    if unsent.capacity() <= super::RETAINED_BUFFER_BYTES {
                         queue.unsent = unsent;
                     }
                     return;
@@ -416,7 +416,7 @@ impl State {
         if !push(&mut queue, indices) {
             drop(queue);
             self.remove(connection);
-            log::warn!("native output byte limit reached for connection {connection}");
+            log::warn!("could not queue native output for connection {connection}");
             return;
         }
         Self::schedule_write(&mut self.ready, outbox, &mut queue);

@@ -47,6 +47,8 @@ const LOADING_LIMIT: Duration = Duration::from_secs(300);
 const UNREAD_BYTES: u32 = 64 * 1024;
 /// Room for the packets that a playing client sends in one moment.
 const CLIENT_BUFFER: usize = 512;
+/// Keep room for ordinary traffic, but release large buffers after a login or a large request.
+const RETAINED_BUFFER_BYTES: usize = 4 * 1024;
 /// How long an entry waits for its turn. A Handoff waits 30 s for its adoption.
 const ENTRY_TURN_LIMIT: Duration = Duration::from_secs(10);
 
@@ -185,8 +187,8 @@ async fn serve_ports(
             closed.join(", ")
         );
     }
-    // Dropping the set ends the tasks and closes the ports.
     let world = sockets::World::start(stopping.clone())?;
+    // Dropping the set ends the tasks and closes the ports.
     let mut accepting = JoinSet::new();
     for port in ports {
         if closed.is_empty() {
@@ -679,6 +681,9 @@ async fn serve(
                     allowance.lock().used_module(used, Instant::now());
                     if result.is_err() && current_rx.borrow().0 == generation {
                         return result;
+                    }
+                    if body.capacity() > RETAINED_BUFFER_BYTES {
+                        body = Vec::with_capacity(CLIENT_BUFFER);
                     }
                     sockets::yield_after_burst(&mut budget).await;
                 }
