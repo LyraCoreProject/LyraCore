@@ -294,6 +294,10 @@ impl Instance {
         };
         let mut result = None;
         let dispatch = self.image.as_ref().and_then(|image| image.dispatch);
+        // A replacement that panicked outside a call has fenced its writer. This call is not to blame.
+        if let Some(take) = dispatch {
+            unsafe { take(false, None) };
+        }
         let status =
             unsafe { (world.rules.call)(world.handle, &call, callbacks::output(&mut result)) };
         // Only an unwind through a replacement is recoverable. A Host panic still fences.

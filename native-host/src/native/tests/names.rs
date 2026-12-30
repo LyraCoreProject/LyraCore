@@ -191,6 +191,7 @@ fn the_host_names_the_table_of_an_answered_message() -> Result<()> {
 /// Such a panic leaves the writer open, as an error of a user does. The rules stopped halfway all the same.
 #[test]
 fn the_rules_forget_after_a_panic_in_a_development_patch() -> Result<()> {
+    static PANICS: AtomicBool = AtomicBool::new(false);
     static PANICKED: AtomicBool = AtomicBool::new(false);
     static FORGOTTEN: AtomicU32 = AtomicU32::new(0);
     unsafe extern "C" fn panicked(_: bool, _: Option<Lookup>) -> bool {
@@ -199,9 +200,27 @@ fn the_rules_forget_after_a_panic_in_a_development_patch() -> Result<()> {
     unsafe extern "C" fn forget() {
         FORGOTTEN.fetch_add(1, Ordering::SeqCst);
     }
+    unsafe extern "C" fn call(_: abi::Handle, _: *const abi::Call, _: abi::Sink) -> abi::Status {
+        PANICKED.fetch_or(PANICS.load(Ordering::SeqCst), Ordering::SeqCst);
+        abi::OK
+    }
+    static PATCHED: abi::Rules = abi::Rules {
+        header: abi::HEADER,
+        describe,
+        open,
+        call,
+        prepare,
+        finish: end,
+        undo: end,
+        close,
+        scan,
+        edit,
+        count,
+    };
     let image = Image {
         dispatch: Some(panicked),
         forget: Some(forget),
+        rules: &PATCHED,
         ..IMAGE
     };
     let shard = Shard::with_image(TestDB::in_memory()?.db, true, image)?;
@@ -209,10 +228,13 @@ fn the_rules_forget_after_a_panic_in_a_development_patch() -> Result<()> {
     shard.call("nothing", None)?;
     shard.call("nothing", None)?;
     assert_eq!(FORGOTTEN.load(Ordering::SeqCst), 1);
-    PANICKED.store(true, Ordering::SeqCst);
+    PANICS.store(true, Ordering::SeqCst);
     let err = shard.call("nothing", None).unwrap_err().to_string();
     assert_eq!(err, "development patch panicked");
+    PANICS.store(false, Ordering::SeqCst);
     shard.call("nothing", None)?;
     assert_eq!(FORGOTTEN.load(Ordering::SeqCst), 2);
-    Ok(())
+    // From a panic at the commit of the writer before, which the Host closed.
+    PANICKED.store(true, Ordering::SeqCst);
+    shard.call("nothing", None)
 }

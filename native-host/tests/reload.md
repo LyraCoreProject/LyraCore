@@ -29,7 +29,8 @@ The Host checks the header, descriptor, published contract, named signatures and
 the previous rules serve calls. It opens a disposable world for `native_shard_publish`. At a call
 boundary it checks the old program again, stages the new descriptor and engine migration in one
 transaction, then binds the real IDs. Only live rows cross the library boundary. Engine sequences
-keep their position. The Host compares counts and ordered BSATN bytes before committing.
+keep their position. The Host compares the counts and the BSATN bytes of the rows before committing. The
+rows can come in another order.
 
 Queued reducers resolve by name and signature on the writer. Timers keep the original scheduler
 entry, deadline and row identity. Compiled subscriptions keep their bindings. Adding columns
