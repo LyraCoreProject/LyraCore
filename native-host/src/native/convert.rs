@@ -14,6 +14,9 @@ use crate::{
     util::asyncify,
 };
 use anyhow::{Context, Result, ensure};
+use spacetimedb_commitlog::{
+    self as commitlog, DEFAULT_LOG_FORMAT_VERSION, Decoder, Transaction, error::Traversal,
+};
 use spacetimedb_datastore::{
     execution_context::Workload,
     system_tables::ModuleKind,
@@ -21,11 +24,11 @@ use spacetimedb_datastore::{
 };
 use spacetimedb_durability::{Close, Durability, DurableOffset, History, PreparedTx, TxOffset};
 use spacetimedb_lib::{Hash, RawModuleDef, bsatn, identity::AuthCtx};
-use spacetimedb_paths::server::ServerDataDir;
+use spacetimedb_paths::server::{CommitLogDir, ServerDataDir};
 use spacetimedb_runtime::{Handle, sync::watch};
 use spacetimedb_schema::{auto_migrate::ponder_migrate, def::ModuleDef};
 use spacetimedb_table::page_pool::PagePool;
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, io, sync::Arc};
 
 /// New rules for the stopped Shards of one data directory.
 pub struct Conversion {
@@ -54,23 +57,29 @@ impl Conversion {
         })
     }
 
-    /// Makes the whole change in memory and saves nothing. Returns whether the Shard needs it.
-    pub async fn check(&mut self, database: &Database, replica_id: u64) -> Result<bool> {
+    /// Makes the whole change in memory and saves nothing. Returns by how many bytes a save makes the log
+    /// longer, or nothing if the Shard already has these rules.
+    pub async fn check(&mut self, database: &Database, replica_id: u64) -> Result<Option<u64>> {
         let db = self
             .read_only(database, replica_id)
             .await
             .context("it does not open. If its files are damaged, go back to your copy of the data directory")?;
         let Some(tx) = self.change(&db).await? else {
-            return Ok(false);
+            return Ok(None);
         };
         let _ = db.rollback_mut_tx(tx);
-        Ok(true)
+        // The log records the old rules too, because a row of the database goes away with them.
+        let old = db.program()?.context("it has no rules yet")?;
+        Ok(Some((old.bytes.len() + self.program.bytes.len()) as u64))
     }
 
     async fn read_only(&self, database: &Database, replica_id: u64) -> Result<RelationalDB> {
         let directory = self.data_dir.replica(replica_id);
         let runtime = Handle::tokio_current();
-        let history = relational_db::local_history(&directory, &runtime).await?;
+        let history = Whole {
+            log: directory.commit_log(),
+            history: relational_db::local_history(&directory, &runtime).await?,
+        };
         let snapshots = relational_db::open_snapshot_repo(
             directory.snapshots(),
             database.database_identity,
@@ -172,6 +181,59 @@ async fn extract_schema(runtimes: &Arc<HostRuntimes>, program: &Program) -> Resu
     let rows = BsatnRowListBuilderPool::new();
     let host_type = HostType::from(program.kind);
     extract_schema_with_pools(pages, rows, runtimes, program.bytes.clone(), host_type).await
+}
+
+/// The log up to its last good commit. Without a writer, the engine itself fails on what a power cut can
+/// leave after that commit, and it stops at some damaged commits before it as if the log ended there.
+struct Whole<H> {
+    log: CommitLogDir,
+    history: H,
+}
+
+impl<H: History<TxData = Txdata>> History for Whole<H> {
+    type TxData = Txdata;
+
+    fn fold_transactions_from<D>(&self, offset: TxOffset, decoder: D) -> Result<(), D::Error>
+    where
+        D: Decoder,
+        D::Error: From<Traversal> + From<io::Error>,
+    {
+        let end = self.tx_range_hint().1.map_or(0, |last| last + 1);
+        let mut next = offset;
+        let mut commits = commitlog::commits_from(self.log.clone(), offset)?;
+        while next < end {
+            let commit = commits
+                .next()
+                .ok_or_else(|| io::Error::other(format!("the log has no transaction {next}")))??;
+            let records = &mut commit.records.as_slice();
+            for tx in commit.tx_range() {
+                if tx < offset {
+                    decoder.skip_record(DEFAULT_LOG_FORMAT_VERSION, tx, records)?;
+                } else {
+                    decoder.consume_record(DEFAULT_LOG_FORMAT_VERSION, tx, records)?;
+                }
+            }
+            next = commit.tx_range().end;
+        }
+        Ok(())
+    }
+
+    fn transactions_from<'a, D>(
+        &'a self,
+        offset: TxOffset,
+        decoder: &'a D,
+    ) -> impl Iterator<Item = Result<Transaction<Txdata>, D::Error>> + 'a
+    where
+        D: Decoder<Record = Txdata>,
+        D::Error: From<Traversal> + From<io::Error>,
+        Txdata: 'a,
+    {
+        self.history.transactions_from(offset, decoder)
+    }
+
+    fn tx_range_hint(&self) -> (TxOffset, Option<TxOffset>) {
+        self.history.tx_range_hint()
+    }
 }
 
 /// Takes the place of the log on disk, so that a check leaves the files of a Shard as they are.

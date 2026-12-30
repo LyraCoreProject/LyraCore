@@ -182,7 +182,9 @@ jobs:
           python3 -B native-host/tests/life.py "$RUNNER_TEMP/bindings"
           python3 -B native-host/tests/reload.py "$RUNNER_TEMP/bindings"
           rustup target add wasm32-unknown-unknown
-          python3 -B native-host/tests/convert.py "$RUNNER_TEMP/bindings"
+          mkdir "$RUNNER_TEMP/small-disk"
+          sudo mount -t tmpfs -o size=60m tmpfs "$RUNNER_TEMP/small-disk"
+          LYRACORE_SMALL_DISK="$RUNNER_TEMP/small-disk" python3 -B native-host/tests/convert.py "$RUNNER_TEMP/bindings"
 
   module:
     if: >-

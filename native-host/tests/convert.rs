@@ -1,5 +1,6 @@
 //! Small rules for `convert.py`. The same source is the WASM Module of an old Realm (`old`, and `foreign`,
-//! which is no LyraCore) and the native library that takes its place (no feature, `fewer` and `changed`).
+//! which is no LyraCore) and the native library that takes its place (no feature, and the ones that
+//! something refuses: `fewer`, `changed` and `picky`).
 use spacetimedb::{ReducerContext, reducer, table};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -30,6 +31,11 @@ struct Saved {
     id: u64,
     value: Value,
 }
+
+/// With it a log is the largest file of the Realm, so that `convert.py` can limit the logs alone.
+#[cfg(feature = "old")]
+#[used]
+static LARGE: [u8; 1 << 20] = [1; 1 << 20];
 
 /// Only the old rules declare it, and nothing writes it.
 #[cfg(feature = "old")]
@@ -78,9 +84,16 @@ fn put(ctx: &ReducerContext, value: u32) {
 #[reducer]
 fn native_shard_start(_: &ReducerContext, _tables: Vec<String>) {}
 
-#[cfg(not(feature = "foreign"))]
+#[cfg(not(any(feature = "foreign", feature = "picky")))]
 #[reducer]
 fn native_shard_publish(_: &ReducerContext, _tables: Vec<String>) {}
+
+/// The rules of LyraCore refuse a Host that treats other tables as Volatile Tables.
+#[cfg(feature = "picky")]
+#[reducer]
+fn native_shard_publish(_: &ReducerContext, tables: Vec<String>) -> Result<(), String> {
+    Err(format!("not for {tables:?}"))
+}
 
 #[cfg(not(feature = "foreign"))]
 #[reducer]

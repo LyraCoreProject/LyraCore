@@ -3,7 +3,9 @@ from collections import Counter
 import os
 from pathlib import Path
 import random
+import resource
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -21,7 +23,7 @@ def images(bindings, target, root):
     """The two WASM Modules, and the digests of the native libraries."""
     sample = root / 'sample'
     shutil.copytree(bindings / 'tests/native-module', sample, ignore=shutil.ignore_patterns('target'))
-    features = ['old', 'foreign', 'fewer', 'changed']
+    features = ['old', 'foreign', 'fewer', 'changed', 'picky']
     manifest = sample / 'Cargo.toml'
     manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"')
                         + '\n[features]\n' + ''.join(f'{name} = []\n' for name in features))
@@ -30,7 +32,7 @@ def images(bindings, target, root):
     for name in ['old', 'foreign']:
         subprocess.run([*build, name, '--release', '--target', 'wasm32-unknown-unknown'], cwd=sample, check=True)
         yield name, (target / 'wasm32-unknown-unknown/release/native_module.wasm').read_bytes()
-    for name in ['new', 'fewer', 'changed']:
+    for name in ['new', 'fewer', 'changed', 'picky']:
         subprocess.run([*build, name if name in features else ''], cwd=sample, check=True)
         yield name, stage(target / 'debug' / ('libnative_module' + SUFFIX), root, name)
 
@@ -54,14 +56,18 @@ class Realm(Shard):
         """Publishes a WASM Module."""
         self.request(f'/v1/database/{database}?host_type=Wasm', module, 'PUT', 'application/wasm')
 
-    def restore(self):
+    def restore(self, saved=None):
         shutil.rmtree(self.data)
-        shutil.copytree(self.saved, self.data)
+        shutil.copytree(saved or self.saved, self.data)
 
     def files(self):
         """The files of the Shards. Every start rewrites those of the control database."""
         return {path.relative_to(self.data): path.read_bytes()
                 for path in (self.data / 'replicas').rglob('*') if path.is_file()}
+
+    def logs(self):
+        return {path: content for path, content in self.files().items()
+                if path.suffix == '.log' and 'clog' in path.parts}
 
     def command(self, *options, rules='new'):
         rules = self.images.get(rules, rules)
@@ -72,7 +78,7 @@ class Realm(Shard):
         done = subprocess.run(**self.command(*options, **rules), stderr=subprocess.PIPE, timeout=60)
         if done.returncode:
             raise RuntimeError(done.stderr)
-        return done.stdout
+        return done.stdout + done.stderr
 
     def require(self, native):
         """Both Shards serve all their rows with the old rules, or with the new ones."""
@@ -101,6 +107,7 @@ def refusals(realm):
 
     for options in [['--check'], []]:
         refuses(lambda: realm.convert(*options, rules='0' * 64), 'missing')
+        refuses(lambda: realm.convert(*options, rules='picky'), 'Nothing was changed', 'not for ["volatile_unit"]')
         refuses(lambda: realm.convert(*options, rules='changed'), 'north: ', 'column value in table saved',
                 'Nothing was changed.')
         refuses(lambda: realm.convert(*options, rules='fewer'),
@@ -179,12 +186,11 @@ def kills(realm):
 def torn_writes(realm):
     """A power cut can leave any part of the last write, with or without zeros after it."""
     realm.restore()
-    before = realm.files()
+    before = realm.logs()
     realm.convert()
-    grown = [path for path, content in realm.files().items()
-             if path.suffix == '.log' and 'clog' in path.parts and content != before.get(path)]
+    grown = [path for path, content in realm.logs().items() if content != before.get(path)]
     assert len(grown) == len(SHARDS), grown
-    after = realm.files()[grown[0]]
+    after = realm.logs()[grown[0]]
     old = before[grown[0]]
     assert after.startswith(old)
     # The first cuts are in the header of the write. It has 22 bytes.
@@ -205,6 +211,88 @@ def torn_writes(realm):
     saved.write_bytes(old)
 
 
+def commits(log):
+    """The first transaction of each commit in a log, and where the commit begins."""
+    at = 10
+    while at + 22 <= len(log):
+        first, _, _, size = struct.unpack_from('<QQHI', log, at)
+        yield first, at
+        at += 26 + size
+
+
+def damaged_logs(realm):
+    """Damage in what was saved long ago. Every Host leaves out what follows it, or does not open the Shard."""
+    realm.restore()
+    realm.env = {}
+    realm.start()
+    before = realm.logs()
+    for value in range(100):
+        realm.call('put', [value], 'north')
+    realm.stop()
+    saved = realm.saved.with_name('damaged')
+    shutil.copytree(realm.data, saved)
+    path, whole = max(realm.logs().items(), key=lambda log: len(log[1]) - len(before.get(log[0], b'')))
+    found = list(commits(whole))
+
+    def damage(number, offset, value):
+        log = bytearray(whole)
+        at = found[-number][1] + offset
+        log[at:at + len(value)] = value
+        (saved / path).write_bytes(log)
+        realm.restore(saved)
+        return f'north: the log is damaged after transaction {found[-number][0] - 1}. '
+
+    def left(native):
+        realm.env = realm.native_env if native else {}
+        realm.start()
+        rows = realm.rows('SELECT * FROM saved', 'north')
+        realm.stop()
+        return sorted(rows)
+
+    line = damage(4, 22, b'\xff' * 8)
+    files = realm.files()
+    assert line in realm.convert('--check') and realm.files() == files
+    kept = left(native=False)
+    assert 95 < len(kept) < 103 and line in realm.log_text(), len(kept)
+    realm.restore(saved)
+    assert line in realm.convert()
+    assert left(native=True) == kept
+
+    # The index of the log shows the engine that the log goes on after this place.
+    damage(90, 18, struct.pack('<I', 1 << 24))
+    files = realm.files()
+    for options in [['--check'], []]:
+        refused(lambda: realm.convert(*options), 'north: it does not open')
+        assert realm.files() == files
+
+    # The last commit is not whole, as after a power cut.
+    (saved / path).write_bytes(whole[:-7])
+    realm.restore(saved)
+    assert 'is damaged' not in realm.convert('--check')
+
+
+def failed_save(realm):
+    """The disk takes no more of a log. The Realm must not count as converted then."""
+    realm.restore()
+    limit = min(map(len, realm.logs().values())) + 1000
+    done = subprocess.run(**realm.command(), stderr=subprocess.PIPE, timeout=60, restore_signals=False,
+                          preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit)))
+    assert done.returncode and 'not every Shard was saved' in done.stderr, done
+    assert recovered(realm) == 0
+
+
+def small_disk(realm):
+    """The disk must have less than 64 MiB."""
+    realm.restore()
+    data, realm.data = realm.data, Path(os.environ['LYRACORE_SMALL_DISK']) / 'data'
+    shutil.copytree(realm.saved, realm.data)
+    before = realm.files()
+    refused(realm.convert, 'MiB and run the command again.\nNothing was changed.')
+    assert realm.files() == before
+    assert realm.convert('--check').count('takes the new rules') == 2
+    realm.data = data
+
+
 if __name__ == '__main__':
     target = Path(os.environ['CARGO_TARGET_DIR']).resolve()
     with tempfile.TemporaryDirectory(dir=target) as tmp:
@@ -212,7 +300,10 @@ if __name__ == '__main__':
         found = dict(images(Path(sys.argv[1]).resolve(), target, root))
         realm = Realm(target / 'debug/spacetimedb-standalone', root, found)
         try:
-            for check in [refusals, conversion, kills, torn_writes]:
+            checks = [refusals, conversion, kills, torn_writes, damaged_logs, failed_save]
+            if 'LYRACORE_SMALL_DISK' in os.environ:
+                checks.append(small_disk)
+            for check in checks:
                 check(realm)
                 print(f'{check.__name__} passed', flush=True)
         except BaseException:
