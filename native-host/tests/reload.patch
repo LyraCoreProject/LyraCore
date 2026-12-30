@@ -149,9 +149,9 @@ diff --git a/src/lib.rs b/src/lib.rs
              "many" => {
                  for id in 1..=50_000 {
 @@ -209,7 +273,10 @@ impl Module for Sample {
-                 }
+                 let token = std::str::from_utf8(ctx.claims).unwrap();
+                 return Err(CallError::User(token.into()));
              }
-             "notices" => self.events.extend([41, 7, 41, 12]),
 -            "put" => self.put(ctx, bsatn::from_slice(args).unwrap()),
 +            "put" => {
 +                let n: u32 = bsatn::from_slice(args).unwrap();
