@@ -274,11 +274,17 @@ def damaged_logs(realm):
 def failed_save(realm):
     """The disk takes no more of a log. The Realm must not count as converted then."""
     realm.restore()
-    limit = min(map(len, realm.logs().values())) + 1000
-    done = subprocess.run(**realm.command(), stderr=subprocess.PIPE, timeout=60, restore_signals=False,
-                          preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit)))
-    assert done.returncode and 'not every Shard was saved' in done.stderr, done
-    assert recovered(realm) == 0
+    before = min(map(len, realm.logs().values()))
+    realm.convert()
+    after = min(map(len, realm.logs().values()))
+    # The engine ends the process if it cannot write the change. It writes the checksum at the end later, and
+    # goes on if that fails.
+    for limit, message in [(before + 1000, 'not every Shard was saved'), (after - 1, 'north was not saved')]:
+        realm.restore()
+        done = subprocess.run(**realm.command(), stderr=subprocess.PIPE, timeout=60, restore_signals=False,
+                              preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit)))
+        assert done.returncode and message in done.stderr, done
+        assert recovered(realm) == 0
 
 
 def small_disk(realm):
