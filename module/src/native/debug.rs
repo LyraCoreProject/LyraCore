@@ -56,7 +56,9 @@ pub(crate) fn record_birth(
     record_birth_for(ctx, guid, viewers);
 }
 
-pub(crate) fn record_birth_for(ctx: &ReducerContext, guid: u64, viewers: Vec<u64>) {
+pub(crate) fn record_birth_for(ctx: &ReducerContext, guid: u64, mut viewers: Vec<u64>) {
+    // Rows of a live table come in any order, and the native replay compares this list.
+    viewers.sort_unstable();
     let births = ctx.db.game_native_conformance_birth();
     births.guid().delete(guid);
     births.insert(NativeConformanceBirth {
