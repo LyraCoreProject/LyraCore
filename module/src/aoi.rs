@@ -1972,7 +1972,9 @@ pub(crate) fn remove_subject(ctx: &ReducerContext, layer: u8, guid: u64) {
 fn remove_viewer_grants(ctx: &ReducerContext, guid: u64) {
     grants::unsettle(guid);
     let grants = ctx.db.game_aoi_grant();
-    let rows: Vec<_> = grants.by_viewer().filter(guid).collect();
+    let mut rows: Vec<_> = grants.by_viewer().filter(guid).collect();
+    // In WASM, a range starts with the rows of this call. In native rules it does not.
+    rows.sort_unstable_by_key(|grant| (grant.layer, grant.entity_guid));
     for grant in rows {
         revoke(ctx, &grant);
     }
