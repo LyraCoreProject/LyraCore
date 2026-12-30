@@ -239,7 +239,8 @@ def faults(host):
         else:
             raise AssertionError('a stuck call returned')
         host.await_action(10, starts + 1)
-        assert host.history()[-3:] == [4, 2, 10], host.history()
+        # A 4 would be a disconnect of the last run that came before the start.
+        assert host.history()[-2:] == [2, 10] and 4 not in host.history(), host.history()
         assert host.rows('SELECT value FROM saved') == [[89]]
         assert f'restart in {1 << i}s' in host.log_text() and 'blocked in block' in host.log_text()
 
