@@ -1349,19 +1349,41 @@ pub(crate) fn party_joined(ctx: &ReducerContext, joiner: u64) {
     }
 }
 
-pub(super) fn party_log_ids(ctx: &ReducerContext, owner: u64, viewer: u64) -> Vec<(u16, u32)> {
-    if owner != viewer && crate::group::same_group(ctx, owner, viewer) {
-        log_ids(ctx, owner)
-    } else {
-        Vec::new()
-    }
+/// The quest ids that follow a CREATE of a Group member.
+pub(super) struct PartyLog {
+    owner: u64,
+    group: u64,
+    ids: std::cell::OnceCell<Vec<(u16, u32)>>,
 }
 
-/// The quest ids that follow a CREATE of a Group member.
-pub(super) fn show_party_log(ctx: &ReducerContext, owner: u64, viewer: u64) {
-    let ids = party_log_ids(ctx, owner, viewer);
-    if !ids.is_empty() {
-        send_log_ids(ctx, owner, viewer, &ids);
+impl PartyLog {
+    pub(super) fn of(ctx: &ReducerContext, unit: &crate::WorldEntity) -> Option<Self> {
+        if !unit.is_player() {
+            return None;
+        }
+        Some(Self {
+            owner: unit.guid,
+            group: crate::group::active_group_of(ctx, unit.guid)?.group_id,
+            ids: std::cell::OnceCell::new(),
+        })
+    }
+
+    pub(super) fn visible_to(&self, ctx: &ReducerContext, viewer: u64) -> &[(u16, u32)] {
+        if viewer != self.owner
+            && crate::group::active_group_of(ctx, viewer)
+                .is_some_and(|mate| mate.group_id == self.group)
+        {
+            self.ids.get_or_init(|| log_ids(ctx, self.owner))
+        } else {
+            &[]
+        }
+    }
+
+    pub(super) fn show(&self, ctx: &ReducerContext, viewer: u64) {
+        let ids = self.visible_to(ctx, viewer);
+        if !ids.is_empty() {
+            send_log_ids(ctx, self.owner, viewer, ids);
+        }
     }
 }
 

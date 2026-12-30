@@ -125,6 +125,7 @@ struct Pair {
     clients: [routing::Sessions; 2],
     rows: Tables,
     calls: usize,
+    traced: BTreeMap<String, usize>,
     saved: Option<recovery::Saved>,
 }
 
@@ -139,6 +140,7 @@ impl Pair {
             clients: Default::default(),
             rows: Tables::new(),
             calls: 0,
+            traced: BTreeMap::new(),
             saved: None,
         })
     }
@@ -158,6 +160,10 @@ impl Pair {
         let mut right = self.native.step(input)?;
         if matches!(input, Input::Restart { .. }) {
             self.clients = Default::default();
+        }
+        let ids = right.ids.iter().map(|_| "id");
+        for kind in right.effects.iter().map(|e| &*e.0).chain(ids) {
+            *self.traced.entry(kind.into()).or_default() += 1;
         }
         // Native rules keep rows between calls, so the reads of a game call differ. What it does with
         // them may not. The fixture reducers read the same rows in both builds.
@@ -237,11 +243,13 @@ fn compare_rules() -> Result<()> {
                 .spawn_scoped(scope, || {
                     let mut pair = Pair::open(&module, &host)?;
                     pair.native.untold = untold;
-                    if case.ends_with(".jsonl") {
+                    let result = if case.ends_with(".jsonl") {
                         pair.play(Path::new(case))
                     } else {
                         cases::record(&mut pair, case, summary)
-                    }
+                    };
+                    summary.trace(pair.traced);
+                    result
                 })?
                 .join()
                 .map_err(|_| anyhow::anyhow!("writer panicked"))?

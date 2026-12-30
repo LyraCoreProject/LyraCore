@@ -10,7 +10,11 @@ use spacetimedb::Timestamp;
 #[unsafe(no_mangle)]
 pub extern "C" fn lyracore_forget() {
     #[cfg(not(target_arch = "wasm32"))]
-    spacetimedb::native::outside_write();
+    {
+        spacetimedb::native::outside_write();
+        // `quiet::watch` registers again, and the tables would keep its old watchers too.
+        spacetimedb::native::drop_watchers();
+    }
     crate::aoi::held::start_over();
     crate::compact::start_over();
     crate::combat::reach::start_over();
@@ -82,6 +86,13 @@ impl<T: Default> Derived<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tables_drop_their_watchers_when_the_module_forgets() {
+        let before = spacetimedb::native::watchers();
+        lyracore_forget();
+        assert_ne!(spacetimedb::native::watchers(), before);
+    }
 
     #[test]
     fn what_a_pass_derives_ends_with_the_next_write() {

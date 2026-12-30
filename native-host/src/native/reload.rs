@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
+mod patch;
 mod transfer;
 
 #[derive(serde::Deserialize, PartialEq)]
@@ -37,6 +38,8 @@ pub struct Request {
 pub(in crate::host) struct Session {
     nonce: String,
     generation: u64,
+    revision: u64,
+    patches: usize,
     receipts: HashMap<String, (Request, Result<Value, String>)>,
 }
 
@@ -61,12 +64,13 @@ impl Session {
                 return result.clone().map_err(anyhow::Error::msg);
             }
             return Ok(json!({
-                "protocol": 1, "kinds": ["whole"], "shard": shard, "session": self.nonce,
-                "generation": self.generation, "patch_revision": 0, "program": current.module_hash.to_string()
+                "protocol": 1, "kinds": patch::KINDS, "shard": shard, "session": self.nonce,
+                "generation": self.generation, "patch_revision": self.revision,
+                "patch_abi": 2, "program": current.module_hash.to_string()
             }));
         };
         ensure!(
-            request.protocol == 1 && request.kind == "whole",
+            request.protocol == 1 && patch::KINDS.contains(&request.kind.as_str()),
             "unsupported reload protocol or kind"
         );
         ensure!(
@@ -82,7 +86,7 @@ impl Session {
             return result.clone().map_err(anyhow::Error::msg);
         }
         ensure!(
-            request.generation == self.generation && request.patch_revision == 0,
+            request.generation == self.generation && request.patch_revision == self.revision,
             "stale generation"
         );
         ensure!(publish::digest(&request.source), "invalid source digest");
@@ -103,6 +107,9 @@ impl Session {
         old: Arc<ModuleInfo>,
     ) -> Result<Value> {
         let started = Instant::now();
+        if request.kind != "whole" {
+            return self.patch(actor, request, old, started).await;
+        }
         let common = actor.module.clone();
         let digest = request.artifact.clone();
         let candidate = tokio::task::spawn_blocking(move || {
@@ -166,6 +173,7 @@ impl Session {
             })
             .await??;
         self.generation += 1;
+        self.revision = 0;
         let info = actor.info();
         if let Some(mut durable) = info.relational_db().durable_tx_offset() {
             let offset = offset

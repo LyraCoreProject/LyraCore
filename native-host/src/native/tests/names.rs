@@ -27,6 +27,7 @@ static RULES: abi::Rules = abi::Rules {
     count,
 };
 const IMAGE: Image = Image {
+    dispatch: None,
     import: None,
     forget: None,
     outside_write: Some(name),
