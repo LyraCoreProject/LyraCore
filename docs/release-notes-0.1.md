@@ -388,6 +388,12 @@ steps.
   went on with the old version, and could put the old game rules into the updated Realm. Now it stops and
   names the version that the folder runs, and the next `start` works.
   ([lyracore-cli#158](https://github.com/LyraCoreProject/lyracore-cli/pull/158))
+- If the file with the Operator's token is gone, `lyracore start` and `lyracore update` now refuse before they
+  change anything. If they find another copy, they print the command that brings the file back. In 0.1.1 they
+  could replace the last copy, and nobody could publish to that Realm any more.
+  ([lyracore-cli#159](https://github.com/LyraCoreProject/lyracore-cli/pull/159))
+- `lyracore update` no longer runs beside the first `lyracore start` of a Realm, and a Custom Release can
+  install Packages with hooks. ([lyracore-cli#159](https://github.com/LyraCoreProject/lyracore-cli/pull/159))
 - An edit of the world with `lyracore sql` shows at the next move of a player. In 0.1.1 it could take up to
   ten seconds. ([#2260](https://github.com/LyraCoreProject/LyraCore/pull/2260))
 - The HTTP port answers only the Operator. In 0.1.1, programs and other users on the same machine could
