@@ -11,8 +11,8 @@ pub(super) fn stationary(entry: u32) -> bool {
     matches!(entry, 6066 | 7527)
 }
 
-fn helper_target(victim: Option<u64>, mut attackers: impl Iterator<Item = u64>) -> Option<u64> {
-    victim.or_else(|| attackers.next())
+fn helper_target(victim: Option<u64>, attackers: impl Iterator<Item = u64>) -> Option<u64> {
+    victim.or_else(|| attackers.min())
 }
 
 pub(super) fn summoned(

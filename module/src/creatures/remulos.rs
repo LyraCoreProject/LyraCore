@@ -634,13 +634,14 @@ fn keeper_combat(ctx: &ReducerContext, keeper: &WorldEntity, row: &mut RemulosEs
         row.heal_ms = 10000;
     }
     if row.starfire_ms == 0 {
-        let targets: Vec<_> = ctx
+        let mut targets: Vec<_> = ctx
             .db
             .game_threat()
             .by_creature()
             .filter(&row.actor)
             .map(|t| t.source_guid)
             .collect();
+        targets.sort_unstable();
         if !targets.is_empty()
             && cast(
                 ctx,

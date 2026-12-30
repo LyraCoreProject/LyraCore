@@ -212,7 +212,7 @@ pub(crate) fn pull(ctx: &ReducerContext, mut boss: WorldEntity) {
 }
 
 fn attack(ctx: &ReducerContext, boss: &WorldEntity, entry: u32) -> bool {
-    let targets: Vec<_> = ctx
+    let mut targets: Vec<_> = ctx
         .db
         .game_threat()
         .by_creature()
@@ -225,6 +225,7 @@ fn attack(ctx: &ReducerContext, boss: &WorldEntity, entry: u32) -> bool {
     if targets.is_empty() {
         return false;
     }
+    targets.sort_unstable_by_key(|u| u.guid);
     let target = &targets[ctx.rng().gen_range(0..targets.len())];
     let (positions, facing) = if entry == GUARDIAN {
         (WINDOWS.as_slice(), None)

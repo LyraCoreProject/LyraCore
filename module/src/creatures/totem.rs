@@ -374,8 +374,8 @@ fn victim(
                 attacks
                     .by_target()
                     .filter(owner.guid)
-                    .next()
                     .map(|a| a.attacker_guid)
+                    .min()
             })?;
         entities.guid().find(guid)
     });

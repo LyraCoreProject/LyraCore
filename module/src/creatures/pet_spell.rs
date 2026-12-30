@@ -1626,8 +1626,8 @@ fn helper_enemy(ctx: &ReducerContext, guid: u64) -> Option<u64> {
             attacks
                 .by_target()
                 .filter(&guid)
-                .next()
                 .map(|attack| attack.attacker_guid)
+                .min()
         })
 }
 
