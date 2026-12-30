@@ -9,6 +9,8 @@ use spacetimedb::{ReducerContext, Timestamp};
 use crate::items::EquippedSummary;
 use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 
+pub(crate) mod bearers;
+
 // Nested passes share the maps of the outermost one. They end with it, also when a call stops halfway.
 pub(crate) struct Pass {
     pub(crate) new_chases: Vec<(u64, u64)>,
@@ -291,6 +293,7 @@ fn unit_auras(ctx: &ReducerContext, unit_guid: u64) -> Option<Rc<[Aura]>> {
 }
 
 enum Rows<S> {
+    Empty,
     Held(Rc<[Aura]>, usize),
     Scanned(S),
 }
@@ -300,6 +303,7 @@ impl<S: Iterator<Item = Aura>> Iterator for Rows<S> {
 
     fn next(&mut self) -> Option<Aura> {
         match self {
+            Self::Empty => None,
             Self::Held(rows, next) => {
                 let aura = rows.get(*next).cloned();
                 *next += 1;
@@ -312,6 +316,17 @@ impl<S: Iterator<Item = Aura>> Iterator for Rows<S> {
 
 /// The unit's Aura rows in `by_target` order: read once per pass and again after a write to them.
 pub(crate) fn auras_on(ctx: &ReducerContext, unit_guid: u64) -> impl Iterator<Item = Aura> {
+    // Nearly every Character has one.
+    let may_have_none = lyracore_shared::guid::is_creature(unit_guid)
+        && with_reads(|rows| rows.auras.contains_key(&unit_guid)) != Some(true);
+    if may_have_none && bearers::has_none(ctx, unit_guid) {
+        audit(
+            "a unit without Auras",
+            || 0,
+            || scan(ctx, unit_guid).count(),
+        );
+        return Rows::Empty;
+    }
     match unit_auras(ctx, unit_guid) {
         Some(rows) => Rows::Held(rows, 0),
         None => Rows::Scanned(scan(ctx, unit_guid)),

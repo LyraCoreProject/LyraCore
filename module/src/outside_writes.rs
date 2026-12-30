@@ -25,6 +25,7 @@ pub extern "C" fn lyracore_forget() {
     crate::creatures::patrol::start_over();
     crate::creatures::patrol_sleep::start_over();
     crate::creatures::herd::start_over();
+    crate::pass::bearers::start_over();
     crate::quest::reward_casts::forget();
     crate::rest::start_over();
     crate::spell::movement::start_over();

@@ -196,8 +196,7 @@ impl CombatRows {
 }
 
 fn aggro_target(ctx: &ReducerContext, entity: &WorldEntity, at: Position) -> AggroTarget {
-    let (detected_range_mod, stealth) =
-        crate::modifiers::concealment(crate::modifiers::aura_amounts(ctx, entity.guid));
+    let (detected_range_mod, stealth) = crate::pass::bearers::concealment(ctx, entity.guid);
     AggroTarget {
         is_player: entity.is_player(),
         guid: entity.guid,
