@@ -192,6 +192,28 @@ index de152b0..c6d7498 100644
              runtime.clone(),
          ));
 
+diff --git a/crates/engine/src/relational_db.rs b/crates/engine/src/relational_db.rs
+index 293b86d..55f7dbe 100644
+--- a/crates/engine/src/relational_db.rs
++++ b/crates/engine/src/relational_db.rs
+@@ -1973,11 +1973,16 @@ pub async fn snapshot_watching_commitlog_compressor(
+     runtime: Handle,
+ ) {
+     let mut prev_snapshot_offset = *snapshot_rx.borrow_and_update();
++    // The log holds a sender of `snapshot_rx`, so a strong reference would keep the log locked for ever.
++    let log = Arc::downgrade(&durability);
++    drop(durability);
+     while snapshot_rx.changed().await.is_ok() {
+         let Some(snapshot_offset) = *snapshot_rx.borrow_and_update() else {
+             continue;
+         };
+-        let durability = durability.clone();
++        let Some(durability) = log.upgrade() else {
++            return;
++        };
+ 
+         if let Some(snap_tx) = &mut snap_tx
+             && let Err(err) = snap_tx.try_send(snapshot_offset)
 diff --git a/crates/fs-utils/src/lib.rs b/crates/fs-utils/src/lib.rs
 index c4d1a6b..31802ad 100644
 --- a/crates/fs-utils/src/lib.rs

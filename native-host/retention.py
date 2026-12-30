@@ -188,7 +188,8 @@ def check_unreadable_snapshots(host, verify):
     host.wait_until(lambda: 'No connected snapshot found' in host.log_text()[log_start:],
         'the Host did not report that no snapshot is readable', timeout=60)
     assert not host.answers(), 'a Shard without a readable snapshot answered'
-    host.restart(put_back)
+    put_back()
+    host.wait_until(host.answers, 'the start that failed kept the database locked', timeout=60)
     verify()
     assert invalid_snapshots(host) == invalid, 'a read error marked a snapshot invalid'
 

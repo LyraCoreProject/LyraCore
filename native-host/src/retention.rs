@@ -35,9 +35,14 @@ pub(crate) async fn run(
 ) {
     snapshots.borrow_and_update();
     let mut durable = durability.durable_tx_offset();
+    // The log holds a sender of `snapshots`, so a strong reference would keep the log locked for ever.
+    let log = Arc::downgrade(&durability);
+    drop(durability);
     while let Some(offset) = next_durable_snapshot(&mut snapshots, &mut durable).await {
+        let Some(durability) = log.upgrade() else {
+            return;
+        };
         let repo = repo.clone();
-        let durability = durability.clone();
         let result = asyncify(&runtime, move || {
             let Some(first_required) = retain_snapshots(&repo, replica_id, offset)? else {
                 return Ok(0);
@@ -319,9 +324,13 @@ fn retain_snapshots(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::relational_db::{
+        local_durability, open_snapshot_repo, snapshot_watching_commitlog_compressor,
+    };
+    use crate::snapshot::{Compression, SnapshotWorker};
     use spacetimedb_commitlog::{Commitlog, Options};
     use spacetimedb_lib::Identity;
-    use spacetimedb_paths::server::{CommitLogDir, SnapshotsPath};
+    use spacetimedb_paths::server::{CommitLogDir, ReplicaDir, SnapshotsPath};
     use spacetimedb_paths::FromPathUnchecked;
     use spacetimedb_snapshot::{ReconstructedSnapshot, Snapshot, SnapshotError};
     use spacetimedb_table::blob_store::{BlobHash, BlobStore, HashMapBlobStore};
@@ -769,6 +778,50 @@ mod tests {
         assert!(futures::poll!(&mut next).is_pending());
         drop(persisted);
         assert_eq!(next.await, None);
+    }
+
+    #[tokio::test]
+    async fn a_start_that_fails_gives_the_log_back() {
+        for full_history in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let replica = ReplicaDir::from_path_unchecked(directory.path());
+            replica.snapshots().create().unwrap();
+            let repo = open_snapshot_repo(replica.snapshots(), Identity::ZERO, 1).unwrap();
+            let runtime = Handle::tokio_current();
+            let worker = SnapshotWorker::new(repo.clone(), Compression::Disabled, runtime.clone());
+            let (log, size) = local_durability(replica.clone(), runtime.clone(), Some(&worker))
+                .await
+                .unwrap();
+            let (snapshots, started) = (worker.subscribe(), log.clone());
+            if full_history {
+                runtime.spawn(snapshot_watching_commitlog_compressor(
+                    snapshots,
+                    None,
+                    None,
+                    started,
+                    runtime.clone(),
+                ));
+            } else {
+                let (cleaned, _) = watch::channel(None);
+                runtime.spawn(run(snapshots, repo, 1, started, cleaned, runtime.clone()));
+            }
+            tokio::task::yield_now().await;
+
+            drop((log, size, worker));
+            let again = async {
+                while local_durability(replica.clone(), runtime.clone(), None)
+                    .await
+                    .is_err()
+                {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            };
+            let opened = tokio::time::timeout(Duration::from_secs(10), again).await;
+            assert!(
+                opened.is_ok(),
+                "full history {full_history}: the log stayed locked"
+            );
+        }
     }
 
     #[test]
