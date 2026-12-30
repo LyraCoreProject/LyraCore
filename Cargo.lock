@@ -1513,7 +1513,7 @@ dependencies = [
 [[package]]
 name = "lyracore-rules-abi"
 version = "1.0.0"
-source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=3eb14f2a4471dfd63735763ccd15fe6a2a002b89#3eb14f2a4471dfd63735763ccd15fe6a2a002b89"
+source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=d5270992b48eff5cb1cfe4a75eda75c0debc5bd4#d5270992b48eff5cb1cfe4a75eda75c0debc5bd4"
 
 [[package]]
 name = "lyracore-shared"
@@ -2591,7 +2591,7 @@ dependencies = [
 [[package]]
 name = "spacetimedb"
 version = "2.14.0"
-source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=3eb14f2a4471dfd63735763ccd15fe6a2a002b89#3eb14f2a4471dfd63735763ccd15fe6a2a002b89"
+source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=d5270992b48eff5cb1cfe4a75eda75c0debc5bd4#d5270992b48eff5cb1cfe4a75eda75c0debc5bd4"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2606,7 +2606,7 @@ dependencies = [
  "rustc-hash",
  "serde_json",
  "smallvec",
- "spacetimedb-bindings-macro 2.14.0 (git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=3eb14f2a4471dfd63735763ccd15fe6a2a002b89)",
+ "spacetimedb-bindings-macro 2.14.0 (git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=d5270992b48eff5cb1cfe4a75eda75c0debc5bd4)",
  "spacetimedb-bindings-sys",
  "spacetimedb-lib",
  "spacetimedb-primitives",
@@ -2629,7 +2629,7 @@ dependencies = [
 [[package]]
 name = "spacetimedb-bindings-macro"
 version = "2.14.0"
-source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=3eb14f2a4471dfd63735763ccd15fe6a2a002b89#3eb14f2a4471dfd63735763ccd15fe6a2a002b89"
+source = "git+https://github.com/LyraCoreProject/spacetimedb-bindings?rev=d5270992b48eff5cb1cfe4a75eda75c0debc5bd4#d5270992b48eff5cb1cfe4a75eda75c0debc5bd4"
 dependencies = [
  "heck 0.4.1",
  "humantime",
