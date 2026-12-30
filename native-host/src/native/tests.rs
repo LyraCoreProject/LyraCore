@@ -267,7 +267,7 @@ fn failures_undo_both_stores_and_discard_output() -> Result<()> {
 #[test]
 #[ignore = "requires native-module cdylib"]
 fn rows_that_nobody_reads_stay_in_the_rules() -> Result<()> {
-    // The event of this call has wrong bytes. The call fails while a client reads the events.
+    // The event of this call has wrong bytes, and the rules panic if the Host takes it.
     Shard::new()?.call("bad_delta", None)
 }
 

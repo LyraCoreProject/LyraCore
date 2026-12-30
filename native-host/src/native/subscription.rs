@@ -122,6 +122,7 @@ impl LiveReader {
 
     pub(crate) fn reads(&self, id: TableId) -> bool {
         self.ids.contains(&id)
+            && matches!(&*self.commits.lock(), Some(commits) if !commits.is_closed())
     }
 
     /// `live` holds the changes of native rules. A WASM module writes all its rows to the datastore.
@@ -222,8 +223,10 @@ mod tests {
         let mut saved = TxData::default();
         saved.set_inserts_for_table(table, &TableName::for_test("packets"), [].into());
         for offset in 0..=WAITING_COMMITS as u64 {
+            assert!(reader.reads(table));
             reader.send(None, offset, &saved, Vec::new());
         }
+        assert!(!reader.reads(table), "nothing more is sent");
         for offset in 0..WAITING_COMMITS as u64 {
             assert_eq!(commits.blocking_recv().unwrap().offset, offset);
         }
@@ -243,11 +246,13 @@ mod tests {
             first_commits.try_recv().err(),
             Some(mpsc::error::TryRecvError::Empty)
         );
-        let (second, _second_commits) = live_commits();
+        let (second, second_commits) = live_commits();
         new(second).install(&mut current);
         assert_eq!(
             first_commits.try_recv().err(),
             Some(mpsc::error::TryRecvError::Disconnected)
         );
+        drop(second_commits);
+        assert!(!current.unwrap().reads(TableId(1)), "nobody waits");
     }
 }

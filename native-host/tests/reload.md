@@ -34,8 +34,8 @@ keep their position. The Host compares counts and ordered BSATN bytes before com
 Queued reducers resolve by name and signature on the writer. Timers keep the original scheduler
 entry, deadline and row identity. Compiled subscriptions keep their bindings. Adding columns
 recreates the affected engine table, so the Host refuses this when a subscription, schedule or
-outbox still requires its old layout. For other tables it appends the declared defaults and moves
-the live size counters to the new ID. The engine handles the saved table rewrite.
+outbox still requires its old layout. For other tables it appends the declared defaults. The
+engine handles the saved table rewrite.
 
 ## Rules library
 

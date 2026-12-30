@@ -27,10 +27,13 @@ use std::{
 };
 
 #[derive(serde::Serialize, serde::Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
 struct Receipt {
     sha256: String,
     version: String,
     platform: String,
+    /// Older Hosts expect 1. The library itself names its version, and `Image::load` checks that.
+    abi: u32,
 }
 
 fn installed(path: &Path, directory: bool) -> Result<()> {
