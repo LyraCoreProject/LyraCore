@@ -33,7 +33,7 @@ pub fn debug_regrant_unit(
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     crate::aoi::remove_subject(ctx, WORLD_ENTITY, guid);
-    crate::compact::template::start_over();
+    template::start_over();
     OPEN.with(|open| open.regrant.set((refused_viewer, 0)));
     crate::aoi::refresh_entity_with_freshness(ctx, guid, newly_added);
     let (_, read) = OPEN.with(|open| open.regrant.take());
