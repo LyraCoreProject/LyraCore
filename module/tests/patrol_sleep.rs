@@ -2,9 +2,11 @@ mod support;
 
 use lyracore_module::{CreatureSpawn, CreatureWaypoint};
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::creature_spawn_flags;
 use lyracore_shared::eventai::ScriptTable;
 use lyracore_shared::guid;
+use lyracore_shared::spell::taxonomy::{A_CONTROL, M_STUN};
 use support::{
     distance, drawn_at_virtual_now, enter_viewer_beside, load_spawns, number, world_spawn, Row,
     Standalone,
@@ -542,4 +544,124 @@ fn a_member_that_comes_up_wakes_its_sleeping_leader() {
     }
     assert_eq!(group_sleeps(&shard), [false, false]);
     fall_asleep(&shard);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_stun_a_script_and_a_death_stop_a_long_walk_where_it_is_drawn() {
+    const STUN: u32 = 5_153_100;
+    const STUN_SECS: u32 = 10;
+    let [stunned, scripted, killed] = [LEADER, FOLLOWER, TWIN];
+    let shard = world("patrol-long-walk");
+    stand(&shard, 2060.0);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &STUN),
+            ("name", &"Fixture stun"),
+            ("duration_ms", &(STUN_SECS * 1_000)),
+            ("school_mask", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(STUN, 0)),
+            ("spell_id", &STUN),
+            ("kind", &A_CONTROL),
+            ("p_0", &M_STUN),
+            ("p_0_kind", &3),
+        ],
+    );
+    // Each walks its own 100 yards, out of reach of one straight leg.
+    let walkers = [
+        (stunned, 0u64, 0.0),
+        (scripted, 10, 45.0),
+        (killed, 20, 90.0),
+    ];
+    let points: Vec<_> = walkers
+        .iter()
+        .flat_map(|&(guid, id, y)| route(guid, FIRST_POINT + id, [y, LAST_X], 0))
+        .collect();
+    load_routes(&shard, "insert", &points);
+    load_spawns(
+        &shard,
+        "insert",
+        &walkers.map(|(guid, _, y)| patrol(guid, y)),
+    );
+
+    let guids = [stunned, scripted, killed];
+    let leg_ms = |guid: u64| {
+        let query = format!("SELECT dur_ms FROM game_creature_spline WHERE guid = {guid}");
+        let leg = shard.query_rows(&query).pop();
+        leg.map_or(0, |leg| number::<u32>(&leg, "dur_ms"))
+    };
+    advance_until(&shard, "all three walk the whole way in one leg", || {
+        guids.map(leg_ms).iter().all(|&ms| ms > 30_000)
+    });
+    advance(&shard, 10);
+    let before = guids.map(|guid| drawn(&shard, guid));
+    assert!(before.iter().all(|at| at.0 > FIRST_X + 20.0), "{before:?}");
+
+    shard.assert_call(
+        "debug_force_cast",
+        &[&stunned.to_string(), &STUN.to_string()],
+    );
+    shard.assert_call(
+        "debug_run_script_step",
+        &[
+            "\"source>source\"",
+            "\"set-movement:stationary:walk\"",
+            &scripted.to_string(),
+            &scripted.to_string(),
+        ],
+    );
+    shard.assert_call("debug_kill_creature", &["1", &killed.to_string()]);
+    advance(&shard, 3);
+    assert_eq!(guids.map(leg_ms), [0; 3], "nobody is under way");
+    for (guid, before) in guids.into_iter().zip(before) {
+        let at = drawn(&shard, guid);
+        // It stops in its next movement firing, up to half a second and 1.25 yards later.
+        assert!(
+            distance(at, before) < 1.5,
+            "{guid} stopped at {at:?}, and the client drew it at {before:?}"
+        );
+    }
+
+    advance(&shard, STUN_SECS);
+    advance_until(&shard, "the patrol goes on when the stun ends", || {
+        reached_waypoint(&shard, stunned) == Some(LAST_POINT)
+    });
+    let at = drawn(&shard, scripted);
+    assert!(
+        distance(at, before[1]) < 1.5,
+        "the script holds it at {at:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_import_ends_a_long_walk_to_a_point_that_it_moves() {
+    let shard = world("patrol-walk-import");
+    stand(&shard, 2060.0);
+    let to = |last_x| route(LEADER, FIRST_POINT, [0.0, last_x], 0);
+    load_routes(&shard, "insert", &to(LAST_X));
+    load_spawns(&shard, "insert", &[patrol(LEADER, 0.0)]);
+    advance_until(&shard, "the patrol walks to its last point", || {
+        unit(&shard, LEADER).is_some() && drawn(&shard, LEADER).0 > FIRST_X + 10.0
+    });
+
+    let before = drawn(&shard, LEADER);
+    load_routes(&shard, "clear", &to(FIRST_X - 50.0));
+    let at = drawn(&shard, LEADER);
+    assert!(
+        distance(at, before) < 0.1,
+        "it stops where the client drew it, at {before:?} and not {at:?}"
+    );
+    advance(&shard, 3);
+    let after = drawn(&shard, LEADER);
+    assert!(
+        after.0 < before.0 - 4.0,
+        "it turns to the moved point: {before:?}, then {after:?}"
+    );
 }

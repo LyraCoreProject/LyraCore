@@ -2,11 +2,12 @@
 
 use crate::encounter::blackrock_depths::thunderbrew;
 use crate::outside_writes::Remembered;
-use spacetimedb::{table, ReducerContext, Timestamp};
+use spacetimedb::{table, ReducerContext, Table, Timestamp};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use super::cycle::{Home, PatrolProgress, PatrolStep, Point, Waypoint};
+use super::tick::game_creature_spline;
 use crate::{game_creature_spawn, game_creature_waypoint, game_world_entity, CreatureWaypoint};
 
 // vmangos `WaypointMovementGenerator::StartMove` faces a point only when its patrol stays there.
@@ -720,6 +721,27 @@ pub(crate) fn resume(ctx: &ReducerContext, creature_guid: u64) {
     }
     creature.leg_ends_ms = 0;
     creature.update(ctx);
+}
+
+/// Ends each walk to a waypoint. Call this before an import replaces them.
+pub(crate) fn end_walks(ctx: &ReducerContext) {
+    let now_micros = crate::time::now_micros(ctx);
+    let splines = ctx.db.game_creature_spline();
+    let walkers: Vec<u64> = splines
+        .iter()
+        .filter(|leg| !leg.scripted_point && leg.inform_point.is_none())
+        .filter(|leg| {
+            crate::pass::unit(ctx, leg.guid).is_some_and(|unit| {
+                unit.wp_target != 0
+                    && !unit.in_combat()
+                    && crate::world::leg_in_flight(&unit, Some(leg), now_micros)
+            })
+        })
+        .map(|leg| leg.guid)
+        .collect();
+    for guid in walkers {
+        resume(ctx, guid);
+    }
 }
 
 /// Drops the patrol state of a creature whose life ends, as a vmangos respawn reloads its path.

@@ -3462,6 +3462,7 @@ mod combat_rows_forget_tripwire {
         "commit_back_off",
         "commit_oriented_leg",
         "commit_path",
+        "commit_patrol_walk",
         "drop_autocaster",
         "drop_leg",
         "face",
