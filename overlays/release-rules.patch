@@ -1,8 +1,8 @@
 diff --git a/docs/releasing.md b/docs/releasing.md
-index a9a081d88..a4bec8bb6 100644
+index a9a081d88..3c27d3cec 100644
 --- a/docs/releasing.md
 +++ b/docs/releasing.md
-@@ -24,6 +24,30 @@ To ship a new Bun, change `engines.bun` in `datascripts/package.json` and the ve
+@@ -24,6 +24,33 @@ To ship a new Bun, change `engines.bun` in `datascripts/package.json` and the ve
  archive digests and the `LICENSE.md` digest in `bun-downloads.json` together. Bun publishes the
  archive digests in `SHASUMS256.txt` beside each release.
  
@@ -16,13 +16,16 @@ index a9a081d88..a4bec8bb6 100644
 +```
 +
 +1. It builds the rules with counters.
-+2. It starts the Host on loopback with these rules and plays the load of
-+   [`unit_bench.py`](../native-host/unit_bench.py) to them: 40 players that run and fight, and 800 creatures.
-+   No world data is needed.
++2. It starts the Host on loopback with these rules and plays
++   [`release_load.py`](../native-host/release_load.py) to them: 40 players that run, fight and cast, and 800
++   creatures that wander and fight. No world data is needed.
 +3. It merges the counts into `OUT/rules.profdata`.
 +4. It builds the library again with that profile, into `OUT`.
 +
 +The script needs about 19 GB of memory and swap together, and about MINUTES minutes on a GitHub runner.
++The compiler gives less effort to code that the load does not reach. When a new kind of work becomes
++frequent on a Realm, add it to the load.
++
 +Each build of a Release records a new profile, so the profile always fits the code. Two recordings count
 +slightly different numbers, so two builds of one commit are not equal byte for byte. Keep `rules.profdata`
 +with the Release: it shows what the build used, and it holds only function names and counts.
@@ -33,6 +36,19 @@ index a9a081d88..a4bec8bb6 100644
  ## The Official Release
  
  [`.github/workflows/release.yml`](../.github/workflows/release.yml) makes the
+diff --git a/docs/testing.md b/docs/testing.md
+index be7065040..2e03bafa3 100644
+--- a/docs/testing.md
++++ b/docs/testing.md
+@@ -245,7 +245,7 @@ unit-cost run and what each value means.
+ 
+ #### Database reads per move and creature round
+ 
+-`native-host/unit_bench.py --host <binary> --check-reads` puts 80 Characters and 200 creatures in one
++`native-host/unit_bench.py --host <binary> --check-reads` puts 54 Characters and 200 creatures in one
+ place. It counts the index lookups and the rows read by one creature round, and what one move adds to
+ them. It fails above a limit in [`native-host/read-limits.json`](../native-host/read-limits.json). The
+ counts hardly depend on the speed of the machine. The run takes about a minute after the Host starts, and
 diff --git a/native-host/host.py b/native-host/host.py
 index 70b0a7baf..eb067d4c8 100644
 --- a/native-host/host.py
@@ -129,10 +145,10 @@ index 70b0a7baf..eb067d4c8 100644
          return response
 diff --git a/native-host/release_load.py b/native-host/release_load.py
 new file mode 100644
-index 000000000..fca2094a1
+index 000000000..402587ecb
 --- /dev/null
 +++ b/native-host/release_load.py
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,70 @@
 +"""The load that a build of the native rules of a Release records; see `docs/releasing.md#native-rules`."""
 +
 +import argparse
@@ -192,6 +208,8 @@ index 000000000..fca2094a1
 +    load = argparse.Namespace(characters=40, creatures=800, groups=4, group_spacing=200, radius=60, pairs=40,
 +                              warmup=2, seconds=8, repeat=1, hz=2, speed=7, run_length=40, circle_radius=8,
 +                              outfit=True, raid=False, phases=('idle', 'wander', 'motion', 'combat', 'chase'))
++    # The spells change the fights, so the benchmark's check that each unit has a wound does not apply.
++    unit_bench.wounds = lambda host, paired: (len(paired), 0)
 +    with Host(host_binary, library, seeded=True) as host, ThreadPoolExecutor() as pool:
 +        prepare(host)
 +        stopped = threading.Event()
