@@ -380,9 +380,14 @@ asynchronous relocation automatically.
 
 ### Package Teardown
 
-`teardown_package(package_name)` is an Operator reducer. Run it before a Package leaves the build.
-`lyracore packages disable` runs it on every Shard while the Realm is running. When the Realm is down,
-or when the Package has no Rust, `disable` only moves the folder.
+`teardown_package(package_name)` is an Operator reducer. It empties a Package before the Package leaves the
+build, and only rules without the Package end the teardown. The Native Host cannot remove a table from a
+Realm that has data, also an empty one. So do not call it for a Package with tables: every later publish
+without the Package would fail, and the Package stays stopped.
+
+`lyracore packages disable` does not call it. It refuses a Package with Rust if the Realm has data, and a
+Package that a Custom Release has built in. It changes nothing then. In every other case it only moves the
+folder.
 
 In one transaction, teardown does these steps:
 

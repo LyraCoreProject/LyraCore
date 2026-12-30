@@ -9,7 +9,7 @@ use std::{
     io::{Read, Write},
     os::{
         fd::{AsFd, OwnedFd},
-        unix::net::UnixStream,
+        unix::{net::UnixStream, process::ExitStatusExt},
     },
     process::Stdio,
     sync::{
@@ -150,9 +150,14 @@ async fn supervise() -> Result<()> {
             _ = async { tokio::select! { _ = stop.recv() => (), _ = interrupt.recv() => () } } => {
                 unsafe extern "C" { safe fn kill(pid: i32, sig: i32) -> i32; }
                 kill(pid as i32, SignalKind::terminate().as_raw_value());
-                let status = timeout(Duration::from_secs(12), process.wait()).await??;
-                ensure!(status.success(), "Host stop failed ({status})");
-                return Ok(());
+                let stopped = timeout(Duration::from_secs(12), process.wait()).await;
+                // Before the Host handles signals nothing is open, and the signal itself ends it.
+                let unopened = Some(SignalKind::terminate().as_raw_value());
+                let saved = matches!(stopped, Ok(Ok(status))
+                    if status.success() || status.signal() == unopened);
+                // The Host has logged what failed. A log that nobody reads would block one more line.
+                let _ = process.start_kill();
+                std::process::exit(if saved { 0 } else { 1 });
             }
         };
         if status.success() {

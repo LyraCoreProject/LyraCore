@@ -237,14 +237,14 @@ and one at a time. Checks that are not shared (`reload`, `retention`, `volatile-
 `address-limits` and the Shard checks) get their own Host; the workflow groups them.
 
 `python3 native-host/full_disk.py --host <binary>` runs a Disposable Host on a volume of 1 GiB and fills
-it. It needs Linux with user namespaces and no root access. The workflow does not run it.
+it. It needs Linux with user namespaces and no root access.
 
-Each Disposable Host compiles the Module on its first publish unless it shares a compile cache. Set
-`LYRACORE_CHECK_WASM_CACHE` to an empty directory and run `check.py --warm-cache` once; every later
-Host of the run then takes the compiled code from it, as the workflow does. A development Host (`reload`,
-`retention`) and the Hosts of `shard-stop` and `split-shard-stop`, which delete the cache to stop the Host
-while it compiles, pass `own_cache` or `dev` and keep an empty cache of their own. Use a new directory for
-each run.
+`--module` takes a library of native rules, or a WASM Module. Each Disposable Host compiles a WASM Module
+on its first publish unless it shares a compile cache. Set `LYRACORE_CHECK_WASM_CACHE` to an empty
+directory and run `check.py --warm-cache` once; every later Host of the run then takes the compiled code
+from it. A development Host (`reload`, `retention`) and the Hosts of `shard-stop` and `split-shard-stop`,
+which delete the cache to stop the Host while it compiles, pass `own_cache` or `dev` and keep an empty
+cache of their own. Use a new directory for each run.
 
 `native-host/check.py` retains Host and transport properties: TCP, the Login Queue, crash recovery,
 slow readers and World Session replacement. Move gameplay checks into recorded conformance
@@ -355,6 +355,7 @@ presentation or world capacity.
 | Client limits | Add `client-limits` and `address-limits` | Response times of a normal client beside one that floods, and the connections that one address may hold |
 | World Sessions | Add `connections` and `split-crowd` | 50 clients entering at once, on one Shard and on a split Realm, and the end of a World Session whose client went silent |
 | Crash recovery | Add `recovery` | Restart with durable Character and inventory state, connection cleanup and fresh AOI |
+| Shard lifecycle and reload | `native-host/tests/life.py`, `native-host/tests/reload.py` | Start, stop, publish, crash and reload of a Shard whose small rules fail, hang and die on request |
 | Slow readers | Add `slow-readers` | A blocked output connection closes while another client stays responsive |
 | Movement load | `native-host/load.py` | Throughput, latency and final observer positions for the stated fixture |
 | Unit cost | `native-host/unit_bench.py` | Reducer time, rows and index entries written, commit log growth and Host CPU per phase ([ADR 0012](./adr/0012-narrow-unit-rows.md) §2) |

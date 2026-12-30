@@ -6,8 +6,13 @@ import time
 from headless import creates, packed_guid
 
 
-def rename(wasm, old, new):
+def rename(host, old, new):
+    """Equal-length names keep every offset. A library holds a name as text too."""
     assert len(old) == len(new)
+    wasm = host.module.read_bytes()
+    if host.native:
+        assert old in wasm, f'{old} missing from the library'
+        return wasm.replace(old, new)
     candidate = bytearray(wasm)
     offset = 8
     replacements = 0
@@ -46,7 +51,6 @@ def run(host):
     """Replaces the Module 20 times while two World Sessions move and speak. Then checks that a
     reducer the Host does not call can change under those sessions, and that a table the Host reads
     cannot. Leaves the Characters Reloadalpha and Reloadbeta."""
-    wasm = host.module.read_bytes()
     before = commitlog_bytes(host)
     clients = []
     guids = []
@@ -80,9 +84,7 @@ def run(host):
         previous_hash = host.rows('SELECT program_hash FROM st_module')
         last_line = 0
         for iteration in range(1, 21):
-            # A WASM custom section changes the program hash without changing the Module definition.
-            section = b'\x13native-reload-check' + bytes([iteration])
-            candidate = wasm + b'\x00' + bytes([len(section)]) + section
+            candidate = host.variant(b'native-reload-check' + bytes([iteration]))
             stopped = threading.Event()
             sending = threading.Event()
             times = []
@@ -139,15 +141,15 @@ def run(host):
                 iteration, [opcode for opcode, _ in received])
             assert any(opcode == 0x96 and text in body for opcode, body in peer.collect())
         try:
-            host.publish(b'not wasm')
+            host.publish(b'not a Module')
         except RuntimeError:
             pass
         else:
-            raise AssertionError('malformed WASM was published')
+            raise AssertionError('a malformed Module was published')
         for client in clients:
             client.collect()
         # A renamed reducer is one reducer removed and one added.
-        host.publish(rename(wasm, b'debug_set_money', b'debug_set_monei'))
+        host.publish(rename(host, b'debug_set_money', b'debug_set_monei'))
         previous_hash, replaced = host.rows('SELECT program_hash FROM st_module'), previous_hash
         assert previous_hash != replaced, 'publish did not replace the Module'
         host.call('debug_set_monei', [guid, 654321])
@@ -159,7 +161,7 @@ def run(host):
         assert any(opcode == 0x96 and b'Reload schema' in body for opcode, body in speaker.collect())
         assert any(opcode == 0x96 and b'Reload schema' in body for opcode, body in listener.collect())
         try:
-            host.publish(rename(wasm, b'game_native_player', b'game_native_plaier'))
+            host.publish(rename(host, b'game_native_player', b'game_native_plaier'))
         except RuntimeError as error:
             assert 'Development reload cannot change a `game_native_` table' in str(error), error
         else:
@@ -169,7 +171,7 @@ def run(host):
             client.collect()
         assert_still_connected()
         print(f'{sequence} movement requests ({sequence / traffic_seconds:.1f}/s) during 20 development reloads')
-        print(f'Reload storage: WASM {len(wasm)} bytes; commit log grew {commitlog_bytes(host) - before} bytes')
+        print(f'Reload storage: Module {host.module.stat().st_size} bytes; commit log grew {commitlog_bytes(host) - before} bytes')
     finally:
         for client in clients:
             client.close()

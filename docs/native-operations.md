@@ -123,9 +123,8 @@ Deploy through the pinned wrapper with the exact loopback node and Shard:
 The native wrapper uses `.lyracore/native-cli.toml`. Port 3000 also requires the live Native Host
 recorded by this checkout. A managed deployment on another port supplies its explicit approved
 URI. `packages apply`, `dev watch` and `editor` always require the recorded Host. `sql`, `account`,
-`character`, `import`, `dev check`, `dev smoke`, `packages config` and `packages disable` of a compiled
-Package also accept [a Host that a service manager runs](#establish-the-target). For another Host, call SQL
-and reducers with
+`character`, `import`, `dev check`, `dev smoke` and `packages config` also accept
+[a Host that a service manager runs](#establish-the-target). For another Host, call SQL and reducers with
 `spacetime --config-path <native-cli.toml> sql|call --server <http-uri> <shard>`, and give the
 importer the same file in `LYRACORE_SPACETIME_CONFIG_PATH`. The wrapper accepts no clear-publish path.
 Keep the successful publication log and the published Module hash.
