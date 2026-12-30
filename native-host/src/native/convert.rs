@@ -56,7 +56,10 @@ impl Conversion {
 
     /// Makes the whole change in memory and saves nothing. Returns whether the Shard needs it.
     pub async fn check(&mut self, database: &Database, replica_id: u64) -> Result<bool> {
-        let db = self.read_only(database, replica_id).await?;
+        let db = self
+            .read_only(database, replica_id)
+            .await
+            .context("it does not open. If its files are damaged, go back to your copy of the data directory")?;
         let Some(tx) = self.change(&db).await? else {
             return Ok(false);
         };

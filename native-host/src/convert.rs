@@ -81,7 +81,7 @@ pub async fn exec(args: &ArgMatches) -> Result<()> {
     // The log ends the process when it cannot write, so the advice comes from here.
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
-        eprintln!("Error: not every Shard was saved. If the disk is full, free some space. Then run the command again");
+        eprintln!("Error: not every Shard was saved. If the disk is full, free some space and run the command again. After any other disk error, go back to your copy of the data directory");
         hook(panic);
     }));
     for (name, database, replica_id, changes) in shards {

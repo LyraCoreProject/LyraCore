@@ -187,14 +187,21 @@ def torn_writes(realm):
     after = realm.files()[grown[0]]
     old = before[grown[0]]
     assert after.startswith(old)
-    for number in range(CUTS):
-        kept = random.randrange(len(old), len(after))
-        torn = after[:kept] + bytes(len(after) - kept if number % 2 else 0)
+    # The first cuts are in the header of the write. It has 22 bytes.
+    cuts = [0, 1, 8, 9, 20, 21] + [random.randrange(len(after) - len(old)) for _ in range(CUTS)]
+    for number, cut in enumerate(cuts):
+        kept = len(old) + cut
+        torn = after[:kept] + bytes(len(after) - kept if number % 2 or cut < 22 else 0)
         saved = realm.saved / grown[0]
         saved.write_bytes(torn)
         realm.restore()
         assert recovered(realm) == 0, kept
         saved.write_bytes(old)
+    # No Host opens a log without one whole write.
+    saved.write_bytes(old[:100])
+    realm.restore()
+    refused(realm.convert, ': it does not open. If its files are damaged, go back to your copy')
+    saved.write_bytes(old)
 
 
 if __name__ == '__main__':

@@ -1,3 +1,30 @@
+diff --git a/crates/commitlog/src/commitlog.rs b/crates/commitlog/src/commitlog.rs
+--- a/crates/commitlog/src/commitlog.rs
++++ b/crates/commitlog/src/commitlog.rs
+@@ -697,6 +697,9 @@
+             } else {
+                 de.consume_record(version, tx_offset, records)?;
+             }
++        }
++        if past_end(&max_tx_offset) {
++            break;
+         }
+     }
+
+diff --git a/crates/durability/src/imp/local.rs b/crates/durability/src/imp/local.rs
+--- a/crates/durability/src/imp/local.rs
++++ b/crates/durability/src/imp/local.rs
+@@ -441,7 +441,9 @@
+         D: Decoder,
+         D::Error: From<error::Traversal> + From<io::Error>,
+     {
+-        commitlog::fold_transactions_from(&self.repo, DEFAULT_LOG_FORMAT_VERSION, offset, decoder)
++        // A torn write can follow the last good commit. Only opening the log for writing drops it.
++        let end = self.tx_range.1.map_or(TxOffset::MAX, |last| last + 1);
++        commitlog::fold_transaction_range(&self.repo, DEFAULT_LOG_FORMAT_VERSION, offset..end, decoder)
+     }
+
+     fn transactions_from<'a, D>(
 diff --git a/crates/core/src/host/host_controller.rs b/crates/core/src/host/host_controller.rs
 --- a/crates/core/src/host/host_controller.rs
 +++ b/crates/core/src/host/host_controller.rs
