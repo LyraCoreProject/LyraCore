@@ -33,6 +33,50 @@ to allow for the longest legitimate startup or import call. The default is 120.
 On timeout the Host is killed, so the usual crash recovery limits apply.
 Repeated restarts wait 1, 2, 4 and up to 60 seconds, resetting after five minutes.
 
+## Convert a Realm of LyraCore 0.1
+
+The rules of LyraCore 0.1 are a WASM Module. The Host gives the Shards of such a Realm native rules in
+place, and they keep their rows. Stop the Realm, copy its data directory, install the library as above,
+then run
+
+```sh
+LYRACORE_RULES_DIR="$rules" spacetimedb-standalone convert --data-dir "$data" --rules "$digest" --check
+LYRACORE_RULES_DIR="$rules" spacetimedb-standalone convert --data-dir "$data" --rules "$digest"
+```
+
+With `--check` it only tries the change. It names every Shard that refuses, with each table that has rows
+and that the new rules do not declare. It also refuses rules that do not fit this Host. The files of the
+Shards stay byte for byte the same, with one exception. A snapshot that is newer than its log, or damaged,
+gets a name that marks it as invalid. Each start does that too. The files in `control-db/` also change at
+each start, and their content stays the same.
+
+Without `--check` it tries the change on every Shard first, then saves one Shard after the other, each in
+one transaction. After a kill or a power cut each Shard has either its old or its new rules, and a second run
+finishes the rest. The exit status is 0 only when every Shard has the new rules on disk. The command makes
+no backup, and LyraCore 0.1 cannot open a converted Shard.
+
+The log of a Shard grows by about the size of the old WASM Module. If that makes the newest file of the log larger
+than 1 GiB, the Host also writes a new snapshot. If the disk has less space than all Shards need, plus 64 MiB, the
+command refuses before it saves the first one. If the disk still gets full during a save, free some space and run
+the command again. That does not always help: a save that the full disk cuts off, and then a second one, can leave
+a log that no Host opens. Then go back to the copy.
+
+A disk can also damage what it saved long ago, and a power cut can lose an early part of the last writes and keep
+a later one. If such a place is near the end of the log, no Host reads what follows it. The command then prints a
+line like this to stderr, also with `--check`, and goes on. Each start writes it to the log of the Host, with the
+identity of the Shard, until the Shard has saved something again.
+
+```text
+north: the log is damaged after transaction 304. It goes on after that, but the rest cannot be read. Those changes are lost
+```
+
+There is no line if nothing whole follows the damage. That looks like a last write that a power cut stopped, and
+more than one change can be lost. If the damage is further from the end, and later than the newest snapshot, the
+Shard does not open, and the command refuses.
+
+A Host with `LYRACORE_RULES_DIR` does not start on a Realm that still has a WASM Module. It opens no Shard and
+no port, and ends with status 78. Its watchdog does not start it again.
+
 ## Loopback test
 
 Use a disposable Host checkout and the bindings checkout containing the sample
@@ -49,3 +93,7 @@ The test extends a private copy of the sample with lifecycle reducers, a saved
 schedule, a history table and injected failures. It starts a Host on loopback,
 updates and reopens two Shards, removes the tables of a Package and brings them
 back, and makes a rule hang twice.
+
+`native-host/tests/convert.py "$bindings"` converts a Realm of two Shards in the same way. It needs the target
+`wasm32-unknown-unknown`. It compares the files after each refusal, kills the command at 30 moments and cuts its
+last write at 12 places.

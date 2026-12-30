@@ -25,9 +25,8 @@ the callback and its acknowledgment already stand.
 ## Loopback check
 
 Use a disposable checkout of the pinned Host and the bindings branch containing
-the sample Module. Install the Host toolchain with the `wasm32-unknown-unknown`
-target. From the Core root, set `CARGO_TARGET_DIR` to an absolute scratch path
-and run
+the sample Module. Install the Host toolchain. From the Core root, set
+`CARGO_TARGET_DIR` to an absolute scratch path and run
 
 ```sh
 python3 native-host/prepare-host.py --checkout "$host"
@@ -36,14 +35,13 @@ python3 native-host/tests/idc.py "$bindings"
 ```
 
 The check extends a private copy of the sample with the Core Peer Call signature,
-a callback-free greeting and a two-Shard Transfer. A WASM Module echoes a native
-call through its own outbox. The test sends SIGKILL to the Host child while the
-sample is paused. The disconnect hook lets the test lose a reply after the
-receiver has confirmed durability.
+a callback-free greeting and a two-Shard Transfer. The test sends SIGKILL to the
+Host child while the sample is paused. The disconnect hook lets the test lose a
+reply after the receiver has confirmed durability.
 
 The test checks the failure log and counter after a callback returns an error,
 fails live preparation or panics. Each case sends a second call on the same
-stream. One of the 12 kills interrupts rollback after undo and before cleanup,
+stream. One of the 11 kills interrupts rollback after undo and before cleanup,
 so the test can check that the callback runs again without repeating the
 receiver's changes.
 

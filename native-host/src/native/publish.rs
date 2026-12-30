@@ -235,22 +235,22 @@ pub(in crate::host) fn additive<'a>(plan: &'a MigratePlan<'_>) -> Result<Vec<&'a
     let MigratePlan::Auto(plan) = plan else {
         bail!("native rules require an additive migration")
     };
+    let mut changed = Vec::new();
     for step in &plan.steps {
         use AutoMigrateStep::*;
-        ensure!(
-            matches!(
-                step,
-                AddTable(_)
-                    | AddColumns(_)
-                    | AddIndex(_)
-                    | AddConstraint(_)
-                    | AddSequence(_)
-                    | AddSchedule(_)
-                    | RemoveTable(_)
-                    | DisconnectAllUsers
-            ),
-            "non-additive native migration: {step:?}"
-        );
+        if !matches!(
+            step,
+            AddTable(_)
+                | AddColumns(_)
+                | AddIndex(_)
+                | AddConstraint(_)
+                | AddSequence(_)
+                | AddSchedule(_)
+                | RemoveTable(_)
+                | DisconnectAllUsers
+        ) {
+            changed.push(format!("{step:?}"));
+        }
     }
     let mut removed = Vec::new();
     for old in plan.old.tables() {
@@ -258,32 +258,23 @@ pub(in crate::host) fn additive<'a>(plan: &'a MigratePlan<'_>) -> Result<Vec<&'a
             removed.push(&old.name[..]);
             continue;
         };
-        ensure!(
-            old.is_event == new.is_event && old.accessor_name == new.accessor_name,
-            "reclassified or renamed table {}",
-            old.name
-        );
-        let before = TableSchema::from_module_def(
-            plan.old,
-            old,
-            (),
-            spacetimedb_primitives::TableId::SENTINEL,
-        );
-        let after = TableSchema::from_module_def(
-            plan.new,
-            new,
-            (),
-            spacetimedb_primitives::TableId::SENTINEL,
-        );
-        ensure!(
-            after
+        if old.is_event != new.is_event || old.accessor_name != new.accessor_name {
+            changed.push(format!("reclassified or renamed table {}", old.name));
+        }
+        let row = |def, table| {
+            TableSchema::from_module_def(def, table, (), spacetimedb_primitives::TableId::SENTINEL)
                 .row_type
-                .elements
-                .starts_with(&before.row_type.elements),
-            "changed existing columns of {}",
-            old.name
-        );
+        };
+        let before = row(plan.old, old);
+        if !row(plan.new, new).elements.starts_with(&before.elements) {
+            changed.push(format!("changed existing columns of {}", old.name));
+        }
     }
+    ensure!(
+        changed.is_empty(),
+        "non-additive native migration: {}",
+        changed.join(", ")
+    );
     removed.sort_unstable();
     Ok(removed)
 }

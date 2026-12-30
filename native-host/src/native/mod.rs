@@ -1,6 +1,8 @@
 mod actor;
 mod callbacks;
 mod commit_order;
+pub mod convert;
+pub mod damage;
 mod idc;
 mod loader;
 pub mod publish;

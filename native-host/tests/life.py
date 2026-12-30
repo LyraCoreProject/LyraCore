@@ -13,6 +13,21 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from host import Host, free_port
 
+SUFFIX = '.dylib' if sys.platform == 'darwin' else '.so'
+
+
+def stage(image, root, version):
+    """Installs a library under the rules directory `root` and returns its digest."""
+    platform = next(line.split()[1] for line in subprocess.check_output(
+        ['rustc', '-vV'], text=True).splitlines() if line.startswith('host:'))
+    digest = hashlib.sha256(image.read_bytes()).hexdigest()
+    directory = root / digest
+    directory.mkdir(mode=0o700)
+    shutil.copyfile(image, directory / ('rules' + SUFFIX)).chmod(0o500)
+    receipt = dict(sha256=digest, abi=1, version=version, platform=platform)
+    (directory / 'receipt.json').write_text(json.dumps(receipt))
+    return digest
+
 
 def modules(bindings, target, root):
     sample = root / 'native-module'
@@ -23,9 +38,6 @@ def modules(bindings, target, root):
     manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"')
                         + '\n[[example]]\nname = "package"\ncrate-type = ["cdylib"]\n\n[features]\npackage = []\n')
     shutil.copyfile(HERE / 'package.rs', sample / 'examples/package.rs')
-    platform = next(line.split()[1] for line in subprocess.check_output(
-        ['rustc', '-vV'], text=True).splitlines() if line.startswith('host:'))
-    suffix = '.dylib' if sys.platform == 'darwin' else '.so'
     for variant in ['first', 'broken', 'second', 'volatile', 'event', 'rename', 'write', 'live', 'append',
                     'package', 'no package']:
         build = ['--example', 'package'] if 'package' in variant else ['--lib']
@@ -33,15 +45,8 @@ def modules(bindings, target, root):
             build += ['--features', 'package']
         subprocess.run(['cargo', 'build', *build, '--quiet'], cwd=sample, check=True,
                        env=dict(os.environ, LIFE_VARIANT=variant))
-        image = target / (('examples/libpackage' if 'package' in variant else 'libnative_module') + suffix)
-        with image.open('rb') as stream:
-            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-        directory = root / digest
-        directory.mkdir(mode=0o700)
-        shutil.copyfile(image, directory / ('rules' + suffix)).chmod(0o500)
-        receipt = dict(sha256=digest, abi=1, version=variant, platform=platform)
-        (directory / 'receipt.json').write_text(json.dumps(receipt))
-        yield variant, digest
+        image = target / (('examples/libpackage' if 'package' in variant else 'libnative_module') + SUFFIX)
+        yield variant, stage(image, root, variant)
 
 
 def refused(call, reason=''):
@@ -67,14 +72,14 @@ class Shard(Host):
         self.http_port = free_port()
         self.log_path = root / 'host.log'
         self.log = self.log_path.open('w')
+        self.env = dict(LYRACORE_RULES_DIR=str(root), LYRACORE_WATCHDOG_SECONDS='2')
 
     def start(self):
         self.process = subprocess.Popen([
             self.binary, 'start', '--listen-addr', f'127.0.0.1:{self.http_port}', '--non-interactive',
             '--jwt-priv-key-path', self.private, '--jwt-pub-key-path', self.public,
             '--data-dir', self.data, '--page_pool_max_size', '268435456'],
-            env=dict(os.environ, LYRACORE_NATIVE_OPERATOR_TOKEN=str(self.operator_token),
-                     LYRACORE_RULES_DIR=str(self.data.parent), LYRACORE_WATCHDOG_SECONDS='2'),
+            env=dict(os.environ, LYRACORE_NATIVE_OPERATOR_TOKEN=str(self.operator_token), **self.env),
             stdout=self.log, stderr=subprocess.STDOUT)
         self.wait_until(lambda: self.process.poll() is not None or self.identify(), 'Host not ready', timeout=15)
         assert self.process.poll() is None, self.log_text()[-500:]
@@ -129,12 +134,12 @@ def timers(host, saved):
     time.sleep(0.25)
     assert host.history().count(30) == offset
     host.await_action(30, offset + 1)
-    schedule(40, 100_000)
+    schedule(40, 1_000_000)
     cancel()
     schedule(50, -1)
-    time.sleep(0.25)
+    time.sleep(1.1)
     empty()
-    assert not set(host.history()).intersection([40, 50])
+    assert not set(host.history()).intersection([40, 50]), host.history()
     previous = host.history().count(51)
     schedule(51, 100_000, True)
     host.await_action(51, previous + 2)

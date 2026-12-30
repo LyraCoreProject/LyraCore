@@ -5,10 +5,10 @@ real debugging time at least once. A change that breaks a rule in §1 needs a hu
 it ships, whoever wrote it.
 
 A patch release, such as 0.1.1, must take over the Realm that an earlier release of its line made,
-so each change to it follows [Changes inside a release line](#changes-inside-a-release-line). A new
-line, such as 0.2, may change stored tables, and it may need a new database and a World import. We plan for
-0.2 to copy the Accounts and Characters of a 0.1 Realm into its new database. So a change in 0.2 to data
-that players own needs a rule for the old rows
+so each change to it follows [Changes inside a release line](#changes-inside-a-release-line). 0.2
+keeps the database of a 0.1 Realm too. Its update gives the Shards native rules in place
+([how](../native-host/tests/life.md#convert-a-realm-of-lyracore-01)), and that refuses the same changes as a
+publish. So 0.2 may only add to the tables of 0.1, or remove a table that has no rows
 ([#2233](https://github.com/LyraCoreProject/LyraCore/issues/2233)). A Realm from before 0.1.0 needs a new
 database and an import. Then use a new database name and keep the old database intact.
 
@@ -157,6 +157,10 @@ lists each table that goes. If one of them holds a row, the publish aborts, and 
 rules stay as they were. The Native Host names every such table with its number of rows (`check_plan` in
 `native-host/src/native/publish.rs`). A WASM Module, as in LyraCore 0.1, gets SpacetimeDB's own refusal,
 which names only one: "Cannot remove table `…`: table contains data".
+
+A Realm of LyraCore 0.1 keeps its database in 0.2, and the
+[conversion](../native-host/tests/life.md#convert-a-realm-of-lyracore-01) follows the same rules as a publish. So
+compare your table with the last 0.1 schema before you change it on the 0.2 line.
 
 A Volatile Table goes together with its rows. The rules hold them, so the Host counts none. A scheduled
 table is removed the same way as any other, with its schedule. A table that stays cannot lose its

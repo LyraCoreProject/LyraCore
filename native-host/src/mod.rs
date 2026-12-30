@@ -14,6 +14,8 @@ use tokio::sync::{oneshot, watch, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use wow_srp::vanilla_header::ProofSeed;
 
+#[path = "native_convert.rs"]
+pub mod convert;
 #[path = "native_feed.rs"]
 mod feed;
 #[cfg(test)]

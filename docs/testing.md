@@ -356,6 +356,7 @@ presentation or world capacity.
 | World Sessions | Add `connections` and `split-crowd` | 50 clients entering at once, on one Shard and on a split Realm, and the end of a World Session whose client went silent |
 | Crash recovery | Add `recovery` | Restart with durable Character and inventory state, connection cleanup and fresh AOI |
 | Shard lifecycle and reload | `native-host/tests/life.py`, `native-host/tests/reload.py` | Start, stop, publish, crash and reload of a Shard whose small rules fail, hang and die on request |
+| Conversion of a 0.1 Realm | `native-host/tests/convert.py` | A Realm of two Shards gets native rules in place of its WASM Module, keeps its rows, and survives kills and torn writes |
 | Slow readers | Add `slow-readers` | A blocked output connection closes while another client stays responsive |
 | Movement load | `native-host/load.py` | Throughput, latency and final observer positions for the stated fixture |
 | Unit cost | `native-host/unit_bench.py` | Reducer time, rows and index entries written, commit log growth and Host CPU per phase ([ADR 0012](./adr/0012-narrow-unit-rows.md) §2) |
