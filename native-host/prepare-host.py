@@ -24,7 +24,7 @@ def host_toolchain():
 # file that `changes` in main() edits.
 PATCHES = ('host-lock.patch', 'dev-reload.patch', 'compile-cache.patch', 'cranelift-exception-tables.patch',
     'retention.patch', 'independent-snapshots.patch', 'dev-reload-speed.patch', 'dev-reload-bodies.patch',
-    'dev-reload-patch.patch', 'volatile-tables.patch', 'shard-stop.patch', 'open-shards.patch',
+    'dev-reload-patch.patch', 'volatile-tables.patch', 'touched-tables.patch', 'shard-stop.patch', 'open-shards.patch',
     'http-door.patch', 'parallel-snapshot-reads.patch', 'start-schemas.patch', 'mixed-row-encoding.patch', 'idle-wakeups.patch', 'timer-rollback.patch',
     'outside-writes.patch', 'volatile-sequences.patch', 'native-build.patch', 'native-actor.patch', 'native-tx.patch')
 PATCHES += tuple(name for name in ('native-timers.patch', 'native-query.patch', 'native-idc.patch',
@@ -124,8 +124,13 @@ def main():
     if args.build:
         env = dict(os.environ, CARGO_BUILD_JOBS=os.environ.get('CARGO_BUILD_JOBS', '3'),
             CARGO_PROFILE_RELEASE_DEBUG='0')
-        subprocess.run(['cargo', f'+{host_toolchain()}', 'build', '--release', '--locked', '-p', 'spacetimedb-standalone'], cwd=checkout, env=env, check=True)
-    print(checkout / 'target/release/spacetimedb-standalone')
+        messages = subprocess.run(['cargo', f'+{host_toolchain()}', 'build', '--release', '--locked',
+            '-p', 'spacetimedb-standalone', '--message-format=json-render-diagnostics'],
+            cwd=checkout, env=env, check=True, stdout=subprocess.PIPE, text=True).stdout
+        # A Cargo configuration can put the target folder elsewhere. `lyracore dev up` starts this file.
+        [host] = [message['executable'] for message in map(json.loads, messages.splitlines())
+            if message.get('executable') and message['target']['name'] == 'spacetimedb-standalone']
+        print(host)
 
 
 if __name__ == '__main__':

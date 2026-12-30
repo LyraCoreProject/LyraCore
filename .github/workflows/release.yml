@@ -125,6 +125,10 @@ jobs:
         with:
           name: meld-linux
           path: ${{ runner.temp }}/editor
+      # One rustc of the rules needs more memory than the runner has.
+      - run: |
+          sudo fallocate -l 10G /mnt/rules-swap && sudo chmod 600 /mnt/rules-swap
+          sudo mkswap /mnt/rules-swap && sudo swapon /mnt/rules-swap
       - name: Build the Release
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -163,7 +167,7 @@ jobs:
       - uses: ./.github/actions/check-editor
         with:
           host: ${{ runner.temp }}/${{ env.NAME }}/libexec/spacetimedb-standalone
-          module: ${{ runner.temp }}/${{ env.NAME }}/share/module.wasm
+          module: ${{ runner.temp }}/${{ env.NAME }}/share/rules.so
           importer: ${{ runner.temp }}/${{ env.NAME }}/libexec/lyracore-importer
 
   # A Release user's machine. No checkout or development toolchain.
@@ -273,7 +277,8 @@ jobs:
         working-directory: ${{ runner.temp }}/realm
         run: lyracore logs --all || true
 
-  # An Operator's Realm of the first Release of the line. It has no imported world.
+  # An Operator's Realm of the first Release of the line. It has no imported world. For the first Release of a
+  # line, two later copies of it stand in.
   update:
     needs: build
     runs-on: ubuntu-latest

@@ -5,7 +5,7 @@ inputs:
     description: Native Host binary
     required: true
   module:
-    description: Module wasm
+    description: The Module, a library of native rules or WASM
     required: true
   importer:
     description: Spell compiler binary

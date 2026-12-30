@@ -1,13 +1,18 @@
 from collections import namedtuple
+from contextlib import suppress
 from sql_defaults import in_table_order, published_columns
 
+import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import secrets
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -16,7 +21,7 @@ import urllib.request
 from headless import KEY, World, creates, verifier
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULE = ROOT / 'target/wasm32-unknown-unknown/release/lyracore_module.wasm'
+MODULE = ROOT / f"target/release/liblyracore_module.{'dylib' if sys.platform == 'darwin' else 'so'}"
 
 Account = namedtuple('Account', 'id username identity')
 SETTLE_SECONDS = 30
@@ -50,14 +55,18 @@ class Host:
     on exit. A Host that compiles the Module the same way shares the compiled code through `CACHE_ENV`.
     A development Host, or one with `own_cache`, keeps an empty cache of its own, for checks that depend
     on compiling or on losing the compiled code. With `lan` the game ports are on this machine's own
-    address, because the Host does not limit the connections of loopback."""
+    address, because the Host does not limit the connections of loopback. A `module` that is not WASM is
+    a library of native rules."""
 
-    def __init__(self, binary, module=MODULE, dev=False, seeded=False, config='', own_cache=False, lan=False):
+    def __init__(self, binary, module=MODULE, dev=False, seeded=False, short_log=False, own_cache=False, lan=False):
         self.binary = Path(binary)
         self.module = Path(module)
+        self.native = self.module.suffix != '.wasm'
         self.dev = dev
         self.seeded = seeded
-        self.config = config
+        # With a `short_log`, each publish ends a segment of the log and little else does. A publish writes
+        # a WASM Module, but only the description of a native library.
+        self.segment_bytes = (1 << 16 if self.native else 1 << 25) if short_log else None
         self.own_cache = own_cache
         self.game_address = lan_address() if lan else '127.0.0.1'
         self.clients = []
@@ -79,12 +88,16 @@ class Host:
         self.operator_token = run / 'operator-token'
         self.data = run / 'data'
         self.data.mkdir()
+        self.rules = run / 'rules'
+        self.rules.mkdir(mode=0o700)
         self.share_compile_cache()
         # The Host ignores `level` when there are directives, so each target that a check reads needs one.
         config = ('[logs]\nlevel = "WARN"\n'
                   'directives = ["spacetimedb_standalone::native_world=debug", "spacetimedb_engine::snapshot=info", '
                   '"spacetimedb_engine::retention=warn", "spacetimedb::host::host_controller=info"]\n')
-        (self.data / 'config.toml').write_text(config + self.config)
+        if self.segment_bytes:
+            config += f'[commitlog]\nmax-segment-size = {self.segment_bytes}\n'
+        (self.data / 'config.toml').write_text(config)
         self.log_path = run / 'host.log'
         self.log = self.log_path.open('w')
         try:
@@ -104,7 +117,7 @@ class Host:
     def share_compile_cache(self):
         """Wasmtime keys each entry by Module and compiler and writes it whole, so Hosts can fill one cache at once."""
         shared = os.environ.get(CACHE_ENV)
-        if not shared or self.dev or self.own_cache:
+        if not shared or self.dev or self.own_cache or self.native:
             return
         Path(shared).mkdir(parents=True, exist_ok=True)
         (self.data / 'cache').mkdir()
@@ -141,7 +154,7 @@ class Host:
     def listens(self, port):
         """Whether the Host process itself listens on the port, not another process. Without /proc it assumes so."""
         try:
-            fds = f'/proc/{self.process.pid}/fd'
+            fds = f'/proc/{self.pid}/fd'
             sockets = {os.readlink(f'{fds}/{fd}')[8:-1] for fd in os.listdir(fds) if os.readlink(f'{fds}/{fd}').startswith('socket:[')}
             with open('/proc/net/tcp') as table:
                 rows = [row.split() for row in table.read().splitlines()[1:]]
@@ -160,6 +173,8 @@ class Host:
             LYRACORE_NATIVE_OPERATOR_TOKEN=str(self.operator_token))
         if self.dev:
             env['LYRACORE_NATIVE_DEV'] = '1'
+        if self.native:
+            env['LYRACORE_RULES_DIR'] = str(self.rules)
         self.process = subprocess.Popen([str(self.binary), 'start', '--listen-addr', f'127.0.0.1:{self.http_port}',
             '--data-dir', str(self.data), '--non-interactive', '--jwt-priv-key-path', str(self.private),
             '--jwt-pub-key-path', str(self.public), '--page_pool_max_size', '1073741824'],
@@ -172,13 +187,22 @@ class Host:
             try:
                 self.process.wait(timeout=15)
             except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait()
+                self.kill()
+
+    def kill(self):
+        """Ends the Host at once, as a power cut does. With native rules, that is two processes."""
+        serving = self.pid
+        # First the process that would start the other one again.
+        self.process.kill()
+        self.process.wait(timeout=10)
+        if serving != self.process.pid:
+            with suppress(ProcessLookupError):
+                os.kill(serving, signal.SIGKILL)
+            self.wait_until(lambda: not Path(f'/proc/{serving}').exists(), 'the killed Host still runs')
 
     def restart(self, before_start=None, dev=None):
         """Kills the process, runs `before_start`, then starts it on the same data and ports."""
-        self.process.kill()
-        self.process.wait(timeout=10)
+        self.kill()
         if before_start:
             before_start()
         if dev is not None:
@@ -190,6 +214,10 @@ class Host:
 
     @property
     def pid(self):
+        """The process that serves. With native rules, it is the child of the process that was started."""
+        if self.native:
+            child = subprocess.run(['pgrep', '-P', str(self.process.pid)], capture_output=True, text=True).stdout.split()
+            return int(child[0]) if child else self.process.pid
         return self.process.pid
 
     def log_text(self):
@@ -223,10 +251,44 @@ class Host:
             return False
         return True
 
-    def publish(self, wasm, database=None):
+    def install(self, library):
+        """Puts native rules where the Host looks for them, as `tests/life.md` says. Returns their digest."""
+        digest = hashlib.sha256(library).hexdigest()
+        image = self.rules / digest
+        if not image.exists():
+            image.mkdir(mode=0o700)
+            rules = image / ('rules' + self.module.suffix)
+            rules.write_bytes(library)
+            rules.chmod(0o500)
+            system = 'apple-darwin' if sys.platform == 'darwin' else 'unknown-linux-gnu'
+            target = f"{platform.machine().replace('arm64', 'aarch64')}-{system}"
+            (image / 'receipt.json').write_text(json.dumps(dict(sha256=digest, abi=1, version='check', platform=target)))
+        return digest
+
+    def variant(self, mark):
+        """The same rules with other bytes. The loader reads nothing behind a library's last section, and a
+        WASM custom section changes nothing either."""
+        module = self.module.read_bytes()
+        return module + mark if self.native else module + b'\x00' + bytes([len(mark) + 1, len(mark)]) + mark
+
+    def reload(self, digest, database=None):
+        """Replaces the running rules and keeps the connections, as `native-host/tests/reload.md` says."""
+        path = f'/v1/database/{database or self.database}/native/reload'
+        state = json.loads(self.request(path))
+        fields = {key: state[key] for key in ('protocol', 'shard', 'session', 'generation', 'patch_revision')}
+        fields |= {'request_id': secrets.token_hex(16), 'kind': 'whole', 'artifact': digest, 'source': digest}
+        return self.request(path, json.dumps(fields).encode(), 'POST', timeout=PUBLISH_SECONDS)
+
+    def publish(self, module, database=None):
+        """A development Host that runs a Module replaces it without closing a connection."""
+        if self.native and self.dev and self.token and self.answers(database):
+            self.schemas.pop(database or self.database, None)
+            return self.reload(self.install(module), database)
         started = time.monotonic()
         self.schemas.pop(database or self.database, None)
-        response = self.request(f'/v1/database/{database or self.database}?host_type=Wasm', wasm, 'PUT', 'application/wasm', timeout=PUBLISH_SECONDS)
+        body = self.install(module).encode() if self.native else module
+        kind, content_type = ('Native', 'application/octet-stream') if self.native else ('Wasm', 'application/wasm')
+        response = self.request(f'/v1/database/{database or self.database}?host_type={kind}', body, 'PUT', content_type, timeout=PUBLISH_SECONDS)
         if time.monotonic() - started > 60:
             print(f'Module publish took {time.monotonic() - started:.0f} s', flush=True)
         return response

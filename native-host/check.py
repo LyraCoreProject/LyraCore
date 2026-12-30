@@ -6469,16 +6469,16 @@ SHARED = named(
 ALONE = {
     # A development Host keeps its own cache, and the Module reaches it only as a reload.
     'reload': (reload.run, {'dev': True, 'seeded': True}),
-    'retention': (retention.check, {'dev': True, 'seeded': True, 'config': retention.CONFIG}),
-    'volatile-tables': (volatile_tables.check, {'seeded': True, 'config': retention.CONFIG}),
+    'retention': (retention.check, {'dev': True, 'seeded': True, 'short_log': True}),
+    'volatile-tables': (volatile_tables.check, {'seeded': True, 'short_log': True}),
     'crash': (crash.check, {'seeded': True}),
     'admission-wait': (lambda host: admission.run(host, idle_seconds=92), {'seeded': True}),
     'connections': (connections.check, {'seeded': True}),
     'split-crowd': (connections.check_split_crowd, {'seeded': True}),
     'shard-start': (shard_start.check, {'seeded': True}),
     # These stop the Host while it compiles the Module, so they delete the cache and need it empty.
-    'shard-stop': (shard_stop.check, {'seeded': True, 'config': retention.CONFIG, 'own_cache': True}),
-    'split-shard-stop': (shard_stop.check_split_realm, {'seeded': True, 'config': retention.CONFIG, 'own_cache': True}),
+    'shard-stop': (shard_stop.check, {'seeded': True, 'short_log': True, 'own_cache': True}),
+    'split-shard-stop': (shard_stop.check_split_realm, {'seeded': True, 'short_log': True, 'own_cache': True}),
     'restart': (restart.check, {'seeded': True}),
     'recovery': (check_recovery, {'seeded': True}),
     'slow-readers': (check_slow_readers, {'seeded': True}),

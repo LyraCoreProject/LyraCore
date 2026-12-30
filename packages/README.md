@@ -123,13 +123,13 @@ Rust Packages seed Package Config with `crate::package::ensure_config_default` a
 A Package's folder location is its enabled state. Run `packages apply` after `packages disable` or
 `packages enable`.
 
-`packages disable` moves the folder to `.lyracore/packages-disabled/`. What else it does depends on
-the Package and the Realm:
+`packages disable` moves the folder to `.lyracore/packages-disabled/`, or refuses and changes nothing:
 
-| Package | Realm | Behavior |
-| --- | --- | --- |
-| Rust | Running | Asks for confirmation, runs Package Teardown, then moves the folder. Package Teardown deletes the Package's table rows and its Package Config. |
-| Rust | Stopped | Only moves the folder. |
-| Without Rust | Running or stopped | Only moves the folder. Data, Package Config and Runtime Scripts already applied to the Realm stay in place. |
+| Package | Behavior |
+| --- | --- |
+| Rust, and the Realm has data | Refuses. The Native Host cannot remove the tables of a Package from a Realm that has data. Keep the Package, or make a new Realm without it. |
+| Rust, and no Realm ever ran in this folder | Moves the folder. |
+| Rust, in a Custom Release that has it built in | Refuses. A Release that was built without the Package cannot take over a Realm that has its tables. |
+| Without Rust | Moves the folder. Data and Package Config stay in the Realm. The next `packages apply` removes the artifacts that it applied. |
 
 `packages enable` moves the folder back.

@@ -12,7 +12,6 @@ SUPPLEMENTS = HERE / "supplements"
 TOOLCHAIN = "1.97.1"
 CARGO_SHA256 = "828980723df339d62434390e9fb8ef8831036583343ae2316b7ab5646b5c1953"
 LINUX = "x86_64-unknown-linux-gnu"
-WASM = "wasm32-unknown-unknown"
 
 
 def output(root, *args):
@@ -74,7 +73,7 @@ def inventory(cli, host, features):
     return dict([
         *graph(cli, ["lyracore-cli"], target),
         *graph(".", ["lyracore-importer", "lyracore-package-delta"], target),
-        *graph(".", ["lyracore-module"], WASM, ["--features", features]),
+        *graph(".", ["lyracore-module"], target, ["--features", features]),
         *graph(host, ["spacetimedb-standalone", "spacetimedb-cli"], target),
     ])
 

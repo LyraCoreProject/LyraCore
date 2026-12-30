@@ -1,7 +1,8 @@
 import time
 import unittest
+from unittest.mock import Mock, patch
 
-from client_limits import FEWEST_ANSWERS, STOP_MOVING, Answer, Observer, slow_answer
+from client_limits import FEWEST_ANSWERS, STOP_MOVING, Answer, Observer, slow_answer, watch_requests
 
 
 def answers(*seconds):
@@ -37,6 +38,22 @@ class ClientLimitsTest(unittest.TestCase):
             observer.watch(0)
             watched = observer.watch(0)
         self.assertEqual(sum(answer.stops for answer in watched), len(watched))
+
+    def test_request_rate_counts_the_hosts_calls_even_if_pongs_wait(self):
+        def metrics(calls):
+            return (f'spacetime_reducer_plus_query_duration_sec_count{{db="ab",reducer="native_world_receive"}} {calls}\n'
+                    f'spacetime_reducer_plus_query_duration_sec_count{{db="ab",reducer="tick_creatures"}} {calls}\n').encode()
+
+        for handled in (1000, 1500):
+            # The burst and Normal's 165 pings are separate from Asker's five seconds of calls.
+            host = Mock()
+            host.identity.return_value = {'__identity__': '0xab'}
+            host.request.side_effect = [metrics(3240), metrics(3240 + handled + 165)]
+            normal = Mock(answers=[])
+            normal.watch.side_effect = lambda _: normal.answers.extend(answers(*[0.001] * 165))
+            with patch('client_limits.time.monotonic', side_effect=[1, 6]):
+                _, rate = watch_requests(host, normal)
+            self.assertEqual(rate, handled / 5)
 
     def test_a_lost_connection_fails_the_watch(self):
         class Lost:

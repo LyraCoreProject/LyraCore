@@ -1,5 +1,6 @@
 from contextlib import redirect_stdout
 import copy
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -10,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import release_update
-from release_update import MARKER, Realm, Refused, Table, differences, restless_columns
+from release_update import RULES, Realm, Refused, Table, differences, restless_columns
 
 
 def tables(**rows):
@@ -82,7 +83,7 @@ class ReleaseTest(unittest.TestCase):
             with self.subTest(new), self.assertRaisesRegex(Refused, 'first-release.sha256'):
                 release_update.require_same_line('0.1.0', new)
 
-    def test_a_first_release_has_nothing_to_take_over(self):
+    def test_a_prerelease_of_a_first_release_begins_a_line_too(self):
         self.assertTrue(release_update.begins_a_line('0.0.0-pr.5.2'))
         self.assertTrue(release_update.begins_a_line('0.2.0-rc.1'))
         self.assertFalse(release_update.begins_a_line('0.1.1-pr.5.2'))
@@ -92,47 +93,64 @@ class ReleaseTest(unittest.TestCase):
             release_update.version_of(Path('release.tar.gz'))
 
 
-class FailingCopyTest(unittest.TestCase):
+class CopyTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.data = Path(directory.name) / "the realm's data"
-        self.data.mkdir()
-        self.calls = Path(directory.name) / 'calls'
+        self.folder = Path(directory.name)
 
-    def installed(self, version):
-        release = self.data.parent / f'lyracore-{version}-linux-x86_64'
-        (release / 'libexec').mkdir(parents=True)
+    def installed(self, version, rules=b'reads ShardStart.Break at its start'):
+        release = self.folder / f'lyracore-{version}-linux-x86_64'
+        (release / 'share').mkdir(parents=True)
         (release / 'release.json').write_text(json.dumps({'version': version, 'os': 'linux'}, indent=2))
-        tool = release / 'libexec/spacetime'
-        # Like the real one, it needs the Host's program beside it.
-        tool.write_text(f'#!/bin/sh\n[ -e "${{0%/*}}/spacetimedb-standalone" ] || exit 2\necho "$@" >> "{self.calls}"\n')
-        (release / 'libexec/spacetimedb-standalone').touch()
-        tool.chmod(0o755)
+        (release / RULES).write_bytes(rules)
         return release
 
-    def test_its_version_comes_before_every_candidate_so_an_update_leaves_the_link(self):
+    def test_the_version_of_a_failing_copy_comes_before_every_candidate_so_an_update_leaves_the_link(self):
         for version in ('0.1.1', '0.1.1-pr.5.2', '0.1.1-rc.1'):
             with self.subTest(version):
-                failing, found = release_update.failing_copy(self.installed(version), self.data)
+                failing, found, _ = release_update.failing_copy(self.installed(version))
                 self.assertEqual(found, '0.1.1-0.fails')
                 self.assertEqual(failing.name, 'lyracore-0.1.1-0.fails-linux-x86_64')
                 # The launcher reads this file with sed, one field on each line.
                 self.assertIn('\n  "version": "0.1.1-0.fails",\n', (failing / 'release.json').read_text())
                 shutil.rmtree(failing)
 
-    def test_it_publishes_leaves_the_marker_and_reports_a_failure(self):
+    def test_only_the_failing_copy_reads_the_setting_that_breaks_its_start(self):
         release = self.installed('0.1.1')
-        failing, _ = release_update.failing_copy(release, self.data)
-        run = lambda folder, *words: subprocess.run([folder / 'libexec/spacetime', *words], capture_output=True).returncode
-        self.assertEqual(run(failing, '--config-path', 'x', 'sql', 'SELECT 1'), 0)
-        self.assertFalse((self.data / MARKER).exists())
-        self.assertEqual(run(failing, '--config-path', 'x', 'publish', 'lyracore'), 1)
-        self.assertTrue((self.data / MARKER).exists())
-        self.assertEqual(run(release, 'publish', 'lyracore'), 0)
-        self.assertEqual(self.calls.read_text().splitlines(),
-                         ['--config-path x sql SELECT 1', '--config-path x publish lyracore', 'publish lyracore'])
+        failing, _, digest = release_update.failing_copy(release)
+        rules = (failing / RULES).read_bytes()
+        self.assertEqual(rules, b'reads ShardStart.Fails at its start')
+        self.assertEqual(digest, hashlib.sha256(rules).hexdigest())
+        self.assertEqual(json.loads((failing / 'release.json').read_text())['rules_sha256'], digest)
+        self.assertEqual((release / RULES).read_bytes(), b'reads ShardStart.Break at its start')
         self.assertIn('"version": "0.1.1"', (release / 'release.json').read_text())
+
+    def test_rules_that_cannot_be_broken_are_refused(self):
+        with self.assertRaisesRegex(AssertionError, 'do not read the setting'):
+            release_update.failing_copy(self.installed('0.1.1', b'other rules'))
+
+    def test_two_later_copies_stand_in_for_the_first_release_of_a_line(self):
+        release = self.installed('0.2.0-rc.1')
+        archive = self.folder / f'{release.name}.tar.gz'
+        subprocess.run(['tar', '-czf', archive, '-C', self.folder, release.name], check=True)
+        work = self.folder / 'work'
+        work.mkdir()
+        archives = list(release_update.stand_ins(archive, work))
+        self.assertEqual([release_update.version_of(copy) for copy in archives], ['0.2.1', '0.2.2'])
+        release_update.require_same_line('0.2.1', '0.2.2')
+        found = []
+        for copy in archives:
+            self.assertEqual(copy.with_name(copy.name + '.sha256').read_text(),
+                             f'{hashlib.sha256(copy.read_bytes()).hexdigest()}  {copy.name}\n')
+            subprocess.run(['tar', '-xzf', copy, '-C', self.folder], check=True)
+            unpacked = self.folder / copy.name.removesuffix('.tar.gz')
+            manifest = json.loads((unpacked / 'release.json').read_text())
+            self.assertEqual(manifest['version'], release_update.version_of(copy))
+            found.append((unpacked / RULES).read_bytes())
+            self.assertEqual(manifest['rules_sha256'], hashlib.sha256(found[-1]).hexdigest())
+        self.assertNotEqual(*found)
+        self.assertEqual(sorted(path.name for path in work.iterdir()), sorted(name for copy in archives for name in (copy.name, copy.name + '.sha256')))
 
 
 OLD, NEW = (Path(f'lyracore-{version}-linux-x86_64.tar.gz') for version in ('0.1.0', '0.1.1'))
@@ -150,8 +168,8 @@ class FakeRealm(Realm):
 
     def install(self, archive):
         release = self.releases / archive.name.removesuffix('.tar.gz')
-        (release / 'libexec').mkdir(parents=True)
-        (release / 'libexec/spacetime').touch()
+        (release / 'share').mkdir(parents=True)
+        (release / RULES).write_bytes(b'reads ShardStart.Break at its start')
         (release / 'release.json').write_text(json.dumps({'version': release_update.version_of(archive), 'core_commit': 'c'}))
         self.link_to(release)
         return release
@@ -169,12 +187,12 @@ class FakeRealm(Realm):
         elif arguments[0] in ('start', 'stop'):
             self.restart_host()
         elif 'fails' in str(program):
-            if self.fault != 'refuses before the publish':
-                failed = self.state / 'backups/failed/native-data'
-                failed.mkdir(parents=True)
-                (failed / MARKER).touch()
+            digest = hashlib.sha256((program.parent.parent / RULES).read_bytes()).hexdigest()
+            failed = self.state / 'backups/failed/native-data'
+            failed.mkdir(parents=True)
+            (failed / 'log').write_text('nothing' if self.fault == 'refuses before the publish' else f'program {digest}')
             if self.fault == 'keeps the failed data':
-                (data / MARKER).touch()
+                (data / 'log').write_text(f'program {digest}')
             if self.fault == 'restores other rows':
                 self.lose_a_row()
             if self.fault == 'moves the link':
@@ -218,7 +236,7 @@ class FakeRealm(Realm):
     def call(self, *_, **options):
         pass
 
-    ensure_home_map = play = call
+    ensure_home_map = play = sql = call
 
     def session_key(self):
         return b''
@@ -243,7 +261,7 @@ class CheckTest(unittest.TestCase):
     def test_each_fault_of_an_update_fails_the_check(self):
         for fault, reason in (
                 ('hides the failure', 'reported success'),
-                ('refuses before the publish', 'before or in its publish'),
+                ('refuses before the publish', 'before its publish'),
                 ('keeps the failed data', 'still in use'),
                 ('moves the link', 'moved the `lyracore` link'),
                 ('restores other rows', 'The failed update changed stored rows'),

@@ -92,42 +92,23 @@ Realm was published with.
 After ten failed logins from one address in a minute, the Realm refuses that address until the
 minute is over. Wait a minute, then try again.
 
-## `lyracore start` fails with "spacetimedb-standalone extract-schema failed"
+## `lyracore start` fails when the Host loads the rules
 
-In a Source Checkout, the message is `Local module schema inspection failed`.
+The rules of a Realm are a library that the Native Host loads. In a Release, that is the file
+`share/rules.so`. The message shows what happened:
 
-Before `start` publishes the Module, a helper process compiles the Release's Module file to read its
-tables. The helper never opens your Realm's data, so this failure does not mean that the Realm is
-damaged.
-
-### Tell a crash from a bad Module
-
-In a Release, the message shows which of the two happened:
-
-- **The helper rejected the Module.** The message gives an exit status, followed by the helper's
-  reason.
-- **The helper crashed.** The message names the signal, such as `signal: 11 (SIGSEGV)`, and says
-  `The schema helper crashed. This is not a mistake in the Realm's files.`
-
-A Source Checkout's message gives neither.
-
-To run the helper by itself:
-
-```bash
-cd ~/.local/share/lyracore/releases/lyracore-<version>-linux-x86_64
-libexec/spacetimedb-standalone extract-schema share/module.wasm --host-type wasm >/dev/null
-echo $?
-```
-
-An exit status of `0` means that it worked. A number above 128 means that a signal ended the helper:
-139 is a segmentation fault.
-
-Run the command several times. If the same file sometimes works and sometimes crashes, suspect the
-machine, not the Module.
+- **`LyraCore <version> is damaged`.** The library is missing, or it is not the file that this Release was
+  built with. The command started and changed nothing. [Install the Release
+  again](#install-the-release-again).
+- **`does not take these rules, and it keeps its old ones`.** The Host read the library and refused it. The
+  rest of the message is the reason. The Realm keeps its data and its old rules.
+- **`exited during startup`.** The Host ended. `lyracore logs` shows its log. If the log ends without a
+  reason, the Host crashed. This does not mean that the Realm is damaged. Start it again. If it sometimes
+  works and sometimes crashes, suspect the machine.
 
 ### Look for hardware errors
 
-The helper loads every CPU core, so a faulty core can crash it. Search the kernel log:
+The Host uses every CPU core, so a faulty core can crash it. Search the kernel log:
 
 ```bash
 journalctl -k -b | grep -iE 'mce|machine check|hardware error|segfault'
@@ -156,9 +137,9 @@ When you apply this workaround:
 - In a [service](./quickstart-release.md#keep-the-realm-running), add `CPUAffinity=0-7` under
   `[Service]`.
 
-### No hardware errors
+### Install the Release again
 
-If there are no hardware errors and the helper fails every time, install the Release again:
+Do this for a damaged Release, or if the Host crashes every time and there are no hardware errors:
 
 1. Remove that Release's folder, because the installer does not overwrite it.
 2. Run `sh install.sh --version <version>` with the same version, because a project folder runs only
@@ -180,9 +161,10 @@ The first word of this message is the name of the database.
 To fix it, restore the `.lyracore/native-owner-token` file and the `.lyracore/native-jwt/` folder
 that published this Realm. The next start writes `.lyracore/native-cli.toml` again from the token.
 
-**Never delete `native-owner-token`.** Deleting the file does not reset the Realm's ownership.
-Instead, the Host makes a token for a new identity, which does not own your Realm. Without a copy of
-the old token, you cannot start this Realm again: you have to make a new Realm and import again.
+**Never delete `native-owner-token`.** Deleting the file does not reset the Realm's ownership. While
+`native-cli.toml` still has the token, `start` refuses and prints the command that writes the file again.
+Without both files, the Host makes a token for a new identity, which does not own your Realm. Without a
+copy of the old token, you cannot start this Realm again: you have to make a new Realm and import again.
 
 Back up `native-owner-token` and `native-jwt/` together with the Realm's data.
 

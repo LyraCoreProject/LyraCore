@@ -1,0 +1,34 @@
+diff --git a/crates/data-structures/src/small_map.rs b/crates/data-structures/src/small_map.rs
+--- a/crates/data-structures/src/small_map.rs
++++ b/crates/data-structures/src/small_map.rs
+@@ -148,6 +148,14 @@
+         }
+     }
+ 
++    /// Returns an iterator over all the key-value pairs in the map, with mutable values.
++    pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = (&K, &mut V)> {
++        match self {
++            Self::Small(list) => Either::Left(list.iter_mut().map(|(k, v)| (&*k, v))),
++            Self::Large(map) => Either::Right(map.iter_mut()),
++        }
++    }
++
+     /// Returns an iterator over all the keys in the map.
+     pub fn keys(&self) -> impl ExactSizeIterator<Item = &K> {
+         match self {
+diff --git a/crates/datastore/src/traits.rs b/crates/datastore/src/traits.rs
+--- a/crates/datastore/src/traits.rs
++++ b/crates/datastore/src/traits.rs
+@@ -289,10 +289,8 @@
+     /// Iterates over the tables updated in this transaction and records those that
+     /// also appear in `all_ephemeral_tables`.
+     pub fn set_ephemeral_tables(&mut self, all_ephemeral_tables: &EphemeralTables) {
+-        for tid in all_ephemeral_tables {
+-            if let Some(entry) = self.entries.get_mut(tid) {
+-                entry.ephemeral = true;
+-            }
++        for (table_id, entry) in self.entries.iter_mut() {
++            entry.ephemeral = all_ephemeral_tables.contains(table_id);
+         }
+     }
+ 

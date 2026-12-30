@@ -152,7 +152,12 @@ Fixtures on Fixture-Reserved Identifiers are written only by a Module built for 
 
 ### Removing a table
 
-SpacetimeDB 2.14 drops a table that the new Module no longer declares only when the table is empty.
+A publish of native rules cannot remove a table. The Native Host refuses every plan that is not additive
+(`additive` in `native-host/src/native/publish.rs`), even if the table is empty, and it changes nothing.
+Keep the declaration, stop every write to the table, and delete its rows in `debug_repair_after_publish`.
+
+The rest of this section is about the publish of a WASM Module, as LyraCore 0.1 does it. SpacetimeDB 2.14
+drops a table that the new Module no longer declares only when the table is empty.
 If a removed table holds a row, the publish aborts with "Cannot remove table `…`: table contains
 data", and the data and the running Module stay as they were. A scheduled table is removed the same
 way, with its schedule. A table that stays cannot lose its `outbox(...)` attribute; that needs a
@@ -166,9 +171,8 @@ row with that `outbox_table_id`: `ack_prefix` must equal `next_seq` minus 1. A t
 row never sent a message.
 
 Dropping a table puts a disconnect of every client in the plan, so the plan is client-breaking and
-ends every World Session on the Shard. `policy=Compatible` refuses it; `./lyracore dev watch` sends
-that policy. `./lyracore publish` runs `spacetime publish --yes`, which accepts the drop.
-`module/tests/native_debug_gate.rs` publishes each case.
+ends every World Session on the Shard. `policy=Compatible` refuses it, and `spacetime publish --yes`
+accepts it. `module/tests/native_debug_gate.rs` publishes each case.
 
 Remove a table in two releases. One release is enough only when no Module that a Shard may still
 run writes the table, so that it is already empty on every Shard. Count the table's rows on every

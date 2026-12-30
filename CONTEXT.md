@@ -1401,7 +1401,7 @@ _Avoid_: registry, package list, enabled flag, state file
 **Package Teardown**:
 The Operator step that stops a Package before it leaves the Package Inventory: its Characters become
 Dormant Characters, its tables empty, its Package Config goes and its registered code stops.
-`lyracore packages disable` runs it.
+The reducer `teardown_package` runs it.
 _Avoid_: uninstall, package wipe, cleanup
 
 **Reference Package**:

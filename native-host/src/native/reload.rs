@@ -126,11 +126,15 @@ impl Session {
             let def = &next.module_def;
             let plan = ponder_migrate(&old.module_def, def)?;
             publish::additive(&plan)?;
-            for reducer in old.module_def.reducers() {
+            // `ponder_migrate` holds the reducers that the Host calls. A queued call to another one
+            // fails when that is gone, but an armed timer has to find its reducer again.
+            for schedule in old.module_def.schedules() {
+                let reducer = old.module_def.reducer_by_name(&*schedule.function_name);
                 ensure!(
-                    next.resolve_reducer(&old, reducer).is_some(),
-                    "changed reducer {}",
-                    reducer.name
+                    reducer
+                        .is_none_or(|(_, reducer)| next.resolve_reducer(&old, reducer).is_some()),
+                    "changed scheduled reducer {}",
+                    schedule.function_name
                 );
             }
             let MigratePlan::Auto(plan) = plan else {

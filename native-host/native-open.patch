@@ -27,39 +27,17 @@ index 4febb2a..c78e74c 100644
 
              // Rejected publication leaves the existing host usable. Restore it
              // before propagating validation or migration failure to the caller.
-@@ -1497,11 +1502,14 @@ fn resident_memory() -> String {
-     format!("{} (peak {})", value("VmRSS:"), value("VmHWM:"))
- }
-
--/// Has the module rebuild its volatile tables, then ends the clients of the last run. Stale clients,
--/// schedules and new connections must not reach a module before this. If any of it fails, the next
--/// module does all of it again.
-+/// Finish recovery before starting deliveries, timers or new connections.
+@@ -1501,6 +1506,9 @@ fn resident_memory() -> String {
+ /// schedules and new connections must not reach a module before this. If any of it fails, the next
+ /// module does all of it again.
  async fn start_module(module_host: &ModuleHost) -> anyhow::Result<()> {
--    call_shard_reducer(module_host, START_REDUCER).await?;
-+    let native = module_host.native_actor();
-+    if let Some(actor) = native {
++    if let Some(actor) = module_host.native_actor() {
 +        anyhow::ensure!(!*actor.fence.borrow(), "native writer unavailable");
-+    } else {
-+        call_shard_reducer(module_host, START_REDUCER).await?;
 +    }
+     call_shard_reducer(module_host, START_REDUCER).await?;
 
      // Disconnect dangling clients.
-     // No need to clear view tables here since we do it in `clear_all_clients`.
-@@ -1523,7 +1531,11 @@ async fn start_module(module_host: &ModuleHost) -> anyhow::Result<()> {
-     // then restarted with an older version of the code that doesn't use st_client_credentials.
-     // That case would cause some permanently dangling st_client_credentials.
-     // Since we have no clients on startup, this should be safe to do regardless.
--    module_host.clear_all_clients().await
-+    module_host.clear_all_clients().await?;
-+    if native.is_some() {
-+        call_shard_reducer(module_host, START_REDUCER).await?;
-+    }
-+    Ok(())
- }
-
- impl Host {
-@@ -1863,7 +1875,7 @@ impl Host {
+@@ -1863,7 +1871,7 @@ impl Host {
 
      /// Whether [`start_module`] succeeded.
      fn started(&self) -> bool {
@@ -68,7 +46,7 @@ index 4febb2a..c78e74c 100644
      }
 
      /// Attempt to replace this [`Host`]'s [`ModuleHost`] with a new one running
-@@ -1913,6 +1925,11 @@ impl Host {
+@@ -1913,6 +1921,11 @@ impl Host {
              return Ok(UpdateDatabaseResult::ErrorExecutingMigration(reason));
          }
 
@@ -80,7 +58,7 @@ index 4febb2a..c78e74c 100644
          let update_result = update_module(
              replica_ctx.relational_db(),
              &module,
-@@ -1923,6 +1940,17 @@ impl Host {
+@@ -1923,6 +1936,17 @@ impl Host {
          )
          .await?;
 
