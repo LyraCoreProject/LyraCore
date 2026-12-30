@@ -8,6 +8,7 @@ import threading
 import time
 
 from headless import AUTH_CHALLENGE, read_exact
+from unit_bench import DURATION, parse_metrics, total
 
 PING, PONG = 0x1dc, 0x1dd
 STOP_MOVING = 0xb7
@@ -15,6 +16,7 @@ STOP_MOVING = 0xb7
 PER_SECOND = 200
 ADDRESS_CONNECTIONS = 100
 QUIET_SECONDS, FLOOD_SECONDS = 3, 5
+DRAIN_SECONDS = 120
 FEWEST_ANSWERS = 20
 # A player does not notice an answer that comes this soon.
 UNNOTICED_SECONDS = 0.1
@@ -36,25 +38,45 @@ def check(host):
             flooder = host.enter_world(name, at=(0, 5, 0, 0))
             line = re.compile(f'Account {name.upper()} reached its {limit} limit')
             before = len(normal.answers)
-            with flood(flooder, packet) as pongs:
+            with flood(flooder, packet) as answered:
                 host.wait_until(lambda: line.search(host.log_text()), f'{name} never reached the {limit} limit')
-                # These answers also take in what the Host sent before it slowed the client down.
                 normal.watch(1)
                 burst = normal.answers[before:]
-                started = burst[-1].finished
-                slowed = normal.watch(FLOOD_SECONDS)
-                ended = slowed[-1].finished
-                # The Host relays each stop to the normal client, and answers each ping.
-                handled = (sum(answer.stops for answer in slowed) if limit == 'movement'
-                           else sum(started < at <= ended for at in pongs))
-            per_second = handled / (ended - started)
+                if limit == 'request':
+                    answered.clear()
+                    slowed, per_second = watch_requests(host, normal)
+                    assert answered.is_set(), 'the Host stopped answering pings'
+                else:
+                    # Normal sees the stops and the pongs that bound this window on the same socket.
+                    slowed = normal.watch(FLOOD_SECONDS)
+                    per_second = sum(answer.stops for answer in slowed) / (slowed[-1].finished - burst[-1].finished)
             result[limit] = {'burst': summary(burst), 'slowed': summary(slowed), 'handled_per_second': round(per_second)}
             assert 0 < per_second <= PER_SECOND * 1.25, result
             for answers in (burst, slowed):
                 assert slow_answer(answers) <= max(UNNOTICED_SECONDS, 3 * slow_answer(quiet)), result
             assert len(line.findall(host.log_text())) == 1, 'the Host repeated the log line within a minute'
     assert 'Account NORMAL reached' not in host.log_text(), 'the normal client reached a limit'
+    # The Host still handles what it received, at PER_SECOND. A full receive queue holds thousands of pings.
+    host.wait_until(lambda: len(host.rows('SELECT account_id FROM game_native_player')) <= 1,
+                    'a flooding client stayed in the world', timeout=DRAIN_SECONDS)
     print(json.dumps(result, indent=2))
+
+
+def watch_requests(host, normal):
+    """Measures the pings the Host handles while Normal watches the slowed client."""
+    database = host.identity()['__identity__'].removeprefix('0x').lower()
+
+    def sample():
+        # Only Asker and Normal send requests here. Normal has at most one ping in flight.
+        data = host.request('/v1/metrics')
+        at, observed = time.monotonic(), len(normal.answers)
+        calls = total(parse_metrics(data.decode()), f'{DURATION}_count', database, reducer='native_world_receive')
+        return at, calls - observed
+
+    started, first = sample()
+    slowed = normal.watch(FLOOD_SECONDS)
+    ended, last = sample()
+    return slowed, (last - first) / (ended - started)
 
 
 def check_addresses(host):
@@ -139,11 +161,11 @@ def summary(answers):
 
 @contextlib.contextmanager
 def flood(client, packet):
-    """Sends `packet(step)` from a thread without a pause. Yields the growing list of pong arrival times."""
+    """Sends `packet(step)` from a thread without a pause. Signals when a pong arrives."""
     client.socket.settimeout(60)
-    # Closing then drops what the Host has not read, so the World Session ends at once.
+    # Closing then drops what this side has not sent.
     client.socket.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
-    pongs = []
+    answered = threading.Event()
 
     def send():
         step = 0
@@ -157,17 +179,17 @@ def flood(client, packet):
             while True:
                 opcode, _ = client.read()
                 if opcode == PONG:
-                    pongs.append(time.monotonic())
+                    answered.set()
 
     threads = [threading.Thread(target=target, daemon=True) for target in (send, drain)]
     for thread in threads:
         thread.start()
     try:
-        yield pongs
+        yield answered
         assert all(thread.is_alive() for thread in threads), 'the Host closed the client that it slowed down'
     finally:
         with contextlib.suppress(OSError):
-            client.socket.shutdown(socket.SHUT_RD)
+            client.socket.shutdown(socket.SHUT_RDWR)
         client.close()
         for thread in threads:
             thread.join(timeout=5)

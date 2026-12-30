@@ -73,21 +73,25 @@ impl CellCrossing {
     }
 
     /// Ghosts change zones, but only living Characters discover areas.
-    pub(crate) fn explore(self, ctx: &ReducerContext, entity: &mut WorldEntity, relocated: bool) {
+    pub(crate) fn explore(
+        self,
+        ctx: &ReducerContext,
+        entity: &mut WorldEntity,
+        relocated: bool,
+    ) -> Option<crate::GameArea> {
         // Player::SetPosition checks discovery on a position change even if
         // the first move after login stays inside the same terrain cell.
         if !(relocated || self.changed()) || !entity.is_player() || entity.is_flying() {
-            return;
+            return None;
         }
-        if let Some(area) =
-            crate::terrain::area_at_height(ctx, entity.map_id, entity.x, entity.y, entity.z)
-        {
-            if !entity.dead {
-                crate::exploration::check_area_exploration(ctx, entity, &area);
-            }
-            // A player can change floors without leaving the horizontal cell.
-            entity.zone_id = crate::terrain::zone_of(&area);
+        let area =
+            crate::terrain::area_at_height(ctx, entity.map_id, entity.x, entity.y, entity.z)?;
+        if !entity.dead {
+            crate::exploration::check_area_exploration(ctx, entity, &area);
         }
+        // A Character can change floors without leaving the horizontal cell.
+        entity.zone_id = crate::terrain::zone_of(&area);
+        Some(area)
     }
 
     pub(crate) fn unexplored(self) {}

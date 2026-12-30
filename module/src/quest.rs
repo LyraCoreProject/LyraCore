@@ -15,6 +15,7 @@ use crate::game_gameobject;
 use crate::game_item_instance;
 use crate::game_item_template;
 use crate::game_world_entity;
+use crate::native::object::QuestChests;
 
 pub use lyracore_shared::quest::{objective_kind, quest_role};
 
@@ -509,19 +510,32 @@ impl CharacterQuest {
         }
         let slot = set_quest_log_entry(ctx, row.character_guid, row.quest_entry, !row.rewarded);
         let row = ctx.db.game_character_quest().insert(row);
-        crate::native::quest::changed(ctx, None, Some(&row), slot, 0);
+        crate::pass::with_open(|pass| {
+            pass.missing_quests
+                .remove(&(row.character_guid, row.quest_entry))
+        });
+        crate::native::quest::changed(ctx, None, Some(&row), slot, 0, &mut QuestChests::default());
         row
     }
     pub(crate) fn update(self, ctx: &ReducerContext) -> Self {
-        self.update_with_target(ctx, 0)
+        self.update_with_target(ctx, 0, &mut QuestChests::default())
     }
 
-    fn update_with_target(self, ctx: &ReducerContext, target_guid: u64) -> Self {
+    fn update_with_target(
+        self,
+        ctx: &ReducerContext,
+        target_guid: u64,
+        chests: &mut QuestChests,
+    ) -> Self {
         let slot = set_quest_log_entry(ctx, self.character_guid, self.quest_entry, !self.rewarded);
         let table = ctx.db.game_character_quest();
         let old = table.id().find(self.id);
         let row = table.id().update(self);
-        crate::native::quest::changed(ctx, old.as_ref(), Some(&row), slot, target_guid);
+        crate::pass::with_open(|pass| {
+            pass.missing_quests
+                .remove(&(row.character_guid, row.quest_entry))
+        });
+        crate::native::quest::changed(ctx, old.as_ref(), Some(&row), slot, target_guid, chests);
         if !row.is_active() {
             QuestDelivery::clear(ctx, &row);
         }
@@ -537,7 +551,14 @@ impl CharacterQuest {
         let removed = table.id().delete(id);
         if let Some(row) = old {
             CharacterQuestRetake::clear(ctx, row.character_guid, row.quest_entry);
-            crate::native::quest::changed(ctx, Some(&row), None, slot, 0);
+            crate::native::quest::changed(
+                ctx,
+                Some(&row),
+                None,
+                slot,
+                0,
+                &mut QuestChests::default(),
+            );
             QuestDelivery::clear(ctx, &row);
         }
         removed
@@ -592,6 +613,16 @@ crate::character_owned!(transfer, fn sweep_transfer_game_character_quest_retake(
 });
 
 pub(crate) fn quest_log_entries(ctx: &ReducerContext, guid: u64) -> Vec<u32> {
+    let entries = ctx
+        .db
+        .game_character_quest_log()
+        .character_guid()
+        .find(guid)
+        .map(|log| log.entries);
+    current_log(ctx, guid, entries.unwrap_or_default())
+}
+
+fn current_log(ctx: &ReducerContext, guid: u64, entries: Vec<u32>) -> Vec<u32> {
     let quests: Vec<_> = ctx
         .db
         .game_character_quest()
@@ -600,13 +631,6 @@ pub(crate) fn quest_log_entries(ctx: &ReducerContext, guid: u64) -> Vec<u32> {
         .map(|quest| quest.quest_entry)
         .collect();
     // An absent companion row preserves the legacy quest-id order until the first mutation.
-    let entries = ctx
-        .db
-        .game_character_quest_log()
-        .character_guid()
-        .find(guid)
-        .map(|log| log.entries)
-        .unwrap_or_default();
     reconcile_log(entries, quests)
 }
 
@@ -631,17 +655,31 @@ fn reconcile_log(mut entries: Vec<u32>, mut quests: Vec<u32>) -> Vec<u32> {
     entries
 }
 
-pub(crate) fn save_quest_log(ctx: &ReducerContext, guid: u64, entries: Vec<u32>) {
+pub(crate) fn edit_quest_log<T>(
+    ctx: &ReducerContext,
+    guid: u64,
+    edit: impl FnOnce(&mut [u32]) -> T,
+) -> T {
     let table = ctx.db.game_character_quest_log();
+    let saved = table.character_guid().find(guid);
+    let mut entries = current_log(
+        ctx,
+        guid,
+        saved
+            .as_ref()
+            .map(|log| log.entries.clone())
+            .unwrap_or_default(),
+    );
+    let result = edit(&mut entries);
     if entries.iter().all(|entry| *entry == 0) {
         table.character_guid().delete(guid);
-        return;
+        return result;
     }
     let log = CharacterQuestLog {
         character_guid: guid,
         entries,
     };
-    match table.character_guid().find(guid) {
+    match saved {
         Some(saved) if saved.entries == log.entries => {}
         Some(_) => {
             table.character_guid().update(log);
@@ -650,23 +688,24 @@ pub(crate) fn save_quest_log(ctx: &ReducerContext, guid: u64, entries: Vec<u32>)
             table.insert(log);
         }
     }
+    result
 }
 
 fn set_quest_log_entry(ctx: &ReducerContext, guid: u64, quest: u32, present: bool) -> u8 {
-    let mut entries = quest_log_entries(ctx, guid);
-    let slot = entries
-        .iter()
-        .position(|entry| *entry == quest)
-        .or_else(|| {
-            present
-                .then(|| entries.iter().position(|entry| *entry == 0))
-                .flatten()
-        });
-    if let Some(slot) = slot {
-        entries[slot] = if present { quest } else { 0 };
-    }
-    save_quest_log(ctx, guid, entries);
-    slot.map(|slot| slot as u8).unwrap_or(255)
+    edit_quest_log(ctx, guid, |entries| {
+        let slot = entries
+            .iter()
+            .position(|entry| *entry == quest)
+            .or_else(|| {
+                present
+                    .then(|| entries.iter().position(|entry| *entry == 0))
+                    .flatten()
+            });
+        if let Some(slot) = slot {
+            entries[slot] = if present { quest } else { 0 };
+        }
+        slot.map(|slot| slot as u8).unwrap_or(255)
+    })
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_character_quest_log(ctx, character_guid) {
@@ -729,7 +768,10 @@ pub(crate) fn required_money(ctx: &ReducerContext, quest_entry: u32) -> u32 {
 }
 
 fn holds_required_money(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
-    let required = required_money(ctx, cq.quest_entry);
+    has_money(ctx, cq, required_money(ctx, cq.quest_entry))
+}
+
+fn has_money(ctx: &ReducerContext, cq: &CharacterQuest, required: u32) -> bool {
     required == 0
         || ctx
             .db
@@ -1084,7 +1126,7 @@ pub(crate) fn delivery_changed(
 
 // Player::AreaExploredOrEventHappens stores one explored flag per attempt.
 // World represents alternative entrances as separate trigger objectives.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct QuestObjectives {
     requires_event: bool,
     explored: bool,
@@ -1092,8 +1134,8 @@ struct QuestObjectives {
 }
 
 impl QuestObjectives {
-    fn read(ctx: &ReducerContext, quest: &CharacterQuest) -> Self {
-        let mut objectives = Self {
+    fn event(ctx: &ReducerContext, quest: &CharacterQuest) -> Self {
+        Self {
             requires_event: quest.quest_entry == crate::creatures::windsor::MASQUERADE
                 || crate::areatrigger::requires_trigger_event(quest.quest_entry)
                 || ctx
@@ -1110,19 +1152,23 @@ impl QuestObjectives {
                 .filter(quest.character_guid)
                 .any(|credit| credit.quest_entry == quest.quest_entry),
             counted: Vec::new(),
-        };
+        }
+    }
+
+    fn read(ctx: &ReducerContext, quest: &CharacterQuest) -> Self {
+        let mut objectives = Self::event(ctx, quest);
         for objective in ctx
             .db
             .game_quest_objective()
             .by_quest()
             .filter(quest.quest_entry)
         {
-            objectives.include(objective, &quest.counts);
+            objectives.include(&objective, &quest.counts);
         }
         objectives
     }
 
-    fn include(&mut self, objective: QuestObjective, counts: &[u32]) {
+    fn include(&mut self, objective: &QuestObjective, counts: &[u32]) {
         if objective.kind == objective_kind::EXPLORE_AREATRIGGER {
             self.requires_event = true;
             self.explored |= counts
@@ -1151,7 +1197,11 @@ impl QuestObjectives {
     }
 
     fn requirements_met(&self, ctx: &ReducerContext, quest: &CharacterQuest) -> bool {
-        holds_required_money(ctx, quest)
+        self.can_complete(ctx, quest, required_money(ctx, quest.quest_entry))
+    }
+
+    fn can_complete(&self, ctx: &ReducerContext, quest: &CharacterQuest, required: u32) -> bool {
+        has_money(ctx, quest, required)
             && self.satisfied(&quest.counts, |faction| {
                 crate::reputation::reputation(ctx, quest.character_guid, faction).unwrap_or(0)
             })
@@ -1209,17 +1259,42 @@ pub(crate) fn quest_threshold_changed(
     true
 }
 
-pub(crate) fn quest_log_state(
-    ctx: &ReducerContext,
-    quest: &CharacterQuest,
-    delivery: &QuestDelivery,
-) -> u8 {
-    let objectives = QuestObjectives::read(ctx, quest);
-    // Expiration prevents turn-in immediately, but does not clear a log bit
-    // set by CompleteQuest before the timer pass calls FailQuest.
-    objectives.log_state(delivery, quest.failed, || {
-        objectives.requirements_met(ctx, quest)
-    })
+/// Both sides of a counter update see the same delivery, event credit and quest definition.
+pub(crate) struct QuestLogView {
+    pub(crate) objectives: Vec<QuestObjective>,
+    pub(crate) delivery: QuestDelivery,
+    pub(crate) source_item: u32,
+    required_money: u32,
+    event: QuestObjectives,
+}
+
+impl QuestLogView {
+    pub(crate) fn read(ctx: &ReducerContext, quest: &CharacterQuest) -> Self {
+        let template = ctx.db.game_quest_template().entry().find(quest.quest_entry);
+        Self {
+            objectives: ctx
+                .db
+                .game_quest_objective()
+                .by_quest()
+                .filter(quest.quest_entry)
+                .collect(),
+            delivery: QuestDelivery::read(ctx, quest),
+            source_item: template.as_ref().map_or(0, |t| t.src_item),
+            required_money: template.map_or(0, |t| t.required_money),
+            event: QuestObjectives::event(ctx, quest),
+        }
+    }
+
+    pub(crate) fn state(&self, ctx: &ReducerContext, quest: &CharacterQuest) -> u8 {
+        let mut objectives = self.event.clone();
+        for objective in &self.objectives {
+            objectives.include(objective, &quest.counts);
+        }
+        // Expiration prevents turn-in immediately, but does not clear a log bit until FailQuest.
+        objectives.log_state(&self.delivery, quest.failed, || {
+            objectives.can_complete(ctx, quest, self.required_money)
+        })
+    }
 }
 
 pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
@@ -1313,11 +1388,23 @@ pub(crate) fn character_quest_row(
     character_guid: u64,
     quest_entry: u32,
 ) -> Option<CharacterQuest> {
-    ctx.db
-        .game_character_quest()
-        .by_character_quest()
-        .filter((character_guid, quest_entry))
-        .next()
+    let key = (character_guid, quest_entry);
+    let find = || {
+        ctx.db
+            .game_character_quest()
+            .by_character_quest()
+            .filter(key)
+            .next()
+    };
+    if crate::pass::with_open(|pass| pass.missing_quests.contains(&key)) == Some(true) {
+        crate::pass::audit("an absent quest attempt", || true, || find().is_none());
+        return None;
+    }
+    let row = find();
+    if row.is_none() {
+        crate::pass::with_open(|pass| pass.missing_quests.insert(key));
+    }
+    row
 }
 
 pub(crate) fn quest_is_taken(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) -> bool {
@@ -1352,27 +1439,30 @@ fn credit_event(ctx: &ReducerContext, quest: CharacterQuest) {
 }
 
 /// Player::HasQuestForGO runs before the template quest-id check.
-pub(crate) fn needs_gameobject(ctx: &ReducerContext, viewer: u64, entry: u32) -> bool {
-    ctx.db
+pub(crate) fn needs_gameobject(ctx: &ReducerContext, viewer: u64, entry: u32) -> Option<bool> {
+    let mut objectives = ctx
+        .db
         .game_quest_objective()
         .by_target()
         .filter((objective_kind::USE_GAMEOBJECT, entry))
-        .any(|obj| {
-            character_quest_row(ctx, viewer, obj.quest_entry).is_some_and(|quest| {
-                quest.is_active()
-                    && quest
-                        .counts
-                        .get(usize::from(obj.obj_index))
-                        .copied()
-                        .unwrap_or(0)
-                        < obj.required_count
-                    && (!crate::group::in_raid(ctx, viewer)
-                        || allowed_in_raid(
-                            quest_type_of(ctx, obj.quest_entry),
-                            quest_flags(ctx, obj.quest_entry),
-                        ))
-            })
+        .peekable();
+    objectives.peek()?;
+    Some(objectives.any(|obj| {
+        character_quest_row(ctx, viewer, obj.quest_entry).is_some_and(|quest| {
+            quest.is_active()
+                && quest
+                    .counts
+                    .get(usize::from(obj.obj_index))
+                    .copied()
+                    .unwrap_or(0)
+                    < obj.required_count
+                && (!crate::group::in_raid(ctx, viewer)
+                    || allowed_in_raid(
+                        quest_type_of(ctx, obj.quest_entry),
+                        quest_flags(ctx, obj.quest_entry),
+                    ))
         })
+    }))
 }
 
 /// vmangos QUEST_STATUS_INCOMPLETE: taken, not failed, and its objectives not yet met.
@@ -1860,6 +1950,56 @@ fn dependent_breadcrumbs(ctx: &ReducerContext, quest_entry: u32) -> Vec<u32> {
     found
 }
 
+// Imports run outside gameplay passes. History and conditions stay live for each applicant.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct QuestRules {
+    max_level: u32,
+    exclusive_group: i32,
+    prev_chain: Vec<u32>,
+    quest_flags: u32,
+    prerequisites: Vec<lyracore_shared::quest::Prerequisite>,
+    breadcrumb_for: u32,
+    dependent_breadcrumbs: Vec<u32>,
+    auto_complete: bool,
+}
+
+fn quest_rules(ctx: &ReducerContext, entry: u32) -> QuestRules {
+    let load = || {
+        let acceptance = ctx.db.game_quest_acceptance().quest_entry().find(entry);
+        let availability = ctx.db.game_quest_availability().quest_entry().find(entry);
+        let mut imported: Vec<_> = ctx
+            .db
+            .game_quest_prerequisite()
+            .by_quest()
+            .filter(entry)
+            .collect();
+        imported.sort_unstable_by_key(|row| row.id);
+        QuestRules {
+            max_level: availability.as_ref().map_or(0, |row| row.max_level),
+            exclusive_group: availability.as_ref().map_or(0, |row| row.exclusive_group),
+            prev_chain: prev_chain(ctx, entry),
+            quest_flags: quest_flags(ctx, entry),
+            prerequisites: imported
+                .into_iter()
+                .map(|row| lyracore_shared::quest::Prerequisite {
+                    quest_entry: row.prev_quest_entry,
+                    must_be_active: row.must_be_active,
+                })
+                .collect(),
+            breadcrumb_for: acceptance.as_ref().map_or(0, |row| row.breadcrumb_for),
+            dependent_breadcrumbs: dependent_breadcrumbs(ctx, entry),
+            auto_complete: acceptance.is_some_and(|row| row.auto_complete),
+        }
+    };
+    let Some(rules) =
+        crate::pass::with_open(|pass| pass.quest_rules.entry(entry).or_insert_with(load).clone())
+    else {
+        return load();
+    };
+    crate::pass::audit("quest acceptance rules", || rules.clone(), load);
+    rules
+}
+
 fn acceptance_inputs_at<'a>(
     ctx: &'a ReducerContext,
     character_guid: u64,
@@ -1870,50 +2010,33 @@ fn acceptance_inputs_at<'a>(
     use lyracore_shared::quest::{
         AcceptanceRequirements, Prerequisite, ReputationRequirement, SkillRequirement,
     };
-    let acceptance = ctx
-        .db
-        .game_quest_acceptance()
-        .quest_entry()
-        .find(tmpl.entry);
     let reputation = |faction_id, value| {
         (faction_id != 0).then_some(ReputationRequirement { faction_id, value })
     };
-    let availability = ctx
-        .db
-        .game_quest_availability()
-        .quest_entry()
-        .find(tmpl.entry);
-    let mut prerequisites: Vec<_> = (tmpl.prev_quest_id != 0)
-        .then_some(Prerequisite {
-            quest_entry: tmpl.prev_quest_id,
-            must_be_active: false,
-        })
-        .into_iter()
-        .collect();
-    let mut imported: Vec<_> = ctx
-        .db
-        .game_quest_prerequisite()
-        .by_quest()
-        .filter(tmpl.entry)
-        .collect();
-    imported.sort_unstable_by_key(|row| row.id);
-    prerequisites.extend(imported.into_iter().map(|row| Prerequisite {
-        quest_entry: row.prev_quest_entry,
-        must_be_active: row.must_be_active,
-    }));
+    let rules = quest_rules(ctx, tmpl.entry);
+    let mut prerequisites = rules.prerequisites;
+    if tmpl.prev_quest_id != 0 {
+        prerequisites.insert(
+            0,
+            Prerequisite {
+                quest_entry: tmpl.prev_quest_id,
+                must_be_active: false,
+            },
+        );
+    }
     AcceptanceInputs {
         requirements: AcceptanceRequirements {
             quest_entry: tmpl.entry,
             min_level: tmpl.min_level,
-            max_level: availability.as_ref().map_or(0, |row| row.max_level),
+            max_level: rules.max_level,
             quest_level: tmpl.quest_level,
             required_races: tmpl.required_races,
             required_classes: tmpl.required_classes,
             repeatable: tmpl.repeatable,
-            exclusive_group: availability.as_ref().map_or(0, |row| row.exclusive_group),
+            exclusive_group: rules.exclusive_group,
             next_in_chain: tmpl.next_quest_id,
-            prev_chain: prev_chain(ctx, tmpl.entry),
-            quest_flags: quest_flags(ctx, tmpl.entry),
+            prev_chain: rules.prev_chain,
+            quest_flags: rules.quest_flags,
             prerequisites,
             required_skill: (tmpl.required_skill != 0).then_some(SkillRequirement {
                 skill_line: tmpl.required_skill,
@@ -1922,9 +2045,9 @@ fn acceptance_inputs_at<'a>(
             min_reputation: reputation(tmpl.required_min_rep_faction, tmpl.required_min_rep_value),
             max_reputation: reputation(tmpl.required_max_rep_faction, tmpl.required_max_rep_value),
             condition_id: tmpl.condition_id,
-            breadcrumb_for: acceptance.as_ref().map_or(0, |row| row.breadcrumb_for),
-            dependent_breadcrumbs: dependent_breadcrumbs(ctx, tmpl.entry),
-            auto_complete: acceptance.as_ref().is_some_and(|row| row.auto_complete),
+            breadcrumb_for: rules.breadcrumb_for,
+            dependent_breadcrumbs: rules.dependent_breadcrumbs,
+            auto_complete: rules.auto_complete,
             timed: tmpl.limit_time != 0,
         },
         applicant,
@@ -2052,6 +2175,8 @@ pub(crate) fn accept_offered_quest(
     giver_guid: u64,
     quest_entry: u32,
 ) -> Result<(), AcceptQuestRefusal> {
+    let _recipients = crate::native::hold_recipients();
+    let _reads = crate::pass::hold_reads();
     let player = crate::helpers::live_entity(ctx, player_guid)
         .map_err(|_| ActionRefusal::new(ActionRefusalKind::MissingActor, "player not in world"))?;
     let giver = validate_giver(ctx, &player, giver_guid)?;
@@ -2822,6 +2947,8 @@ pub(crate) fn turn_in_offered_quest(
     quest_entry: u32,
     reward_index: u32,
 ) -> Result<RewardAftermath, TurnInRefusal> {
+    let _recipients = crate::native::hold_recipients();
+    let _reads = crate::pass::hold_reads();
     let entities = ctx.db.game_world_entity();
     let player = entities.guid().find(player_guid).ok_or_else(|| {
         ActionRefusal::new(ActionRefusalKind::MissingActor, "player not in world")
@@ -3192,6 +3319,22 @@ fn advance_objectives(
     credit: ObjectiveCredit,
     source: CreditSource,
 ) {
+    advance_with_chests(
+        ctx,
+        character_guid,
+        credit,
+        source,
+        &mut QuestChests::default(),
+    );
+}
+
+fn advance_with_chests(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    credit: ObjectiveCredit,
+    source: CreditSource,
+    chests: &mut QuestChests,
+) {
     let ObjectiveCredit {
         kind,
         target_entry,
@@ -3202,7 +3345,8 @@ fn advance_objectives(
     // Player::KilledMonsterCredit checks raid eligibility. CastedCreatureOrGO also
     // handles ordinary GameObject use (spell zero) and has no such check.
     let is_kill = !talk && kind == objective_kind::KILL_CREATURE && spell_id == 0;
-    let in_raid = is_kill && crate::group::in_raid(ctx, character_guid);
+    let in_raid =
+        std::cell::LazyCell::new(|| is_kill && crate::group::in_raid(ctx, character_guid));
     let is_cast = spell_id != 0 || kind == objective_kind::USE_GAMEOBJECT;
     // vmangos credits only an incomplete quest, so a failed one in the log takes none.
     let active: Vec<CharacterQuest> = ctx
@@ -3215,14 +3359,6 @@ fn advance_objectives(
     for mut cq in active {
         if source == CreditSource::GroupCast
             && !lyracore_shared::quest::shareable(quest_flags(ctx, cq.quest_entry))
-        {
-            continue;
-        }
-        if in_raid
-            && !allowed_in_raid(
-                quest_type_of(ctx, cq.quest_entry),
-                quest_flags(ctx, cq.quest_entry),
-            )
         {
             continue;
         }
@@ -3239,6 +3375,14 @@ fn advance_objectives(
             })
             .peekable();
         if matches.peek().is_none() {
+            continue;
+        }
+        if *in_raid
+            && !allowed_in_raid(
+                quest_type_of(ctx, cq.quest_entry),
+                quest_flags(ctx, cq.quest_entry),
+            )
+        {
             continue;
         }
         // TalkedToCreature skips event quests even when they also require this NPC.
@@ -3267,9 +3411,9 @@ fn advance_objectives(
     }
     // A full counter can still complete a recounted delivery. Keep those
     // changes in the same log order and dirty-field boundary as new counts.
-    let apply = |(quest, advanced): (CharacterQuest, bool)| {
+    let mut apply = |(quest, advanced): (CharacterQuest, bool)| {
         if advanced {
-            quest.update_with_target(ctx, target_guid);
+            quest.update_with_target(ctx, target_guid, chests);
         } else {
             recheck_recounted_quest(ctx, quest, target_guid);
         }
@@ -3714,6 +3858,30 @@ pub(crate) fn on_creature_killed(ctx: &ReducerContext, killer_guid: u64, creatur
     credit_kill(ctx, killer_guid, creature_entry, 0);
 }
 
+pub(crate) fn credit_kills(
+    ctx: &ReducerContext,
+    recipients: Vec<u64>,
+    entry: u32,
+    target_guid: u64,
+) {
+    if recipients.len() > 1
+        && ctx
+            .db
+            .game_quest_objective()
+            .by_target()
+            .filter((objective_kind::KILL_CREATURE, entry))
+            .next()
+            .is_none()
+    {
+        return;
+    }
+    let mut chests = QuestChests::default();
+    let credit = ObjectiveCredit::creature(entry, target_guid, 0);
+    for recipient in recipients {
+        advance_with_chests(ctx, recipient, credit, CreditSource::Direct, &mut chests);
+    }
+}
+
 pub(crate) fn credit_kill(ctx: &ReducerContext, killer_guid: u64, entry: u32, target_guid: u64) {
     advance_objectives(
         ctx,
@@ -4099,8 +4267,8 @@ mod tests {
             ([1, 1], true),
         ] {
             let mut quest = super::QuestObjectives::default();
-            quest.include(objective(62, 0, EXPLORE_AREATRIGGER, 88, 1), &counts);
-            quest.include(objective(62, 1, EXPLORE_AREATRIGGER, 197, 1), &counts);
+            quest.include(&objective(62, 0, EXPLORE_AREATRIGGER, 88, 1), &counts);
+            quest.include(&objective(62, 1, EXPLORE_AREATRIGGER, 197, 1), &counts);
             assert_eq!(quest.explored, explored);
             assert_eq!(quest.satisfied(&counts, |_| 0), explored);
         }
@@ -4115,7 +4283,7 @@ mod tests {
             assert!(entrance.advance(&mut counts));
             assert!(!entrance.advance(&mut counts));
             let mut quest = super::QuestObjectives::default();
-            quest.include(entrance, &counts);
+            quest.include(&entrance, &counts);
             assert!(quest.explored);
             assert_eq!(&counts[..4], &[2, 2, 0, 0]);
         }
@@ -4126,8 +4294,8 @@ mod tests {
         use super::objective_kind::{EXPLORE_AREATRIGGER, KILL_CREATURE};
         let mut quest = super::QuestObjectives::default();
         let counts = [4, 1];
-        quest.include(objective(287, 0, KILL_CREATURE, 1123, 5), &counts);
-        quest.include(objective(287, 1, EXPLORE_AREATRIGGER, 97, 1), &counts);
+        quest.include(&objective(287, 0, KILL_CREATURE, 1123, 5), &counts);
+        quest.include(&objective(287, 1, EXPLORE_AREATRIGGER, 97, 1), &counts);
         assert!(!quest.satisfied(&counts, |_| 0));
         let delivery = delivery_state(287);
         assert_eq!(quest.log_state(&delivery, false, || false), 1);

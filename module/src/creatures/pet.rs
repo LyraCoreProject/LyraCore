@@ -61,7 +61,7 @@ pub(crate) fn owner_moved(ctx: &ReducerContext, owner: u64, changed_course: bool
 }
 
 fn schedule_follow(ctx: &ReducerContext, owner: u64, guid: u64, delay_ms: u32) {
-    let Some(pet) = ctx.db.game_world_entity().guid().find(guid) else {
+    let Some(pet) = crate::pass::unit(ctx, guid) else {
         return;
     };
     if pet.owner_guid != owner
@@ -84,22 +84,17 @@ pub(crate) fn check_follow(ctx: &ReducerContext, row: PetFollowCheck) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
+    let _recipients = crate::native::hold_recipients();
+    let _reads = crate::pass::hold_reads();
     ctx.db
         .game_pet_follow_check()
         .scheduled_id()
         .delete(row.scheduled_id);
-    if let Some(pet) = ctx.db.game_world_entity().guid().find(row.pet_guid) {
+    if let Some(pet) = crate::pass::unit(ctx, row.pet_guid) {
         super::cycle::refresh_follow(ctx, pet.guid, pet.instance_id);
-        if let Some(owner) = ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(pet.owner_guid)
-            .filter(|owner| {
-                !owner.dead
-                    && owner.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
-            })
-        {
+        if let Some(owner) = crate::pass::unit(ctx, pet.owner_guid).filter(|owner| {
+            !owner.dead && owner.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
+        }) {
             let leg_ms = ctx
                 .db
                 .game_creature_spline()
@@ -864,6 +859,8 @@ pub(crate) fn command(
     data: u32,
     target_guid: u64,
 ) {
+    let _recipients = crate::native::hold_recipients();
+    let _reads = crate::pass::hold_reads();
     let owner_guid = owner.guid;
     if pet.dead
         || pet.map_id != owner.map_id

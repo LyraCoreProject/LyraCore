@@ -66,6 +66,12 @@ pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
     // First, so that no later step can read a row that a restart of the Host would have lost.
     timed("volatile tables", || listed().try_for_each(clear))?;
     crate::aoi::held::forget(ctx);
+    if !crate::aoi::held::host_reports() {
+        log::warn!(
+            "this Native Host is older than the Module and does not report writes from outside, so \
+             sight costs more CPU; update the Native Host"
+        );
+    }
     ctx.db
         .game_creature_tick_cursor()
         .insert(CreatureTickCursor { id: 0, tick: 0 });
@@ -94,7 +100,10 @@ pub(crate) fn start(ctx: &ReducerContext) -> Result<(), String> {
     // The runs that held an old script catalogue ended with their Volatile Tables.
     crate::creatures::eventai::relay::reap_unused_definitions(ctx);
     timed("events", || crate::game_events::restart(ctx));
-    let placed = timed("creatures", || crate::creatures::place_all(ctx));
+    let placed = timed("creatures", || {
+        let _colliders = crate::go_collider::placing();
+        crate::creatures::place_all(ctx)
+    });
     timed("services", || start_services(ctx));
     timed("packages", || {
         for settle in crate::GAME_HOOKS_ON_SHARD_START {

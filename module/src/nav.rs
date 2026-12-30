@@ -670,7 +670,8 @@ pub(crate) fn settings(ctx: &ReducerContext) -> Settings {
         let mut cache = cache.borrow_mut();
         match cache.as_mut() {
             Some(cache) => *cache.settings.get_or_insert_with(load),
-            None => load(),
+            None => crate::pass::with_catalogue(|c| *c.settings.get_or_insert_with(load))
+                .unwrap_or_else(load),
         }
     })
 }
@@ -955,7 +956,17 @@ impl RoutePath {
         }
     }
 
-    fn reaches(&self, goal: PathPoint) -> bool {
+    /// Whether nothing stopped the points from `start` before they were as long as one walk can be.
+    pub(crate) fn fills_a_walk(&self, start: PathPoint) -> bool {
+        use lyracore_shared::movement_path::{length, MAX_DISTANCE, MAX_POINTS};
+        // On a slope the last sample can be too long for what is left.
+        let least = MAX_DISTANCE - 2.0 * lyracore_shared::terrain::QUAD;
+        let full = self.points.len() == MAX_POINTS || length(start, &self.points) >= least;
+        self.step.status != RouteStatus::Blocked && self.step.clipping.is_none() && full
+    }
+
+    /// Whether the points end at `goal`, on its floor.
+    pub(crate) fn reaches(&self, goal: PathPoint) -> bool {
         matches!(
             self.step.status,
             RouteStatus::Complete | RouteStatus::Direct
@@ -967,7 +978,7 @@ impl RoutePath {
 }
 
 impl RouteStep {
-    fn unmoved(at: (f32, f32)) -> Self {
+    pub(crate) fn unmoved(at: (f32, f32)) -> Self {
         Self {
             from: at.into(),
             endpoint: at.into(),
@@ -1584,23 +1595,14 @@ pub(crate) fn nav_step_within(
         )
     } else {
         let _timer = crate::creatures::cycle::profile::span("idle.step_search");
-        let search = lyracore_shared::nav::find_leg_in_range_ex(
+        search::step(
+            map_id,
             &mut fetcher(ctx, map_id),
             cur,
             dest,
-            stop_dist,
+            (max_step, stop_dist),
             max_expansions,
-        );
-        let stepped = match search.outcome {
-            nav::LegOutcome::Complete(path) | nav::LegOutcome::Partial(path) => {
-                let wp = path[0];
-                chase_step(cur.0, cur.1, wp.0, wp.1, max_step, 0.0)
-            }
-            nav::LegOutcome::Blocked => {
-                chase_step(cur.0, cur.1, dest.0, dest.1, max_step, stop_dist)
-            }
-        };
-        (stepped, search.expansions)
+        )
     };
     let _timer = crate::creatures::cycle::profile::span("idle.step_collision");
     (

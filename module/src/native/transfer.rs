@@ -351,7 +351,7 @@ pub(super) fn begin_character(
     if let Err(too_large) = fits {
         transfer::apply_abort(&mut CtxShard { ctx }, transfer_id)?;
         if let Some(world_session) = world_session {
-            ctx.db.game_native_player().insert(world_session);
+            world_session.insert(ctx);
         }
         if let Some(aboard) = aboard {
             crate::transport::reboard(ctx, aboard);

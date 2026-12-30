@@ -255,7 +255,7 @@ pub(crate) fn apply_fish(ctx: &ReducerContext, guid: u64) -> Result<(), crate::R
             .unwrap_or_default();
     let mut conditions = crate::loot::LootConditions::new(ctx, None, &[guid]);
     let winners = crate::loot::roll_loot_rows(ctx, guid, rows, &mut conditions);
-    for (fish, count) in catches(conditions.kept(winners), ctx.random::<usize>()) {
+    for (fish, count) in catches(conditions.kept(winners), ctx.random::<u32>() as usize) {
         crate::items::grant_item(ctx, guid, fish, count)?;
     }
     crate::skill::gain_profession_skill(ctx, guid, crate::skill::skill_line::FISHING, 1, 0);

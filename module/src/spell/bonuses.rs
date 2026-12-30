@@ -7,10 +7,7 @@ use lyracore_shared::spell::taxonomy::{
 };
 
 use super::{auras_on, spell_mod, spell_power, SPELLMOD_OP_DAMAGE};
-use crate::{
-    game_creature_template, game_item_template, game_spell, game_world_entity, Aura, Spell,
-    SpellEffect,
-};
+use crate::{game_item_template, game_spell, game_world_entity, Aura, Spell, SpellEffect};
 
 fn amount(aura: &Aura) -> i32 {
     crate::modifiers::stacked_amount(aura.amount, aura.stacks)
@@ -206,13 +203,7 @@ pub(crate) fn spell_hit_percent(ctx: &ReducerContext, caster: u64) -> i64 {
 }
 
 pub(crate) fn school_crit(ctx: &ReducerContext, guid: u64, school: u8) -> f32 {
-    if ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .is_none_or(|unit| !unit.crits_with_spells())
-    {
+    if crate::pass::unit(ctx, guid).is_none_or(|unit| !unit.crits_with_spells()) {
         return 0.0;
     }
     auras_on(ctx, guid)
@@ -284,7 +275,7 @@ fn weapon_damage_mods(ctx: &ReducerContext, unit: &crate::WorldEntity, slot: u8)
 }
 
 pub(crate) fn target_mask(ctx: &ReducerContext, guid: u64) -> u32 {
-    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+    let Some(unit) = crate::pass::unit(ctx, guid) else {
         return 0;
     };
     if unit.is_player() {
@@ -294,10 +285,7 @@ pub(crate) fn target_mask(ctx: &ReducerContext, guid: u64) -> u32 {
             _ => 1 << (lyracore_shared::spell::taxonomy::HUMANOID_TYPE - 1),
         };
     }
-    ctx.db
-        .game_creature_template()
-        .entry()
-        .find(unit.entry)
+    crate::combat::reads::creature(ctx, unit.entry)
         .and_then(|t| t.creature_type.checked_sub(1))
         .and_then(|bit| 1u32.checked_shl(u32::from(bit)))
         .unwrap_or(0)
@@ -425,12 +413,9 @@ fn scripted_spell_bonus(hdr: &Spell) -> bool {
 // SpellCaster delegates spell bonuses to a totem's owner. The casting GUID
 // still identifies the totem for aura ownership, combat logs and threat.
 fn bonus_source(ctx: &ReducerContext, caster: u64) -> u64 {
-    let units = ctx.db.game_world_entity();
-    units
-        .guid()
-        .find(caster)
+    crate::pass::unit(ctx, caster)
         .filter(|u| u.owner_guid != 0 && crate::combat::is_totem(ctx, u))
-        .and_then(|u| units.guid().find(u.owner_guid))
+        .and_then(|u| crate::pass::unit(ctx, u.owner_guid))
         .map_or(caster, |owner| owner.guid)
 }
 
@@ -569,12 +554,7 @@ fn damage_done(
     let mut damage =
         points + power as f32 * coefficient + versus.spell_flat(melee_bonuses, coefficient);
     if !melee_bonuses && matches!(hdr.family_name, 7 | 11) {
-        let owner = ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(caster)
-            .map_or(0, |unit| unit.owner_guid);
+        let owner = crate::pass::unit(ctx, caster).map_or(0, |unit| unit.owner_guid);
         let ticks = periodic.then(|| hdr.duration_ms / effect.period_ms.max(1));
         for aura in auras_on(ctx, if owner == 0 { caster } else { owner })
             .filter(|a| a.eff_kind == super::A_FLAG && a.eff_p1 == 112)

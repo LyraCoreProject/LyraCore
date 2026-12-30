@@ -108,8 +108,14 @@ pub(crate) fn advance(ctx: &ReducerContext, now: Timestamp) {
             award(ctx, row);
         }
     }
-    if let Some(next) = rows.by_end().filter(now..).next() {
-        crate::spell::periodic_tick::arm(ctx, next.ends_at.to_micros_since_unix_epoch());
+    let next = crate::spell::periodic_tick::earliest(i64::MAX, |before| {
+        rows.by_end()
+            .filter(now..Timestamp::from_micros_since_unix_epoch(before))
+            .next()
+            .map(|row| row.ends_at.to_micros_since_unix_epoch())
+    });
+    if let Some(end) = next {
+        crate::spell::periodic_tick::arm(ctx, end);
     }
 }
 

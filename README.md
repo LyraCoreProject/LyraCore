@@ -6,6 +6,9 @@ LyraCore is a World of Warcraft 1.12.1 server written in Rust on [SpacetimeDB](h
 All game state and rules live in the database. You add content with Packages, without editing core
 files, and players connect with an unmodified client.
 
+We want LyraCore to be the easiest 1.12.1 server to change and the fastest one to run. It is not the
+fastest yet: [#2247](https://github.com/LyraCoreProject/LyraCore/issues/2247) shows where it stands.
+
 [Website](https://lyracoreproject.github.io/) · [Docs](https://lyracoreproject.github.io/docs/) · [Discord](https://discord.gg/Gakp3XF3D4)
 
 > **An early release for people you trust.**
@@ -50,8 +53,8 @@ lyracore account create admin                                # a login for your 
 - `lyracore start` requires OpenSSL 3 or newer and `ps` (package `procps` on Debian and Ubuntu,
   `procps-ng` on Fedora). `lyracore import` requires Python 3. The installer warns if these are
   missing.
-- A Realm moves to a later 0.1 Release with `lyracore update`. We plan for 0.2 to take over its Accounts
-  and Characters. That move will need a new import of the world.
+- A Realm moves to a later 0.1 Release with `lyracore update`. 0.2 is not out yet. A 0.1 Realm will keep
+  its database when it moves there.
 
 If your shell does not find `lyracore`, run `export PATH="$HOME/.local/bin:$PATH"` and add that line
 to your shell profile.

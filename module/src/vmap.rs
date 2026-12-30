@@ -16,6 +16,7 @@ const QUERY_CACHE_CELLS: usize = 128;
 #[derive(Default)]
 struct QueryCache {
     generations: BTreeMap<u32, Option<u64>>,
+    area: Option<(u32, [f32; 3], Option<lyracore_shared::vmap::AreaInfo>)>,
     cells: BTreeMap<(u64, u64), Option<Rc<[VmapTri]>>>,
     bytes: usize,
 }
@@ -54,14 +55,17 @@ thread_local! {
 
 // Static cells are immutable after generation verification; dynamic colliders bypass this cache.
 pub(crate) fn with_query_cache<T>(query: impl FnOnce() -> T) -> T {
-    struct RestoreCache(Option<QueryCache>);
-    impl Drop for RestoreCache {
+    if QUERY_CACHE.with_borrow(Option::is_some) {
+        return query();
+    }
+    struct ClearCache;
+    impl Drop for ClearCache {
         fn drop(&mut self) {
-            QUERY_CACHE.with(|cache| *cache.borrow_mut() = self.0.take());
+            QUERY_CACHE.take();
         }
     }
-    let _restore =
-        RestoreCache(QUERY_CACHE.with(|cache| cache.replace(Some(QueryCache::default()))));
+    QUERY_CACHE.set(Some(QueryCache::default()));
+    let _clear = ClearCache;
     query()
 }
 
@@ -1459,6 +1463,40 @@ fn cell_may_be_indoor(ctx: &ReducerContext, map_id: u32, x: f32, y: f32) -> bool
         .is_some()
 }
 
+fn model_area(
+    ctx: &ReducerContext,
+    map_id: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> Option<lyracore_shared::vmap::AreaInfo> {
+    last_area(map_id, [x, y, z], || {
+        cell_may_be_indoor(ctx, map_id, x, y)
+            .then(|| area_info(ctx, map_id, x, y, z))
+            .flatten()
+    })
+}
+
+/// The rules of one move ask about the same point, so the query keeps its last answer.
+fn last_area(
+    map_id: u32,
+    at: [f32; 3],
+    read: impl FnOnce() -> Option<lyracore_shared::vmap::AreaInfo>,
+) -> Option<lyracore_shared::vmap::AreaInfo> {
+    if let Some((map, point, info)) = QUERY_CACHE.with_borrow(|cache| cache.as_ref()?.area) {
+        if (map, point) == (map_id, at) {
+            return info;
+        }
+    }
+    let info = read();
+    QUERY_CACHE.with_borrow_mut(|cache| {
+        if let Some(cache) = cache {
+            cache.area = Some((map_id, at, info));
+        }
+    });
+    info
+}
+
 pub(crate) fn area_override(
     ctx: &ReducerContext,
     map_id: u32,
@@ -1466,10 +1504,7 @@ pub(crate) fn area_override(
     y: f32,
     z: f32,
 ) -> Option<u32> {
-    if !cell_may_be_indoor(ctx, map_id, x, y) {
-        return None;
-    }
-    let info = area_info(ctx, map_id, x, y, z)?;
+    let info = model_area(ctx, map_id, x, y, z)?;
     let area = info.area_id?;
     // GridMap.cpp GetAreaInfo ignores model floors concealed by terrain.
     if crate::terrain::ground_z(ctx, map_id, x, y)
@@ -1481,13 +1516,37 @@ pub(crate) fn area_override(
 }
 
 pub(crate) fn is_indoor(ctx: &ReducerContext, map_id: u32, x: f32, y: f32, z: f32) -> bool {
-    cell_may_be_indoor(ctx, map_id, x, y)
-        && area_info(ctx, map_id, x, y, z).is_some_and(|info| info.indoor)
+    model_area(ctx, map_id, x, y, z).is_some_and(|info| info.indoor)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_held_model_area_answers_for_one_point_of_one_query() {
+        let area = |indoor| {
+            Some(lyracore_shared::vmap::AreaInfo {
+                area_id: None,
+                group_id: 0,
+                indoor,
+                point: [0.; 3],
+            })
+        };
+        let unread = || panic!("read the same point twice");
+        let (cellar, yard) = ([1., 2., 3.], [1., 2., 9.]);
+        with_query_cache(|| {
+            assert_eq!(last_area(0, cellar, || area(true)), area(true));
+            assert_eq!(last_area(0, cellar, unread), area(true));
+            assert_eq!(last_area(0, yard, || area(false)), area(false));
+            assert_eq!(last_area(0, cellar, || None), None);
+            assert_eq!(last_area(0, cellar, unread), None);
+            assert_eq!(last_area(1, cellar, || area(true)), area(true));
+        });
+        with_query_cache(|| assert_eq!(last_area(1, cellar, || None), None));
+        assert_eq!(last_area(1, cellar, || area(true)), area(true));
+        assert_eq!(last_area(1, cellar, || None), None);
+    }
 
     #[test]
     fn whole_instance_readiness_rejects_an_entrance_slice_wrong_map_and_tiny_generation() {
@@ -1573,20 +1632,30 @@ mod tests {
     }
 
     #[test]
-    fn query_cache_does_not_carry_static_cells_into_the_next_firing() {
+    fn nested_casts_share_the_generation_and_cells() {
         with_query_cache(|| {
-            QUERY_CACHE.with(|cache| {
-                cache
-                    .borrow_mut()
-                    .as_mut()
-                    .unwrap()
-                    .cell(1, 2, || Some(Vec::new()));
+            QUERY_CACHE.with_borrow_mut(|cache| {
+                let cache = cache.as_mut().unwrap();
+                cache.generations.insert(0, Some(7));
+                cache.cell(7, 2, || Some(Vec::new()));
+            });
+            for _ in 0..10 {
+                with_query_cache(|| {
+                    QUERY_CACHE.with_borrow_mut(|cache| {
+                        let cache = cache.as_mut().unwrap();
+                        assert_eq!(cache.generations[&0], Some(7));
+                        assert!(cache.cell(7, 2, || panic!("reloaded cell")).is_some());
+                    });
+                });
+            }
+        });
+        with_query_cache(|| {
+            QUERY_CACHE.with_borrow(|cache| {
+                let cache = cache.as_ref().unwrap();
+                assert!(cache.generations.is_empty() && cache.cells.is_empty());
             });
         });
-        with_query_cache(|| {
-            QUERY_CACHE.with(|cache| assert!(cache.borrow().as_ref().unwrap().cells.is_empty()));
-        });
-        QUERY_CACHE.with(|cache| assert!(cache.borrow().is_none()));
+        QUERY_CACHE.with_borrow(|cache| assert!(cache.is_none()));
     }
 
     #[test]

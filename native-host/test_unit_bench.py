@@ -1,8 +1,10 @@
+import json
+import re
 import unittest
 
 from unit_bench import (
-    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, comparison, delta, missing_metrics, outfit,
-    parse_metrics, stopped_early, window_costs,
+    OUTFIT_CHARACTER_AURAS, OUTFIT_CREATURE_AURAS, OUTFIT_ITEMS, READ_LIMITS, character_name, comparison, delta,
+    lookup_failures, missing_metrics, outfit, over_limit, parse_metrics, reads, stopped_early, window_costs,
 )
 
 SHARD = 'c200aa'
@@ -49,6 +51,13 @@ def window(after=AFTER, seconds=2):
     return costs
 
 
+class CharacterNameTest(unittest.TestCase):
+    def test_no_name_has_three_equal_letters_in_a_row(self):
+        names = {character_name('Bench', index) for index in range(4096)}
+        self.assertEqual(len(names), 4096)
+        self.assertEqual([name for name in names if re.search(r'(.)\1\1', name)], [])
+
+
 class ParseMetricsTest(unittest.TestCase):
     def test_reads_labels_with_escapes_and_skips_comments(self):
         samples = parse_metrics('# TYPE x counter\nx{b="say \\"hi\\"",a="back\\\\slash"} 2.5\ny 7\n')
@@ -62,6 +71,50 @@ class ParseMetricsTest(unittest.TestCase):
         samples = parse_metrics('spacetime_reducer_plus_query_duration_sec_count{db="c200aa",reducer="r"} 1\n')
         self.assertIn('spacetime_num_bytes_written_total', missing_metrics(samples))
         self.assertNotIn('spacetime_reducer_plus_query_duration_sec', missing_metrics(samples))
+
+
+class ReadLimitTest(unittest.TestCase):
+    def test_one_needless_lookup_names_the_table_that_grew(self):
+        before = {'move native_world_motion': {'game_world_entity': [20, 4, 16], 'game_aura': [1, 1, 0]}}
+        after = {'move native_world_motion': {'game_world_entity': [20, 4, 16], 'game_aura': [2, 2, 0]}}
+        self.assertEqual(lookup_failures(before, before), [])
+        self.assertIn('move native_world_motion empty or repeated 5 -> 6 (limit 5), game_aura 1 -> 2',
+                      lookup_failures(after, before))
+
+    def test_raid_growth_can_fail_inside_both_per_call_limits(self):
+        small, large = 'raid-5 gw_group_loot_method', 'raid-40 gw_group_loot_method'
+        before = {small: {'game_group': [100, 0, 100]}, large: {'game_group': [135, 0, 135]}}
+        after = {**before, large: {'game_group': [136, 0, 135]}}
+        self.assertEqual(lookup_failures(after, before),
+                         [f'{large} growth from raid-5 lookups 35 -> 36 (limit 35), game_group 35 -> 36'])
+
+    @staticmethod
+    def phases(move_seeks=30, moves=50):
+        def window(seeks, rows, **firings):
+            return {'seconds': 10, 'per_second': {'index_seeks': seeks, 'rows_scanned': rows},
+                    'reducers': {name: {'firings': count} for name, count in firings.items()}}
+        moving = window(800 + moves * move_seeks, 400 + moves * 12, tick_creatures=80, native_world_motion=moves * 10)
+        return {'idle': {'windows': [window(800, 400, tick_creatures=80)] * 2}, 'motion': {'windows': [moving] * 2}}
+
+    def test_counts_a_creature_round_and_what_a_move_adds(self):
+        self.assertEqual(reads(self.phases()), {
+            'index_seeks per creature round': 100, 'index_seeks per move': 30,
+            'rows_scanned per creature round': 50, 'rows_scanned per move': 12})
+        self.assertEqual(reads(self.phases(moves=90)), reads(self.phases()))
+
+    def test_one_more_read_per_move_is_over_the_limit(self):
+        limits = reads(self.phases())
+        self.assertEqual(over_limit(reads(self.phases()), limits), [])
+        self.assertEqual(over_limit(reads(self.phases(move_seeks=31)), limits), ['index_seeks per move'])
+
+    def test_a_run_without_moves_or_with_other_limits_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, 'native_world_motion did not run'):
+            reads(self.phases(moves=0))
+        with self.assertRaises(ValueError):
+            over_limit(reads(self.phases()), {'index_seeks per move': 30})
+
+    def test_the_committed_limits_name_every_count(self):
+        self.assertEqual(json.loads(READ_LIMITS.read_text())['crowd'].keys(), reads(self.phases()).keys())
 
 
 class WindowCostsTest(unittest.TestCase):

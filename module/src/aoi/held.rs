@@ -1,14 +1,18 @@
-//! What the viewer scan asks of the units in a cell, held in Module memory between calls.
+//! Unit and leg data for viewer scans and active objects, held in Module memory between calls.
 //!
 //! The tables stay the record. [`Held`] never computes a value: it copies rows, and it copies them
 //! again when they can have changed. A write only names its unit ([`touched`]). The next scan reads
 //! that unit's rows, and so does the first scan of a later call, because the call that wrote them
 //! can have failed since: the database rolls back, and this memory does not. A new instance (after
-//! a trap, a publish or a reload) starts with nothing, and holds nothing between scans for
-//! [`OVERLAP_MICROS`]. What no writer reports, such as an edit by SQL, lasts [`HOLD_MICROS`] at most.
+//! a trap, a publish or a reload) starts with nothing.
+//!
+//! An edit by SQL and a queued call of the old instance after a publish name nothing here. The Native
+//! Host reports them ([`crate::outside_writes`]). On a Host that does not, nothing is held between
+//! scans.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use spacetimedb::Timestamp;
 
@@ -17,11 +21,9 @@ use crate::creatures::tick::CreatureSpline;
 
 type CellKey = (u32, u64, i64);
 
-/// A held cell is read again after this long.
+/// A held cell is read again after this long, so that cells without players leave the memory.
 const HOLD_MICROS: u64 = 10_000_000;
 const SWEEP_MICROS: u64 = 1_000_000;
-/// After a publish, queued calls of the old instance still write, and this memory misses them.
-const OVERLAP_MICROS: i64 = 2_000_000;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Footprint {
@@ -32,7 +34,7 @@ pub(super) struct Footprint {
     /// A circle around the whole leg.
     leg: Option<(f32, f32, f32)>,
     /// Range alone decides who sees the unit, apart from ghosts.
-    open: bool,
+    pub(super) open: bool,
 }
 
 struct HeldCell {
@@ -40,26 +42,29 @@ struct HeldCell {
     units: Vec<Footprint>,
 }
 
+type ActiveObject = (WorldEntity, Option<CreatureSpline>);
+
 /// Calls are told apart by their timestamps. Two calls can share one, and a queued call can carry
 /// an older one than the call before it. Calls that share one count as one call, which only reads
 /// more: the units they wrote stay in `touched`, and what `forget` dropped stays dropped.
 #[derive(Default)]
 struct Held {
     cells: HashMap<CellKey, HeldCell>,
-    /// The held cell of each held unit.
-    at: HashMap<u64, CellKey>,
+    active: BTreeMap<u64, (Timestamp, Rc<ActiveObject>)>,
+    /// The cell and slot of each held unit.
+    at: HashMap<u64, (CellKey, usize)>,
     /// The last call that wrote, and every unit it wrote: whether a held cell had the unit before
     /// the write, or can have it now.
     call: Option<Timestamp>,
     touched: HashMap<u64, bool>,
     /// The units of held cells that earlier calls wrote since the last scan. At most one entry for
     /// each unit, and none once the last held cell expires.
-    unsettled: HashSet<u64>,
+    /// Read in GUID order, so that a hash seed never picks the first one.
+    unsettled: BTreeSet<u64>,
     forgotten: Option<Timestamp>,
     swept: Option<Timestamp>,
-    /// The first scan of this instance, and whether [`OVERLAP_MICROS`] have passed since.
-    first_scan: Option<Timestamp>,
-    alone: bool,
+    /// The Host reports the writes that this instance misses.
+    host_reports: bool,
 }
 
 thread_local! {
@@ -67,17 +72,13 @@ thread_local! {
 }
 
 impl Footprint {
-    fn of(ctx: &ReducerContext, unit: &WorldEntity) -> Self {
+    fn of(ctx: &ReducerContext, unit: &WorldEntity, radius: f32) -> Self {
         Self {
             guid: unit.guid,
             x: unit.x,
             y: unit.y,
-            radius: bounding_radius(ctx, unit),
-            leg: ctx
-                .db
-                .game_creature_spline()
-                .guid()
-                .find(unit.guid)
+            radius,
+            leg: CreatureSpline::find(ctx, unit.guid)
                 .filter(|leg| leg.dur_ms > 0)
                 .map(|leg| circle(&leg)),
             open: !may_hide(unit)
@@ -131,6 +132,7 @@ fn within(now: Timestamp, then: Timestamp, micros: u64) -> bool {
 impl Held {
     fn touch(&mut self, call: Timestamp, guid: u64, cell: Option<CellKey>) {
         self.sweep(call);
+        self.active.remove(&guid);
         if self.call != Some(call) {
             // `drain` would keep the capacity of the largest call.
             let earlier = std::mem::take(&mut self.touched).into_iter();
@@ -143,14 +145,9 @@ impl Held {
     }
 
     /// The units to read again before a scan. Those the running call wrote stay in the list.
-    fn unsettled(&mut self, call: Timestamp) -> HashSet<u64> {
-        if !self.alone {
-            // Also in the scan that ends the overlap, because the scans before it filled the cells.
+    fn unsettled(&mut self, call: Timestamp) -> BTreeSet<u64> {
+        if !self.host_reports {
             self.drop_cells();
-            // With a direction: a queued call with an older timestamp must not end the overlap.
-            let first = *self.first_scan.get_or_insert(call);
-            let [now, first] = [call, first].map(Timestamp::to_micros_since_unix_epoch);
-            self.alone = now - first >= OVERLAP_MICROS;
         }
         if let Some(forgetting) = self.forgotten {
             // The call that forgets can fail too, so nothing that it reads outlives one scan.
@@ -185,6 +182,7 @@ impl Held {
 
     fn drop_cells(&mut self) {
         self.cells.clear();
+        self.active.clear();
         self.at.clear();
         self.unsettled.clear();
     }
@@ -208,6 +206,8 @@ impl Held {
             return;
         }
         self.swept = Some(now);
+        self.active
+            .retain(|_, (at, _)| within(now, *at, HOLD_MICROS));
         let expired: Vec<_> = self
             .cells
             .iter()
@@ -221,9 +221,12 @@ impl Held {
     }
 
     fn remove(&mut self, guid: u64) {
-        let left = self.at.remove(&guid);
-        if let Some(cell) = left.and_then(|key| self.cells.get_mut(&key)) {
-            cell.units.retain(|unit| unit.guid != guid);
+        if let Some((key, slot)) = self.at.remove(&guid) {
+            let cell = self.cells.get_mut(&key).expect("a held unit has a cell");
+            cell.units.swap_remove(slot);
+            if let Some(moved) = cell.units.get(slot) {
+                self.at.insert(moved.guid, (key, slot));
+            }
         }
     }
 
@@ -231,23 +234,86 @@ impl Held {
         self.remove(guid);
         if let Some((key, unit)) = now {
             if let Some(cell) = self.cells.get_mut(&key) {
+                self.at.insert(guid, (key, cell.units.len()));
                 cell.units.push(unit);
-                self.at.insert(guid, key);
             }
         }
     }
 
     fn load(&mut self, key: CellKey, read_at: Timestamp, units: Vec<Footprint>) {
         self.drop_cell(&key);
-        for unit in &units {
-            // An edit by SQL can have moved the unit here.
+        for (slot, unit) in units.iter().enumerate() {
+            // A unit is in one held cell only.
             self.remove(unit.guid);
-            self.at.insert(unit.guid, key);
+            self.at.insert(unit.guid, (key, slot));
         }
         self.cells.insert(key, HeldCell { read_at, units });
         // These rows can be the writes of a call that fails.
         self.touched.values_mut().for_each(|near| *near = true);
     }
+
+    fn body(&self, now: Timestamp, viewer: &AoiViewer) -> Option<&Footprint> {
+        if !self.host_reports
+            || self.forgotten.is_some()
+            || self.touched.contains_key(&viewer.guid)
+            || self.unsettled.contains(&viewer.guid)
+        {
+            return None;
+        }
+        let &(key, slot) = self.at.get(&viewer.guid)?;
+        if (key.0, key.1) != (viewer.map_id, viewer.instance_id) {
+            return None;
+        }
+        self.cell(now, &key)?
+            .get(slot)
+            .filter(|body| body.leg.is_none() && body.open)
+    }
+
+    fn active_object(
+        &mut self,
+        now: Timestamp,
+        guid: u64,
+        load: impl FnOnce() -> Option<ActiveObject>,
+    ) -> Option<Rc<ActiveObject>> {
+        if !self.host_reports
+            || self.forgotten == Some(now)
+            || (self.call == Some(now) && self.touched.contains_key(&guid))
+        {
+            return load().map(Rc::new);
+        }
+        if let Some((last, rows)) = self.active.get_mut(&guid) {
+            *last = now;
+            return Some(rows.clone());
+        }
+        let rows = Rc::new(load()?);
+        self.active.insert(guid, (now, rows.clone()));
+        Some(rows)
+    }
+}
+
+/// Keep the leg between writes, sampling it again at the time of each pass.
+pub(crate) fn active_object(ctx: &ReducerContext, guid: u64) -> Option<Rc<ActiveObject>> {
+    let load = || {
+        let unit = ctx.db.game_world_entity().guid().find(guid)?;
+        let leg = CreatureSpline::find(ctx, guid);
+        Some((unit, leg))
+    };
+    let held = HELD.with_borrow_mut(|rows| rows.active_object(ctx.timestamp, guid, load));
+    #[cfg(feature = "conformance_test_fixture")]
+    {
+        let encode = |rows: &ActiveObject| spacetimedb::sats::bsatn::to_vec(rows).unwrap();
+        assert_eq!(held.as_deref().map(encode), load().as_ref().map(encode));
+    }
+    held
+}
+
+/// The shortest sight radius applies even to a flyer with no Grant.
+pub(super) fn body_in_range(now: Timestamp, viewer: &AoiViewer, at: Position) -> bool {
+    HELD.with_borrow(|held| {
+        held.body(now, viewer).is_some_and(|body| {
+            within_range(body.x - at.x, body.y - at.y, DEFAULT_VISIBILITY_RADIUS)
+        })
+    })
 }
 
 /// Every write to the row, the leg or the Auras of a unit names it here.
@@ -257,13 +323,35 @@ pub(crate) fn touched(ctx: &ReducerContext, guid: u64, unit: Option<&WorldEntity
 
 /// For a change that names no unit, such as an import.
 pub(crate) fn forget(ctx: &ReducerContext) {
+    grants::forget(ctx.timestamp);
+    crate::combat::reach::forget_displays(ctx.timestamp);
+    crate::hunter_trap::forget_visibility(ctx.timestamp);
     HELD.with_borrow_mut(|held| held.forget(ctx.timestamp));
+}
+
+/// For [`crate::outside_writes::lyracore_forget`] only: a scan holds cells once this has run.
+pub(crate) fn start_over() {
+    grants::start_over();
+    HELD.set(Held {
+        host_reports: true,
+        ..Held::default()
+    });
+}
+
+/// Whether the Native Host reports the writes that this instance misses.
+pub(crate) fn host_reports() -> bool {
+    HELD.with_borrow(|held| held.host_reports)
 }
 
 fn read(ctx: &ReducerContext, guid: u64) -> Option<(CellKey, Footprint)> {
     let unit = ctx.db.game_world_entity().guid().find(guid)?;
     // The scan reads the rows of the few units with a sight range of their own.
-    (unit.visibility_milliyards == 0).then(|| (cell_of(&unit), Footprint::of(ctx, &unit)))
+    (unit.visibility_milliyards == 0).then(|| {
+        (
+            cell_of(&unit),
+            Footprint::of(ctx, &unit, bounding_radius(ctx, &unit)),
+        )
+    })
 }
 
 /// Every unit in the cells, without those that have a sight range of their own.
@@ -277,8 +365,9 @@ pub(super) fn units_in(
         HELD.with_borrow_mut(|held| held.settle(guid, unit));
     }
     let mut found = Vec::new();
+    let mut radii = HashMap::new();
     for (map, instance, cells) in ranges {
-        let mut missing: HashMap<i64, Vec<Footprint>> = HashMap::new();
+        let mut missing: BTreeMap<i64, Vec<Footprint>> = BTreeMap::new();
         HELD.with_borrow(|held| {
             for cell in cells {
                 match held.cell(now, &(map, instance, cell)) {
@@ -300,7 +389,12 @@ pub(super) fn units_in(
             .filter(|unit| unit.visibility_milliyards == 0)
         {
             if let Some(units) = missing.get_mut(&unit.cell) {
-                units.push(Footprint::of(ctx, &unit));
+                // model_extents uses separate display tables for Characters and creatures.
+                let model = (unit.is_player(), unit.display_id, unit.scale_x.to_bits());
+                let radius = radii
+                    .entry(model)
+                    .or_insert_with(|| bounding_radius(ctx, &unit));
+                units.push(Footprint::of(ctx, &unit, *radius));
             }
         }
         HELD.with_borrow_mut(|held| {
@@ -349,11 +443,13 @@ impl Sight {
     }
 }
 
-/// Tests edit unit rows by SQL, which no writer reports.
+/// For tests that edit unit rows by SQL on a Host that does not report it.
 #[cfg(feature = "debug_reducers")]
 #[spacetimedb::reducer]
 pub fn debug_forget_sight(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    crate::rest::forget_taverns(ctx);
+    crate::spell::movement::forget(ctx);
     forget(ctx);
     Ok(())
 }
@@ -449,12 +545,86 @@ mod tests {
 
     fn holding() -> Held {
         let mut held = Held {
-            alone: true,
+            host_reports: true,
             ..Held::default()
         };
         held.load(HOME, call(0), vec![at(0.)]);
         held.load(AWAY, call(0), Vec::new());
         held
+    }
+
+    #[test]
+    fn an_active_objects_wake_cells_follow_a_write_and_its_rollback() {
+        let mut held = holding();
+        let read = |held: &mut Held, time, instance| {
+            let load = || Some((WorldEntity::blank(7, 0, instance, [0.; 4]), None));
+            held.active_object(call(time), 7, load)
+                .unwrap()
+                .0
+                .instance_id
+        };
+        let mut unreported = Held::default();
+        assert_eq!(read(&mut unreported, 1, 1), 1);
+        assert_eq!(read(&mut unreported, 2, 2), 2);
+        assert_eq!(read(&mut held, 1, 1), 1);
+        assert!(held.active.contains_key(&7));
+        held.touch(call(2), 7, None);
+        assert_eq!(read(&mut held, 2, 2), 2);
+        assert_eq!(read(&mut held, 3, 1), 1);
+        held.touch(call(4), 7, Some(AWAY));
+        assert_eq!(read(&mut held, 5, 3), 3);
+        held.forget(call(6));
+        assert_eq!(read(&mut held, 6, 4), 4);
+        assert_eq!(read(&mut held, 7, 3), 3);
+    }
+
+    fn camera(guid: u64) -> AoiViewer {
+        AoiViewer {
+            guid,
+            map_id: 0,
+            instance_id: 0,
+            cell: HOME.2,
+            is_ghost: false,
+            remote: false,
+            focus: 0,
+        }
+    }
+
+    #[test]
+    fn a_viewers_body_proves_sight_only_inside_the_circle_and_until_it_moves() {
+        let viewer = camera(7);
+        let sees = |x, y| {
+            body_in_range(
+                call(1),
+                &viewer,
+                Position {
+                    x,
+                    y,
+                    z: 0.,
+                    orientation: 0.,
+                },
+            )
+        };
+        let previous = HELD.replace(holding());
+        assert!(sees(99.99, 0.));
+        assert!(!sees(60., 80.));
+        assert!(!sees(80., 80.));
+        HELD.with_borrow_mut(|held| held.touch(call(1), 7, Some(AWAY)));
+        assert!(!sees(0., 0.));
+        HELD.set(previous);
+    }
+
+    #[test]
+    fn a_viewer_keeps_its_own_position_when_a_neighbour_leaves() {
+        let mut held = holding();
+        let viewer = camera(8);
+        let mut body = Footprint { guid: 8, ..at(42.) };
+        held.settle(8, Some((HOME, body)));
+        held.remove(7);
+        assert_eq!(held.body(call(1), &viewer), Some(&body));
+        body.leg = Some((0., 0., 80.));
+        held.settle(8, Some((HOME, body)));
+        assert_eq!(held.body(call(1), &viewer), None);
     }
 
     #[test]
@@ -526,22 +696,24 @@ mod tests {
     }
 
     #[test]
-    fn a_new_instance_holds_nothing_while_the_old_one_can_write() {
-        let mut held = Held::default();
-        let start = 20 * OVERLAP_MICROS;
-        // The last one was queued long before the first scan.
-        for scan in [start, start + 1, start + OVERLAP_MICROS - 1, 0] {
-            held.unsettled(call(scan));
-            assert_eq!(held.cell(call(scan), &HOME), None);
-            held.load(HOME, call(scan), vec![at(0.)]);
-        }
-        let end = start + OVERLAP_MICROS;
-        held.unsettled(call(end));
-        assert_eq!(held.cell(call(end), &HOME), None);
-        held.load(HOME, call(end), vec![at(90.)]);
-        for scan in [end + 1, start] {
-            held.unsettled(call(scan));
-            assert_eq!(held.cell(call(scan), &HOME), Some(&[at(90.)][..]));
+    fn holds_nothing_until_the_host_calls_and_nothing_from_before_a_later_call() {
+        let held_after_a_scan = |scan: i64| {
+            HELD.with_borrow_mut(|held| {
+                held.unsettled(call(scan));
+                let before = held.cell(call(scan), &HOME).is_some();
+                held.load(HOME, call(scan), vec![at(0.)]);
+                before
+            })
+        };
+        HELD.take();
+        assert!(!host_reports());
+        assert!(!held_after_a_scan(1));
+        assert!(!held_after_a_scan(2));
+        for scan in [3, 5] {
+            crate::outside_writes::lyracore_forget();
+            assert!(host_reports());
+            assert!(!held_after_a_scan(scan));
+            assert!(held_after_a_scan(scan + 1));
         }
     }
 

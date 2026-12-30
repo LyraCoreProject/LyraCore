@@ -25,7 +25,8 @@ def host_toolchain():
 PATCHES = ('host-lock.patch', 'dev-reload.patch', 'compile-cache.patch', 'cranelift-exception-tables.patch',
     'retention.patch', 'independent-snapshots.patch', 'dev-reload-speed.patch', 'dev-reload-bodies.patch',
     'dev-reload-patch.patch', 'volatile-tables.patch', 'shard-stop.patch', 'open-shards.patch',
-    'http-door.patch', 'parallel-snapshot-reads.patch', 'start-schemas.patch', 'mixed-row-encoding.patch', 'idle-wakeups.patch', 'timer-rollback.patch')
+    'http-door.patch', 'parallel-snapshot-reads.patch', 'start-schemas.patch', 'mixed-row-encoding.patch', 'idle-wakeups.patch', 'timer-rollback.patch',
+    'outside-writes.patch', 'volatile-sequences.patch', 'commit-order.patch')
 # Registry crates the patches change. Each is copied to `.lyracore-patched/` at its locked version.
 PATCHED_CRATES = {'cranelift-codegen': '0.126.1', 'wasmtime-internal-cranelift': '39.0.1'}
 
@@ -88,6 +89,7 @@ def main():
         applied.write_text(patches)
     sources = {
         'retention': 'crates/engine/src/retention.rs',
+        'writers': 'crates/engine/src/writers.rs',
         'volatile_tests': 'crates/engine/src/volatile_tests.rs',
         'ephemeral_tests': 'crates/datastore/src/locking_tx_datastore/ephemeral_tests.rs',
         'compile_cache': 'crates/core/src/host/wasmtime/compile_cache.rs',
@@ -96,6 +98,7 @@ def main():
         'http_door_tests': 'crates/standalone/src/native_http_door_tests.rs',
         'mod': 'crates/standalone/src/native_world.rs',
         'feed': 'crates/standalone/src/native_feed.rs',
+        'commit_order': 'crates/core/src/subscription/commit_order.rs',
         'stop': 'crates/standalone/src/native_stop.rs',
         'wire': 'crates/standalone/src/native_wire.rs',
         'update_object': 'crates/standalone/src/native_update_object.rs',

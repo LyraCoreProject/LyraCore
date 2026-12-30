@@ -424,7 +424,7 @@ impl Recovery {
 // SpellAuraHolder::_RemoveSpellAuraHolder activates the real caster's timer
 // after the last effect on this target, including a holder on another unit.
 pub(in crate::spell) fn aura_removed(ctx: &ReducerContext, aura: &Aura) {
-    let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+    let Some(spell) = crate::combat::reads::spell(ctx, aura.spell_id) else {
         return;
     };
     if spell.attributes & COOLDOWN_ON_EVENT == 0

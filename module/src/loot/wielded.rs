@@ -94,18 +94,9 @@ pub(crate) fn equip_corpse(ctx: &ReducerContext, corpse: &WorldEntity) {
         super::UnneededQuestDrop::Drop,
         &mut conditions,
     );
-    use super::tag::{game_corpse_kill_group, DeathEntitlement};
+    use super::tag::game_corpse_kill_group;
     if let Some(kill) = ctx.db.game_corpse_kill_group().corpse_guid().find(guid) {
-        super::apply_group_loot_rules(
-            ctx,
-            guid,
-            &DeathEntitlement {
-                tagger_guid: kill.looter_guid,
-                group_id: Some(kill.group_id),
-                recipients: looters.clone(),
-                fallen: Vec::new(),
-            },
-        );
+        super::apply_group_loot_rules(ctx, guid, kill.group_id, &looters);
     }
     use crate::game_world_entity;
     if let Some(mut current) = ctx.db.game_world_entity().guid().find(guid) {

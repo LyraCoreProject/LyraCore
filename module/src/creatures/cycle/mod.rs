@@ -23,6 +23,7 @@ mod ctx;
 mod harness;
 mod pet_autocast;
 pub(crate) mod profile;
+pub(super) mod sparse;
 pub(crate) mod spell_list;
 pub(in crate::creatures) use spell_list::named::{angerforge, aq_trash, gargoyle, lorik};
 
@@ -464,12 +465,20 @@ impl Formation {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IdlePass {
+    Patrol,
+    Movement,
+}
+
 pub(crate) trait IdleSink {
-    fn formation(&self, guid: u64) -> Option<Formation>;
+    type Spawn;
+    fn idle_spawn(&self, guid: u64) -> Self::Spawn;
+    fn formation(&self, spawn: &Self::Spawn) -> Option<Formation>;
     fn ground_slot(&self, _leader: &LegInFlight, slot: Point) -> Point {
         slot
     }
-    fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature>;
+    fn idle_creatures(&self, active: &HashSet<u64>, pass: IdlePass) -> Vec<IdleCreature>;
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64>;
     fn route_of(&self, guid: u64) -> Vec<Waypoint>;
     fn script_repeat(&self, guid: u64) -> Option<bool>;
@@ -508,15 +517,17 @@ pub(crate) trait IdleSink {
     fn idle_gait(&self, _guid: u64, default: Gait) -> Gait {
         default
     }
-    fn home_of(&self, guid: u64) -> Option<Home>;
+    fn home_of(&self, spawn: Self::Spawn) -> Option<Home>;
     fn home_facing(&self, guid: u64) -> Option<f32>;
     fn respawn_point(&self, guid: u64) -> Option<Point>;
-    fn return_home_of(&self, guid: u64) -> Option<Home> {
-        self.home_of(guid)
-    }
+    fn return_home_of(&self, guid: u64) -> Option<Home>;
     fn engaged(&self, guid: u64) -> bool;
     fn speed_of(&self, guid: u64, gait: Gait) -> f32;
     fn navigate(&self, guid: u64, to: (f32, f32), max_step: f32, stop_dist: f32) -> (f32, f32);
+    /// The points of the next walk to a waypoint out of reach. None goes there as to a near one.
+    fn patrol_walk(&self, guid: u64, to: Point) -> Option<Vec<(f32, f32, f32)>>;
+    /// Nothing on the way stops such a walk, as nothing stops a leg to a near waypoint.
+    fn commit_patrol_walk(&mut self, guid: u64, points: &[(f32, f32, f32)], ms: u32, gait: Gait);
     /// `spot`, or walkable ground nearer the owner when the way between them is blocked.
     fn follow_spot(&self, _owner: &PetOwner, spot: (f32, f32)) -> (f32, f32) {
         spot
@@ -1252,7 +1263,8 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
 // The client refuses zero-length legs below the waypoint arrival threshold.
 const WAYPOINT_ARRIVE_YD: f32 = 0.5;
 
-pub(super) const PATROL_DISPLACED_YD: f32 = 40.0;
+/// A patrol goes straight to a point this near and looks for a way to a further one.
+pub(super) const PATROL_REACH_YD: f32 = 40.0;
 
 // Wander legs span the sense cadence, rather than one movement firing.
 const WANDER_HOP_SECS: f32 = MOVE_TICK_SECS * SENSE_EVERY_N_TICKS as f32;
@@ -1262,13 +1274,18 @@ fn idle_order(
     active: &HashSet<u64>,
     returns: Option<&TickScope>,
 ) -> Vec<IdleCreature> {
-    let mut candidates = w.idle_creatures(active);
+    let pass = if returns.is_some() {
+        IdlePass::Movement
+    } else {
+        IdlePass::Patrol
+    };
+    let mut candidates = w.idle_creatures(active, pass);
     // Losing the last nearby player can itself trigger an evade. Finish those trips without
     // waking the rest of the cell or admitting the returners to other passes.
     if let Some(scope) = returns {
         let returning = w.sleeping_returns(active, scope);
         if !returning.is_empty() {
-            candidates.extend(w.idle_creatures(&returning));
+            candidates.extend(w.idle_creatures(&returning, pass));
         }
     }
     candidates.sort_unstable_by_key(|c| c.guid);
@@ -1282,9 +1299,6 @@ fn moves_itself<W: IdleSink + MotionSink>(w: &W, guid: u64) -> bool {
 fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &HashSet<u64>) -> usize {
     let mut visited = 0usize;
     for c in idle_order(w, active, None) {
-        if !c.patrols {
-            continue;
-        }
         visited += 1;
         // A leg and a stay at a waypoint both end at `leg_ends_ms`, which costs no read.
         if leg_in_flight(tick.now_ms, c.leg_ends_ms)
@@ -1293,7 +1307,7 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
             || w.returning_home(c.guid)
             || w.pending_facing(c.guid).is_some()
             || w.follow_target_at(c.guid).is_some()
-            || w.formation(c.guid).is_some()
+            || w.formation(&w.idle_spawn(c.guid)).is_some()
         {
             continue;
         }
@@ -1312,7 +1326,7 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
         }
         if let Some(to) = patrol_destination(w, tick, &c, &route) {
             if w.script_repeat(c.guid).is_none() || !w.launch_script_waypoint(c.guid, to) {
-                walk_toward_waypoint(w, tick, &c, to);
+                walk_toward_waypoint(w, &c, to);
             }
         }
     }
@@ -1321,6 +1335,12 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
 
 const WANDER_START_MS: u32 = 1000;
 const WANDER_ENDS_MS: u32 = 1000;
+
+/// Whether a patrol at `at` is `yards` from a waypoint. A leg lands on the floor, and imported points
+/// can be high above it.
+fn is_within(yards: f32, waypoint: Point, at: Point) -> bool {
+    (waypoint.x - at.x).hypot(waypoint.y - at.y) < yards
+}
 
 /// Where the patroller walks this firing; `None` while it stays where it stands. Arriving at its
 /// cursor runs what the point asks, as vmangos `OnArrived`, and moves the cursor on.
@@ -1346,7 +1366,7 @@ fn patrol_destination<W: IdleSink + MotionSink>(
     let terminal = at + 1 == route.len() && w.script_repeat(c.guid) == Some(false);
     let next = route[next_waypoint_idx(at, route.len())];
     let cursor = if terminal { 0 } else { next.id };
-    let reached = dist_sq(here.at, c.at) < WAYPOINT_ARRIVE_YD * WAYPOINT_ARRIVE_YD;
+    let reached = is_within(WAYPOINT_ARRIVE_YD, here.at, c.at);
     // Only a point with a wander keeps state between firings, so only it reads the progress row.
     if here.wander_yd > 0.0 {
         let progress = w.patrol_progress(c.guid);
@@ -1435,7 +1455,7 @@ fn wander_at_waypoint<W: IdleSink>(
         );
         return None;
     }
-    if dist_sq(here.at, c.at) > (here.wander_yd + WAYPOINT_ARRIVE_YD).powi(2) {
+    if !is_within(here.wander_yd + WAYPOINT_ARRIVE_YD, here.at, c.at) {
         return Some(here.at);
     }
     let to = wander_point(here.at.x, here.at.y, w.roll(), w.roll(), here.wander_yd);
@@ -1470,36 +1490,32 @@ fn wander_at_waypoint<W: IdleSink>(
     None
 }
 
-/// One held leg to a waypoint in reach, else one firing's step toward it.
-fn walk_toward_waypoint<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, to: Point) {
-    let dist_sq = dist_sq(to, c.at);
-    if dist_sq < WAYPOINT_ARRIVE_YD * WAYPOINT_ARRIVE_YD {
+/// One held leg to a waypoint in reach, else one held walk toward it. A patrol that finds no way
+/// goes straight on, so it never stops for good.
+fn walk_toward_waypoint<W: IdleSink>(w: &mut W, c: &IdleCreature, to: Point) {
+    if is_within(WAYPOINT_ARRIVE_YD, to, c.at) {
         return;
     }
+    let dist_sq = dist_sq(to, c.at);
     let gait = w.idle_gait(c.guid, Gait::Walk);
     let speed = w.speed_of(c.guid, gait);
-    let leg = if dist_sq <= PATROL_DISPLACED_YD * PATROL_DISPLACED_YD {
+    if dist_sq > PATROL_REACH_YD * PATROL_REACH_YD {
+        if let Some(points) = w.patrol_walk(c.guid, to) {
+            let ms = chase_math::duration(c.at, &points, speed);
+            w.commit_patrol_walk(c.guid, &points, ms, gait);
+            return;
+        }
+    }
+    w.commit_leg(
+        c.guid,
         Leg {
             to: (to.x, to.y),
             z_fallback: to.z,
             dur_ms: (dist_sq.sqrt() / speed * 1000.0) as u32,
             gait,
             hold_until_landed: true,
-        }
-    } else {
-        let step = w.navigate(c.guid, (to.x, to.y), speed * tick.tick_secs, 0.0);
-        let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
-            return;
-        };
-        Leg {
-            to: (x, y),
-            z_fallback: to.z,
-            dur_ms,
-            gait,
-            hold_until_landed: false,
-        }
-    };
-    w.commit_leg(c.guid, leg);
+        },
+    );
 }
 
 /// Returns the sensors visited and the creatures pulled.
@@ -1590,6 +1606,8 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
             _ => {}
         }
         if !noticed.is_empty() {
+            // Enter the chosen victim first, then allocate threat IDs in source order.
+            noticed.sort_unstable();
             additional.push((s.guid, noticed));
         }
     }
@@ -2881,7 +2899,9 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
         }
         profile::end(eligibility);
         let formation = profile::span("idle.formation");
-        if let Some(slot) = w.formation(c.guid) {
+        // No callback runs between looking up a formation and choosing the spawn's home.
+        let spawn = w.idle_spawn(c.guid);
+        if let Some(slot) = w.formation(&spawn) {
             if !held && !w.patrol_paused(c.guid) {
                 follow_formation(w, tick, &c, slot);
             }
@@ -2892,7 +2912,7 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
         if c.patrols || w.idle_stationary(c.guid) {
             continue;
         }
-        let Some(home) = w.home_of(c.guid) else {
+        let Some(home) = w.home_of(spawn) else {
             continue;
         };
         let (hdx, hdy) = (home.at.x - c.at.x, home.at.y - c.at.y);
@@ -3214,7 +3234,10 @@ fn wander_hold(w: &impl IdleSink, c: &IdleCreature, dur_ms: u32, radius: f32) ->
 }
 
 fn regenerate<W: RegenSink>(w: &mut W, flagged: &[u64]) -> usize {
-    let units = w.recovering(flagged);
+    // The regeneration index groups every pending unit under the same key.
+    // restore publishes each unit's update in this order.
+    let mut units = w.recovering(flagged);
+    units.sort_unstable_by_key(|unit| unit.guid);
     let visited = units.len();
     for u in &units {
         let health = match (u.health < u.max_health, u.in_combat) {

@@ -6,8 +6,8 @@ everything a Realm needs, so you install no compiler and no database. You connec
 1.12.1 client, build 5875.
 
 This is an early release for your own machine, or a home network of people you trust. Do not host a public
-Realm with it. You can expect missing and wrong behavior. A Realm can move to a later 0.1 release.
-We plan for 0.2 to take over the Accounts and Characters of a 0.1 Realm, with a new import of the world.
+Realm with it. You can expect missing and wrong behavior. A Realm can move to a later 0.1 release. 0.2 is
+not out yet. A 0.1 Realm will keep its database when it moves there.
 
 To install it, follow [Run the Official Release](./quickstart-release.md).
 
@@ -121,8 +121,8 @@ those edits.
 - **Dungeons and raids are uneven.** The import brings in the available instance content, but some
   encounters have no gameplay support yet.
 - **You can update only inside 0.1.** [Updating a Realm](./updating.md) has the steps. A Realm made with
-  a build before 0.1.0 cannot be carried over. We plan for 0.2 to take over the Accounts and Characters of
-  a 0.1 Realm. It will need a new import of the world.
+  a build before 0.1.0 cannot be carried over. 0.2 is not out yet. When it is, `lyracore update` moves the
+  Realm to the last 0.1 release first and then offers 0.2. The Realm keeps its database.
 - **A Realm has one Shard.** Split Realms, with several Shards, are not supported in 0.1.
 - **It is not safe for a public Realm.** A modified client can cheat its movement, because the Module
   records impossible movement but does not refuse it. Several clients together can slow the Realm for
@@ -330,9 +330,36 @@ steps.
 - Raids reset on time after a restart of the Realm. In 0.1.1 each restart postponed the reset, and a boss
   kill after the missed time showed no saved raid. If a reset is overdue, the first start of 0.1.2 runs
   it. ([#2240](https://github.com/LyraCoreProject/LyraCore/pull/2240))
+- Creatures that walk a route no longer stop for ever in the middle of it. In 0.1.1 a route with a point more
+  than 40 yards away, or a point above or below the ground, could end that way.
+  ([#2282](https://github.com/LyraCoreProject/LyraCore/pull/2282))
+- With two damage over time spells on one target, neither ticks up to a second late any more. The end of an
+  Aura and the end of a quest channel are on time too. ([#2276](https://github.com/LyraCoreProject/LyraCore/pull/2276))
+- Other players no longer see you turn back to your old direction for a moment when you start to run and turn
+  at once. In 0.1.1 your turn could reach them before your first step. In a test with 301 players in one
+  place, about 11 of a million movement packets arrived that way.
+  ([#2298](https://github.com/LyraCoreProject/LyraCore/pull/2298))
 
 ### Speed
 
+- Many players on one Realm cost much less server time, above all in one place. With 301 moving players in one
+  place on a server with two cores, creatures now decide at full speed, and the slowest 5% of replies take
+  46 to 92 ms. Before the last three of these changes, replies took 219 to 264 ms, and creatures decided up
+  to 30% less often. ([#2259](https://github.com/LyraCoreProject/LyraCore/pull/2259),
+  [#2262](https://github.com/LyraCoreProject/LyraCore/pull/2262),
+  [#2264](https://github.com/LyraCoreProject/LyraCore/pull/2264),
+  [#2265](https://github.com/LyraCoreProject/LyraCore/pull/2265))
+- Combat, spells, kills, loot, quests, groups, login and new dungeon copies read the database far less. A new
+  dungeon copy that we measured takes about a quarter less server time.
+  ([#2269](https://github.com/LyraCoreProject/LyraCore/pull/2269),
+  [#2271](https://github.com/LyraCoreProject/LyraCore/pull/2271),
+  [#2272](https://github.com/LyraCoreProject/LyraCore/pull/2272),
+  [#2273](https://github.com/LyraCoreProject/LyraCore/pull/2273),
+  [#2274](https://github.com/LyraCoreProject/LyraCore/pull/2274),
+  [#2275](https://github.com/LyraCoreProject/LyraCore/pull/2275),
+  [#2277](https://github.com/LyraCoreProject/LyraCore/pull/2277))
+- A player who moves no longer makes the server write to the disk each time. Characters are saved as before.
+  ([#2268](https://github.com/LyraCoreProject/LyraCore/pull/2268))
 - Pets that follow running players cost less server time. With 20 pets, the follow checks take about half
   the time in Elwynn Forest and 8% less in Stormwind. The clients near them receive fewer movement packets.
   ([#2238](https://github.com/LyraCoreProject/LyraCore/pull/2238))
@@ -350,10 +377,8 @@ steps.
 
 ### Running a Realm
 
-- We changed the plan for 0.2: it should take over the Accounts and Characters of a 0.1 Realm. The notes of
-  0.1.1 said that such a Realm cannot move. The move is not built yet, and it will need a new import of the
-  world. Until 0.2 is out, there is nothing for you to do.
-  ([#2235](https://github.com/LyraCoreProject/LyraCore/issues/2235))
+- We changed the plan for 0.2: a 0.1 Realm can move to it and keeps its database. The notes of 0.1.1 said
+  that such a Realm cannot move. The move is not built yet. Until 0.2 is out, there is nothing for you to do.
 - When 0.2 is out, `lyracore update` offers it after the last 0.1 release, and downloads it only if you type
   `yes` or pass `--yes`. Without a terminal it names 0.2 and changes nothing, so a script that updates your
   Realm goes on working. ([lyracore-cli#153](https://github.com/LyraCoreProject/lyracore-cli/pull/153))
@@ -361,6 +386,20 @@ steps.
   machine, Packages, status and logs. It only reads and sends nothing. It hides addresses, tokens and
   home folders, but not the names of Accounts and Characters.
   ([lyracore-cli#136](https://github.com/LyraCoreProject/lyracore-cli/pull/136))
+- `lyracore start` can no longer undo an update. In 0.1.1, a `start` that waited while `lyracore update` ran
+  went on with the old version, and could put the old game rules into the updated Realm. Now it stops and
+  names the version that the folder runs, and the next `start` works.
+  ([lyracore-cli#158](https://github.com/LyraCoreProject/lyracore-cli/pull/158))
+- If the file with the Operator's token is gone, `lyracore start` and `lyracore update` now refuse before they
+  change anything. If they find another copy, they print the command that brings the file back. If the copies
+  hold different tokens, they name all copies and leave the choice to you. In 0.1.1 they could replace the last
+  copy, and nobody could publish to that Realm any more.
+  ([lyracore-cli#159](https://github.com/LyraCoreProject/lyracore-cli/pull/159),
+  [#160](https://github.com/LyraCoreProject/lyracore-cli/pull/160))
+- `lyracore update` no longer runs beside the first `lyracore start` of a Realm, and a Custom Release can
+  install Packages with hooks. ([lyracore-cli#159](https://github.com/LyraCoreProject/lyracore-cli/pull/159))
+- An edit of the world with `lyracore sql` shows at the next move of a player. In 0.1.1 it could take up to
+  ten seconds. ([#2260](https://github.com/LyraCoreProject/LyraCore/pull/2260))
 - The HTTP port answers only the Operator. In 0.1.1, programs and other users on the same machine could
   read Characters, mail and nearby chat through it. **Action:** a program of your own that uses the port
   must [send the Operator's token](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).

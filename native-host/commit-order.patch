@@ -1,0 +1,95 @@
+diff --git a/crates/core/src/subscription/mod.rs b/crates/core/src/subscription/mod.rs
+--- a/crates/core/src/subscription/mod.rs
++++ b/crates/core/src/subscription/mod.rs
+@@ -19,2 +19,3 @@
+
++pub mod commit_order;
+ pub mod delta;
+diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/core/src/subscription/module_subscription_actor.rs
+--- a/crates/core/src/subscription/module_subscription_actor.rs
++++ b/crates/core/src/subscription/module_subscription_actor.rs
+@@ -394,2 +394,8 @@
+ impl ModuleSubscriptions {
++    /// Count this subscriber's updates before its first query is installed.
++    pub fn track_commits(&self, client: ClientActorId, order: Arc<super::commit_order::CommitOrder>) {
++        let id = (client.identity, client.connection_id);
++        self.subscriptions.write().tracked = Some((id, order));
++    }
++
+     pub fn new(
+@@ -2730,2 +2736,54 @@
+
++    #[tokio::test]
++    async fn a_tracked_subscription_counts_one_update_per_matching_commit() -> anyhow::Result<()> {
++        use crate::subscription::commit_order::CommitOrder;
++        use std::sync::atomic::Ordering;
++
++        let db = relational_db()?;
++        let subscriber = client_id_from_u8(1);
++        let (sender, mut rx) = v2_client_connection(subscriber, &db);
++        let subs = ModuleSubscriptions::for_test_enclosing_runtime(db.clone());
++        let order = Arc::new(CommitOrder::default());
++        subs.track_commits(subscriber, order.clone());
++        let mover = connection_id_from_u8(2);
++        let latest = order.register(mover);
++        let schema = [("x", AlgebraicType::U8)];
++        let a = db.create_table_for_test("a", &schema, &[])?;
++        let b = db.create_table_for_test("b", &schema, &[])?;
++        subs.add_v2_subscription_inner::<crate::host::wasmtime::WasmtimeInstance>(
++            None,
++            sender.clone(),
++            AuthCtx::new(db.owner_identity(), subscriber.identity),
++            ws_v2::Subscribe {
++                request_id: 1,
++                query_set_id: ws_v2::QuerySetId::new(1),
++                query_strings: ["select * from a where x > 0".into(), "select * from b".into()].into(),
++            },
++            Instant::now(),
++            None,
++        )?;
++        assert!(matches!(rx.recv().await, Some(OutboundMessage::V2(ws_v2::ServerMessage::SubscribeApplied(_)))));
++
++        for x in 0..=2u8 {
++            let mut tx = begin_mut_tx(&db);
++            let row = bsatn::to_vec(&product![x])?;
++            db.insert(&mut tx, a, &row)?;
++            if x > 0 {
++                db.insert(&mut tx, b, &row)?;
++            }
++            let mut event = module_event();
++            event.caller_connection_id = Some(mover);
++            assert!(matches!(subs.commit_and_broadcast_event(None, event, tx), Ok(Ok(_))));
++            assert_eq!(latest.load(Ordering::Acquire), u64::from(x));
++        }
++        for _ in 0..2 {
++            let message = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await?;
++            let Some(OutboundMessage::V2(ws_v2::ServerMessage::TransactionUpdate(update))) = message else {
++                panic!("missing tracked update");
++            };
++            assert_eq!(update.query_sets[0].tables.len(), 2);
++        }
++        Ok(())
++    }
++
+     /// Test that updates are no longer delivered after v2 unsubscribe.
+diff --git a/crates/core/src/subscription/module_subscription_manager.rs b/crates/core/src/subscription/module_subscription_manager.rs
+--- a/crates/core/src/subscription/module_subscription_manager.rs
++++ b/crates/core/src/subscription/module_subscription_manager.rs
+@@ -539,2 +539,3 @@
+     send_worker_queue: BroadcastQueue,
++    pub(super) tracked: Option<(ClientId, Arc<super::commit_order::CommitOrder>)>,
+ }
+@@ -698,2 +699,3 @@
+             send_worker_queue,
++            tracked: None,
+         }
+@@ -1374,2 +1376,9 @@
+         let failed_v2_subscriptions: HashSet<SubscriptionIdV2> = v2_errs.iter().map(|(id, _)| *id).collect();
++
++        // The send worker groups all of a subscriber's table changes into one TransactionUpdate.
++        if let Some((id, order)) = &self.tracked {
++            if v2_updates.iter().any(|update| update.id == *id) {
++                order.publish(event.caller_connection_id);
++            }
++        }
+         let queries = ComputedQueries {

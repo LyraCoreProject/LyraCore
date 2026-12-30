@@ -193,11 +193,8 @@ impl LoadedSpell {
     }
 
     pub(crate) fn load(ctx: &ReducerContext, spell_id: u32) -> Result<Self, String> {
-        let header = ctx
-            .db
-            .game_spell()
-            .spell_id()
-            .find(spell_id)
+        let header = crate::combat::reads::spell(ctx, spell_id)
+            .map(std::rc::Rc::unwrap_or_clone)
             .ok_or_else(|| format!("unknown spell {spell_id}"))?;
         let mut effects: Vec<SpellEffect> = ctx
             .db
@@ -289,6 +286,7 @@ pub(crate) fn complete_cast(
     began_at: Timestamp,
     scheduled_id: u64,
 ) -> Result<(), CastGateRefusal> {
+    let _reads = crate::pass::hold_reads();
     // A caster gone at completion refuses with the live-entity message, before the spell lookup.
     let caster = crate::helpers::live_entity(ctx, request.caster_guid)?;
     let spell = LoadedSpell::load(ctx, request.spell_id)?;
@@ -304,15 +302,9 @@ pub(crate) fn complete_cast(
         && request.item_target.is_none()
         && request.battleground_object.is_none()
     {
-        let Some(unit) = ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(target)
-            .filter(|unit| {
-                crate::helpers::in_same_partition(unit, caster.map_id, caster.instance_id)
-            })
-        else {
+        let Some(unit) = crate::pass::unit(ctx, target).filter(|unit| {
+            crate::helpers::in_same_partition(unit, caster.map_id, caster.instance_id)
+        }) else {
             crate::spell::control::cancel_preparation_global(ctx, caster.guid, scheduled_id);
             return Err(CastGateRefusal::other(
                 CastRefusalReason::Interrupted,
@@ -384,12 +376,13 @@ fn resolve_in_pass(
             effects.iter().any(|e| e.kind == E_CREATE_ITEM)
                 && delayed_effects(
                     hdr.speed_yps,
-                    super::impact::batches(
+                    super::impact::launch_flags(
                         ctx,
                         spell,
                         caster_guid,
                         CastOrigin::Direct(phase).is_triggered_for_launch(),
-                    ),
+                    )
+                    .0,
                 )
         })
         .map(|(item_guid, _)| item_guid);
@@ -828,8 +821,17 @@ impl CastReagents {
         {
             return reagents;
         }
-        reagents.tools = spell_tools(ctx, request.spell_id);
-        reagents.items = recipe_reagents(ctx, request.spell_id);
+        // Imported requirements stay fixed. Ownership and remaining charges can change.
+        (reagents.tools, reagents.items) = crate::combat::reads::value(
+            request.spell_id,
+            |c| &mut c.requirements,
+            || {
+                (
+                    spell_tools(ctx, request.spell_id),
+                    recipe_reagents(ctx, request.spell_id),
+                )
+            },
+        );
         let cast_item = request
             .cast_item
             .filter(|_| !reagents.items.is_empty())
@@ -1214,7 +1216,7 @@ pub(super) fn crafted_item_hit(
 #[derive(Default)]
 pub(super) struct ImmuneRefusals {
     header: std::collections::HashMap<u64, bool>,
-    units: std::collections::HashMap<u64, Option<WorldEntity>>,
+    units: std::collections::HashMap<u64, Option<std::rc::Rc<WorldEntity>>>,
     refused: std::collections::BTreeSet<u64>,
     exposed: std::collections::BTreeSet<u64>,
 }
@@ -1247,8 +1249,8 @@ impl ImmuneRefusals {
     fn unit(&mut self, ctx: &ReducerContext, target_guid: u64) -> Option<&WorldEntity> {
         self.units
             .entry(target_guid)
-            .or_insert_with(|| ctx.db.game_world_entity().guid().find(target_guid))
-            .as_ref()
+            .or_insert_with(|| crate::pass::unit(ctx, target_guid))
+            .as_deref()
     }
 
     fn record(&mut self, target_guid: u64, immune: bool) {
@@ -2319,7 +2321,7 @@ fn launch_cast<'a>(
         )
     };
     // A queued strike sends its GO when its swing fires.
-    let batching = super::impact::batches(
+    let (batching, later_source) = super::impact::launch_flags(
         ctx,
         spell,
         request.caster_guid,
@@ -2351,14 +2353,7 @@ fn launch_cast<'a>(
                     explicit_self: request.explicit_self,
                     extras: request.extras.clone(),
                     // SetTargetMap generates these points after START, before GO.
-                    source: if (hdr.first_unit_target == 22 && !directional_first) || {
-                        use crate::game_creature_ai_spell_metadata;
-                        ctx.db
-                            .game_creature_ai_spell_metadata()
-                            .spell_id()
-                            .find(hdr.spell_id)
-                            .is_some_and(|m| m.later_source)
-                    } {
+                    source: if (hdr.first_unit_target == 22 && !directional_first) || later_source {
                         crate::pass::unit(ctx, request.caster_guid)
                             .map(|unit| crate::world::position(ctx, &unit).point())
                     } else {
@@ -3513,10 +3508,9 @@ fn hit_roll(
             AttackOutcome::Normal
         };
     };
-    let entities = ctx.db.game_world_entity();
     match (
-        entities.guid().find(caster_guid),
-        entities.guid().find(target_guid),
+        crate::pass::unit(ctx, caster_guid),
+        crate::pass::unit(ctx, target_guid),
     ) {
         (Some(caster), Some(target)) => {
             let attack_type = if ranged {
@@ -3621,8 +3615,9 @@ fn answer_weapon_roll(
     roll: AttackOutcome,
     hit: Option<crate::combat::Hit>,
 ) {
-    let entities = ctx.db.game_world_entity();
-    if entities.guid().find(caster_guid).is_none() || entities.guid().find(target_guid).is_none() {
+    if crate::pass::unit(ctx, caster_guid).is_none()
+        || crate::pass::unit(ctx, target_guid).is_none()
+    {
         return;
     }
     arm_avoidance_reacts(ctx, caster_guid, target_guid, roll);
@@ -3707,11 +3702,7 @@ fn gathers_living(target: u8) -> bool {
 }
 
 fn is_alive(ctx: &ReducerContext, guid: u64) -> bool {
-    ctx.db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .is_some_and(|e| !e.dead)
+    crate::pass::unit(ctx, guid).is_some_and(|e| !e.dead)
 }
 
 fn triggered_target_admitted(
@@ -3911,6 +3902,7 @@ impl LoadedSpell {
         if checks_ground_point(&self.effects, request.dest) {
             let unit = crate::helpers::live_entity(ctx, caster)?;
             let check = GateCheck {
+                school_lock: Default::default(),
                 ctx,
                 caster: &unit,
                 spell: self,
@@ -4412,15 +4404,16 @@ fn check_cast_gates(
     run: GateRun,
 ) -> Result<(), CastGateRefusal> {
     let target = (request.target_guid != caster.guid)
-        .then(|| ctx.db.game_world_entity().guid().find(request.target_guid))
+        .then(|| crate::pass::unit(ctx, request.target_guid))
         .flatten();
     let check = GateCheck {
+        school_lock: Default::default(),
         ctx,
         caster,
         spell,
         request,
         run,
-        target: target.as_ref(),
+        target: target.as_deref(),
     };
     cast_gate_order(run).try_for_each(|gate| check.gate(gate))?;
     if spell
@@ -4588,6 +4581,7 @@ fn spell_facing_waives_only_close_targets_and_includes_the_side() {
 }
 
 struct GateCheck<'a> {
+    school_lock: std::cell::OnceCell<bool>,
     ctx: &'a ReducerContext,
     caster: &'a WorldEntity,
     spell: &'a LoadedSpell,
@@ -4598,6 +4592,21 @@ struct GateCheck<'a> {
 }
 
 impl GateCheck<'_> {
+    // Readiness and caster control share one check. Completion runs a new set of Gates.
+    fn school_locked(&self) -> bool {
+        let find = || {
+            school_locked_at(
+                self.ctx,
+                self.request.caster_guid,
+                &self.spell.header,
+                self.request.clock(self.ctx),
+            )
+        };
+        let locked = *self.school_lock.get_or_init(find);
+        crate::pass::audit("school lockout", || locked, find);
+        locked
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "Keep cast gate dispatch exhaustive and aligned with the gate order"
@@ -4609,7 +4618,9 @@ impl GateCheck<'_> {
         let aims_at_ground_point = checks_ground_point(effects, request.dest);
         match gate {
             CastGate::Standing => check_standing(caster, hdr),
-            CastGate::SpellReady => check_spell_ready(ctx, caster, hdr, request, self.run),
+            CastGate::SpellReady => {
+                check_spell_ready(ctx, caster, hdr, request, self.run, || self.school_locked())
+            }
             CastGate::CasterAlive => self.check_caster_alive(),
             CastGate::CasterLevel => {
                 // HandleUseItemOpcode checks the item's required level before starting its spell.
@@ -4937,7 +4948,7 @@ impl GateCheck<'_> {
                     effects,
                     // Spell::prepare calculates cast time only after its strict check.
                     !self.run.is_strict(),
-                    || school_locked(ctx, request, hdr),
+                    || self.school_locked(),
                 ) {
                     return Err(CastGateRefusal::new(
                         CastRefusalKind::CannotAct,
@@ -5354,7 +5365,7 @@ impl LoadedSpell {
         {
             return None;
         }
-        let target = ctx.db.game_world_entity().guid().find(target_guid)?;
+        let target = crate::pass::unit(ctx, target_guid)?;
         let request = CastRequest::new(
             caster.guid,
             self.header.spell_id,
@@ -5362,6 +5373,7 @@ impl LoadedSpell {
             target_guid,
         );
         let check = GateCheck {
+            school_lock: Default::default(),
             ctx,
             caster,
             spell: self,
@@ -5433,19 +5445,19 @@ fn check_unit_target(
     check_movement(caster, hdr)?;
     check_aura_interrupt_target(ctx, hdr, effects, caster.guid, target_guid)?;
     let other = (target_guid != caster.guid && target_guid != 0)
-        .then(|| ctx.db.game_world_entity().guid().find(target_guid))
+        .then(|| crate::pass::unit(ctx, target_guid))
         .flatten();
-    check_taxi_target(other.as_ref(), effects)?;
+    check_taxi_target(other.as_deref(), effects)?;
     check_target_faction(
         ctx,
         caster,
-        other.as_ref(),
+        other.as_deref(),
         effects,
         target_guid,
         hdr.spell_id,
     )?;
-    super::rules::check_disarm(ctx, effects, other.as_ref())?;
-    check_gouge(ctx, hdr, caster, other.as_ref())
+    super::rules::check_disarm(ctx, effects, other.as_deref())?;
+    check_gouge(ctx, hdr, caster, other.as_deref())
 }
 
 fn applies_aura(effects: &[SpellEffect]) -> bool {
@@ -5513,13 +5525,7 @@ fn check_aura_interrupt_target(
             ),
         ));
     }
-    if on_mount
-        && ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(unit_guid)
-            .is_some_and(|unit| unit.mount_display_id != 0)
+    if on_mount && crate::pass::unit(ctx, unit_guid).is_some_and(|unit| unit.mount_display_id != 0)
     {
         return Err(CastGateRefusal::other(
             CastRefusalReason::BadTargets,
@@ -5708,6 +5714,7 @@ fn check_spell_ready(
     hdr: &Spell,
     request: &CastRequest,
     run: GateRun,
+    school_locked: impl FnOnce() -> bool,
 ) -> Result<(), CastGateRefusal> {
     let caster_guid = caster.guid;
     let spell_id = hdr.spell_id;
@@ -5734,7 +5741,7 @@ fn check_spell_ready(
         && hdr.attributes & SPELL_ATTR_PASSIVE == 0
         && hdr.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT == 0
         && hdr.silenceable()
-        && school_locked(ctx, request, hdr)
+        && school_locked()
     {
         return Err(CastGateRefusal::other(
             CastRefusalReason::SchoolLocked,
@@ -5745,10 +5752,6 @@ fn check_spell_ready(
         ));
     }
     Ok(())
-}
-
-fn school_locked(ctx: &ReducerContext, request: &CastRequest, hdr: &Spell) -> bool {
-    school_locked_at(ctx, request.caster_guid, hdr, request.clock(ctx))
 }
 
 pub(crate) fn school_locked_at(
@@ -6224,7 +6227,7 @@ fn check_targeted_los(
     if !targeted_los_applies(caster.guid, target_guid, &spell.header, &spell.effects) {
         return Ok(());
     }
-    let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
+    let Some(target) = crate::pass::unit(ctx, target_guid) else {
         return Ok(());
     };
     if (caster.map_id, caster.instance_id) != (target.map_id, target.instance_id) {
@@ -6471,7 +6474,7 @@ fn check_target_aura_state(
     };
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     let Some(target) = (target_guid != 0)
-        .then(|| ctx.db.game_world_entity().guid().find(target_guid))
+        .then(|| crate::pass::unit(ctx, target_guid))
         .flatten()
     else {
         return Ok(());
@@ -6923,8 +6926,9 @@ pub(crate) fn begin_cast(
     request: &CastRequest,
     admission: CreatureSpellCasterAdmission,
 ) -> Result<CastStart, CastGateRefusal> {
+    let _reads = crate::pass::hold_reads();
     let spell = LoadedSpell::load(ctx, request.spell_id)?;
-    begin_loaded_cast(ctx, request, &spell, admission)
+    crate::vmap::with_query_cache(|| begin_loaded_cast(ctx, request, &spell, admission))
 }
 
 pub(crate) fn begin_loaded_cast(
@@ -6933,6 +6937,7 @@ pub(crate) fn begin_loaded_cast(
     spell: &LoadedSpell,
     admission: CreatureSpellCasterAdmission,
 ) -> Result<CastStart, CastGateRefusal> {
+    let _reads = crate::pass::hold_reads();
     let CastRequest {
         caster_guid,
         spell_id,

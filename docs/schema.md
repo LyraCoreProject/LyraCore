@@ -174,8 +174,9 @@ something. The Module keeps the set of quests with a `reward_spell_cast` in memo
 (`module/src/quest/reward_casts.rs`). Each `load_rows` call of the quest family and each apply of
 quest Packages clears the set. A login also reads the set again when the quest import stamp in
 `game_import_meta`, the apply time of the quest Packages in `game_package_import` or the number of
-quests differs from the last read. A SQL `UPDATE` that gives a stored quest its first
-`reward_spell_cast` does none of this, so it takes effect at the next import, apply or restart.
+quests differs from the last read, and after a write by SQL. A Native Host that is older than the
+Module does not report a SQL `UPDATE`. A first `reward_spell_cast` that such an `UPDATE` gives a
+stored quest then takes effect at the next import, apply or restart.
 
 An `E_LEARN_SPELL` effect teaches a Character target its `trigger_spell` and that spell's dependent
 spells, and teaches any other target nothing, as vmangos `Spell::EffectLearnSpell` does. A

@@ -306,11 +306,7 @@ pub(crate) fn rank_and_war(
     character_guid: u64,
     faction_id: u32,
 ) -> Option<(u8, bool)> {
-    let faction = ctx
-        .db
-        .game_faction()
-        .faction_id()
-        .find(faction_id)
+    let faction = crate::combat::reads::faction(ctx, faction_id)
         .filter(|faction| faction.reputation_index >= 0)?;
     let state = CharacterFaction::read(ctx, character_guid, &faction);
     let row = stored_row(ctx, character_guid, faction_id);

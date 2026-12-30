@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use spacetimedb::ReducerContext;
 
-use super::cycle::{formation_slot, Point, PATROL_DISPLACED_YD};
+use super::cycle::{formation_slot, Point, PATROL_REACH_YD};
 use super::eventai::mobility::change_state;
 use super::eventai::movement;
 use super::patrol::{
@@ -336,7 +336,7 @@ fn fall_asleep(ctx: &ReducerContext, leader: u64, watched: &[WakeCenter]) {
         for unit in &group {
             let mut unit = WorldEntity::clone(unit);
             super::leg::place_where_rendered(ctx, &mut unit);
-            ctx.db.game_creature_spline().guid().delete(unit.guid);
+            super::tick::CreatureSpline::remove(ctx, unit.guid);
             if unit.guid == leader {
                 unit.sleep_in(SLEEPING_LEADER);
                 unit.leg_ends_ms = cursor.leaves_ms;
@@ -453,7 +453,7 @@ fn wake_leader(ctx: &ReducerContext, mut head: WorldEntity, place: Place) {
 fn footing(ctx: &ReducerContext, leader: &WorldEntity, place: &Place) -> Point {
     let ((_, from), at) = (place.reached, place.at);
     let left_yd = (place.to.x - at.x).hypot(place.to.y - at.y);
-    if place.walked_yd == 0.0 || left_yd <= PATROL_DISPLACED_YD {
+    if place.walked_yd == 0.0 || left_yd <= PATROL_REACH_YD {
         return at;
     }
     let step = crate::nav::nav_step(

@@ -4,10 +4,11 @@ use lyracore_shared::spell::taxonomy::{
     A_TRANSFORM, ELEMENTAL_TYPE, E_THREAT, MECHANICAL_TYPE, P_RAW, P_SCHOOL_MASK,
 };
 
+use super::movement::MovementSpell;
 use super::tables::DamageResponse;
 use super::*;
 use crate::{
-    game_aura, game_creature_template, game_global_cooldown, game_ground_area, game_pending_cast,
+    game_aura, game_global_cooldown, game_ground_area, game_pending_cast,
     game_pending_spell_impact, game_school_lockout, game_spell, game_spell_effect,
     game_world_entity, Aura, GroundArea, PendingCast, SchoolLockout, SpellCastEvent,
 };
@@ -271,12 +272,7 @@ pub(crate) fn buff_status(
 }
 
 pub(crate) fn is_channel_aura(ctx: &ReducerContext, aura: &Aura) -> bool {
-    let flags = ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(aura.spell_id)
-        .map_or(0, |spell| spell.cast_flags);
+    let flags = MovementSpell::get(ctx, aura.spell_id).cast_flags;
     lyracore_shared::spell::is_channel_aura(aura.eff_kind, flags)
 }
 
@@ -547,23 +543,22 @@ fn break_matching_auras(
     except_spell: u32,
     breaks: impl Fn(&crate::Spell) -> bool,
 ) {
-    let spells = ctx.db.game_spell();
     let to_break: Vec<_> = auras
         .filter(|a| {
             a.spell_id != except_spell
-                && spells
-                    .spell_id()
-                    .find(a.spell_id)
-                    .is_some_and(|s| breaks(&s))
+                && crate::combat::reads::spell(ctx, a.spell_id).is_some_and(|s| breaks(&s))
         })
         .collect();
     shed_auras(ctx, to_break);
 }
 
 pub(crate) fn break_auras_on_move(ctx: &ReducerContext, mover_guid: u64) {
-    break_flagged_auras(ctx, mover_guid, 0, |spell| {
-        breaks_on_move(spell.aura_interrupt)
-    });
+    let now = crate::time::now(ctx);
+    let ended = auras_on(ctx, mover_guid)
+        .filter(|aura| aura.applied_at != now && aura.spell_id != 0)
+        .filter(|aura| MovementSpell::get(ctx, aura.spell_id).breaks_on_move)
+        .collect();
+    shed_auras(ctx, ended);
 }
 
 // `game_spell.aura_interrupt` bits 3 to 7: docs/schema.md#aura-interrupt-bits.
@@ -703,10 +698,9 @@ pub(crate) fn break_auras_on_item_use(
 ) -> bool {
     const BREAK_ON_ITEM_USE: u16 = 1 << 15;
     let keeps_stealth = spell.attributes_ex & SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED != 0;
-    let spells = ctx.db.game_spell();
     let to_break: Vec<_> = auras_on(ctx, guid)
         .filter(|aura| {
-            spells.spell_id().find(aura.spell_id).is_some_and(|held| {
+            crate::combat::reads::spell(ctx, aura.spell_id).is_some_and(|held| {
                 held.aura_interrupt & BREAK_ON_ITEM_USE != 0
                     && !(keeps_stealth && held.dispel_type == DISPEL_STEALTH)
             })
@@ -758,9 +752,12 @@ pub(crate) fn interrupt_for_water(ctx: &ReducerContext, guid: u64, swimming_dept
     interrupt_channels(ctx, guid, |spell| {
         spell.channel_interrupt_flags & channel != 0
     });
-    break_matching_auras(ctx, auras_on(ctx, guid), 0, |spell| {
-        spell.custom_flags & aura != 0
-    });
+    let ended = auras_on(ctx, guid)
+        .filter(|held| {
+            held.spell_id != 0 && MovementSpell::get(ctx, held.spell_id).custom_flags & aura != 0
+        })
+        .collect();
+    shed_auras(ctx, ended);
 }
 
 pub(crate) fn interrupt_on_animation(ctx: &ReducerContext, unit_guid: u64) {
@@ -854,11 +851,7 @@ fn feign_death_resisted(ctx: &ReducerContext, target_guid: u64, spell: &crate::S
             {
                 return false;
             }
-            let tuned = ctx
-                .db
-                .game_creature_template()
-                .entry()
-                .find(creature.entry)
+            let tuned = crate::combat::reads::creature(ctx, creature.entry)
                 .map_or(0., |template| template.detection_range());
             let (detect, _) = detection(aura_amounts(ctx, creature.guid), creature.level);
             let range = crate::creatures::aggro_radius(
@@ -1298,12 +1291,7 @@ pub(crate) fn hidden_by_auras(
     }
     const WORLD_BOSS: u8 = 3;
     if !caster.is_player()
-        && ctx
-            .db
-            .game_creature_template()
-            .entry()
-            .find(caster.entry)
-            .is_some_and(|t| t.rank == WORLD_BOSS)
+        && crate::combat::reads::creature(ctx, caster.entry).is_some_and(|t| t.rank == WORLD_BOSS)
     {
         return false;
     }
@@ -1342,19 +1330,15 @@ fn detects_invisibility(
 }
 
 pub(crate) fn is_passive(ctx: &ReducerContext, spell_id: u32) -> bool {
-    ctx.db
-        .game_spell()
-        .spell_id()
-        .find(spell_id)
+    crate::combat::reads::spell(ctx, spell_id)
         .is_some_and(|spell| spell.attributes & SPELL_ATTR_PASSIVE != 0)
 }
 
 /// vmangos `!IsFriendlyTo`: the caster is neutral or hostile to the unit.
 fn is_unfriendly(ctx: &ReducerContext, caster_guid: u64, unit_guid: u64) -> bool {
-    let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(unit)) = (
-        entities.guid().find(caster_guid),
-        entities.guid().find(unit_guid),
+        crate::pass::unit(ctx, caster_guid),
+        crate::pass::unit(ctx, unit_guid),
     ) else {
         return false;
     };
@@ -1577,13 +1561,9 @@ fn held_immunity_refuses(
 
 fn template_names_mechanic(ctx: &ReducerContext, unit_guid: u64, mechanic: u8) -> bool {
     (1..=32).contains(&mechanic)
-        && ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(unit_guid)
+        && crate::pass::unit(ctx, unit_guid)
             .filter(|unit| !unit.is_player())
-            .and_then(|unit| ctx.db.game_creature_template().entry().find(unit.entry))
+            .and_then(|unit| crate::combat::reads::creature(ctx, unit.entry))
             .is_some_and(|template| template.mechanic_immune_mask & (1 << (mechanic - 1)) != 0)
 }
 
@@ -1602,13 +1582,9 @@ fn template_immunity_flags(ctx: &ReducerContext, unit: &crate::WorldEntity) -> u
     if unit.is_player() {
         return 0;
     }
-    ctx.db
-        .game_creature_template()
-        .entry()
-        .find(unit.entry)
-        .map_or(0, |template| {
-            template.immunity_flags | type_immunity_flags(template.creature_type)
-        })
+    crate::combat::reads::creature(ctx, unit.entry).map_or(0, |template| {
+        template.immunity_flags | type_immunity_flags(template.creature_type)
+    })
 }
 
 // Not a vmangos `immunity_flags` bit: what `InitEntry` makes a mechanical creature immune to.
@@ -1748,11 +1724,7 @@ fn template_refuses_dispel_type(ctx: &ReducerContext, unit_guid: u64, dispel_typ
     let flag = immunity_flag_of_dispel_type(dispel_type);
     flag != 0
         && lyracore_shared::guid::is_unit(unit_guid)
-        && ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(unit_guid)
+        && crate::pass::unit(ctx, unit_guid)
             .is_some_and(|unit| template_immunity_refuses(ctx, &unit, flag))
 }
 
@@ -1830,7 +1802,7 @@ const AURA_RESIST_PUSHBACK: i32 = 149;
 
 /// vmangos `Unit::DealDamage`: a direct hit cancels or delays the victim's cast and channel.
 pub(crate) fn pushback_on_damage(ctx: &ReducerContext, victim_guid: u64, attacker_guid: u64) {
-    let Some(victim) = ctx.db.game_world_entity().guid().find(victim_guid) else {
+    let Some(victim) = crate::pass::unit(ctx, victim_guid) else {
         return;
     };
     if victim.is_player() {
@@ -1839,7 +1811,7 @@ pub(crate) fn pushback_on_damage(ctx: &ReducerContext, victim_guid: u64, attacke
     // vmangos delays only a Character's channel, and not for damage it deals itself.
     let may_delay = victim.is_player() && attacker_guid != victim_guid;
     for spell_id in channel_spell_ids(ctx, victim_guid) {
-        let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
+        let Some(spell) = crate::combat::reads::spell(ctx, spell_id) else {
             continue;
         };
         match spell.channel_damage_response() {
@@ -1855,13 +1827,7 @@ pub(crate) fn pushback_on_damage(ctx: &ReducerContext, victim_guid: u64, attacke
 /// vmangos `Unit::DealDamage` for a non-DOT hit a shield absorbs whole: it cancels a Character's
 /// cast and channel whose spell says damage cancels it, and delays nothing.
 pub(crate) fn interrupt_on_absorbed_hit(ctx: &ReducerContext, victim_guid: u64) {
-    if !ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(victim_guid)
-        .is_some_and(|victim| victim.is_player())
-    {
+    if !crate::pass::unit(ctx, victim_guid).is_some_and(|victim| victim.is_player()) {
         return;
     }
     let cancels = |spell_id: u32| {
@@ -2381,7 +2347,7 @@ pub(super) struct ChannelAuraLoss {
 impl ChannelAuraLoss {
     /// Damage moves every Aura's end together. Otherwise an early expiry cuts the channel short.
     pub(super) fn record_expiry(&mut self, ctx: &ReducerContext, aura: &Aura) {
-        let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+        let Some(spell) = crate::combat::reads::spell(ctx, aura.spell_id) else {
             return;
         };
         // DBC duration -1 imports as u32::MAX: a channel with no end.
@@ -2411,7 +2377,7 @@ pub(super) fn end_channel_that_lost_an_aura(
     spell_id: u32,
     loss: ChannelAuraLoss,
 ) {
-    let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
+    let Some(spell) = crate::combat::reads::spell(ctx, spell_id) else {
         return;
     };
     if !spell.channelled()
@@ -2431,10 +2397,7 @@ pub(super) fn end_channel_that_lost_an_aura(
 /// vmangos `IsCharmerOrOwnerPlayerOrPlayerItself`: a Character, or a unit a Character owns or
 /// charms.
 pub(crate) fn controlled_by_a_character(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    ctx.db
-        .game_world_entity()
-        .guid()
-        .find(unit_guid)
+    crate::pass::unit(ctx, unit_guid)
         .is_some_and(|unit| unit.is_player() || unit.has_character_owner())
 }
 

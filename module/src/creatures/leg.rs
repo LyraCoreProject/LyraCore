@@ -117,7 +117,7 @@ pub(super) fn height_at(
 /// mover is a creature that replaces a leg in flight and only its pose and move time change, in its
 /// stored cell.
 pub(crate) fn start(ctx: &ReducerContext, mut mover: WorldEntity, course: Course) {
-    let previous = ctx.db.game_creature_spline().guid().find(mover.guid);
+    let previous = CreatureSpline::find(ctx, mover.guid);
     let replans = !mover.is_player()
         && crate::world::leg_in_flight(&mover, previous.as_ref(), crate::time::now_micros(ctx));
     if !begin_over(ctx, &mut mover, course, previous) {
@@ -148,7 +148,7 @@ fn only_drawn_pose_changed(mut stored: WorldEntity, moved: &WorldEntity) -> bool
 /// the caller writes the mover. A course with a non-finite destination is refused: false, and the
 /// mover is unchanged.
 pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Course) -> bool {
-    let previous = ctx.db.game_creature_spline().guid().find(mover.guid);
+    let previous = CreatureSpline::find(ctx, mover.guid);
     begin_over(ctx, mover, course, previous)
 }
 
@@ -239,7 +239,7 @@ pub(crate) fn stage_raw_path(
     if elapsed_ms >= dur_ms {
         return Err("expected an active creature spline".into());
     }
-    let previous = ctx.db.game_creature_spline().guid().find(mover.guid);
+    let previous = CreatureSpline::find(ctx, mover.guid);
     let mut row = Origin::of(&mover).row(
         ctx,
         (end.x, end.y, end.z),
@@ -694,6 +694,96 @@ pub(super) fn route_to(
     }
 }
 
+/// The next walk of a patrol to a point out of reach. None on a deck or on a flying mount, which
+/// take a leg in the air.
+pub(super) fn patrol_walk(
+    ctx: &ReducerContext,
+    mover: &WorldEntity,
+    from: (f32, f32, f32),
+    to: (f32, f32, f32),
+) -> Option<Vec<(f32, f32, f32)>> {
+    let aboard = mover.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT != 0;
+    if aboard || super::alterac_troops::rider(mover) {
+        return None;
+    }
+    let (map, instance) = (mover.map_id, mover.instance_id);
+    let height = |(x, y), near_z| height_at(ctx, mover, (x, y), near_z);
+    let to = (to.0, to.1, height((to.0, to.1), to.2));
+    let way = crate::nav::route_path(ctx, map, instance, from, to, 0.0);
+    Some(grid_or_straight(way, from, to, height, |a, b| {
+        let eye = |p: (f32, f32, f32)| [p.0, p.1, p.2 + lyracore_shared::nav::WALK_STEP_UP];
+        crate::vmap::collision_ray(ctx, map, instance, eye(a), eye(b)).is_some()
+    }))
+}
+
+/// `way` if it leads to the point, or is as long as one walk to a further point. Else straight on,
+/// so that a patrol never stops for good. If a wall stands there, first along `way` while that leads
+/// nearer.
+fn grid_or_straight(
+    way: crate::nav::RoutePath,
+    from: (f32, f32, f32),
+    to: (f32, f32, f32),
+    height: impl Fn((f32, f32), f32) -> f32,
+    wall: impl Fn((f32, f32, f32), (f32, f32, f32)) -> bool,
+) -> Vec<(f32, f32, f32)> {
+    use lyracore_shared::movement_path::{distance, MAX_DISTANCE};
+    const NEARER_YD: f32 = 2.0;
+    let left = distance(from, to);
+    // The grid has one floor, so its way to a point on a wall can end below it.
+    if way.reaches(to) || (left > MAX_DISTANCE && way.fills_a_walk(from)) {
+        return way.points;
+    }
+    let line = straight_walk(from, to, height);
+    let ends = way.points.last();
+    let nearer = ends.is_some_and(|&end| distance(end, to) < left - NEARER_YD);
+    let mut at = from;
+    let mut meets_wall = || {
+        line.iter()
+            .any(|&next| wall(std::mem::replace(&mut at, next), next))
+    };
+    if nearer && meets_wall() {
+        way.points
+    } else {
+        line
+    }
+}
+
+/// The straight line to `to`, or as much of it as one walk holds. `height` gives the floor or the
+/// ground at a place, near a height.
+fn straight_walk(
+    from: (f32, f32, f32),
+    to: (f32, f32, f32),
+    height: impl Fn((f32, f32), f32) -> f32,
+) -> Vec<(f32, f32, f32)> {
+    use lyracore_shared::movement_path::{distance, wire_points, MAX_DISTANCE};
+    let length = distance(from, to);
+    let walk = length.min(MAX_DISTANCE);
+    let steps = (walk / lyracore_shared::terrain::QUAD).ceil().max(1.0);
+    let stride = walk / steps;
+    let mut previous_z = from.2;
+    let mut points: Vec<_> = (1..=steps as u32)
+        .map(|step| {
+            let part = step as f32 * stride / length;
+            let along = |a: f32, b: f32| a + (b - a) * part;
+            let (x, y, line_z) = (
+                along(from.0, to.0),
+                along(from.1, to.1),
+                along(from.2, to.2),
+            );
+            let z = height((x, y), line_z);
+            // A floor that jumps is another one: the ground below a gap in a wall, or above a cave.
+            let jump = (z - previous_z).abs();
+            let jumps = jump > stride && (line_z - previous_z).abs() < jump;
+            previous_z = if jumps { line_z } else { z };
+            (x, y, previous_z)
+        })
+        .collect();
+    if walk == length {
+        *points.last_mut().expect("at least one step") = to;
+    }
+    wire_points(&points).unwrap_or(points)
+}
+
 fn arrives(points: &[(f32, f32, f32)], to: (f32, f32, f32)) -> bool {
     const ARRIVES_YD: f32 = 0.5;
     points
@@ -704,7 +794,7 @@ fn arrives(points: &[(f32, f32, f32)], to: (f32, f32, f32)) -> bool {
 // Unit::StopMoving ignores finalized and forced splines. Scripted points
 // store MOVE_FORCE_DESTINATION (0x40) in ignore_ground.
 pub(crate) fn stop_interruptible(ctx: &ReducerContext, mut mover: WorldEntity) {
-    let Some(leg) = ctx.db.game_creature_spline().guid().find(mover.guid) else {
+    let Some(leg) = CreatureSpline::find(ctx, mover.guid) else {
         return;
     };
     if mover.dead
@@ -738,12 +828,7 @@ pub(crate) fn stop_facing(ctx: &ReducerContext, mover: &mut WorldEntity, point: 
 /// Writes a zero-length spline at the mover's stored position, which tells observers where it is.
 pub(crate) fn park(ctx: &ReducerContext, mover: &WorldEntity) {
     let at = (mover.x, mover.y, mover.z);
-    let previous = ctx
-        .db
-        .game_creature_spline()
-        .guid()
-        .find(mover.guid)
-        .map(|s| s.spline_id);
+    let previous = CreatureSpline::find(ctx, mover.guid).map(|s| s.spline_id);
     Origin::of(mover)
         .row(ctx, at, 0, previous)
         .store(ctx, previous.is_some());
@@ -769,7 +854,7 @@ pub(crate) fn halt_at(
     instance_id: u64,
     at: (f32, f32, f32),
 ) {
-    if let Some(previous) = ctx.db.game_creature_spline().guid().find(guid) {
+    if let Some(previous) = CreatureSpline::find(ctx, guid) {
         let origin = Origin {
             guid,
             map_id,
@@ -793,12 +878,7 @@ pub(crate) fn face(ctx: &ReducerContext, mover: &mut WorldEntity, orientation: f
 
 /// A formation catch-up parks at the new position without sampling the replaced leg.
 pub(crate) fn park_facing(ctx: &ReducerContext, mover: &WorldEntity, orientation: f32) {
-    let previous = ctx
-        .db
-        .game_creature_spline()
-        .guid()
-        .find(mover.guid)
-        .map(|s| s.spline_id);
+    let previous = CreatureSpline::find(ctx, mover.guid).map(|s| s.spline_id);
     CreatureSpline {
         facing: true,
         facing_angle: orientation,
@@ -818,7 +898,8 @@ pub(crate) fn drop_finished(ctx: &ReducerContext, mover: &WorldEntity) {
         .find(mover.guid)
         .filter(|leg| !crate::world::leg_in_flight(mover, Some(leg), now_micros));
     if let Some(leg) = finished {
-        splines.guid().delete(mover.guid);
+        CreatureSpline::remove(ctx, mover.guid);
+        crate::aoi::held::touched(ctx, mover.guid, Some(mover));
         charge_landed(ctx, mover, leg.charge_victim);
     }
 }
@@ -836,7 +917,7 @@ pub(crate) fn charge_landed(ctx: &ReducerContext, mover: &WorldEntity, victim: u
 /// that leg is still in flight. Only a travel leg needs a stop packet. A sleeper wakes first.
 /// A stored facing, park or halt already stands at the stored position.
 pub(crate) fn place_where_rendered(ctx: &ReducerContext, mover: &mut WorldEntity) -> bool {
-    let Some(leg) = ctx.db.game_creature_spline().guid().find(mover.guid) else {
+    let Some(leg) = CreatureSpline::find(ctx, mover.guid) else {
         if mover.sleeps() {
             super::patrol_sleep::awake_unit(ctx, mover.guid);
             if let Some(woken) = crate::pass::unit(ctx, mover.guid) {
@@ -938,7 +1019,7 @@ impl Origin {
 
 #[cfg(test)]
 mod tests {
-    use super::{finish_route, next_spline_id, place_stopped, scripted_duration_ms};
+    use super::{finish_route, next_spline_id, place_stopped, scripted_duration_ms, straight_walk};
     use crate::creatures::cycle::{Point, Stop};
     use crate::world::MoveClock;
     use crate::WorldEntity;
@@ -950,6 +1031,72 @@ mod tests {
         creature.x = x;
         creature.cell = spatial::grid_cell_id(grid_x, grid_y);
         creature
+    }
+
+    /// A wall 20 yd high with a floor at 95 and a gap from 30 to 38 yd, over ground at 75.
+    fn city_wall((x, _): (f32, f32), near_z: f32) -> f32 {
+        let on_wall = near_z > 90.0 && !(30.0..38.0).contains(&x);
+        if on_wall {
+            95.0
+        } else {
+            75.0
+        }
+    }
+
+    #[test]
+    fn a_way_that_ends_early_is_taken_only_round_a_wall_and_only_nearer() {
+        use crate::nav::{RoutePath, RouteStep};
+        let (from, to) = ((0.0, 0.0, 0.0), (80.0, 0.0, 0.0));
+        let walk = |end: (f32, f32, f32), wall_x: f32| {
+            let way = RoutePath {
+                step: RouteStep::unmoved((0.0, 0.0)),
+                points: vec![end],
+            };
+            let wall = |a: (f32, f32, f32), b: (f32, f32, f32)| a.0 < wall_x && b.0 >= wall_x;
+            super::grid_or_straight(way, from, to, |_, _| 0.0, wall)
+        };
+        let round = (30.0, 20.0, 0.0);
+        assert_eq!(walk(round, 40.0), [round], "round the wall");
+        for (end, wall_x) in [(round, 500.0), ((0.0, 20.0, 0.0), 40.0)] {
+            assert_eq!(walk(end, wall_x).last(), Some(&to), "straight on");
+        }
+    }
+
+    #[test]
+    fn a_straight_walk_stays_on_the_wall_between_its_points() {
+        let points = straight_walk((0.0, 0.0, 96.8), (56.0, 0.0, 93.3), city_wall);
+        assert!(points.len() > 10 && points.last() == Some(&(56.0, 0.0, 93.3)));
+        for &(x, _, z) in &points[..points.len() - 1] {
+            let over_gap = (30.0..38.0).contains(&x);
+            let floor = if over_gap { 94.0..97.0 } else { 94.7..95.3 };
+            assert!(floor.contains(&z), "{points:?}");
+        }
+    }
+
+    #[test]
+    fn a_straight_walk_stays_in_a_cave_below_a_gap_in_its_floor() {
+        let cave = |(x, _): (f32, f32), _| if x > 40.0 { 90.0 } else { 10.0 };
+        let points = straight_walk((0.0, 0.0, 10.0), (80.0, 0.0, 14.0), cave);
+        assert!(
+            points.iter().all(|p| (9.9..14.1).contains(&p.2)),
+            "{points:?}"
+        );
+    }
+
+    #[test]
+    fn a_straight_walk_follows_the_ground_over_a_hill_and_through_a_valley() {
+        for rise in [12.0, -12.0] {
+            let ground = |(x, _): (f32, f32), _| rise * (x / 80.0 * std::f32::consts::PI).sin();
+            let points = straight_walk((0.0, 0.0, 0.0), (80.0, 0.0, 0.0), ground);
+            let near = |p: &(f32, f32, f32)| (p.2 - ground((p.0, p.1), 0.0)).abs() < 0.5;
+            assert!(points.iter().all(near), "{points:?}");
+        }
+    }
+
+    #[test]
+    fn a_straight_walk_ends_where_one_packet_does() {
+        let points = straight_walk((0.0, 0.0, 5.0), (300.0, 0.0, 5.0), |_, _| 5.0);
+        assert!((points.last().unwrap().0 - 112.0).abs() < 0.3 && points.len() <= 64);
     }
 
     #[test]

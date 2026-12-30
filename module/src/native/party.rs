@@ -10,6 +10,8 @@ use lyracore_protocol::{
 };
 use lyracore_shared::group::{self, event_kind, GroupRefusal, RosterPayload};
 use spacetimedb::{log, table, ConnectionId, ReducerContext, SpacetimeType, Table};
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use super::{character::player_name, NativeWorldConnection, Rollback, Unhandled};
 use crate::{
@@ -445,39 +447,101 @@ fn target_icon(request: MSG_RAID_TARGET_UPDATE_Client) -> GroupAction {
 
 /// False in a battleground, where the client shows the side's Battleground Raid instead.
 fn shows_own_group(ctx: &ReducerContext, guid: u64) -> bool {
-    crate::battleground::raid_mates(ctx, guid).is_none()
+    crate::battleground::raid_of(ctx, guid).is_none()
 }
 
-pub(super) fn send_roster(
-    ctx: &ReducerContext,
-    connection: ConnectionId,
-    guid: u64,
-    roster: &RosterPayload,
-) {
-    super::member_stats::start(ctx, connection, guid);
-    let list = codec::build_group_list(guid, roster, |member| {
-        ctx.db.game_world_entity().guid().find(member).is_some()
-            || super::realm_party::online(ctx, member)
-    });
-    let (opcode, body) = codec::build_group_list_raw(&list);
-    super::send_raw(ctx, connection, opcode, body, false);
-    if !roster.target_icons.is_empty() {
-        let (opcode, body) = codec::build_target_icon_list_raw(&roster.target_icons);
-        super::send_raw(ctx, connection, opcode, body, false);
+pub(super) struct RosterState {
+    roster: RosterPayload,
+    // Only local members have a world entry time for their first heartbeat.
+    online: BTreeMap<u64, Option<i64>>,
+    icons: Vec<group::TargetIcon>,
+}
+
+impl PartialEq for RosterState {
+    fn eq(&self, other: &Self) -> bool {
+        self.roster == other.roster
+            && self.icons == other.icons
+            && self.online.keys().eq(other.online.keys())
     }
 }
 
-#[derive(PartialEq, Eq)]
-pub(super) struct RosterState {
-    roster: RosterPayload,
-    online: Vec<bool>,
-    icons: String,
-}
-
 impl RosterState {
+    pub(super) fn new(ctx: &ReducerContext, roster: RosterPayload) -> Self {
+        let online = roster
+            .members
+            .iter()
+            .filter_map(|member| {
+                let guid = member.guid;
+                let entered = ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(guid)
+                    .map(|unit| unit.world_entry_micros);
+                (entered.is_some() || super::realm_party::online(ctx, guid))
+                    .then_some((guid, entered))
+            })
+            .collect();
+        Self {
+            roster,
+            online,
+            icons: Vec::new(),
+        }
+    }
+
+    pub(super) fn send(&self, ctx: &ReducerContext, connection: ConnectionId, guid: u64) {
+        super::member_stats::start(ctx, connection, guid, || {
+            self.online
+                .get(&guid)
+                .copied()
+                .flatten()
+                .or_else(|| crate::pass::unit(ctx, guid).map(|unit| unit.world_entry_micros))
+        });
+        let list = codec::build_group_list(guid, &self.roster, |member| {
+            self.online.contains_key(&member)
+        });
+        let (opcode, body) = codec::build_group_list_raw(&list);
+        super::send_raw(ctx, connection, opcode, body, false);
+        if !self.roster.target_icons.is_empty() {
+            let (opcode, body) = codec::build_target_icon_list_raw(&self.roster.target_icons);
+            super::send_raw(ctx, connection, opcode, body, false);
+        }
+    }
+
+    pub(super) fn refresh(
+        &self,
+        ctx: &ReducerContext,
+        group_id: u64,
+        guid: u64,
+        all_members: bool,
+    ) {
+        // roster_states already selected this Character's primary Group.
+        for member in self.members().filter(|&m| all_members || m == guid) {
+            if member != guid
+                && !crate::group::primary_roster(group_id, crate::group::memberships(ctx, member))
+            {
+                continue;
+            }
+            if let Some(owner) =
+                super::recipient(ctx, member).filter(|_| shows_own_group(ctx, member))
+            {
+                self.send(ctx, owner.connection_id, member);
+            }
+        }
+        if self.roster.kind == group::GroupKind::Raid && shows_own_group(ctx, guid) {
+            if let Some(owner) = super::recipient(ctx, guid) {
+                let (opcode, body) = codec::build_target_icon_list_raw(&self.icons);
+                super::send_raw(ctx, owner.connection_id, opcode, body, false);
+            }
+        }
+    }
+
+    pub(super) fn members(&self) -> impl Iterator<Item = u64> + '_ {
+        self.roster.members.iter().map(|m| m.guid)
+    }
+
     pub(super) fn same_members(&self, other: &Self) -> bool {
-        let members = self.roster.members.iter().map(|m| m.guid);
-        members.eq(other.roster.members.iter().map(|m| m.guid))
+        self.members().eq(other.members())
     }
 
     pub(super) fn leads(&self, guid: u64) -> bool {
@@ -485,27 +549,47 @@ impl RosterState {
     }
 }
 
-pub(super) fn roster_state(ctx: &ReducerContext, guid: u64) -> Option<RosterState> {
-    let member = crate::group::group_of(ctx, guid)?;
-    let payload = crate::group::roster_payload(ctx, member.group_id)?;
-    let roster = RosterPayload::decode(&payload)?;
-    let online = roster
-        .members
-        .iter()
-        .map(|member| {
-            ctx.db
-                .game_world_entity()
-                .guid()
-                .find(member.guid)
-                .is_some()
-                || super::realm_party::online(ctx, member.guid)
-        })
-        .collect();
-    Some(RosterState {
-        roster,
-        online,
-        icons: group::encode_target_icons(&crate::group::target_icons_of(ctx, member.group_id)),
-    })
+pub(super) fn roster_states(
+    ctx: &ReducerContext,
+) -> impl FnMut(u64) -> Option<(u64, Rc<RosterState>)> + '_ {
+    let mut groups = BTreeMap::new();
+    move |guid| {
+        let group = crate::group::group_of(ctx, guid)?.group_id;
+        let state = groups
+            .entry(group)
+            .or_insert_with(|| {
+                let payload = crate::group::roster_payload(ctx, group)?;
+                let mut state = RosterState::new(ctx, RosterPayload::decode(&payload)?);
+                if state.roster.kind == group::GroupKind::Raid {
+                    state.icons = crate::group::target_icons_of(ctx, group);
+                }
+                Some(Rc::new(state))
+            })
+            .clone()?;
+        Some((group, state))
+    }
+}
+
+pub(crate) fn roster_delivery<'a>(
+    ctx: &'a ReducerContext,
+    payload: &'a str,
+) -> impl FnMut(u64) + 'a {
+    use crate::battleground::tables::game_battleground_player;
+    let battles = ctx.db.game_battleground_player().count() != 0;
+    let state = std::cell::LazyCell::new(|| {
+        RosterPayload::decode(payload).map(|roster| RosterState::new(ctx, roster))
+    });
+    move |guid| {
+        let Some(owner) = super::recipient(ctx, guid) else {
+            return;
+        };
+        if battles && !shows_own_group(ctx, guid) {
+            return;
+        }
+        if let Some(state) = state.as_ref() {
+            state.send(ctx, owner.connection_id, guid);
+        }
+    }
 }
 
 // A transferring client retains its list. Carry a comparison value only.
@@ -587,42 +671,21 @@ pub(super) fn enter(ctx: &ReducerContext, guid: u64, entry: crate::character::Wo
         if entry == crate::character::WorldEntry::WorldPort
             && crate::group::group_of(ctx, guid).is_some()
         {
-            super::member_stats::start(ctx, session.connection_id, guid);
+            super::member_stats::start(ctx, session.connection_id, guid, || {
+                crate::pass::unit(ctx, guid).map(|unit| unit.world_entry_micros)
+            });
         }
     }
 }
 
 pub(crate) fn roster(ctx: &ReducerContext, guid: u64, all_members: bool) {
-    let Some(member) = crate::group::group_of(ctx, guid) else {
-        return;
-    };
-    let Some(roster) = crate::group::roster_payload(ctx, member.group_id)
-        .and_then(|payload| RosterPayload::decode(&payload))
-    else {
-        return;
-    };
-    for member in &roster.members {
-        if !all_members && member.guid != guid {
-            continue;
-        }
-        if let Some(owner) =
-            super::world_session(ctx, member.guid).filter(|_| shows_own_group(ctx, member.guid))
-        {
-            send_roster(ctx, owner.connection_id, member.guid, &roster);
-        }
-    }
-    if super::has_world_session(ctx, guid)
-        && roster.kind == group::GroupKind::Raid
-        && shows_own_group(ctx, guid)
-    {
-        let icons = crate::group::target_icons_of(ctx, member.group_id);
-        let (opcode, body) = codec::build_target_icon_list_raw(&icons);
-        super::send_raw_to_character(ctx, guid, opcode, body);
+    if let Some((group, state)) = roster_states(ctx)(guid) {
+        state.refresh(ctx, group, guid, all_members);
     }
 }
 
 pub(super) fn group_event(ctx: &ReducerContext, guid: u64, kind: u8, other: u64, payload: &str) {
-    let Some(owner) = super::world_session(ctx, guid) else {
+    let Some(owner) = super::recipient(ctx, guid) else {
         return;
     };
     let name = || super::realm_party::name(ctx, other).unwrap_or_default();
@@ -659,7 +722,7 @@ pub(super) fn group_event(ctx: &ReducerContext, guid: u64, kind: u8, other: u64,
             if let Some(roster) =
                 RosterPayload::decode(payload).filter(|_| shows_own_group(ctx, guid))
             {
-                send_roster(ctx, owner.connection_id, guid, &roster);
+                RosterState::new(ctx, roster).send(ctx, owner.connection_id, guid);
             }
             return;
         }

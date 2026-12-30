@@ -360,6 +360,7 @@ fn pool_lifecycle(ctx: &ReducerContext) -> Result<(), String> {
 )]
 pub fn debug_assert_go_collision(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
+    let _colliders = crate::go_collider::placing();
     require(
         !crate::vmap::vmap_enabled(ctx, MAP),
         "fixture requires no active static generation on map 36",

@@ -11,6 +11,7 @@ use lyracore_shared::constants::creature_traits;
 use lyracore_shared::faction;
 use spacetimedb::{table, ReducerContext, ScheduleAt, SpacetimeType, Table, TimeDuration};
 
+use crate::group::{ActiveGroup, ActiveGroups};
 use crate::{game_aura, game_world_entity, CreatureTemplate, WorldEntity};
 
 const DAY_SECS: u64 = 86_400;
@@ -659,34 +660,6 @@ fn team(character: &WorldEntity) -> u32 {
     faction::team_for_race(character.race())
 }
 
-/// vmangos `Player::GetGroup`: the Battleground Raid inside a battleground, else the Group.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum KillParty {
-    Group(u64),
-    BattlegroundRaid { instance_id: u64, side: u8 },
-}
-
-impl KillParty {
-    fn of(ctx: &ReducerContext, character_guid: u64) -> Option<Self> {
-        if let Some((instance_id, side)) = crate::battleground::raid_of(ctx, character_guid) {
-            return Some(Self::BattlegroundRaid { instance_id, side });
-        }
-        crate::group::group_of(ctx, character_guid).map(|member| Self::Group(member.group_id))
-    }
-
-    fn members(self, ctx: &ReducerContext) -> Vec<u64> {
-        match self {
-            Self::Group(group_id) => crate::group::members_of(ctx, group_id)
-                .into_iter()
-                .map(|member| member.character_guid)
-                .collect(),
-            Self::BattlegroundRaid { instance_id, side } => {
-                crate::battleground::raid_members(ctx, instance_id, side)
-            }
-        }
-    }
-}
-
 /// vmangos `Player::RewardHonorOnDeath`; docs/schema.md "Honor" gives who shares the kill.
 pub(crate) fn character_died(ctx: &ReducerContext, victim: &WorldEntity) {
     if has_no_pvp_credit(ctx, victim.guid) {
@@ -713,7 +686,8 @@ pub(crate) fn character_died(ctx: &ReducerContext, victim: &WorldEntity) {
             && team(character) != team(victim)
             && reach.includes(ctx, character)
     };
-    let mut by_party: BTreeMap<KillParty, u64> = BTreeMap::new();
+    let groups = ActiveGroups::read(ctx);
+    let mut by_party: BTreeMap<ActiveGroup, u64> = BTreeMap::new();
     let mut alone: BTreeMap<u64, (WorldEntity, u32)> = BTreeMap::new();
     for share in damage.shares.iter().filter(|s| s.attacker_guid != 0) {
         let Some(attacker) = entities.guid().find(share.attacker_guid).filter(|a| {
@@ -721,7 +695,7 @@ pub(crate) fn character_died(ctx: &ReducerContext, victim: &WorldEntity) {
         }) else {
             continue;
         };
-        if let Some(party) = KillParty::of(ctx, attacker.guid) {
+        if let Some(party) = groups.of(ctx, attacker.guid) {
             *by_party.entry(party).or_default() += u64::from(share.damage);
         } else if shares_kill(&attacker) {
             alone.insert(attacker.guid, (attacker, share.damage));

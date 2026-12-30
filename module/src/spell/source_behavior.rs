@@ -45,11 +45,7 @@ pub(crate) fn mitigate_spell(
     target: u64,
     mut damage: f32,
 ) -> (u32, MitigationRoll) {
-    let entities = ctx.db.game_world_entity();
-    let units = entities
-        .guid()
-        .find(caster)
-        .zip(entities.guid().find(target));
+    let units = crate::pass::unit(ctx, caster).zip(crate::pass::unit(ctx, target));
     if hdr.school_mask & RESIST_ARMOR != 0
         && hdr.custom_flags & custom::IGNORE_ARMOR == 0
         && damage > 0.0
