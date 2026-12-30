@@ -73,8 +73,8 @@ class Shard(Host):
         self.wait_until(lambda: self.process.poll() is not None or self.identify(), 'Host not ready', timeout=15)
         assert self.process.poll() is None, self.log_text()[-500:]
 
-    def plan(self, digest):
-        result = self.request(f'/v1/database/{self.database}/pre_publish?host_type=Native',
+    def plan(self, digest, database=None):
+        result = self.request(f'/v1/database/{database or self.database}/pre_publish?host_type=Native',
                               digest.encode(), 'POST', 'application/octet-stream')
         plan = json.loads(result)
         if 'ManualMigrate' in plan:
@@ -208,6 +208,14 @@ def lifecycle(host, images):
     refused(lambda: host.install(images['append']))
     host.install(images['append'], token=plan['token'])
     assert host.rows('SELECT * FROM added') == [[5, 17]]
+    # A restored backup can name rules that nobody has any more. Its Shard waits for a publish.
+    host.stop()
+    shutil.rmtree(directory)
+    host.start()
+    assert host.rows('SELECT * FROM added') == [[5, 17]]
+    refused(lambda: host.call('empty', database='other'))
+    host.install(images['append'], 'other', host.plan(images['append'], 'other')['token'])
+    assert host.rows('SELECT value FROM saved', 'other') == [[666]]
 
 
 def faults(host):
