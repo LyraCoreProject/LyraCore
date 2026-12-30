@@ -110,7 +110,7 @@ unsafe extern "C" fn scan(world: abi::Handle, _: abi::Scan, rows: abi::Rows) -> 
 }
 
 unsafe extern "C" fn edit(_: abi::Handle, _: abi::Edit, _: abi::Sink, _: *mut u64) -> abi::Status {
-    abi::FAILURE
+    abi::OVERFLOW
 }
 
 unsafe extern "C" fn count(world: abi::Handle, _: u32, count: *mut u64) -> abi::Status {
@@ -132,6 +132,15 @@ fn a_reader_hears_nothing_of_a_call_that_left_every_row() -> Result<()> {
     };
     assert!(rows.added.iter().eq([&fact(7)[..]]));
     assert_eq!(rows.removed.iter().count(), 0);
+    Ok(())
+}
+
+#[test]
+fn sql_tells_that_a_home_cannot_keep_an_id() -> Result<()> {
+    let shard = Shard::with_image(TestDB::in_memory()?.db, true, IMAGE)?;
+    let refused = shard.sql("INSERT INTO volatile_fact (id, value) VALUES (7, 11)");
+    let error = format!("{:#}", refused.unwrap_err());
+    assert!(error.contains("does not fit its live table"), "{error}");
     Ok(())
 }
 
