@@ -97,15 +97,15 @@ impl Summary {
             let gameplay = std::fs::read_to_string("cases/gameplay.txt")?;
             let required = gameplay.lines().collect::<BTreeSet<_>>();
             ensure!(
-                required.len() == 100,
-                "expected 100 distinct gameplay names"
+                required.len() == 101,
+                "expected 101 distinct gameplay names"
             );
             let weak = required
                 .iter()
                 .filter(|&&name| !self.counts.get(name).is_some_and(|v| v[2] > 0))
                 .collect::<Vec<_>>();
             ensure!(weak.is_empty(), "no successful row change for {weak:?}");
-            println!("All 100 required gameplay reducers changed rows");
+            println!("All 101 required gameplay reducers changed rows");
             self.refused.finish()?;
             self.faults.finish()?;
         }
@@ -230,6 +230,7 @@ fn batch(def: &ModuleDef, category: &str) -> Vec<String> {
                     | "native_world_adopt"
                     | "native_world_receive"
                     | "native_world_motion"
+                    | "native_world_turns"
                     | "native_world_reply"
                     | "native_logon_open"
                     | "native_logon_receive"
@@ -433,6 +434,7 @@ impl Recording<'_> {
         let host = name == "init"
             || timer(&self.pair.def, name).is_some()
             || name.starts_with("native_shard_")
+            || name == "native_world_turns"
             || name.ends_with("_answered");
         let call = |now, undo| {
             Input::Call(Call {

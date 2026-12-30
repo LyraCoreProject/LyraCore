@@ -80,4 +80,5 @@ const HANDOFF_PACKET: &[u8] = &[
 const MOTION_PERMIT: &[u8] = &[
     7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     8, 0, 0, 0, 0, 0, 0, 0,
+    1,
 ];

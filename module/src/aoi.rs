@@ -434,6 +434,9 @@ impl Sight {
         held: bool,
     ) -> bool {
         let viewer = &self.viewer;
+        if viewer.is_player() && self.eye.dist_sq(&at) <= TURN_SHOWS_YD * TURN_SHOWS_YD {
+            crate::native::motion_permit::turns_matter(ctx, viewer.guid);
+        }
         if viewer.dead || viewer.player_flags & GHOST != 0 {
             return held;
         }
@@ -551,6 +554,8 @@ impl Sight {
 
 /// Nobody detects stealth from farther away.
 const DETECTION_YD: f32 = 30.;
+/// A viewer can be this near before the Module gets the next sample of its way.
+const TURN_SHOWS_YD: f32 = DETECTION_YD + crate::world::PERSIST_MAX_DRIFT_YD;
 
 // Unit::CanDetectStealthOf caps the front distance before the rear penalty.
 fn detects_stealth(
@@ -1757,6 +1762,19 @@ fn refresh_from(
         grants::settle(ctx, viewer.guid, Settled { clock, ..settled });
     }
     (step.is_some() && around.own.only_walked).then_some(edge)
+}
+
+/// Whether a hidden unit is so near that a turn of the Character can show it.
+pub(crate) fn turn_can_show(ctx: &ReducerContext, guid: u64) -> bool {
+    let Some(viewer) = ctx.db.game_aoi_viewer().guid().find(guid) else {
+        return true;
+    };
+    let Some(view) = Sight::new(ctx, &viewer).filter(|view| view.from_body) else {
+        return true;
+    };
+    let near = around::maybe_veiled(ctx, &viewer, &view, TURN_SHOWS_YD);
+    let mut others = near.into_iter().filter(|other| *other != guid);
+    others.any(|other| crate::spell::auras_on(ctx, other).any(|aura| aura.veils()))
 }
 
 /// A turn on the spot changes only which veiled units near the viewer it detects. The next step starts

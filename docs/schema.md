@@ -2763,6 +2763,8 @@ Possession centres the viewer on the controlled unit until CMSG_FAR_SIGHT resets
 
 Under a possession the possessor's client moves the unit. `game_native_motion_permit.character_guid`
 then names the possessed unit, so the Native Host relays the session's movement under that GUID.
+Its `turns_wait` lets a turn wait in the Host for the next call. It is false under a possession, and while
+a hidden unit is so near that a turn can show it.
 `game_native_client_mover` holds the unit a client last named in CMSG_SET_ACTIVE_MOVER, and only
 while that is not its own Character. A session without a permit moves a unit only when that client
 mover is the unit the Module gave it, so a packet sent before the client took or gave back the

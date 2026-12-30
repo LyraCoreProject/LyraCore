@@ -24,8 +24,8 @@ SHARD_LIMIT_SECONDS = 9.5
 GRACE_SECONDS = 3
 # The latest first save of a World Session: one and a half intervals of the periodic save.
 FIRST_SAVE_SECONDS = 90
-STATE = ('x', 'y', 'z', 'health', 'power')
-KINDS = ('<f', '<f', '<f', '<I', '<I')
+STATE = ('x', 'y', 'z', 'health', 'power', 'orientation')
+KINDS = ('<f', '<f', '<f', '<I', '<I', '<f')
 WOLF, BOAR = 51000, 51008
 TAME_BEAST = 50300
 CROWD = 500
@@ -63,6 +63,7 @@ def check_signal(host, shard, signalled, y):
     name = signalled.name.removeprefix('SIG').lower()
     fighter = host.enter_world(f'Fighter{name}', at=(0, 0, y, 0))
     runner = host.enter_world(f'Runner{name}', at=(0, 0, y + 100, 0))
+    turner = host.enter_world(f'Turner{name}', at=(0, 50, y, 0))
     guids = (fighter.guid, runner.guid)
     for [due] in host.rows('SELECT next_save_micros FROM game_native_player'):
         assert due / 1_000_000 - time.time() < FIRST_SAVE_SECONDS, due
@@ -74,6 +75,11 @@ def check_signal(host, shard, signalled, y):
         for guid in guids:
             assert stored(host, guid) != packed(unit(host, guid)), 'the last save already holds this state'
         health, reached = unit(host, fighter.guid)[3], unit(host, runner.guid)[0]
+        # A turn is still in the Host when it stops.
+        for opcode, facing in ((0xb7, 0), (0xda, 2)):
+            turner.send(opcode, struct.pack('<IIffffI', 0, 1000 + opcode, 50, y, 0, facing, 0))
+        while (packet := fighter.read())[0] != 0xda or packed_guid(packet[1]) != turner.guid:
+            pass
         elapsed = stop(host, signalled)
     assert host.process.returncode == 0 and elapsed < LIMIT_SECONDS, (host.process.returncode, elapsed)
     # The process that supervises native rules passes every signal on as SIGTERM.
@@ -81,8 +87,10 @@ def check_signal(host, shard, signalled, y):
     assert f'{reported.name}: stopping every Shard' in host.log_text()
 
     saved, after = shard.last_stop(host)
+    guids += (turner.guid,)
     assert set(guids) <= set(saved) and not after, (saved, after)
-    fought, ran = (unpacked(saved[guid]) for guid in guids)
+    fought, ran, turned = (unpacked(saved[guid]) for guid in guids)
+    assert turned[0] == 50 and turned[-1] == 2, turned
     assert fought[0] == 0.5 and fought[3] <= health and ran[0] > reached - 0.1, (fought, health, ran, reached)
     host.restart()
     for guid in guids:

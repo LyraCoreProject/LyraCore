@@ -1,10 +1,10 @@
-use super::{Image, callbacks, tx::World};
+use super::{Image, Turns, callbacks, tx::World};
 use crate::energy::FunctionBudget;
 use crate::host::instance_env::{InstanceEnv, TxSlot};
 use crate::host::module_common::{ModuleCommon, build_common_module_from_raw};
 use crate::host::module_host::{CallReducerParams, ModuleInfo, ModuleWithInstance};
 use crate::host::wasm_common::module_host_actor::*;
-use crate::host::{NoSuchModule, ReducerId};
+use crate::host::{ArgsTuple, NoSuchModule, ReducerId};
 use crate::module_host_context::ModuleCreationContext;
 use crate::replica_context::ReplicaContext;
 use crate::subscription::module_subscription_manager::TransactionOffset;
@@ -13,9 +13,10 @@ use crate::worker_metrics::WORKER_METRICS;
 use anyhow::{Result, anyhow, ensure};
 use bytes::Bytes;
 use lyracore_rules_abi as abi;
+use once_cell::sync::OnceCell;
 use spacetimedb_datastore::locking_tx_datastore::state_view::StateView;
 use spacetimedb_datastore::system_tables::ST_CONNECTION_CREDENTIALS_ID;
-use spacetimedb_lib::{ConnectionId, Hash, RawModuleDef};
+use spacetimedb_lib::{ConnectionId, Hash, RawModuleDef, Timestamp};
 use spacetimedb_primitives::TableId;
 use spacetimedb_schema::def::{ModuleDef, ReducerDef};
 use std::sync::{
@@ -87,6 +88,7 @@ impl Actor {
             "unsupported native function"
         );
         let current = Arc::new(AtomicU32::new(u32::MAX));
+        let turns = Turns::of(module.replica_ctx().database_identity);
         let instance = Instance {
             env: InstanceEnv::new(
                 module.replica_ctx().clone(),
@@ -102,6 +104,7 @@ impl Actor {
             live_reports: Default::default(),
             committed_live: Default::default(),
             last_writer: Default::default(),
+            turns,
             stale: Some("start"),
             lengths: Default::default(),
             last: None,
@@ -242,6 +245,7 @@ pub struct Instance {
     pub(super) live_reports: super::subscription::LiveReports,
     pub(super) committed_live: Vec<super::subscription::LiveDelta>,
     pub(crate) last_writer: spacetimedb_engine::writers::LastWriter,
+    pub(super) turns: Arc<Turns>,
     /// Why the rules must drop all that they hold before the next call.
     pub(crate) stale: Option<&'static str>,
     lengths: super::idle::Lengths,
@@ -319,6 +323,44 @@ impl Instance {
                 unsafe { forget() }
             }
         }
+        // `finish_live` ends these turns, and `undo` keeps them for the next call.
+        if let Some(turns) = self.turns.hand_over(*op.caller_connection_id) {
+            let turned = self.apply_turns(turns, op.timestamp);
+            if !matches!(turned, Ok(Ok(_))) {
+                // Or every later call would fail too.
+                self.turns.end();
+                return turned;
+            }
+        }
+        self.enter(op)
+    }
+
+    /// The rules learn the turns that waited for a call before it starts, in its transaction.
+    fn apply_turns(
+        &mut self,
+        turns: Vec<u8>,
+        timestamp: Timestamp,
+    ) -> Result<Result<Option<Bytes>, ExecutionError>> {
+        let def = self.def.clone();
+        // Only rules that take turns let them wait, but a reload can bring older ones.
+        let Some((id, reducer)) = def.reducer_by_name("native_world_turns") else {
+            return Ok(Ok(None));
+        };
+        let shard = *self.env.database_identity();
+        self.enter(ReducerOp {
+            id,
+            name: &reducer.name,
+            caller_identity: &shard,
+            caller_connection_id: &ConnectionId::ZERO,
+            timestamp,
+            args: &ArgsTuple {
+                bsatn: OnceCell::with_value(turns.into()),
+                ..Default::default()
+            },
+        })
+    }
+
+    fn enter(&mut self, op: ReducerOp<'_>) -> Result<Result<Option<Bytes>, ExecutionError>> {
         let world = self.world.as_mut().unwrap();
         // World connections have no token, so a Realm without an operator connection has none.
         let tokens = self

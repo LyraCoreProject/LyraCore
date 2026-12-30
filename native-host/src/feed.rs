@@ -6,7 +6,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
-use spacetimedb::host::native::{live_commits, CommitOrder, LiveCommit};
+use spacetimedb::host::native::{live_commits, CommitOrder, LiveCommit, Turns};
 use spacetimedb::host::ModuleHost;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
 use spacetimedb_data_structures::map::{HashMap, HashSet};
@@ -83,6 +83,7 @@ struct Recipient {
 struct MotionPermit {
     connection_id: ConnectionId,
     character_guid: u64,
+    turns_wait: bool,
 }
 
 #[derive(SpacetimeType)]
@@ -339,7 +340,7 @@ struct State {
     closed: bool,
     clients: HashMap<ConnectionId, Client>,
     router: Router,
-    permits: HashMap<ConnectionId, u64>,
+    permits: HashMap<ConnectionId, MotionPermit>,
     // One entry per commit that still has relays waiting for its packets.
     waiting: BTreeMap<u64, Vec<Relay>>,
     routed: u64,
@@ -398,6 +399,12 @@ impl State {
         });
     }
 
+    /// The unit that a Motion Permit names.
+    fn mover(&self, connection: ConnectionId) -> Option<u64> {
+        let permit = self.permits.get(&connection)?;
+        Some(permit.character_guid)
+    }
+
     fn remove(&mut self, connection: ConnectionId) {
         self.clients.remove(&connection);
         self.router.clear(connection);
@@ -407,7 +414,7 @@ impl State {
     fn queue_relays(&mut self) -> usize {
         self.last_relay.clear();
         let mut relays = std::mem::take(&mut self.relays);
-        relays.retain(|relay| self.permits.get(&relay.connection) == Some(&relay.mover));
+        relays.retain(|relay| self.mover(relay.connection) == Some(relay.mover));
         self.newest_motion.clear();
         for (index, relay) in relays.iter().enumerate() {
             if let Some(mover) = relay.packet.motion_mover() {
@@ -574,6 +581,7 @@ pub(super) struct Feed(
     /// Wakes `send_relays`: the first relay is queued, or the `Feed` closed.
     tokio::sync::Notify,
     Arc<CommitOrder>,
+    Arc<Turns>,
 );
 
 pub(super) struct Registration {
@@ -597,21 +605,30 @@ impl Registration {
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .permits
-            .get(&self.connection_id)
-            .copied()
+            .mover(self.connection_id)
     }
 
-    /// Relays movement to every AOI recipient while the connection holds a Motion Permit.
-    pub(super) fn relay(&self, opcode: u16, movement_info: &[u8]) -> bool {
+    /// The facing of a turn reaches the rules inside the next call.
+    pub(super) fn wait(&self, movement_info: &[u8]) {
+        self.feed.4.wait(self.connection_id, movement_info);
+    }
+
+    /// The next request of this player goes by the place of its last turn too.
+    pub(super) fn ask(&self, movement_info: &[u8], sample: (f32, f32)) {
+        self.feed.4.ask(self.connection_id, movement_info, sample);
+    }
+
+    /// Relays movement to every AOI recipient while the connection holds a Motion Permit, and returns
+    /// whether that permit lets turns wait.
+    pub(super) fn relay(&self, opcode: u16, movement_info: &[u8]) -> Option<bool> {
         let mut state = self
             .feed
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(&mover) = state.permits.get(&self.connection_id) else {
-            return false;
-        };
+        let permit = state.permits.get(&self.connection_id)?;
+        let mover = permit.character_guid;
+        let turns_wait = permit.turns_wait;
         let mut body = Vec::with_capacity(9 + movement_info.len());
         packed_guid(&mut body, mover);
         let offset = body.len();
@@ -647,7 +664,7 @@ impl Registration {
         } else {
             state.enqueue(relay, &self.feed.2);
         }
-        true
+        Some(turns_wait)
     }
 }
 
@@ -812,7 +829,7 @@ impl Feed {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (permit, insert) in &permits {
-            let Some(&current) = state.permits.get(&permit.connection_id) else {
+            let Some(current) = state.mover(permit.connection_id) else {
                 continue;
             };
             let withdrawn = match insert {
@@ -842,10 +859,8 @@ impl Feed {
         }
         for (permit, insert) in permits {
             if insert {
-                state
-                    .permits
-                    .insert(permit.connection_id, permit.character_guid);
-            } else if state.permits.get(&permit.connection_id) == Some(&permit.character_guid) {
+                state.permits.insert(permit.connection_id, permit);
+            } else if state.mover(permit.connection_id) == Some(permit.character_guid) {
                 state.permits.remove(&permit.connection_id);
             }
         }
@@ -935,6 +950,7 @@ async fn create(ctx: Arc<StandaloneEnv>, database: Identity, world: World) -> Re
         Default::default(),
         Default::default(),
         order,
+        Turns::of(database),
     ));
     let lifetime = FeedLifetime(feed.clone());
     world.feed(async move {
@@ -1167,6 +1183,7 @@ mod tests {
         let permit = bsatn::to_vec(&MotionPermit {
             connection_id,
             character_guid,
+            turns_wait: true,
         });
         let changed = rows(Some(permit.unwrap()));
         let (added, removed) = match insert {
@@ -1210,17 +1227,40 @@ mod tests {
             // SET_ACTIVE_MOVER committed, but the Feed has not applied the permit yet.
             feed.3.publish(Some(CONNECTION));
             let step = relayed(opcode, 42);
-            assert!(!mover.relay(opcode, &step.body[2..]));
+            assert!(mover.relay(opcode, &step.body[2..]).is_none());
             feed.3.publish(Some(CONNECTION));
             permit(&feed, CONNECTION, SUBJECT, true);
 
             // A relay pass between the two commits used to deliver 43 before 42.
-            assert!(mover.relay(0xda, &relayed(0xda, 43).body[2..]));
+            assert!(mover.relay(0xda, &relayed(0xda, 43).body[2..]).is_some());
             feed.flush_relays();
             feed.apply(transaction(step)).unwrap();
             feed.flush_relays();
             assert_eq!(observed(&deliveries), [(opcode, 42), (0xda, 43)]);
         }
+    }
+
+    #[test]
+    fn a_turn_may_wait_only_while_the_newest_permit_says_so() {
+        let feed = Arc::new(Feed::default());
+        let (mover, _receiver) = feed.register(CONNECTION).unwrap();
+        let change = |added: Option<bool>, removed: Option<bool>| {
+            let row = |turns_wait| {
+                let permit = MotionPermit {
+                    connection_id: CONNECTION,
+                    character_guid: SUBJECT,
+                    turns_wait,
+                };
+                bsatn::to_vec(&permit).unwrap()
+            };
+            let (added, removed) = (rows(added.map(row)), rows(removed.map(row)));
+            feed.apply(commit(PERMITS, added, removed)).unwrap();
+            mover.relay(0xda, &relayed(0xda, 43).body[2..])
+        };
+        assert_eq!(change(Some(true), None), Some(true));
+        assert_eq!(change(Some(false), Some(true)), Some(false));
+        assert_eq!(change(Some(true), Some(false)), Some(true));
+        assert_eq!(change(None, Some(true)), None);
     }
 
     #[test]
@@ -1235,7 +1275,7 @@ mod tests {
         permit(&feed, CONNECTION, SUBJECT, false);
         assert!(!super::super::motion::is_movement(0xc7));
         feed.3.publish(Some(CONNECTION));
-        assert!(!mover.relay(0xda, &relayed(0xda, 43).body[2..]));
+        assert!(mover.relay(0xda, &relayed(0xda, 43).body[2..]).is_none());
         feed.apply(transaction(relayed(0xc5, 42))).unwrap();
         feed.3.publish(Some(CONNECTION));
         feed.apply(transaction(relayed(0xda, 43))).unwrap();
@@ -1253,7 +1293,7 @@ mod tests {
             // The withdrawal and a later answer to the mover have both committed.
             feed.3.publish(Some(OTHER_VIEWER));
             feed.3.publish(Some(CONNECTION));
-            assert!(mover.relay(0xda, &relayed(0xda, 43).body[2..]));
+            assert!(mover.relay(0xda, &relayed(0xda, 43).body[2..]).is_some());
             let opcode = if logout { 0xaa } else { 0xc5 };
             let mut end = relayed(opcode, 44);
             if logout {
@@ -1290,7 +1330,7 @@ mod tests {
         permit(&feed, CONNECTION, SUBJECT, true);
         feed.3.publish(Some(CONNECTION));
         for time in 42..=44 {
-            assert!(mover.relay(0xda, &relayed(0xda, time).body[2..]));
+            assert!(mover.relay(0xda, &relayed(0xda, time).body[2..]).is_some());
         }
         feed.flush_relays();
         assert!(take(&deliveries).is_none());
@@ -1311,8 +1351,8 @@ mod tests {
         feed.3.publish(Some(OTHER_VIEWER));
         permit(&feed, OTHER_VIEWER, OTHER_SUBJECT, true);
         feed.3.publish(Some(CONNECTION));
-        assert!(busy.relay(0xda, &relayed(0xda, 43).body[2..]));
-        assert!(free.relay(0xda, &relayed(0xda, 99).body[2..]));
+        assert!(busy.relay(0xda, &relayed(0xda, 43).body[2..]).is_some());
+        assert!(free.relay(0xda, &relayed(0xda, 99).body[2..]).is_some());
         feed.flush_relays();
         assert_eq!(observed(&deliveries), [(0xda, 99)]);
         feed.apply(transaction(relayed(0xb5, 42))).unwrap();
@@ -1326,7 +1366,7 @@ mod tests {
         let (mover, _receiver) = feed.register(CONNECTION).unwrap();
         feed.3.publish(Some(CONNECTION));
         permit(&feed, CONNECTION, SUBJECT, true);
-        assert!(mover.relay(0xbb, &relayed(0xbb, 42).body[2..]));
+        assert!(mover.relay(0xbb, &relayed(0xbb, 42).body[2..]).is_some());
         feed.3.publish(Some(CONNECTION));
         feed.apply(transaction(relayed(0xc9, 43))).unwrap();
         feed.flush_relays();
@@ -1341,7 +1381,7 @@ mod tests {
         let mut info = [0; 28];
         info[0] = 0x31; // Forward and both turns.
         info[4] = 42;
-        assert!(mover.relay(0x0ee, &info));
+        assert!(mover.relay(0x0ee, &info).is_some());
         feed.flush_relays();
         let relayed = take(&deliveries).unwrap().packets;
         info[0] = 1;
@@ -1353,9 +1393,9 @@ mod tests {
         let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
         let (mover, mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
         let info = [1, 2, 3];
-        assert!(!mover.relay(0x0ee, &info));
+        assert!(mover.relay(0x0ee, &info).is_none());
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
-        assert!(mover.relay(0x0ee, &info));
+        assert!(mover.relay(0x0ee, &info).is_some());
         feed.flush_relays();
         let relayed = take(&deliveries).unwrap().packets;
         assert_eq!(relayed.len(), 1);
@@ -1363,7 +1403,7 @@ mod tests {
         assert_eq!(relayed[0].body, [0b1, 100, 1, 2, 3]);
         assert!(take(&mover_deliveries).is_none());
         permit(&feed, OTHER_VIEWER, SUBJECT, false);
-        assert!(!mover.relay(0x0ee, &info));
+        assert!(mover.relay(0x0ee, &info).is_none());
     }
 
     #[test]
@@ -1372,7 +1412,7 @@ mod tests {
         let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
         for (opcode, info) in [(0x0ee, 1), (0x0ee, 2), (0x0bb, 3), (0x0da, 4), (0x0ee, 5)] {
-            assert!(mover.relay(opcode, &[info]));
+            assert!(mover.relay(opcode, &[info]).is_some());
         }
         let relays = |packets: &mut dyn Iterator<Item = &Arc<Packet>>| -> Vec<_> {
             packets
@@ -1423,11 +1463,11 @@ mod tests {
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
         permit(&feed, VIEWER, 300, true);
         permit(&feed, CONNECTION, 400, true);
-        assert!(near.relay(0x0b5, &[0]));
-        assert!(far.relay(0x0b5, &[0]));
+        assert!(near.relay(0x0b5, &[0]).is_some());
+        assert!(far.relay(0x0b5, &[0]).is_some());
         let received = |opcodes: &[u16]| {
             for &opcode in opcodes {
-                assert!(mover.relay(opcode, &[0]));
+                assert!(mover.relay(opcode, &[0]).is_some());
             }
             feed.flush_relays();
             [&near_deliveries, &far_deliveries]
@@ -1451,7 +1491,7 @@ mod tests {
             info
         };
         let heartbeat = |orientation: f32| {
-            assert!(mover.relay(0x0ee, &facing(orientation)));
+            assert!(mover.relay(0x0ee, &facing(orientation)).is_some());
             feed.flush_relays();
             [&near_deliveries, &far_deliveries]
                 .map(|deliveries| take(deliveries).map_or(0, |delivery| delivery.packets.len()))
@@ -1477,10 +1517,10 @@ mod tests {
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
         let lifetime = FeedLifetime(feed.clone());
         let sending = tokio::spawn(on_time(send_relays(feed.clone())));
-        assert!(mover.relay(0x0ee, &[1]));
+        assert!(mover.relay(0x0ee, &[1]).is_some());
         tokio::task::yield_now().await;
         assert_eq!(take(&deliveries).unwrap().packets.len(), 1);
-        assert!(mover.relay(0x0ee, &[2]));
+        assert!(mover.relay(0x0ee, &[2]).is_some());
         tokio::task::yield_now().await;
         assert!(take(&deliveries).is_none());
         // Then `send_relays` has nothing to do, so only the end of the feed can wake it.
@@ -1512,10 +1552,10 @@ mod tests {
         let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
         let sending = tokio::spawn(on_time(send_relays(feed.clone())));
-        assert!(mover.relay(0x0ee, &[1]));
+        assert!(mover.relay(0x0ee, &[1]).is_some());
         tokio::task::yield_now().await;
         assert_eq!(ids(take(&deliveries).unwrap()), [0]);
-        assert!(mover.relay(0x0ee, &[2]));
+        assert!(mover.relay(0x0ee, &[2]).is_some());
         let answer = row(7, Audience::Connection(VIEWER), Some(0x1dd), Vec::new());
         feed.apply(transaction(answer)).unwrap();
         assert_eq!(ids(take(&deliveries).unwrap()), [7]);
@@ -1530,13 +1570,13 @@ mod tests {
         let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
         let sending = tokio::spawn(on_time(send_relays(feed.clone())));
-        assert!(mover.relay(0x0ee, &[1]));
+        assert!(mover.relay(0x0ee, &[1]).is_some());
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
         assert_eq!(take(&deliveries).unwrap().packets[0].body[2], 1);
         // `send_relays` wakes for the first relay and finds an empty queue.
         tokio::time::sleep(RELAY_FLUSH * 4).await;
         assert!(take(&deliveries).is_none());
-        assert!(mover.relay(0x0ee, &[2]));
+        assert!(mover.relay(0x0ee, &[2]).is_some());
         tokio::task::yield_now().await;
         assert_eq!(take(&deliveries).unwrap().packets[0].body[2], 2);
         sending.abort();
@@ -1715,6 +1755,7 @@ mod tests {
             let permit = MotionPermit {
                 connection_id: caller,
                 character_guid: player,
+                turns_wait: true,
             };
             let permit = rows(Some(bsatn::to_vec(&permit).unwrap()));
             let mut login = commit(PERMITS, permit, rows(None));
@@ -1757,7 +1798,7 @@ mod tests {
                     let mut info = [0; 28];
                     info[4..8].copy_from_slice(&number.to_le_bytes());
                     // As in a long fall, some steps go through the Module.
-                    if number % 5 != 0 && registration.relay(STEP, &info) {
+                    if number % 5 != 0 && registration.relay(STEP, &info).is_some() {
                         continue;
                     }
                     let to = Audience::Aoi(Aoi {
@@ -1899,7 +1940,7 @@ mod tests {
             );
             feed.queue_commit(transaction(packet)).unwrap();
         }
-        assert!(mover.relay(0x0ee, &[3]));
+        assert!(mover.relay(0x0ee, &[3]).is_some());
         {
             let mut state = feed.0.lock().unwrap();
             assert_eq!(state.queue_relays(), 1);
@@ -1978,7 +2019,7 @@ mod tests {
         };
         // The second heartbeat replaces the first; the turn between them stays.
         for (opcode, info) in [(0x0ee, 1), (0x0bc, 2), (0x0ee, 3)] {
-            assert!(mover.relay(opcode, &[info]));
+            assert!(mover.relay(opcode, &[info]).is_some());
         }
         commit();
         feed.flush_relays();
@@ -2211,6 +2252,7 @@ mod tests {
         let permit = MotionPermit {
             connection_id: CONNECTION,
             character_guid: 8,
+            turns_wait: true,
         };
         assert_eq!(
             bsatn::from_slice::<MotionPermit>(MOTION_PERMIT).unwrap(),

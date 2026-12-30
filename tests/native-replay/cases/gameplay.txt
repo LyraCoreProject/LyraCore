@@ -75,6 +75,7 @@ native_world_open
 native_world_peer
 native_world_receive
 native_world_reply
+native_world_turns
 on_disconnect
 realm_channel_op
 realm_chat

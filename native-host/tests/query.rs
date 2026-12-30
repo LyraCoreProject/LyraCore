@@ -1,4 +1,5 @@
 use super::*;
+use spacetimedb_lib::ConnectionId;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ops::Bound;
@@ -85,6 +86,21 @@ impl Values {
             None => self.rows.remove(&key),
         };
         self.before.entry(key).or_insert(previous);
+    }
+
+    /// Keeps the first byte of each turn under the number of its connection, and 100 higher if its player
+    /// asked for it. An empty turn is refused.
+    pub fn turn(&mut self, args: &[u8]) -> bool {
+        type Args = (Vec<(ConnectionId, Vec<u8>, Option<(f32, f32)>)>,);
+        let (turns,): Args = bsatn::from_slice(args).unwrap();
+        for (connection, info, sample) in turns {
+            let Some(first) = info.first() else {
+                return false;
+            };
+            let key = connection.to_u128() as u64 + 100 * u64::from(sample.is_some());
+            self.set(key, Some((*first).into()));
+        }
+        true
     }
 
     pub fn scan(

@@ -339,6 +339,7 @@ impl Instance {
     }
 
     pub(crate) fn undo(&mut self) {
+        self.turns.keep();
         if let Some(world) = &self.world {
             self.fenced |= unsafe { (world.rules.undo)(world.handle) } != abi::OK;
         }
@@ -347,6 +348,7 @@ impl Instance {
 
     /// Ends the live rows of a call. Returns those that a subscription or a timer reads.
     fn finish_live(&mut self, prepared: Prepared, saved: &TxData) -> Option<TxData> {
+        self.turns.end();
         let world = self.world.as_ref().expect("prepared native world");
         if unsafe { (world.rules.finish)(world.handle) } != abi::OK {
             // The commit is final. Fence this writer and suppress unconfirmed live output.

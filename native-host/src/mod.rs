@@ -609,6 +609,8 @@ async fn serve(
             let input = async move {
                 let mut mover = motion::Mover::default();
                 let mut body = Vec::with_capacity(CLIENT_BUFFER);
+                // The last turn that waited, until a newer request.
+                let mut turn = Vec::new();
                 let mut budget = 0;
                 loop {
                     // During a stop the connection stays, because losing it would log the Character out.
@@ -640,32 +642,36 @@ async fn serve(
                     }
                     let pose = motion::pose(opcode, &body).filter(|pose| mover.follows(pose));
                     let mut used = Duration::ZERO;
-                    let result = match pose {
-                        Some(pose) if feed.relay(pose.opcode(), &body) => {
-                            if mover.accept(pose, now) {
-                                metered_request(
-                                    &client,
-                                    WorldReducer::Motion,
-                                    &(opcode, &body),
-                                    &mut used,
-                                )
-                                .await
-                            } else {
-                                Ok(())
+                    let relayed = pose.map(|pose| (pose, feed.relay(pose.opcode(), &body)));
+                    let reducer = match relayed {
+                        Some((pose, Some(turns_wait))) => {
+                            match mover.accept(pose, turns_wait, now) {
+                                motion::Due::Now => Some(WorldReducer::Motion),
+                                motion::Due::Facing => {
+                                    feed.wait(&body);
+                                    turn.clone_from(&body);
+                                    None
+                                }
+                                motion::Due::Nothing => None,
                             }
                         }
-                        _ => {
-                            if let Some(pose) = pose {
-                                mover.accept(pose, now);
-                            }
-                            metered_request(
-                                &client,
-                                WorldReducer::Receive,
-                                &(opcode, &body),
-                                &mut used,
-                            )
-                            .await
+                        Some((pose, None)) => {
+                            mover.accept(pose, false, now);
+                            Some(WorldReducer::Receive)
                         }
+                        None => {
+                            if let Some(sample) = mover.sampled().filter(|_| !turn.is_empty()) {
+                                feed.ask(&turn, sample);
+                            }
+                            Some(WorldReducer::Receive)
+                        }
+                    };
+                    let result = match reducer {
+                        Some(reducer) => {
+                            turn.clear();
+                            metered_request(&client, reducer, &(opcode, &body), &mut used).await
+                        }
+                        None => Ok(()),
                     };
                     allowance.lock().used_module(used, Instant::now());
                     if result.is_err() && current_rx.borrow().0 == generation {

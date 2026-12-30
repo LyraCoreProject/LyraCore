@@ -148,15 +148,21 @@ def run(host):
             raise AssertionError('a malformed Module was published')
         for client in clients:
             client.collect()
+        speaker, listener = clients
+        # A turn that waits in the Host gets to the new rules.
+        speaker.send(0xb7, struct.pack('<IIffffI', 0, sequence * 10 + 10, iteration, 0, 0, 0, 0))
+        speaker.collect()
+        speaker.send(0xda, struct.pack('<IIffffI', 0, sequence * 10 + 20, iteration, 0, 0, 2, 0))
+        while (packet := listener.read())[0] != 0xda or packed_guid(packet[1]) != guid:
+            pass
         # A renamed reducer is one reducer removed and one added.
         host.publish(rename(host, b'debug_set_money', b'debug_set_monei'))
         previous_hash, replaced = host.rows('SELECT program_hash FROM st_module'), previous_hash
         assert previous_hash != replaced, 'publish did not replace the Module'
         host.call('debug_set_monei', [guid, 654321])
-        assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}') == [[654321]]
+        assert host.rows(f'SELECT money, orientation FROM game_world_entity WHERE guid = {guid}') == [[654321, 2]]
         assert_still_connected()
         time.sleep(max(0, last_line + 1.1 - time.monotonic()))
-        speaker, listener = clients
         speaker.send(0x95, struct.pack('<II', 0, 7) + b'Reload schema\0')
         assert any(opcode == 0x96 and b'Reload schema' in body for opcode, body in speaker.collect())
         assert any(opcode == 0x96 and b'Reload schema' in body for opcode, body in listener.collect())

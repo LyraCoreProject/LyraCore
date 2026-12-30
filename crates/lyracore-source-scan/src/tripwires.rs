@@ -3712,6 +3712,7 @@ mod stored_position_tripwire {
         ("module/src/native/taxi.rs", 1, "a taxi correction sends the flyer's stored position"),
         ("module/src/native/teleport.rs", 2, "a teleport's origin and acknowledgement are the Character's stored position"),
         ("module/src/native/transport.rs", 1, "a passenger's movement carries its stored position"),
+        ("module/src/native/turns.rs", 1, "a turn that waited writes the stored facing of a player without a leg"),
         ("module/src/native/visibility.rs", 1, "a pet turn sends the explicit heading even during a spline"),
         ("module/src/native/world.rs", 1, "a dead Character's echoed movement holds its stored position"),
         ("module/src/quest/fixtures.rs", 1, "debug fixtures stage stored rows"),

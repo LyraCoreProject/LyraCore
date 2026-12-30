@@ -100,6 +100,7 @@ mod transfer;
 mod transfer_call;
 mod transfer_resolve;
 mod transport;
+mod turns;
 mod unavailable;
 mod view;
 pub(crate) mod visibility;
@@ -1444,6 +1445,7 @@ mod tests {
         let permit = super::motion_permit::NativeMotionPermit {
             connection_id: CONNECTION,
             character_guid: 8,
+            turns_wait: true,
         };
         assert_eq!(bsatn::to_vec(&permit).unwrap(), MOTION_PERMIT);
     }

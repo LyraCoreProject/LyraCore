@@ -4,13 +4,8 @@ import time
 from headless import cast, spell_id, spell_go_misses
 
 
-def check_spell_source_behavior(host):
-    caster = host.enter_world('Sourcecaster', cls=8, at=(0, 8000, 9000, 0))
-    peer = host.enter_world('Sourcetarget', cls=8, at=(0, 8005, 9000, 0))
-    for player in (caster, peer):
-        player.send(0xfc)
-        player.collect()
-    a, b = caster.guid, peer.guid
+def spell_maker(host):
+    """Returns a function that stores one more spell with one effect and gives its id."""
     next_id = 5099500
 
     def spell(flags=0, kind=0xbe, amount=1, coefficient=-1, **fields):
@@ -33,6 +28,18 @@ def check_spell_source_behavior(host):
             host.sql(f'DELETE FROM {table} WHERE spell_id = {sid}')
             host.sql(f"INSERT INTO {table} ({','.join(row)}) VALUES ({','.join(str(x) for x in row.values())})")
         return sid
+
+    return spell
+
+
+def check_spell_source_behavior(host):
+    caster = host.enter_world('Sourcecaster', cls=8, at=(0, 8000, 9000, 0))
+    peer = host.enter_world('Sourcetarget', cls=8, at=(0, 8005, 9000, 0))
+    for player in (caster, peer):
+        player.send(0xfc)
+        player.collect()
+    a, b = caster.guid, peer.guid
+    spell = spell_maker(host)
 
     def apply(sid, source=a, target=b):
         host.call('debug_force_cast_at', [source, sid, target])

@@ -283,7 +283,8 @@ stopping, jumping and other discrete movement is never coalesced.
 **Motion Permit**:
 The Module's leave for the Native Host to relay one World Session's own movement. It names the unit
 the session moves: its Character, or the unit that Character holds under a Possession. It holds while
-that unit moves freely on foot. Without it, the Module relays that movement.
+that unit moves freely on foot. Without it, the Module relays that movement. It also says whether a
+turn may wait in the Native Host for the next call.
 
 **Aura Relay**:
 The packets that tell clients how a unit's Auras changed: one Aura VALUES to its viewers, and root,

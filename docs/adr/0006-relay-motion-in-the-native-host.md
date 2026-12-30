@@ -3,7 +3,7 @@
 Proposed, 2026-11-03. Implemented in the [Native Host and Module](../architecture.md#native-host-migration).
 [ADR 0013](./0013-volatile-tables.md) amends decision 5. From stage 4, a Host crash loses a
 Character's motion since the last save.
-Decision 9 is withdrawn.
+Decision 9 is withdrawn. Decision 10 is of 2026-12-31.
 
 A Shard runs its transactions one at a time on one writer thread. On 2026-11-03 the dense
 benchmark sent about 1,900 movement requests a second at 1,000 players, against about 35 scheduled
@@ -45,7 +45,7 @@ transaction: keep the fast path out of the database and cross into it on purpose
    not write the entity. The sample drift matches it, so Range Gates such as the 9-yard melee
    leeway keep their existing tolerance. Originally a crash lost at most the motion
    since the last sample. Under [ADR 0013](./0013-volatile-tables.md), a crash loses motion since
-   the last save.
+   the last save. The facing never trails for a call of the rules, see decision 10.
 6. Host relays use the delivery path of Module packets, including Coalescible Motion thinning for
    slow readers. The Host writes queued relays every 20 ms, and every 28 ms while they go to 150
    connections or more, so one write carries many movers instead of one socket write per heartbeat
@@ -62,6 +62,30 @@ transaction: keep the fast path out of the database and cross into it on purpose
 9. **Withdrawn, 2026-12-14.** An observer more than 40 yards from a mover got only every second
    relayed heartbeat, and one more than 80 yards away every fourth. vmangos sends each queued
    movement update to every observer, so the Host now does the same at every distance.
+10. A turn waits in the Host. `MSG_MOVE_SET_FACING` changes only where a Character looks, but a walking
+    player sends many of them, and each one cost a whole call. The Host still relays it at once. The
+    newest turn of each World Session then waits for the next call of the rules, whoever makes that call:
+    the same player, another one, a timer or an Operator. The Host hands all waiting turns to
+    `native_world_turns` first, in the transaction of that call. They end with it, and a rollback keeps
+    them for the call after it. So a melee, cone, stealth or cast Gate reads the newest facing as before.
+
+    Only the facing of a free walker is written then. Its place and its movement time follow with the
+    next sample, as decision 5 allows. The rules take the turn whole, with its place, if the Character
+    fights or leads a pet.
+
+    A request of the player itself still goes by the place of its last turn. The call of another player
+    or of a timer can have taken the facing already. So the Host hands the last turn over once more
+    before that request, and the rules then take it whole. The turn also names the place of the sample
+    that it waited behind. If the Character no longer stands there, the server has moved it since, and the
+    rules ignore the turn.
+
+    A turn does not wait if its movement flags differ from those of the last sample, if the Character
+    jumps or swims, or if the next sample is due. The Module also sets `turns_wait` to false in the
+    Motion Permit while a hidden unit is near enough for a turn to show it, so nobody appears late.
+    Every other movement message except the heartbeat stays a call of its own.
+
+    A Host that crashes loses the turns that wait, as it loses the motion since the last save. A planned
+    stop hands them over before it saves.
 
 ## Rejected
 
@@ -73,6 +97,11 @@ transaction: keep the fast path out of the database and cross into it on purpose
 - **AOI derivation in the Host now.** AOI Grants grow with the square of a crowd. Moving
   their calculation out of the writer was deferred pending measurements. The rows were durable
   at the time of this decision and are now volatile under ADR 0013.
+
+- **A turn that waits without a hand-over (2026-12-31).** The next sample would bring it up to one
+  second late. A player who turns and casts at once would then get "Target must be in front of you".
+- **A call of its own for the hand-over (2026-12-31).** Most of the price of a turn is the call around
+  it, and the caller behind it would wait for two calls.
 
 ## Evidence
 

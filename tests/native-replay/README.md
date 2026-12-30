@@ -32,12 +32,12 @@ forget all that they hold. The next call arms their watchers again. `$rows` chec
 calls it.
 
 Only the rules check the arguments that the world sockets pass. So before the first call of each of the eight
-Host entry points, the replay sends it [wrong bytes](src/arguments.rs). These calls must change nothing.
+that they call, the replay sends it [wrong bytes](src/arguments.rs). These calls must change nothing.
 
 The remaining probes use the registered argument types and the examples in `samples.json`.
 A probe can commit or return an error. Inspect `coverage.tsv` for the counts of calls, commits,
 commits with row changes and refusals per name. An update or an emitted event counts as a change.
-The [gameplay list](cases/gameplay.txt) covers player actions, the eight Host entry points and
+The [gameplay list](cases/gameplay.txt) covers player actions, the nine Host entry points and
 the timers and session transitions exercised by synthetic play.
 
 ## The reads

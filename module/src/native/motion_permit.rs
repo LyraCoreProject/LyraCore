@@ -8,12 +8,16 @@ use crate::world::game_world_entity;
 
 /// A World Session whose movement the Native Host relays to observers.
 #[table(accessor = game_native_motion_permit, name = "volatile_game_native_motion_permit")]
+#[derive(PartialEq)]
 pub struct NativeMotionPermit {
     #[primary_key]
     pub connection_id: ConnectionId,
     /// The unit the session moves: its Character, or the unit that Character possesses.
     #[unique]
     pub character_guid: u64,
+    /// A turn may wait in the Host for the next call. False while a turn can show a hidden unit.
+    #[default(false)]
+    pub turns_wait: bool,
 }
 
 /// A missing row means the Character is the mover. Zero means no mover.
@@ -48,26 +52,48 @@ pub(crate) fn refresh_character(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-/// The unit the session's movement packets move and whether a permit names it; `None` for no unit.
-pub(super) fn mover(ctx: &ReducerContext, player: &NativePlayer) -> Option<(u64, bool)> {
+/// The unit the session's movement packets move and the permit that names it; `None` for no unit.
+pub(super) fn mover(
+    ctx: &ReducerContext,
+    player: &NativePlayer,
+) -> Option<(u64, Option<NativeMotionPermit>)> {
     let permit = ctx
         .db
         .game_native_motion_permit()
         .connection_id()
         .find(player.connection_id);
     match permit {
-        Some(permit) => Some((permit.character_guid, true)),
+        Some(permit) => Some((permit.character_guid, Some(permit))),
         None => confirmed_mover(ctx, player.connection_id, player.character_guid)
-            .map(|mover_guid| (mover_guid, false)),
+            .map(|mover_guid| (mover_guid, None)),
     }
 }
 
-/// Movement itself can change a held permit only on boarding or leaving a Transport.
-pub(super) fn moved(ctx: &ReducerContext, guid: u64, permitted: bool, boarding_may_change: bool) {
-    if permitted && !boarding_may_change {
+/// Movement itself can change a held permit only on boarding or leaving a Transport, or if it leads
+/// away from the last hidden unit.
+pub(super) fn moved(
+    ctx: &ReducerContext,
+    guid: u64,
+    permit: Option<NativeMotionPermit>,
+    boarding_may_change: bool,
+) {
+    let settled = |permit: NativeMotionPermit| permit.turns_wait || permit.character_guid != guid;
+    if permit.is_some_and(settled) && !boarding_may_change {
         return;
     }
     refresh_character(ctx, guid);
+}
+
+/// A hidden unit is so near that a turn of the Character can show it.
+pub(crate) fn turns_matter(ctx: &ReducerContext, guid: u64) {
+    let permits = ctx.db.game_native_motion_permit();
+    let permit = permits.character_guid().find(guid);
+    if let Some(permit) = permit.filter(|permit| permit.turns_wait) {
+        permits.connection_id().update(NativeMotionPermit {
+            turns_wait: false,
+            ..permit
+        });
+    }
 }
 
 pub(super) fn login(ctx: &ReducerContext, connection_id: ConnectionId) {
@@ -221,19 +247,18 @@ fn refresh(ctx: &ReducerContext, player: &NativePlayer, permit: Option<NativeMot
     } else {
         free_mover(ctx, connection_id, guid)
     };
+    let next = mover.map(|character_guid| NativeMotionPermit {
+        connection_id,
+        character_guid,
+        turns_wait: character_guid == guid && !crate::aoi::turn_can_show(ctx, guid),
+    });
     let permits = ctx.db.game_native_motion_permit();
-    match (permit, mover) {
-        (None, Some(character_guid)) => {
-            permits.insert(NativeMotionPermit {
-                connection_id,
-                character_guid,
-            });
+    match (permit, next) {
+        (None, Some(next)) => {
+            permits.insert(next);
         }
-        (Some(permit), Some(character_guid)) if permit.character_guid != character_guid => {
-            permits.connection_id().update(NativeMotionPermit {
-                connection_id,
-                character_guid,
-            });
+        (Some(permit), Some(next)) if permit != next => {
+            permits.connection_id().update(next);
         }
         (Some(_), None) => {
             permits.connection_id().delete(connection_id);

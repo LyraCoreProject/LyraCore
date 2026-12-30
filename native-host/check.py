@@ -44,6 +44,7 @@ import shard_start
 import shard_stop
 import volatile_tables
 from spell_source import check_spell_source_behavior
+from waiting_turns import check_waiting_turns
 
 # The guid of the seeded Character Tester, on the TEST Account.
 TESTER = 1
@@ -6017,10 +6018,16 @@ def check_realm_shard(host):
 
     enter()
     client.collect()
-    host.rest_for_logout(guid, world)
+    host.call('native_set_world_settings', ['', True, 0, False], database=world)
+    # The World Session takes its last facing along.
+    client.send(0x26a, struct.pack('<Q', guid))
+    client.collect()
+    client.send(0xb7, struct.pack('<IIffffI', 0, 1000, 0, 0, 0, 0, 0))
+    client.send(0xda, struct.pack('<IIffffI', 0, 1500, 0, 0, 0, 2, 0))
     client.send(0x4b)
     while client.read()[0] != 0x4d:
         pass
+    assert host.rows(f'SELECT orientation FROM game_character WHERE guid = {guid}', world) == [[2]]
     host.wait_until(lambda: host.rows('SELECT connection_id FROM game_native_world_connection')
         and not host.rows('SELECT connection_id FROM game_native_world_connection', world),
         'the World Session did not return to the Realm Shard')
@@ -6473,7 +6480,7 @@ def named(*checks):
 SHARED = named(
     check_operator_items, check_operator_spells, check_operator_creatures, check_operator_characters, check_logon, check_character_create, check_queries, check_inspection, check_visibility,
     check_inventory, check_creature_catalogue, check_pet_level_scaling, check_spell_source_behavior, check_gossip_submenus, check_enchantments, check_quest_chain, check_quest_items, check_group_loot, check_aoi, check_outside_writes, check_compressed_updates, check_auras, check_ground_cast_go, check_melee,
-    check_casting, check_progression, check_taxi, check_death, check_environment, check_fatigue, check_social,
+    check_casting, check_waiting_turns, check_progression, check_taxi, check_death, check_environment, check_fatigue, check_social,
     check_channels, check_party, check_instance_resets,
     check_member_stats, check_guild, check_petitions, check_trade, check_duels, check_meeting_stones, check_mail,
     check_auctions, check_pets, check_areatriggers, check_world_objects, check_transports, check_transport_crossings, check_addon, check_chat, check_eventai_speech,

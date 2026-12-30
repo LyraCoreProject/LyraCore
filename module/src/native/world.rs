@@ -1017,7 +1017,7 @@ pub(super) fn receive(
             return Ok(());
         }
         let movement = codec::ClientMovement::decode(body).map_err(|error| error.to_string())?;
-        let Some((mover_guid, permitted)) = super::motion_permit::mover(ctx, &player) else {
+        let Some((mover_guid, permit)) = super::motion_permit::mover(ctx, &player) else {
             return Ok(());
         };
         let entity = ctx
@@ -1035,7 +1035,7 @@ pub(super) fn receive(
             },
         );
         crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, relay_body)?;
-        super::motion_permit::moved(ctx, guid, permitted, boarding_may_change);
+        super::motion_permit::moved(ctx, guid, permit, boarding_may_change);
         return Ok(());
     }
     // The client names a zone; vmangos ignores it and uses the server's own position.
