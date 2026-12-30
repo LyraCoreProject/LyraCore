@@ -132,18 +132,27 @@ def prepare(root, work, native):
     table_calls(bindings / 'table.rs')
     if native:
         handles = bindings / 'native/handles.rs'
-        replace(handles, 'let mut next = |col|', 'let mut generated = None; let mut next = |col|')
-        replace(handles, '.next(bound.id, col).map_err(errno)',
-                '.next(bound.id, col).inspect(|n| generated = Some(*n as u64)).map_err(errno)')
-        replace(handles, 'Ok(live(stored))',
-                'if let Some(id) = generated { crate::trace::record("id", T::TABLE_NAME, &id); } Ok(live(stored))')
-        replace(handles, 'T::integrate_generated_columns(&mut row, &generated);', '''
+        replace(handles, '(kind.generate)(own, &mut |column| a.ctx.next(bound.id, column).map_err(errno))?;', '''
+            let mut id = None;
+            (kind.generate)(own, &mut |column| {
+                a.ctx.next(bound.id, column).inspect(|n| id = Some(*n as u64)).map_err(errno)
+            })?;''')
+        replace(handles, '''            return match index {
+                Some(n) => table.update(n, row),
+                None => table.write(row, None),
+            };''', '''            let stored = match index {
+                Some(n) => table.update(n, row),
+                None => table.write(row, None),
+            }?;
+            if let Some(id) = id { crate::trace::record("id", kind.name, &id); }
+            return Ok(stored);''')
+        replace(handles, '(kind.integrate)(own, &generated);', '''
             if !generated.is_empty() {
                 let mut bytes = [0; 8];
                 bytes[..generated.len()].copy_from_slice(&generated);
-                crate::trace::record("id", T::TABLE_NAME, &u64::from_le_bytes(bytes));
+                crate::trace::record("id", kind.name, &u64::from_le_bytes(bytes));
             }
-            T::integrate_generated_columns(&mut row, &generated);''')
+            (kind.integrate)(own, &generated);''')
 
 
 if __name__ == '__main__':
