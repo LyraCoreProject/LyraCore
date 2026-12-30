@@ -7,6 +7,7 @@ use lyracore_package_delta::fixture_ids::{
 };
 use lyracore_protocol::codec::update_mask::idx;
 use lyracore_shared::constants::unit_dynamic_flags::{LOOTABLE, TAPPED_BY_PLAYER};
+use lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT;
 use lyracore_shared::spell::taxonomy::{A_MOD_SPEED, A_MOD_STAT, SPEED_MOVE, SPEED_SWIM, STAT_STA};
 use serde_json::{json, Value};
 use wire_client::decode::{self, Field};
@@ -176,10 +177,14 @@ impl Scene {
         }
         body.extend(0u32.to_le_bytes());
         body.extend(&order.body[counter + 4..]);
+        self.client_sends(name, u32::from(force) + 1, &body);
+    }
+
+    fn client_sends(&mut self, name: &str, opcode: u32, body: &[u8]) {
         let client = self.viewers.iter_mut().find(|v| v.name == name).unwrap();
         client
             .session
-            .call("native_world_receive", json!([force + 1, body]))
+            .call("native_world_receive", json!([opcode, body]))
             .unwrap();
         self.settle();
     }
@@ -888,6 +893,58 @@ fn only_the_killers_party_sees_the_creature_corpse_as_lootable() {
     );
 }
 
+/// A lift that stands still at (2,2,0).
+fn spawn_elevator(scene: &mut Scene) -> Fan {
+    let mut data = vec![0i32; 24];
+    data[0] = 2500;
+    data[1] = 1;
+    let query = (5_090_423u32, String::new(), data, 35u32);
+    scene.shard.assert_load_rows(
+        "gameobjects",
+        "game_gameobject_query",
+        "insert",
+        &spacetimedb::sats::bsatn::to_vec(&vec![query]).unwrap(),
+    );
+    for (key, time) in [(1u64, 0u32), (2, 2500)] {
+        scene.shard.insert_row(
+            "game_transport_animation",
+            &[
+                ("key", &key),
+                ("entry", &5_090_423u32),
+                ("time_ms", &time),
+                ("x", &0.0f32),
+                ("y", &0.0f32),
+                ("z", &0.0f32),
+            ],
+        );
+    }
+    spawn_gameobject(scene, 5_090_423, GO_TYPE_ELEVATOR)
+}
+
+/// The movement of a rider at the world origin.
+fn aboard(time: u32, elevator: u64, offset: [f32; 4]) -> Vec<u8> {
+    let position = [0.0, 0.0, 0.0, 0.5];
+    lyracore_protocol::codec::passenger_movement_bytes(0, time, position, elevator, offset)
+}
+
+/// Stepping aboard keeps the CREATE that the rules hold.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_viewer_who_comes_back_sees_a_rider_aboard_the_elevator() {
+    let mut scene = Scene::start("fan-out-boarded");
+    let elevator = spawn_elevator(&mut scene);
+    let stranger = scene.guid("Stranger");
+    let ashore = scene.visit("Witness", stranger).create("Witness");
+    assert!(!ashore.movement.contains_key("transport_guid"));
+    let body = aboard(1, elevator.wire_guid, [-2.0, -2.0, 0.0, 0.5]);
+    scene.client_sends("Stranger", MSG_MOVE_HEARTBEAT, &body);
+    let riding = scene.visit("Witness", stranger).create("Witness");
+    assert_eq!(
+        riding.movement["transport_guid"],
+        Field::Guid(elevator.wire_guid)
+    );
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer() {
@@ -904,17 +961,7 @@ fn a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer() {
     }
     assert_creates_differ_only_in(&chest, &NAMES, &BTreeMap::new());
 
-    let mut data = vec![0i32; 24];
-    data[0] = 2500;
-    data[1] = 1;
-    let query = (5_090_423u32, String::new(), data, 35u32);
-    scene.shard.assert_load_rows(
-        "gameobjects",
-        "game_gameobject_query",
-        "insert",
-        &spacetimedb::sats::bsatn::to_vec(&vec![query]).unwrap(),
-    );
-    let elevator = spawn_gameobject(&mut scene, 5_090_423, GO_TYPE_ELEVATOR);
+    let elevator = spawn_elevator(&mut scene);
     for name in NAMES {
         elevator.assert_sequence(name, &[CREATED]);
         let create = elevator.create(name);
@@ -930,32 +977,9 @@ fn a_spawned_chest_is_new_and_a_spawned_elevator_is_known_to_every_viewer() {
     }
     assert_creates_differ_only_in(&elevator, &NAMES, &BTreeMap::new());
 
-    // A stationary lift at (2,2,0) with a rider at the world origin.
-    for (key, time) in [(1u64, 0u32), (2, 2500)] {
-        scene.shard.insert_row(
-            "game_transport_animation",
-            &[
-                ("key", &key),
-                ("entry", &5_090_423u32),
-                ("time_ms", &time),
-                ("x", &0.0f32),
-                ("y", &0.0f32),
-                ("z", &0.0f32),
-            ],
-        );
-    }
     let hunter = scene.guid("Hunter");
     let offset = [-2.0, -2.0, 0.0, 0.5];
-    let board = |time, wire, relative| {
-        let body = lyracore_protocol::codec::passenger_movement_bytes(
-            0,
-            time,
-            [0.0, 0.0, 0.0, 0.5],
-            wire,
-            relative,
-        );
-        json!([lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT, body])
-    };
+    let board = |time, wire, relative| json!([MSG_MOVE_HEARTBEAT, aboard(time, wire, relative)]);
     // A forged entry with the right low counter must not attach the rider.
     scene.step(
         "native_world_receive",
