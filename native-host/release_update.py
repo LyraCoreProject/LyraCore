@@ -8,6 +8,7 @@ docs/releasing.md says when it runs.
 
 import argparse
 from collections import Counter, namedtuple
+import difflib
 import hashlib
 import json
 import os
@@ -40,6 +41,7 @@ LOG_LINES = 60
 # Longer than the minute between two firings of the honor, Instance and Game Event timers.
 IDLE_SECONDS = 65
 RULES = 'share/rules.so'
+SCHEMA = ROOT / 'module/tests/schema-0.1.json'
 # The Shard Start fails if the setting has a value that is not a number. Only the rules of the update that
 # must fail read the second one.
 BREAK, FAIL = b'ShardStart.Break', b'ShardStart.Fails'
@@ -360,6 +362,14 @@ def file_digests(folder):
             for path in folder.rglob('*') if path.is_file()}
 
 
+def require_recorded(schema):
+    """The tests of the rules compare their tables with the record, so it must show the last 0.1 release."""
+    found = subprocess.run([sys.executable, '-B', ROOT / 'scripts/record-schema.py'], input=schema, stdout=subprocess.PIPE, check=True).stdout
+    changed = list(difflib.unified_diff(SCHEMA.read_text().splitlines(), found.decode().splitlines(),
+                                        'the record', 'the old Release', n=0, lineterm=''))
+    assert not changed, f'{SCHEMA} is not the schema of the old Release. Write it again with scripts/record-schema.py:\n' + '\n'.join(changed)
+
+
 def step(text):
     print(f'\n== {text}', flush=True)
 
@@ -393,6 +403,8 @@ def check(realm, old_archive, new_archive, made_by=None):
         realm.lyracore('update', '--version', version_of(old_archive))
         realm.require_runs(old)
         realm.play(guid, items)
+    if converts(version_of(old_archive), version_of(new_archive)):
+        require_recorded(realm.request(f'/v1/database/{realm.database}/schema?version=10'))
     old_module = realm.module_hash()
 
     step(f'LyraCore {version_of(new_archive)} is installed beside it')

@@ -263,6 +263,12 @@ class FakeRealm(Realm):
 
     ensure_home_map = play = sql = call
 
+    def request(self, path):
+        tables = [{'source_name': 'more', 'indexes': [], 'constraints': [], 'sequences': []}] if self.fault == 'has another schema' else []
+        sections = {'Types': [], 'Typespace': {'types': []}, 'Tables': tables, 'Schedules': [], 'Outboxes': [],
+                    'Reducers': [], 'ExplicitNames': {'entries': []}}
+        return json.dumps({'sections': [{name: value} for name, value in sections.items()]}).encode()
+
     def session_key(self):
         return b''
 
@@ -277,7 +283,10 @@ class CheckTest(unittest.TestCase):
     def check(self, fault=None, versions=('0.1.0', '0.1.1')):
         with tempfile.TemporaryDirectory() as directory, \
                 patch.object(release_update, 'IDLE_SECONDS', 0), \
+                patch.object(release_update, 'SCHEMA', Path(directory) / 'schema.json'), \
                 patch.object(release_update, 'stored_rows', lambda realm: copy.deepcopy(realm.tables)):
+            names = ('Tables', 'Schedules', 'Outboxes', 'Reducers', 'ExplicitNames', 'Types')
+            release_update.SCHEMA.write_text('{\n' + ',\n'.join(f'"{name}": [\n\n]' for name in names) + '\n}\n')
             realm = FakeRealm(Path(directory), fault)
             release_update.check(realm, *archives(*versions))
             return realm.asked
@@ -293,6 +302,11 @@ class CheckTest(unittest.TestCase):
     def test_a_check_that_changes_the_data_fails(self):
         with self.assertRaisesRegex(AssertionError, 'changed the data'):
             self.check('converts in the check', ('0.1.2', '0.2.0'))
+
+    def test_a_0_1_release_with_another_schema_than_the_record_fails(self):
+        with self.assertRaisesRegex(AssertionError, 'not the schema of the old Release'):
+            self.check('has another schema', ('0.1.2', '0.2.0'))
+        self.check('has another schema')
 
     def test_each_fault_of_an_update_fails_the_check(self):
         for fault, reason in (
