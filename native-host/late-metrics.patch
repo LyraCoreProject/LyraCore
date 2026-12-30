@@ -1,0 +1,644 @@
+diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
+--- a/crates/core/src/host/module_host.rs
++++ b/crates/core/src/host/module_host.rs
+@@ -36,7 +36,7 @@ use derive_more::From;
+ use indexmap::IndexSet;
+ use itertools::Itertools;
+ use parking_lot::Mutex;
+-use prometheus::{Histogram, HistogramTimer, IntGauge};
++use prometheus::{Histogram, IntGauge};
+ use rustc_hash::FxHashMap;
+ use scopeguard::ScopeGuard;
+ use smallvec::SmallVec;
+@@ -54,6 +54,7 @@ use spacetimedb_datastore::system_tables::{StInboundMsgResultStatus, StInboundMs
+ use spacetimedb_datastore::traits::{IsolationLevel, Program, TxData};
+ pub use spacetimedb_durability::{DurabilityExited, DurableOffset};
+ use spacetimedb_engine::sql::rls::RowLevelExpr;
++use spacetimedb_engine::Late;
+ use spacetimedb_execution::pipelined::PipelinedProject;
+ use spacetimedb_execution::ExecutionParams;
+ use spacetimedb_execution::RelValue;
+@@ -263,6 +264,9 @@ pub struct ModuleMetrics {
+     pub request_round_trip_subscribe: Histogram,
+     pub request_round_trip_unsubscribe: Histogram,
+     pub request_round_trip_sql: Histogram,
++    /// How many calls wait for the module.
++    queue_length: IntGauge,
++    queue_length_histogram: Late,
+     scheduled_function_delay: ScheduledFunctionDelayMetrics,
+     idc_callback_failures: Mutex<FxHashMap<TableName, prometheus::IntCounter>>,
+ }
+@@ -306,7 +310,12 @@ impl Drop for ScheduledFunctionDelayMetrics {
+ }
+ 
+ impl ModuleMetrics {
+-    fn new(db: &Identity) -> Self {
++    fn new(relational_db: &RelationalDB) -> Self {
++        let db = &relational_db.database_identity();
++        let queue_length = WORKER_METRICS.instance_queue_length.with_label_values(db);
++        let queue_length_histogram = relational_db.late("instance_queue_length_histogram", "", || {
++            WORKER_METRICS.instance_queue_length_histogram.with_label_values(db)
++        });
+         let connected_clients = WORKER_METRICS.connected_clients.with_label_values(db);
+         let ws_clients_spawned = WORKER_METRICS.ws_clients_spawned.with_label_values(db);
+         let ws_clients_aborted = WORKER_METRICS.ws_clients_aborted.with_label_values(db);
+@@ -329,6 +338,8 @@ impl ModuleMetrics {
+             request_round_trip_subscribe,
+             request_round_trip_unsubscribe,
+             request_round_trip_sql,
++            queue_length,
++            queue_length_histogram,
+             scheduled_function_delay,
+             idc_callback_failures: Mutex::new(FxHashMap::default()),
+         }
+@@ -357,7 +368,7 @@ impl ModuleInfo {
+         module_hash: Hash,
+         subscriptions: ModuleSubscriptions,
+     ) -> Arc<Self> {
+-        let metrics = ModuleMetrics::new(&database_identity);
++        let metrics = ModuleMetrics::new(subscriptions.relational_db());
+         let reducer_signature_hashes = module_def
+             .reducer_ids_and_defs()
+             .into_iter()
+@@ -446,17 +457,21 @@ enum ModuleHostInner {
+     Js(Box<V8ModuleHost>),
+ }
+ 
++/// Counts the time until our function starts running.
+ struct CallTimerGuard {
+-    queue_timer: Option<HistogramTimer>,
+-    queue_length_gauge: IntGauge,
++    info: Arc<ModuleInfo>,
++    wait: Late,
++    start: Instant,
++    /// The queue with this call.
++    calls: i64,
+ }
+ 
+ impl Drop for CallTimerGuard {
+     fn drop(&mut self) {
+-        self.queue_length_gauge.dec();
+-        if let Some(queue_timer) = self.queue_timer.take() {
+-            queue_timer.stop_and_record();
+-        }
++        let (db, metrics) = (self.info.relational_db(), &self.info.metrics);
++        metrics.queue_length.dec();
++        db.count_late(metrics.queue_length_histogram, self.calls as f64);
++        db.count_late(self.wait, self.start.elapsed().as_secs_f64());
+     }
+ }
+ 
+@@ -2081,25 +2096,18 @@ impl ModuleHost {
+     }
+ 
+     fn start_call_timer(&self, label: &str) -> CallTimerGuard {
+-        // Record the time until our function starts running.
+-        let queue_timer = WORKER_METRICS
+-            .reducer_wait_time
+-            .with_label_values(&self.info.database_identity, label)
+-            .start_timer();
+-        let queue_length_gauge = WORKER_METRICS
+-            .instance_queue_length
+-            .with_label_values(&self.info.database_identity);
+-        queue_length_gauge.inc();
+-        {
+-            let queue_length = queue_length_gauge.get();
++        let wait = self.info.relational_db().late("reducer_wait_time", label, || {
+             WORKER_METRICS
+-                .instance_queue_length_histogram
+-                .with_label_values(&self.info.database_identity)
+-                .observe(queue_length as f64);
+-        }
++                .reducer_wait_time
++                .with_label_values(&self.info.database_identity, label)
++        });
++        let queue_length = &self.info.metrics.queue_length;
++        queue_length.inc();
+         CallTimerGuard {
+-            queue_timer: Some(queue_timer),
+-            queue_length_gauge,
++            info: self.info.clone(),
++            wait,
++            start: Instant::now(),
++            calls: queue_length.get(),
+         }
+     }
+ 
+diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
+--- a/crates/core/src/host/wasm_common/module_host_actor.rs
++++ b/crates/core/src/host/wasm_common/module_host_actor.rs
+@@ -3,6 +3,7 @@ use super::*;
+ use crate::client::ClientActorId;
+ use crate::database_logger;
+ use crate::db::sql::ast::SchemaViewer;
++use crate::db::relational_db::RelationalDB;
+ use crate::energy::{EnergyMonitor, FunctionBudget, FunctionFingerprint};
+ use crate::error::DBError;
+ use crate::host::host_controller::CallProcedureReturn;
+@@ -33,7 +34,7 @@ use anyhow::{anyhow, bail, ensure, Context};
+ use bytes::{Buf, Bytes};
+ use core::future::Future;
+ use core::time::Duration;
+-use prometheus::{Histogram, IntCounter};
++use prometheus::IntCounter;
+ use spacetimedb_auth::identity::ConnectionAuthCtx;
+ use spacetimedb_datastore::db_metrics::DB_METRICS;
+ use spacetimedb_datastore::error::{DatastoreError, ViewError};
+@@ -42,6 +43,7 @@ use spacetimedb_datastore::locking_tx_datastore::state_view::StateView;
+ use spacetimedb_datastore::locking_tx_datastore::{FuncCallType, MutTxId, ViewCallInfo, ViewInstanceArgs};
+ use spacetimedb_datastore::system_tables::StInboundMsgResultStatus;
+ use spacetimedb_datastore::traits::{IsolationLevel, Program};
++use spacetimedb_engine::Late;
+ use spacetimedb_execution::ExecutionParams;
+ use spacetimedb_lib::buffer::DecodeError;
+ use spacetimedb_lib::db::raw_def::v9::{Lifecycle, ViewResultHeader};
+@@ -49,7 +51,6 @@ use spacetimedb_lib::de::DeserializeSeed;
+ use spacetimedb_lib::identity::AuthCtx;
+ use spacetimedb_lib::metrics::ExecutionMetrics;
+ use spacetimedb_lib::{bsatn, http as st_http, ConnectionId, Hash, ProductType, RawModuleDef, Timestamp};
+-use spacetimedb_metrics::utils::{HistogramExt, TimerGuard};
+ use spacetimedb_primitives::{HttpHandlerId, ProcedureId, TableId, ViewFnPtr, ViewId};
+ use spacetimedb_sats::algebraic_type::fmt::fmt_algebraic_type;
+ use spacetimedb_sats::{AlgebraicType, AlgebraicTypeRef, Deserialize, ProductValue, Typespace, WithTypespace};
+@@ -1259,7 +1260,9 @@ impl InstanceCommon {
+         let mut tx_slot = inst.tx_slot();
+ 
+         let vm_metrics = self.vm_metrics.get_for_reducer_id(reducer_id);
+-        let _guard = vm_metrics.timer_guard_for_reducer_plus_query(tx.timer);
++        let _guard = info
++            .relational_db()
++            .late_timer(vm_metrics.reducer_plus_query_duration, tx.timer);
+ 
+         tx_slot.clear_timers();
+         let (mut tx, result) = tx_slot.set(tx, || {
+@@ -1267,7 +1270,7 @@ impl InstanceCommon {
+         });
+ 
+         // Report execution metrics on each reducer call.
+-        vm_metrics.report(&result.stats);
++        vm_metrics.report(info.relational_db(), &result.stats);
+ 
+         // An outer error occurred.
+         // This signifies a logic error in the module rather than a properly
+@@ -1339,7 +1342,7 @@ impl InstanceCommon {
+ 
+         // Account for view execution in reducer reporting metrics
+ 
+-        vm_metrics.report_view_refreshed(n_views_evaluated);
++        vm_metrics.report_view_refreshed(info.relational_db(), n_views_evaluated);
+ 
+         let status = match out.outcome {
+             ViewOutcome::BudgetExceeded => EventStatus::OutOfEnergy,
+@@ -1650,8 +1653,8 @@ impl InstanceCommon {
+ 
+         // Report execution metrics on each view call.
+         self.vm_metrics
+-            .get_for_view_id(view_id, &self.info.database_identity, &view_name)
+-            .report(&result.stats);
++            .get_for_view_id(view_id, &self.info, &view_name)
++            .report(self.info.relational_db(), &result.stats);
+ 
+         let trapped = matches!(result.call_result, Err(ExecutionError::Trap(_)));
+ 
+@@ -1974,7 +1977,7 @@ impl AllVmMetrics {
+ 
+         // Pre-fetch the metrics for both:
+         let reducer_counters = reducers
+-            .map(|name| VmMetrics::new(&info.database_identity, name))
++            .map(|name| VmMetrics::new(info, name))
+             .collect();
+ 
+         // View metrics will be lazily fetched, as they are not always called.
+@@ -1987,7 +1990,7 @@ impl AllVmMetrics {
+ 
+     #[inline]
+     fn get_for_index(&self, index: u32) -> Option<VmMetrics> {
+-        self.reducer_counters.get(index as usize).cloned()
++        self.reducer_counters.get(index as usize).copied()
+     }
+ 
+     /// Returns the vm metrics counters for `id`,
+@@ -2013,7 +2016,7 @@ impl AllVmMetrics {
+     /// I'm leaving this in place for now because I need to figure out if this matters for
+     /// billing or the website dashboard. (jsdt 2026-07-15)
+     #[inline]
+-    fn get_for_view_id(&self, id: ViewId, identity: &Identity, name: &str) -> VmMetrics {
++    fn get_for_view_id(&self, id: ViewId, info: &ModuleInfo, name: &str) -> VmMetrics {
+         // Cosunters for the first view starts after counters for the last reducer.
+         self.get_for_index(self.num_reducers + id.0)
+             // For anonymous views, the `id` doesn't have pre-fetched counters available.
+@@ -2022,7 +2025,7 @@ impl AllVmMetrics {
+             // so just create `VmMetrics` on the fly instead.
+             // TODO(perf, centril): We could ostensibly add another map for anonymous views,
+             // but this doesn't seem to be a pressing performance concern at the moment.
+-            .unwrap_or_else(|| VmMetrics::new(identity, name))
++            .unwrap_or_else(|| VmMetrics::new(info, name))
+     }
+ }
+ 
+@@ -2062,76 +2065,72 @@ impl ViewMetrics {
+ }
+ 
+ /// VM-related metrics for reducer execution.
+-#[derive(Clone)]
++#[derive(Clone, Copy)]
+ struct VmMetrics {
+     /// The time spent executing a reducer + plus evaluating its subscription queries.
+-    reducer_plus_query_duration: Histogram,
++    reducer_plus_query_duration: Late,
+     /// The total VM fuel used.
+-    reducer_fuel_used: IntCounter,
++    reducer_fuel_used: Late,
+     /// The total runtime of reducer calls.
+-    reducer_duration_usec: IntCounter,
++    reducer_duration_usec: Late,
+     /// The total time spent in reducer ABI calls.
+-    reducer_abi_time_usec: IntCounter,
++    reducer_abi_time_usec: Late,
+     /// The number of view refreshes triggered by this reducer.
+-    views_refreshed: IntCounter,
++    views_refreshed: Late,
+ }
+ 
+ impl VmMetrics {
+-    /// Returns new metrics counters for `database_identity` and `reducer_name`.
+-    fn new(database_identity: &Identity, reducer_name: &str) -> Self {
+-        let reducer_plus_query_duration = WORKER_METRICS
+-            .reducer_plus_query_duration
+-            .with_label_values(database_identity, reducer_name);
+-        let reducer_fuel_used = DB_METRICS
+-            .reducer_wasmtime_fuel_used
+-            .with_label_values(database_identity, reducer_name);
+-        let reducer_duration_usec = DB_METRICS
+-            .reducer_duration_usec
+-            .with_label_values(database_identity, reducer_name);
+-        let reducer_abi_time_usec = DB_METRICS
+-            .reducer_abi_time_usec
+-            .with_label_values(database_identity, reducer_name);
+-        let views_refreshed = DB_METRICS
+-            .view_calls_triggered_by_reducer
+-            .with_label_values(database_identity, reducer_name);
++    /// Returns new metrics counters for the database of `info` and `reducer_name`.
++    fn new(info: &ModuleInfo, reducer_name: &str) -> Self {
++        let db = info.relational_db();
++        let identity = &info.database_identity;
++        let counter = |name, make: &dyn Fn() -> IntCounter| db.late(name, reducer_name, make);
+         Self {
+-            reducer_plus_query_duration,
+-            reducer_fuel_used,
+-            reducer_duration_usec,
+-            reducer_abi_time_usec,
+-            views_refreshed,
++            reducer_plus_query_duration: db.late("reducer_plus_query_duration", reducer_name, || {
++                WORKER_METRICS
++                    .reducer_plus_query_duration
++                    .with_label_values(identity, reducer_name)
++            }),
++            reducer_fuel_used: counter("reducer_wasmtime_fuel_used", &|| {
++                DB_METRICS
++                    .reducer_wasmtime_fuel_used
++                    .with_label_values(identity, reducer_name)
++            }),
++            reducer_duration_usec: counter("reducer_duration_usec", &|| {
++                DB_METRICS
++                    .reducer_duration_usec
++                    .with_label_values(identity, reducer_name)
++            }),
++            reducer_abi_time_usec: counter("reducer_abi_time_usec", &|| {
++                DB_METRICS
++                    .reducer_abi_time_usec
++                    .with_label_values(identity, reducer_name)
++            }),
++            views_refreshed: counter("view_calls_triggered_by_reducer", &|| {
++                DB_METRICS
++                    .view_calls_triggered_by_reducer
++                    .with_label_values(identity, reducer_name)
++            }),
+         }
+     }
+ 
+-    /// Returns a timer guard for `reducer_plus_query_duration`.
+-    fn timer_guard_for_reducer_plus_query(&self, start: Instant) -> TimerGuard {
+-        self.reducer_plus_query_duration.clone().with_timer(start)
+-    }
+-
+-    fn report_execution_budget_used(&self, execution_budget_used: FunctionBudget) {
+-        self.reducer_fuel_used.inc_by(execution_budget_used.get());
+-    }
+-
+-    fn report_total_duration(&self, duration: Duration) {
+-        self.reducer_duration_usec.inc_by(duration.as_micros() as u64);
+-    }
+-
+-    fn report_abi_duration(&self, duration: Duration) {
+-        self.reducer_abi_time_usec.inc_by(duration.as_micros() as u64);
+-    }
+-
+-    fn report_view_refreshed(&self, num_views_evaluated: u32) {
+-        self.views_refreshed.inc_by(num_views_evaluated as u64);
++    fn report_view_refreshed(&self, db: &RelationalDB, num_views_evaluated: u32) {
++        count(db, self.views_refreshed, num_views_evaluated as u64);
+     }
+ 
+     /// Reports some VM metrics.
+-    fn report(&self, stats: &ExecutionStats) {
+-        let execution_budget_used = stats.energy.used();
+-        let reducer_duration = stats.timings.total_duration;
++    fn report(&self, db: &RelationalDB, stats: &ExecutionStats) {
+         let abi_time = stats.timings.wasm_instance_env_call_times.sum();
+-        self.report_execution_budget_used(execution_budget_used);
+-        self.report_total_duration(reducer_duration);
+-        self.report_abi_duration(abi_time);
++        count(db, self.reducer_fuel_used, stats.energy.used().get());
++        count(db, self.reducer_duration_usec, stats.timings.total_duration.as_micros() as u64);
++        count(db, self.reducer_abi_time_usec, abi_time.as_micros() as u64);
++    }
++}
++
++/// Most calls have nothing for most counters.
++fn count(db: &RelationalDB, counter: Late, more: u64) {
++    if more > 0 {
++        db.count_late(counter, more as f64);
+     }
+ }
+ 
+diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/core/src/subscription/module_subscription_actor.rs
+--- a/crates/core/src/subscription/module_subscription_actor.rs
++++ b/crates/core/src/subscription/module_subscription_actor.rs
+@@ -36,6 +36,7 @@ use spacetimedb_datastore::locking_tx_datastore::datastore::TxMetrics;
+ use spacetimedb_datastore::locking_tx_datastore::{MutTxId, TxId, ViewCallInfo, ViewInstanceArgs};
+ use spacetimedb_datastore::traits::{IsolationLevel, TxData};
+ use spacetimedb_durability::TxOffset;
++use spacetimedb_engine::Late;
+ use spacetimedb_execution::ExecutionParams;
+ use spacetimedb_expr::expr::{CollectViews, ViewCall};
+ use spacetimedb_lib::identity::RequestId;
+@@ -126,14 +127,19 @@ impl SubscriptionGauges {
+ 
+ struct SubscriptionMetricsForWorkloads {
+     update: SubscriptionMetrics,
++    /// The wait of a commit for the lock.
++    update_lock_wait: Late,
+     subscribe: SubscriptionMetrics,
+     unsubscribe: SubscriptionMetrics,
+ }
+ 
+ impl SubscriptionMetricsForWorkloads {
+-    fn new(db: &Identity) -> Self {
++    fn new(relational_db: &RelationalDB) -> Self {
++        let db = &relational_db.database_identity();
++        let update = SubscriptionMetrics::new(db, WorkloadType::Update);
+         Self {
+-            update: SubscriptionMetrics::new(db, WorkloadType::Update),
++            update_lock_wait: relational_db.late("subscription_lock_wait_time", "update", || update.lock_wait_time.clone()),
++            update,
+             subscribe: SubscriptionMetrics::new(db, WorkloadType::Subscribe),
+             unsubscribe: SubscriptionMetrics::new(db, WorkloadType::Unsubscribe),
+         }
+@@ -402,7 +408,7 @@ impl ModuleSubscriptions {
+     ) -> Self {
+         let db = &relational_db.database_identity();
+         let stats = Arc::new(SubscriptionGauges::new(db));
+-        let metrics = Arc::new(SubscriptionMetricsForWorkloads::new(db));
++        let metrics = Arc::new(SubscriptionMetricsForWorkloads::new(&relational_db));
+ 
+         Self {
+             relational_db,
+@@ -2122,10 +2128,15 @@ impl ModuleSubscriptions {
+ 
+         // Take a read lock on `subscriptions` before committing tx
+         // else it can result in subscriber receiving duplicate updates.
+-        let subscriptions = {
++        let subscriptions = if let Some(free) = self.subscriptions.try_read() {
++            self.relational_db.count_late(self.metrics.update_lock_wait, 0.0);
++            free
++        } else {
+             // How contended is the lock?
+             let _wait_guard = subscription_metrics.lock_waiters.inc_scope();
+-            let _wait_timer = subscription_metrics.lock_wait_time.start_timer();
++            let _wait_timer = self
++                .relational_db
++                .late_timer(self.metrics.update_lock_wait, Instant::now());
+             self.subscriptions.read()
+         };
+ 
+diff --git a/crates/datastore/src/locking_tx_datastore/datastore.rs b/crates/datastore/src/locking_tx_datastore/datastore.rs
+--- a/crates/datastore/src/locking_tx_datastore/datastore.rs
++++ b/crates/datastore/src/locking_tx_datastore/datastore.rs
+@@ -865,13 +865,15 @@ pub trait MetricsRecorder {
+ }
+ 
+ impl TxMetrics {
+-    pub fn add_live_table(&mut self, table: TableReport, inserted_bytes: usize) {
++    pub fn add_live_tables(&mut self, tables: Vec<TableReport>, inserted_bytes: usize) {
+         if self.workload != WorkloadType::Sql {
+-            self.exec_metrics.rows_inserted += table.inserted;
+-            self.exec_metrics.rows_deleted += table.deleted;
++            for table in &tables {
++                self.exec_metrics.rows_inserted += table.inserted;
++                self.exec_metrics.rows_deleted += table.deleted;
++            }
+             self.exec_metrics.bytes_written += inserted_bytes;
+         }
+-        self.live_tables.push(table);
++        self.live_tables = tables;
+     }
+ 
+     /// Compute transaction metrics that we can report once the tx lock is released.
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -2,6 +2,7 @@ pub(crate) mod durability;
+ pub mod error;
+ pub mod metrics;
+ pub mod persistence;
++mod recorder;
+ pub mod relational_db;
+ pub mod resource;
+ pub mod retention;
+@@ -13,134 +14,7 @@ pub mod util;
+ mod volatile_tests;
+ pub mod writers;
+ 
+-use std::sync::Arc;
+-
+-use enum_map::EnumMap;
+-use spacetimedb_datastore::execution_context::WorkloadType;
+-use spacetimedb_datastore::locking_tx_datastore::datastore::TxMetrics;
+-use spacetimedb_datastore::traits::TxData;
++pub use recorder::{spawn_tx_metrics_recorder, Late, LateTimer, MetricsRecorderQueue};
+ pub use spacetimedb_lib::identity;
+ pub use spacetimedb_lib::Identity;
+-use spacetimedb_runtime::sync::mpsc::error::TryRecvError;
+ pub use spacetimedb_sats::hash;
+-use spacetimedb_schema::reducer_name::ReducerName;
+-
+-use crate::metrics::ExecutionCounters;
+-
+-/// A message that is processed by the [`spawn_metrics_recorder`] actor.
+-/// We use a separate task to record metrics to avoid blocking transactions.
+-pub struct MetricsMessage {
+-    /// The reducer the produced these metrics.
+-    reducer: Option<ReducerName>,
+-    /// Metrics from a mutable transaction.
+-    metrics_for_writer: Option<TxMetrics>,
+-    /// Metrics from a read-only transaction.
+-    /// A message may have metrics for both types of transactions,
+-    /// because metrics for a reducer and its subscription updates are recorded together.
+-    metrics_for_reader: Option<TxMetrics>,
+-    /// The row updates for an immutable transaction.
+-    /// Needed for insert and delete counters.
+-    tx_data: Option<Arc<TxData>>,
+-    /// Cached metrics counters for each workload type.
+-    counters: Arc<EnumMap<WorkloadType, ExecutionCounters>>,
+-}
+-
+-/// The handle used to send work to the tx metrics recorder.
+-#[derive(Clone)]
+-pub struct MetricsRecorderQueue {
+-    tx: spacetimedb_runtime::sync::mpsc::UnboundedSender<MetricsMessage>,
+-}
+-
+-impl MetricsRecorderQueue {
+-    pub fn send_metrics(
+-        &self,
+-        reducer: Option<ReducerName>,
+-        metrics_for_writer: Option<TxMetrics>,
+-        metrics_for_reader: Option<TxMetrics>,
+-        tx_data: Option<Arc<TxData>>,
+-        counters: Arc<EnumMap<WorkloadType, ExecutionCounters>>,
+-    ) {
+-        if let Err(err) = self.tx.send(MetricsMessage {
+-            reducer,
+-            metrics_for_writer,
+-            metrics_for_reader,
+-            tx_data,
+-            counters,
+-        }) {
+-            log::warn!("failed to send metrics: {err}");
+-        }
+-    }
+-}
+-
+-fn record_metrics(
+-    MetricsMessage {
+-        reducer,
+-        metrics_for_writer,
+-        metrics_for_reader,
+-        tx_data,
+-        counters,
+-    }: MetricsMessage,
+-) {
+-    if let Some(tx_metrics) = metrics_for_writer {
+-        tx_metrics.report(
+-            // If row updates are present,
+-            // they will always belong to the writer transaction.
+-            tx_data.as_deref(),
+-            reducer.as_ref(),
+-            |wl| &counters[wl],
+-        );
+-    }
+-    if let Some(tx_metrics) = metrics_for_reader {
+-        tx_metrics.report(
+-            // If row updates are present,
+-            // they will never belong to the reader transaction.
+-            // Passing row updates here will most likely panic.
+-            None,
+-            reducer.as_ref(),
+-            |wl| &counters[wl],
+-        );
+-    }
+-}
+-
+-/// The metrics recorder is a side channel that the main database thread forwards metrics to.
+-/// While we want to avoid unnecessary compute on the critical path, communicating with other
+-/// threads is not free, and for this case in particular waking a parked task is not free.
+-///
+-/// Previously, each tx would send its metrics to the recorder task. As soon as the recorder
+-/// task `recv`d a message, it would update the counters and gauges, and immediately wait for
+-/// the next tx's message. This meant that the tx would need to be more expensive than the
+-/// recording of its metrics in order for the recorder task not to be parked on `recv` when
+-/// the tx would `send` its metrics. This would obviously never be the case, and so each `send`
+-/// would incur the overhead of waking the task.
+-///
+-/// To mitigate this, we now record metrics, for potentially many transactions, periodically
+-/// every 5ms.
+-const TX_METRICS_RECORDING_INTERVAL: std::time::Duration = std::time::Duration::from_millis(5);
+-
+-/// Spawns a task for recording transaction metrics.
+-/// Returns the handle for pushing metrics to the recorder.
+-pub fn spawn_tx_metrics_recorder(
+-    handle: &spacetimedb_runtime::Handle,
+-) -> (MetricsRecorderQueue, spacetimedb_runtime::AbortHandle) {
+-    let handle_clone = handle.clone();
+-    let (tx, mut rx) = spacetimedb_runtime::sync::mpsc::unbounded_channel();
+-    let abort_handle = handle
+-        .spawn(async move {
+-            loop {
+-                handle_clone.sleep(TX_METRICS_RECORDING_INTERVAL).await;
+-                loop {
+-                    match rx.try_recv() {
+-                        Ok(metrics) => record_metrics(metrics),
+-                        // All senders have been dropped, so no more metrics can arrive.
+-                        // Exit the recorder task.
+-                        Err(TryRecvError::Disconnected) => return,
+-                        // The queue is currently empty. Stop draining and wait until the
+-                        // next recording interval.
+-                        Err(TryRecvError::Empty) => break,
+-                    }
+-                }
+-            }
+-        })
+-        .abort_handle();
+-    (MetricsRecorderQueue { tx }, abort_handle)
+-}
+diff --git a/crates/engine/src/relational_db.rs b/crates/engine/src/relational_db.rs
+--- a/crates/engine/src/relational_db.rs
++++ b/crates/engine/src/relational_db.rs
+@@ -120,7 +120,7 @@ pub struct RelationalDB {
+     workload_type_to_exec_counters: Arc<EnumMap<WorkloadType, ExecutionCounters>>,
+ 
+     /// An async queue for recording transaction metrics off the main thread
+-    metrics_recorder_queue: Option<MetricsRecorderQueue>,
++    pub(crate) metrics_recorder_queue: Option<MetricsRecorderQueue>,
+ 
+     /// An observer for memory usage changes in this database.
+     memory_observer: Arc<dyn MemoryObserver>,
+@@ -163,6 +163,10 @@ impl RelationalDB {
+         let workload_type_to_exec_counters =
+             Arc::new(EnumMap::from_fn(|ty| ExecutionCounters::new(&ty, &database_identity)));
+ 
++        if let Some(queue) = &metrics_recorder_queue {
++            queue.count_work_in(workload_type_to_exec_counters.clone());
++        }
++
+         let (durability, disk_size_fn, snapshot_worker, durability_runtime) = Persistence::unzip(persistence);
+ 
+         Self {
+@@ -860,11 +864,6 @@ impl RelationalDB {
+         Ok(AlgebraicValue::decode(col_ty, &mut &*bytes)?)
+     }
+ 
+-    /// Returns the execution counters for this database.
+-    pub fn exec_counter_map(&self) -> Arc<EnumMap<WorkloadType, ExecutionCounters>> {
+-        self.workload_type_to_exec_counters.clone()
+-    }
+-
+     /// Returns the execution counters for `workload_type` for this database.
+     pub fn exec_counters_for(&self, workload_type: WorkloadType) -> &ExecutionCounters {
+         &self.workload_type_to_exec_counters[workload_type]
+@@ -1223,13 +1222,7 @@ impl RelationalDB {
+         metrics_for_reader: Option<TxMetrics>,
+     ) {
+         if let Some(recorder) = &self.metrics_recorder_queue {
+-            recorder.send_metrics(
+-                reducer,
+-                metrics_for_writer,
+-                metrics_for_reader,
+-                tx_data,
+-                self.exec_counter_map(),
+-            );
++            recorder.send_metrics(reducer, metrics_for_writer, metrics_for_reader, tx_data);
+         }
+     }
+ }

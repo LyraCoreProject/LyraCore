@@ -1,5 +1,6 @@
 use super::*;
 use crate::sql::execute::{SqlResult, run};
+use spacetimedb_datastore::{db_metrics::DB_METRICS, execution_context::WorkloadType};
 use spacetimedb_lib::ProductValue;
 use spacetimedb_sats::product;
 
@@ -248,15 +249,20 @@ fn large_reads_subscriptions_and_deletes_cover_the_whole_table() -> Result<()> {
     shard.call("verify", Some(12))
 }
 
+/// A database whose metrics a task of `runtime` records, as in a Host.
+fn recorded(runtime: &Runtime) -> Result<(Arc<RelationalDB>, spacetimedb_runtime::AbortHandle)> {
+    let handle = spacetimedb_runtime::Handle::tokio(runtime.handle().clone());
+    let (queue, task) = spacetimedb_engine::spawn_tx_metrics_recorder(&handle);
+    let history = spacetimedb_durability::EmptyHistory::new();
+    let db = TestDB::open_db(history, None, Some(queue), 0)?;
+    Ok((Arc::new(db), task))
+}
+
 #[test]
 #[ignore = "requires native-module cdylib"]
 fn metrics_include_only_committed_live_rows() -> Result<()> {
-    use spacetimedb_datastore::db_metrics::DB_METRICS;
-    use spacetimedb_durability::EmptyHistory;
     let runtime = Runtime::new()?;
-    let handle = spacetimedb_runtime::Handle::tokio(runtime.handle().clone());
-    let (queue, _task) = spacetimedb_engine::spawn_tx_metrics_recorder(&handle);
-    let db = Arc::new(TestDB::open_db(EmptyHistory::new(), None, Some(queue), 0)?);
+    let (db, _task) = recorded(&runtime)?;
     let shard = Shard::open(db.clone(), true)?;
     let name = "volatile_live";
     let id = with_read_only(&db, |tx| db.table_id_from_name(tx, name).unwrap().unwrap());
@@ -289,4 +295,86 @@ fn metrics_include_only_committed_live_rows() -> Result<()> {
     wait((2, 32))?;
     shard.sql("DELETE FROM volatile_live")?;
     wait((0, 0))
+}
+
+#[test]
+#[ignore = "requires native-module cdylib"]
+fn a_call_counts_once_however_it_ends() -> Result<()> {
+    use crate::worker_metrics::WORKER_METRICS;
+    let runtime = Runtime::new()?;
+    let (db, task) = recorded(&runtime)?;
+    let shard = Shard::open(db.clone(), true)?;
+    let identity = db.database_identity();
+    drop(db);
+    let calls = [
+        ("put", 2, true),
+        ("fail", 1, false),
+        ("conflict", 1, false),
+        ("bad_delta", 1, false),
+        ("panic", 1, false),
+    ];
+    let queued = WORKER_METRICS
+        .instance_queue_length_histogram
+        .with_label_values(&identity);
+    // Every test of this process counts for the same identity.
+    let counts = || {
+        let mut counts = vec![queued.get_sample_count()];
+        for (name, _, committed) in calls {
+            let wait = WORKER_METRICS
+                .reducer_wait_time
+                .with_label_values(&identity, name);
+            let duration = WORKER_METRICS
+                .reducer_plus_query_duration
+                .with_label_values(&identity, name);
+            let transactions = |committed| {
+                DB_METRICS
+                    .rdb_num_txns
+                    .with_label_values(&WorkloadType::Reducer, &identity, name, &committed)
+                    .get()
+            };
+            counts.extend([
+                wait.get_sample_count(),
+                duration.get_sample_count(),
+                transactions(committed),
+                transactions(!committed),
+            ]);
+        }
+        counts
+    };
+    let mut expected = counts();
+    // The subscription waits in the queue too.
+    expected[0] += 7;
+    for ((_, times, _), counts) in calls.iter().zip(expected[1..].chunks_mut(4)) {
+        for count in &mut counts[..3] {
+            *count += times;
+        }
+    }
+    let mut rx = shard.subscribe()?;
+    for (name, times, succeeds) in calls {
+        for value in 0..times {
+            let value = succeeds.then_some(value as u32);
+            assert_eq!(shard.call(name, value).is_ok(), succeeds);
+        }
+    }
+    for value in 0..2 {
+        shard.event(&mut rx, value)?;
+    }
+    let waiting = WORKER_METRICS
+        .instance_queue_length
+        .with_label_values(&identity);
+    assert_eq!(waiting.get(), 0);
+    // A Host ends the recorder when it stops the Shard.
+    task.abort();
+    drop((shard, rx));
+    runtime.block_on(async {
+        let all = async {
+            while counts() != expected {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let _ = timeout(Duration::from_secs(5), all).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    });
+    assert_eq!(counts(), expected);
+    Ok(())
 }

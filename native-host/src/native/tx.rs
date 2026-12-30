@@ -1,6 +1,6 @@
 use super::{
     Image, Instance, callbacks,
-    subscription::{LiveDelta, LiveReport},
+    subscription::{LiveDelta, LiveReports},
 };
 use crate::host::{instance_env::InstanceEnv, scheduler::ArmedTimer};
 use anyhow::{Context, Result, ensure};
@@ -171,7 +171,7 @@ impl World {
 struct Staging<'a> {
     tables: &'a Tables,
     env: &'a InstanceEnv,
-    reports: Vec<LiveReport>,
+    reports: LiveReports,
     rows: Vec<LiveDelta>,
     timers: Vec<ArmedTimer>,
     failure: Option<abi::Status>,
@@ -185,18 +185,16 @@ impl Staging<'_> {
         let schema = &table.schema;
         // A home does not count its rows.
         if changed.added + changed.removed > 0 {
-            self.reports.push(LiveReport {
-                table: TableReport {
-                    table_id: id,
-                    table_name: schema.table_name.clone(),
-                    row_count: changed.rows,
-                    bytes: changed.rows as usize * table.row_size,
-                    num_indices: schema.indexes.len(),
-                    inserted: changed.added,
-                    deleted: changed.removed,
-                },
-                written: changed.added as usize * table.row_size,
+            self.reports.tables.push(TableReport {
+                table_id: id,
+                table_name: schema.table_name.clone(),
+                row_count: changed.rows,
+                bytes: changed.rows as usize * table.row_size,
+                num_indices: schema.indexes.len(),
+                inserted: changed.added,
+                deleted: changed.removed,
             });
+            self.reports.written += changed.added as usize * table.row_size;
         }
         let decoded = schema.schedule.is_some()
             || self.env.replica_ctx.subscriptions.queries_read_table(id);
@@ -287,7 +285,7 @@ unsafe extern "C" fn emit(ctx: abi::Handle, id: u32, kind: u32, row: abi::Bytes)
 pub(crate) struct Prepared {
     /// The live rows that a subscription or a timer reads.
     changes: TxData,
-    reports: Vec<LiveReport>,
+    reports: LiveReports,
     rows: Vec<LiveDelta>,
     timers: Vec<ArmedTimer>,
 }
@@ -299,7 +297,7 @@ impl Instance {
         let mut stage = Staging {
             tables: &world.tables,
             env: &self.env,
-            reports: Vec::new(),
+            reports: LiveReports::default(),
             rows: Vec::new(),
             timers: Vec::new(),
             failure: None,

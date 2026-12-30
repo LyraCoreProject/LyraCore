@@ -174,18 +174,18 @@ impl LiveReader {
     }
 }
 
-/// What one commit did to a live table, for the metrics.
-pub(crate) struct LiveReport {
-    pub table: TableReport,
+/// What one commit did to the live tables, for the metrics.
+#[derive(Default)]
+pub(crate) struct LiveReports {
+    pub tables: Vec<TableReport>,
     pub written: usize,
 }
 
 impl Instance {
     /// Takes the live rows of the last commit and adds the reports of all live tables to its metrics.
     pub(crate) fn report_live(&mut self, metrics: &mut TxMetrics) -> Vec<LiveDelta> {
-        for report in self.live_reports.drain(..) {
-            metrics.add_live_table(report.table, report.written);
-        }
+        let reports = std::mem::take(&mut self.live_reports);
+        metrics.add_live_tables(reports.tables, reports.written);
         std::mem::take(&mut self.committed_live)
     }
 }
