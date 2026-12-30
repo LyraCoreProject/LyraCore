@@ -579,13 +579,20 @@ pub(crate) fn cast_vote_on(
         }
     }
 
-    let all: Vec<LootRollVote> = votes.by_roll().filter(&roll.id).collect();
+    let all = by_voter(votes.by_roll().filter(&roll.id));
     let recipients: Vec<u64> = all.iter().map(|v| v.voter_guid).collect();
     announce_vote(ctx, &roll, &recipients, voter_guid, vote, 0);
     if all.iter().all(|v| v.voted) {
         resolve_roll(ctx, &roll, &all, &recipients);
     }
     Ok(())
+}
+
+// The dice are cast in this order, and the first of equal highest dice wins.
+fn by_voter(votes: impl Iterator<Item = LootRollVote>) -> Vec<LootRollVote> {
+    let mut votes: Vec<_> = votes.collect();
+    votes.sort_unstable_by_key(|vote| vote.voter_guid);
+    votes
 }
 
 // A zero die announces the choice. Only contenders get a second event with a real die.
@@ -801,12 +808,13 @@ fn cleanup_roll(ctx: &ReducerContext, roll_id: u64) {
 
 pub(crate) fn sweep_loot_rolls(ctx: &ReducerContext) {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    let due: Vec<LootRoll> = ctx
+    let mut due: Vec<LootRoll> = ctx
         .db
         .game_loot_roll()
         .iter()
         .filter(|r| !r.resolved && r.deadline_micros <= now)
         .collect();
+    due.sort_unstable_by_key(|roll| roll.id);
     for roll in due {
         close_roll(ctx, &roll);
     }
@@ -814,13 +822,14 @@ pub(crate) fn sweep_loot_rolls(ctx: &ReducerContext) {
 
 /// Resolves every open Loot Roll on `corpse_guid` now, as if its deadline had passed.
 pub(crate) fn close_open_rolls(ctx: &ReducerContext, corpse_guid: u64) {
-    let open: Vec<LootRoll> = ctx
+    let mut open: Vec<LootRoll> = ctx
         .db
         .game_loot_roll()
         .by_corpse()
         .filter(&corpse_guid)
         .filter(|r| !r.resolved)
         .collect();
+    open.sort_unstable_by_key(|roll| roll.id);
     for roll in open {
         close_roll(ctx, &roll);
     }
@@ -828,7 +837,7 @@ pub(crate) fn close_open_rolls(ctx: &ReducerContext, corpse_guid: u64) {
 
 fn close_roll(ctx: &ReducerContext, roll: &LootRoll) {
     let votes_tab = ctx.db.game_loot_roll_vote();
-    let mut all: Vec<LootRollVote> = votes_tab.by_roll().filter(&roll.id).collect();
+    let mut all = by_voter(votes_tab.by_roll().filter(&roll.id));
     for v in all.iter_mut() {
         if !v.voted {
             v.voted = true;
@@ -847,12 +856,13 @@ pub(crate) fn force_resolve_rolls_for_disband(
     survivor: Option<u64>,
     group_id: Option<u64>,
 ) {
-    let rolls: Vec<LootRoll> = ctx
+    let mut rolls: Vec<LootRoll> = ctx
         .db
         .game_loot_roll()
         .iter()
         .filter(|r| !r.resolved && group_id.is_none_or(|group_id| r.group_id == group_id))
         .collect();
+    rolls.sort_unstable_by_key(|roll| roll.id);
     for roll in rolls {
         let votes_tab = ctx.db.game_loot_roll_vote();
         let all: Vec<LootRollVote> = votes_tab.by_roll().filter(&roll.id).collect();
@@ -1290,6 +1300,24 @@ mod tests {
             None,
             "an empty roster never panics"
         );
+    }
+
+    #[test]
+    fn equal_highest_dice_go_to_the_lowest_voter_guid_in_any_vote_order() {
+        let ballot = |id, voter_guid| LootRollVote {
+            id,
+            roll_id: 2,
+            voter_guid,
+            voted: true,
+            vote: vote_kind::NEED,
+            rolled: 0,
+        };
+        let winner = |cast: [LootRollVote; 3]| {
+            let votes = by_voter(cast.into_iter());
+            pick_roll_winner(&[50, 50, 50]).map(|first| votes[first].voter_guid)
+        };
+        assert_eq!(winner([ballot(1, 7), ballot(2, 9), ballot(3, 8)]), Some(7));
+        assert_eq!(winner([ballot(3, 8), ballot(2, 9), ballot(1, 7)]), Some(7));
     }
 
     #[test]

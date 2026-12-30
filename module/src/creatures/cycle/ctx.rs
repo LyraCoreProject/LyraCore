@@ -5189,8 +5189,11 @@ impl PetSink for CtxWorld<'_> {
             return None;
         }
         let unit = entities.guid().find(pet.guid)?;
-        incoming
-            .filter_map(|attack| entities.guid().find(attack.attacker_guid))
+        let mut attackers: Vec<_> = incoming.map(|attack| attack.attacker_guid).collect();
+        attackers.sort_unstable();
+        attackers
+            .into_iter()
+            .filter_map(|attacker| entities.guid().find(attacker))
             .find(|attacker| {
                 attacker.unit_flags & constants::unit_flags::IN_COMBAT != 0
                     && pet_spell::can_attack(self.ctx, &unit, &owner, attacker)

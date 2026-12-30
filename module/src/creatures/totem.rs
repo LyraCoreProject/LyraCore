@@ -66,10 +66,11 @@ pub(super) fn activate(ctx: &ReducerContext, unit: &WorldEntity, template: &Crea
 pub(super) fn update(ctx: &ReducerContext, scope: &TickScope) {
     let active = ctx.db.game_active_totem();
     let slice = scope.slice();
-    let due: Vec<_> = active
+    let mut due: Vec<_> = active
         .iter()
         .filter(|ai| slice.owns(ai.creature_guid))
         .collect();
+    due.sort_unstable_by_key(|ai| ai.creature_guid);
     for ai in due {
         // Summoned totems already run on the owner's visibility check.
         if super::eventai::mobility::totem_slot(ctx, ai.creature_guid).is_none() {

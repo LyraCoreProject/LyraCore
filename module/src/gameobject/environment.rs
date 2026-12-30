@@ -528,12 +528,21 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
     let mut traps = TrapSearch::default();
     let now_secs = crate::time::now_secs(ctx);
     owned_traps(ctx, now_secs, &mut traps);
-    for session in ctx.db.game_native_player().iter() {
-        let guid = session.character_guid;
+    // A trap takes the first player in its reach.
+    let mut players: Vec<_> = ctx
+        .db
+        .game_native_player()
+        .iter()
+        .shared()
+        .filter(|session| session.teleport.is_none())
+        .map(|session| session.character_guid)
+        .collect();
+    players.sort_unstable();
+    for guid in players {
         let Ok(player) = crate::helpers::live_entity(ctx, guid) else {
             continue;
         };
-        if player.dead || session.teleport.is_some() {
+        if player.dead {
             continue;
         }
         // go_sapphiron_birth has its own encounter state and summon timer.
@@ -579,12 +588,14 @@ pub(crate) fn approach(ctx: &ReducerContext, player: &crate::WorldEntity) -> boo
 pub(super) fn check_approaches(ctx: &ReducerContext) {
     let pending = ctx.db.game_trap_approach();
     let mut traps = TrapSearch::default();
-    for row in pending.iter() {
-        pending.guid().delete(row.guid);
-        let Some(session) = crate::native::world_session(ctx, row.guid) else {
+    let mut players: Vec<_> = pending.iter().map(|row| row.guid).collect();
+    players.sort_unstable();
+    for guid in players {
+        pending.guid().delete(guid);
+        let Some(session) = crate::native::world_session(ctx, guid) else {
             continue;
         };
-        let Ok(player) = crate::helpers::live_entity(ctx, row.guid) else {
+        let Ok(player) = crate::helpers::live_entity(ctx, guid) else {
             continue;
         };
         if !player.dead && session.teleport.is_none() {

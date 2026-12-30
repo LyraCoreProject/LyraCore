@@ -128,6 +128,9 @@ fn leash_pass(ctx: &ReducerContext, mut attacks: Vec<MeleeAttack>) {
             decisions.push((attacker.guid, atk.target_guid, atk.pursuit_ends_ms, action));
         }
     }
+    // An evade can take its peers out of the fight, so the order decides who acts.
+    decisions.sort_unstable_by_key(|&(creature, ..)| creature);
+    routs.sort_unstable();
     for (creature, victim, deadline, action) in decisions {
         // A peer's evade can already have ended or replaced this fight.
         if MeleeAttack::get(ctx, creature)
@@ -253,6 +256,8 @@ fn ranged_aggro_pass(ctx: &ReducerContext) {
             candidates.push((atk.attacker_guid, atk.target_guid, fired));
         }
     }
+    // The first shooter that a creature answers becomes its target.
+    candidates.sort_unstable();
     let mut new_aggro = Vec::new();
     for (source, victim, fired) in candidates {
         if engaged.contains(&victim) {
