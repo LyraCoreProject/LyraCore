@@ -1,0 +1,195 @@
+//! Gives a stopped Shard new rules, also in place of the WASM Module of LyraCore 0.1.
+
+use super::publish;
+use crate::{
+    db::{
+        persistence::{self, LocalPersistenceProvider, Persistence, PersistenceProvider},
+        relational_db::{self, MutTx, RelationalDB, Txdata},
+        snapshot::{Compression, SnapshotWorker},
+        update::{UpdateLogger, update_database},
+    },
+    host::host_controller::{HostRuntimeConfig, HostRuntimes, extract_schema_with_pools},
+    messages::control_db::{Database, HostType},
+    subscription::row_list_builder_pool::BsatnRowListBuilderPool,
+    util::asyncify,
+};
+use anyhow::{Context, Result, ensure};
+use spacetimedb_datastore::{
+    execution_context::Workload,
+    system_tables::ModuleKind,
+    traits::{IsolationLevel, Program},
+};
+use spacetimedb_durability::{Close, Durability, DurableOffset, History, PreparedTx, TxOffset};
+use spacetimedb_lib::{Hash, RawModuleDef, bsatn, identity::AuthCtx};
+use spacetimedb_paths::server::ServerDataDir;
+use spacetimedb_runtime::{Handle, sync::watch};
+use spacetimedb_schema::{auto_migrate::ponder_migrate, def::ModuleDef};
+use spacetimedb_table::page_pool::PagePool;
+use std::{collections::HashMap, sync::Arc};
+
+/// New rules for the stopped Shards of one data directory.
+pub struct Conversion {
+    data_dir: Arc<ServerDataDir>,
+    /// These find the WASM Module that an earlier Host compiled in the data directory.
+    runtimes: Arc<HostRuntimes>,
+    program: Program,
+    def: ModuleDef,
+    /// By program. The Shards of a Realm have the same one.
+    old_defs: HashMap<Hash, ModuleDef>,
+}
+
+impl Conversion {
+    pub async fn new(data_dir: Arc<ServerDataDir>, digest: String) -> Result<Self> {
+        let program =
+            asyncify(move || publish::candidate(&digest, false).map(|(program, ..)| program))
+                .await?;
+        let runtimes = HostRuntimes::new(Some(&data_dir), HostRuntimeConfig::default());
+        let def = extract_schema(&runtimes, &program).await?;
+        Ok(Self {
+            data_dir,
+            runtimes,
+            program,
+            def,
+            old_defs: HashMap::new(),
+        })
+    }
+
+    /// Makes the whole change in memory and saves nothing. Returns whether the Shard needs it.
+    pub async fn check(&mut self, database: &Database, replica_id: u64) -> Result<bool> {
+        let db = self.read_only(database, replica_id).await?;
+        let Some(tx) = self.change(&db).await? else {
+            return Ok(false);
+        };
+        let _ = db.rollback_mut_tx(tx);
+        Ok(true)
+    }
+
+    async fn read_only(&self, database: &Database, replica_id: u64) -> Result<RelationalDB> {
+        let directory = self.data_dir.replica(replica_id);
+        let runtime = Handle::tokio_current();
+        let history = relational_db::local_history(&directory, &runtime).await?;
+        let snapshots = relational_db::open_snapshot_repo(
+            directory.snapshots(),
+            database.database_identity,
+            replica_id,
+        )?;
+        let saved = history.tx_range_hint().1;
+        let persistence = Persistence::new(
+            Discard(watch::Sender::new(saved)),
+            || Ok(Default::default()),
+            Some(SnapshotWorker::new(
+                snapshots,
+                Compression::Disabled,
+                runtime.clone(),
+            )),
+            runtime,
+        );
+        open(database, history, persistence).await
+    }
+
+    /// Returns once the change is on disk.
+    pub async fn save(&mut self, database: &Database, replica_id: u64) -> Result<()> {
+        let runtime = Handle::tokio_current();
+        let history =
+            relational_db::local_history(&self.data_dir.replica(replica_id), &runtime).await?;
+        let stored = persistence::Database {
+            id: database.id,
+            database_identity: database.database_identity,
+            owner_identity: database.owner_identity,
+        };
+        let persistence = LocalPersistenceProvider::new(self.data_dir.clone())
+            .persistence(&stored, replica_id)
+            .await?;
+        let db = open(database, history, persistence).await?;
+        if let Some(tx) = self.change(&db).await? {
+            let (offset, ..) = db.commit_tx(tx)?.context("the change was not committed")?;
+            let mut durable = db.durable_tx_offset().context("the Shard has no log")?;
+            durable.wait_for(offset).await?;
+        }
+        db.shutdown().await;
+        Ok(())
+    }
+
+    /// The change in one open transaction, or nothing if the Shard already has these rules.
+    async fn change(&mut self, db: &RelationalDB) -> Result<Option<MutTx>> {
+        let old = db.program()?.context("it has no rules yet")?;
+        if old.hash == self.program.hash {
+            return Ok(None);
+        }
+        if !self.old_defs.contains_key(&old.hash) {
+            let def = if old.kind == ModuleKind::NATIVE {
+                let (_, raw): (String, RawModuleDef) = bsatn::from_slice(&old.bytes)?;
+                raw.try_into()?
+            } else {
+                extract_schema(&self.runtimes, &old).await?
+            };
+            self.old_defs.insert(old.hash, def);
+        }
+        let old_def = &self.old_defs[&old.hash];
+        ensure!(
+            old_def.reducer("native_shard_start").is_some(),
+            "it is not a Shard of LyraCore"
+        );
+        let plan = ponder_migrate(old_def, &self.def)?;
+        let tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
+        let (tx, ()) = db.with_auto_rollback(tx, |tx| {
+            publish::check_plan(&plan, tx)?;
+            db.update_program(tx, self.program.clone())?;
+            let owner = AuthCtx::for_current(db.owner_identity());
+            // Nobody is connected to a stopped Shard.
+            let _ = update_database(db, tx, owner, plan, &Quiet)?;
+            anyhow::Ok(())
+        })?;
+        Ok(Some(tx))
+    }
+}
+
+async fn open(
+    database: &Database,
+    history: impl History<TxData = Txdata> + Send + 'static,
+    persistence: Persistence,
+) -> Result<RelationalDB> {
+    let (identity, owner) = (database.database_identity, database.owner_identity);
+    let (db, _) = asyncify(move || {
+        RelationalDB::open(
+            identity,
+            owner,
+            history,
+            Some(persistence),
+            None,
+            PagePool::new(None),
+        )
+    })
+    .await?;
+    Ok(db)
+}
+
+async fn extract_schema(runtimes: &Arc<HostRuntimes>, program: &Program) -> Result<ModuleDef> {
+    let pages = PagePool::new(None);
+    let rows = BsatnRowListBuilderPool::new();
+    let host_type = HostType::from(program.kind);
+    extract_schema_with_pools(pages, rows, runtimes, program.bytes.clone(), host_type).await
+}
+
+/// Takes the place of the log on disk, so that a check leaves the files of a Shard as they are.
+struct Discard(watch::Sender<Option<TxOffset>>);
+
+impl Durability for Discard {
+    type TxData = Txdata;
+
+    fn append_tx(&self, _: PreparedTx<Txdata>) {}
+
+    fn durable_tx_offset(&self) -> DurableOffset {
+        self.0.subscribe().into()
+    }
+
+    fn close(&self) -> Close {
+        Box::pin(std::future::ready(*self.0.borrow()))
+    }
+}
+
+struct Quiet;
+
+impl UpdateLogger for Quiet {
+    fn info(&self, _: &str) {}
+}

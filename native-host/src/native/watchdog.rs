@@ -27,6 +27,8 @@ use tokio::{
 
 const CHILD: &str = "LYRACORE_WATCHDOG_CHILD";
 const TICK: Duration = Duration::from_millis(500);
+/// The exit status of a Host that would refuse again after a restart.
+pub const REFUSED: i32 = 78;
 static WRITERS: Mutex<Vec<Weak<Probe>>> = Mutex::new(Vec::new());
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
@@ -162,6 +164,9 @@ async fn supervise() -> Result<()> {
         };
         if status.success() {
             return Ok(());
+        }
+        if status.code() == Some(REFUSED) {
+            std::process::exit(REFUSED);
         }
         if started.elapsed() > Duration::from_secs(300) {
             pause = 1;

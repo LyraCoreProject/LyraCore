@@ -151,7 +151,8 @@ jobs:
       - if: steps.passed.outputs.cache-hit != 'true'
         run: touch .native-host-tests-passed
 
-  # The lifecycle and the whole reload of a Shard, with small rules that fail, hang and die on request.
+  # The lifecycle, the whole reload and the conversion of a Shard, with small rules that fail, hang and die on
+  # request.
   sample-rules:
     if: >-
       github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
@@ -168,7 +169,7 @@ jobs:
         with:
           name: native-host
           path: ${{ runner.temp }}/rules/debug
-      - name: Check the lifecycle and the reload of a Shard
+      - name: Check the lifecycle, the reload and the conversion of a Shard
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/rules
         run: |
@@ -180,6 +181,8 @@ jobs:
           export RUSTUP_TOOLCHAIN="$HOST_TOOLCHAIN"
           python3 -B native-host/tests/life.py "$RUNNER_TEMP/bindings"
           python3 -B native-host/tests/reload.py "$RUNNER_TEMP/bindings"
+          rustup target add wasm32-unknown-unknown
+          python3 -B native-host/tests/convert.py "$RUNNER_TEMP/bindings"
 
   module:
     if: >-

@@ -1,0 +1,83 @@
+diff --git a/crates/core/src/host/host_controller.rs b/crates/core/src/host/host_controller.rs
+--- a/crates/core/src/host/host_controller.rs
++++ b/crates/core/src/host/host_controller.rs
+@@ -260,7 +260,7 @@
+ }
+
+ impl HostRuntimes {
+-    fn new(data_dir: Option<&ServerDataDir>, config: HostRuntimeConfig) -> Arc<Self> {
++    pub(crate) fn new(data_dir: Option<&ServerDataDir>, config: HostRuntimeConfig) -> Arc<Self> {
+         let wasmtime = WasmtimeRuntime::new(data_dir, config.wasm);
+         let v8 = V8Runtime::new(config.v8);
+         let module_http = config.module_http;
+diff --git a/crates/standalone/src/control_db.rs b/crates/standalone/src/control_db.rs
+--- a/crates/standalone/src/control_db.rs
++++ b/crates/standalone/src/control_db.rs
+@@ -7,7 +7,7 @@
+ };
+ use spacetimedb::energy;
+ use spacetimedb::identity::Identity;
+-use spacetimedb::messages::control_db::{Database, EnergyBalance, Node, Replica};
++use spacetimedb::messages::control_db::{Database, EnergyBalance, HostType, Node, Replica};
+
+ use spacetimedb_client_api_messages::name::{
+     DomainName, DomainParsingError, InsertDomainResult, RegisterTldResult, SetDomainsResult, Tld, TldRef,
+@@ -392,6 +392,26 @@
+         Ok(id)
+     }
+
++    pub fn set_host_type(&self, mut database: Database, host_type: HostType) -> Result<()> {
++        database.host_type = host_type;
++        let id = database.id.to_be_bytes();
++        let identity = database.database_identity.to_be_byte_array();
++        let value = sled::IVec::from(compat::Database::from(database).to_vec()?);
++        let databases = self.db.open_tree("database")?;
++        let identities = self.db.open_tree("database_by_identity")?;
++        let result: TransactionResult<()> = (&databases, &identities).transaction(|(databases, identities)| {
++            databases.insert(&id, value.clone())?;
++            identities.insert(&identity, value.clone())?;
++            Ok(())
++        });
++        result.map_err(|error| match error {
++            TransactionError::Abort(()) => unreachable!("the closure never aborts"),
++            TransactionError::Storage(error) => Error::from(error),
++        })?;
++        self.db.flush()?;
++        Ok(())
++    }
++
+     pub fn is_database_locked(&self, database_identity: &Identity) -> Result<bool> {
+         let tree = self.db.open_tree("database_locks")?;
+         let key = database_identity.to_be_byte_array();
+diff --git a/crates/standalone/src/main.rs b/crates/standalone/src/main.rs
+--- a/crates/standalone/src/main.rs
++++ b/crates/standalone/src/main.rs
+@@ -11,6 +11,9 @@
+ async fn async_main(db_cores: JobCores) -> anyhow::Result<()> {
+     let matches = get_command().get_matches();
+     let (cmd, subcommand_args) = matches.subcommand().unwrap();
++    if cmd == "convert" {
++        return native_world::convert::exec(subcommand_args).await;
++    }
+     exec_subcommand(cmd, subcommand_args, db_cores).await?;
+     Ok(())
+ }
+@@ -23,6 +26,7 @@
+         .long_version(version::long_version())
+         .subcommand_required(true)
+         .subcommands(get_subcommands())
++        .subcommand(native_world::convert::cli())
+         .help_expected(true)
+         .help_template(
+             r#"
+diff --git a/crates/standalone/src/subcommands/start.rs b/crates/standalone/src/subcommands/start.rs
+--- a/crates/standalone/src/subcommands/start.rs
++++ b/crates/standalone/src/subcommands/start.rs
+@@ -200,6 +200,7 @@
+         db_cores,
+     )
+     .await?;
++    crate::native_world::convert::require_native(&ctx)?;
+     http_door::know_operator(&*ctx).await?;
+     let game_ports = crate::native_world::start(ctx.clone()).await?;
+     worker_metrics::spawn_jemalloc_stats(listen_addr.clone());

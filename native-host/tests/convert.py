@@ -1,0 +1,215 @@
+"""Converts a Realm that runs a WASM Module to native rules, refuses what does not fit and survives kills."""
+from collections import Counter
+import os
+from pathlib import Path
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from life import HERE, SUFFIX, Shard, refused, stage
+
+# Each Shard with the values that the old rules saved in it.
+SHARDS = {'north': [1, 2, 3], 'south': [4, 5, 6, 7, 8]}
+KILLS, CUTS = 30, 12
+REFUSED = 78
+
+
+def images(bindings, target, root):
+    """The two WASM Modules, and the digests of the native libraries."""
+    sample = root / 'sample'
+    shutil.copytree(bindings / 'tests/native-module', sample, ignore=shutil.ignore_patterns('target'))
+    features = ['old', 'foreign', 'fewer', 'changed']
+    manifest = sample / 'Cargo.toml'
+    manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"')
+                        + '\n[features]\n' + ''.join(f'{name} = []\n' for name in features))
+    shutil.copyfile(HERE / 'convert.rs', sample / 'src/lib.rs')
+    build = ['cargo', 'build', '--lib', '--quiet', '--features']
+    for name in ['old', 'foreign']:
+        subprocess.run([*build, name, '--release', '--target', 'wasm32-unknown-unknown'], cwd=sample, check=True)
+        yield name, (target / 'wasm32-unknown-unknown/release/native_module.wasm').read_bytes()
+    for name in ['new', 'fewer', 'changed']:
+        subprocess.run([*build, name if name in features else ''], cwd=sample, check=True)
+        yield name, stage(target / 'debug' / ('libnative_module' + SUFFIX), root, name)
+
+
+class Realm(Shard):
+    def __init__(self, binary, root, images):
+        super().__init__(binary, root)
+        self.images = images
+        self.saved = root / 'saved'
+        self.native_env = self.env
+        self.env = {}
+        self.start()
+        for name, values in SHARDS.items():
+            self.publish(images['old'], name)
+            for value in values:
+                self.call('put', [value], name)
+        self.stop()
+        shutil.copytree(self.data, self.saved)
+
+    def publish(self, module, database):
+        """Publishes a WASM Module."""
+        self.request(f'/v1/database/{database}?host_type=Wasm', module, 'PUT', 'application/wasm')
+
+    def restore(self):
+        shutil.rmtree(self.data)
+        shutil.copytree(self.saved, self.data)
+
+    def files(self):
+        """The files of the Shards. Every start rewrites those of the control database."""
+        return {path.relative_to(self.data): path.read_bytes()
+                for path in (self.data / 'replicas').rglob('*') if path.is_file()}
+
+    def command(self, *options, rules='new'):
+        rules = self.images.get(rules, rules)
+        return dict(args=[self.binary, 'convert', '--data-dir', self.data, '--rules', rules, *options],
+                    env=dict(os.environ, **self.native_env), stdout=subprocess.PIPE, text=True)
+
+    def convert(self, *options, **rules):
+        done = subprocess.run(**self.command(*options, **rules), stderr=subprocess.PIPE, timeout=60)
+        if done.returncode:
+            raise RuntimeError(done.stderr)
+        return done.stdout
+
+    def require(self, native):
+        """Both Shards serve all their rows with the old rules, or with the new ones."""
+        self.env = self.native_env if native else {}
+        self.start()
+        for name, values in SHARDS.items():
+            assert self.rows('SELECT program_kind FROM st_module', name) == [[2 if native else 0]]
+            assert sorted(value for _, value in self.rows('SELECT * FROM saved', name)) == values
+            assert len(self.rows('SELECT * FROM note', name)) == len(values)
+            assert not self.rows('SELECT * FROM volatile_unit', name)
+            self.call('put', [9], name)
+            if native:
+                assert self.rows('SELECT * FROM added', name) == [[len(values) + 1]]
+                refused(lambda: self.rows('SELECT * FROM retired', name))
+        self.stop()
+        assert self.process.returncode == 0, self.log_text()[-2000:]
+
+
+def refusals(realm):
+    before = realm.files()
+
+    def refuses(call, *reasons):
+        for reason in reasons:
+            refused(call, reason)
+        assert realm.files() == before, reasons
+
+    for options in [['--check'], []]:
+        refuses(lambda: realm.convert(*options, rules='0' * 64), 'missing')
+        refuses(lambda: realm.convert(*options, rules='changed'), 'north: ', 'column value in table saved',
+                'Nothing was changed.')
+        refuses(lambda: realm.convert(*options, rules='fewer'),
+                'north: these tables have rows, and the new rules do not declare them: note (3)',
+                'south: these tables have rows, and the new rules do not declare them: note (5)',
+                'Nothing was changed.')
+    assert realm.convert('--check').count('takes the new rules') == 2
+    assert realm.files() == before
+
+    realm.env = realm.native_env
+    refused(lambda: started(realm), 'must be converted first')
+    assert realm.process.returncode == REFUSED and 'restart in' not in realm.log_text()
+    assert realm.files() == before
+    realm.require(native=False)
+
+    realm.restore()
+    realm.start()
+    refused(realm.convert, f'owned by pid Some({realm.process.pid})')
+    assert realm.rows('SELECT value FROM saved', 'north')
+    realm.publish(realm.images['foreign'], 'foreign')
+    realm.stop()
+    before = realm.files()
+    for options in [['--check'], []]:
+        refuses(lambda: realm.convert(*options), 'foreign: it is not a Shard of LyraCore\nNothing was changed.')
+
+
+def started(realm):
+    try:
+        realm.start()
+    except AssertionError as error:
+        raise RuntimeError(error) from error
+
+
+def conversion(realm):
+    realm.restore()
+    assert realm.convert().count(': has the new rules') == 2
+    done = realm.files()
+    assert realm.convert('--check').count('already has the new rules') == 2
+    assert realm.convert().count(': has the new rules') == 2
+    assert realm.files() == done
+    realm.require(native=True)
+
+
+def recovered(realm):
+    """How many Shards have the new rules after an interruption. The next run converts the others."""
+    done = realm.convert('--check').count('already has the new rules')
+    if not done:
+        realm.require(native=False)
+        realm.restore()
+    realm.convert()
+    realm.require(native=True)
+    return done
+
+
+def kills(realm):
+    realm.restore()
+    began = time.monotonic()
+    realm.convert()
+    seconds = time.monotonic() - began
+    outcomes = Counter()
+    for number in range(KILLS):
+        realm.restore()
+        process = subprocess.Popen(**realm.command())
+        # Every third kill comes at any time, the others where a Shard or the control database is written.
+        line = [None, ': saving\n', ': has the new rules\n'][number % 3]
+        while line and not process.stdout.readline().endswith(line):
+            assert process.poll() is None
+        time.sleep(random.uniform(0, 0.1 if line else seconds))
+        process.kill()
+        process.communicate()
+        outcomes[recovered(realm)] += 1
+    print(f'{KILLS} kills left this number of new Shards: {dict(outcomes)}')
+    assert outcomes.keys() == {0, 1, 2}, outcomes
+
+
+def torn_writes(realm):
+    """A power cut can leave any part of the last write, with or without zeros after it."""
+    realm.restore()
+    before = realm.files()
+    realm.convert()
+    grown = [path for path, content in realm.files().items()
+             if path.suffix == '.log' and 'clog' in path.parts and content != before.get(path)]
+    assert len(grown) == len(SHARDS), grown
+    after = realm.files()[grown[0]]
+    old = before[grown[0]]
+    assert after.startswith(old)
+    for number in range(CUTS):
+        kept = random.randrange(len(old), len(after))
+        torn = after[:kept] + bytes(len(after) - kept if number % 2 else 0)
+        saved = realm.saved / grown[0]
+        saved.write_bytes(torn)
+        realm.restore()
+        assert recovered(realm) == 0, kept
+        saved.write_bytes(old)
+
+
+if __name__ == '__main__':
+    target = Path(os.environ['CARGO_TARGET_DIR']).resolve()
+    with tempfile.TemporaryDirectory(dir=target) as tmp:
+        root = Path(tmp)
+        found = dict(images(Path(sys.argv[1]).resolve(), target, root))
+        realm = Realm(target / 'debug/spacetimedb-standalone', root, found)
+        try:
+            for check in [refusals, conversion, kills, torn_writes]:
+                check(realm)
+                print(f'{check.__name__} passed', flush=True)
+        except BaseException:
+            print(realm.log_text()[-5000:], file=sys.stderr)
+            raise
+        finally:
+            realm.stop()
+            realm.log.close()

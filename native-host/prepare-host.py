@@ -30,7 +30,7 @@ PATCHES = ('host-lock.patch', 'dev-reload.patch', 'compile-cache.patch', 'cranel
 PATCHES += tuple(name for name in ('native-timers.patch', 'native-query.patch', 'native-idc.patch',
     'native-subscription.patch', 'native-program.patch', 'native-open.patch', 'native-reload.patch',
     'rules-allocator.patch', 'live-reader.patch', 'transaction-counters.patch', 'sequence-cursor.patch',
-    'index-key-order.patch')
+    'index-key-order.patch', 'native-convert.patch')
     if (ROOT / name).is_file())
 # Registry crates the patches change. Each is copied to `.lyracore-patched/` at its locked version.
 PATCHED_CRATES = {'cranelift-codegen': '0.126.1', 'wasmtime-internal-cranelift': '39.0.1'}
@@ -102,6 +102,7 @@ def main():
         'http_door': 'crates/client-api/src/http_door.rs',
         'http_door_tests': 'crates/standalone/src/native_http_door_tests.rs',
         'mod': 'crates/standalone/src/native_world.rs',
+        'convert': 'crates/standalone/src/native_convert.rs',
         'feed': 'crates/standalone/src/native_feed.rs',
         'sockets': 'crates/standalone/src/native_sockets.rs',
         'stop': 'crates/standalone/src/native_stop.rs',
