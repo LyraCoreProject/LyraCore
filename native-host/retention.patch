@@ -211,7 +211,7 @@ index 293b86d..55f7dbe 100644
 +        let Some(durability) = log.upgrade() else {
 +            return;
 +        };
- 
+
          if let Some(snap_tx) = &mut snap_tx
              && let Err(err) = snap_tx.try_send(snapshot_offset)
 diff --git a/crates/fs-utils/src/lib.rs b/crates/fs-utils/src/lib.rs
@@ -228,7 +228,7 @@ index c4d1a6b..31802ad 100644
      // If the path doesn't have a parent,
      // i.e. is a single-component path with just a root or is empty,
 diff --git a/crates/paths/src/server.rs b/crates/paths/src/server.rs
-index 9f2c8ab..ad6263c 100644
+index 9f2c8ab..ad1f292 100644
 --- a/crates/paths/src/server.rs
 +++ b/crates/paths/src/server.rs
 @@ -1,7 +1,7 @@
@@ -240,6 +240,19 @@ index 9f2c8ab..ad6263c 100644
 
  path_type! {
      /// The data-dir, where all database data is stored for a spacetime server process.
+@@ -225,7 +225,11 @@ impl SnapshotDirPath {
+
+     pub fn rename_invalid(&self) -> io::Result<()> {
+         let invalid_path = self.0.with_extension("invalid_snapshot");
+-        fs::rename(self, invalid_path)
++        // An earlier snapshot of the same offset can have this name, and a rename replaces no full directory.
++        match fs::remove_dir_all(&invalid_path) {
++            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
++            _ => fs::rename(self, invalid_path),
++        }
+     }
+
+     pub fn rename_as_archived(&self) -> io::Result<ArchivedSnapshotDirPath> {
 diff --git a/crates/snapshot/src/lib.rs b/crates/snapshot/src/lib.rs
 index a92b287..7584ea6 100644
 --- a/crates/snapshot/src/lib.rs

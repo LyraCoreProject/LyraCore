@@ -8,6 +8,8 @@ from unittest.mock import patch
 
 import reload
 
+DAMAGE = b'damaged snapshot object'
+
 
 def check(host):
     reload.run(host)
@@ -161,17 +163,18 @@ def check_cleanup(host, obsolete=()):
     verify()
     check_unreadable_snapshots(host, verify)
 
-    invalid = invalid_snapshots(host)
-    host.restart(lambda: damage_latest_snapshot(host))
+    damaged = []
+    host.restart(lambda: damaged.append(damage_latest_snapshot(host)))
     verify()
-    assert invalid_snapshots(host) - invalid
+    assert damaged[0].read_bytes().startswith(DAMAGE), 'the damaged snapshot is not the invalid one'
 
 
 def check_unreadable_snapshots(host, verify):
     """A missing object leaves its snapshot in place, and the Host opens the older one. When no snapshot
     can be read, the Shard stays closed: the log no longer holds its first rows."""
     invalid = invalid_snapshots(host)
-    snapshots, _ = shortened_history(host)
+    # The kill can leave a third snapshot, which stays until the next one.
+    snapshots, _ = history(host)
     lost = [sorted(path for path in (snapshot / 'objects').rglob('*') if path.is_file())[0] for snapshot in snapshots]
     saved = [path.read_bytes() for path in lost]
 
@@ -182,7 +185,8 @@ def check_unreadable_snapshots(host, verify):
     host.restart(lost[-1].unlink)
     verify()
     host.kill()
-    lost[0].unlink()
+    for path in lost[:-1]:
+        path.unlink()
     log_start = len(host.log_text())
     host.start()
     host.wait_until(lambda: 'No connected snapshot found' in host.log_text()[log_start:],
@@ -199,6 +203,8 @@ def invalid_snapshots(host):
 
 
 def damage_latest_snapshot(host):
+    """Damages one object of the newest snapshot. An older invalid snapshot has the same offset. Returns the
+    path of the object after the Host has set the snapshot aside."""
     current, _ = history(host)
     assert len(current) >= 2
     newest = current[-1] / 'objects'
@@ -210,10 +216,14 @@ def damage_latest_snapshot(host):
     object_file, fallback_file = common[0]
     expected = fallback_file.read_bytes()
     with object_file.open('r+b') as damaged:
-        damaged.write(b'damaged snapshot object')
+        damaged.write(DAMAGE)
         damaged.flush()
         os.fsync(damaged.fileno())
     assert fallback_file.read_bytes() == expected
+    invalid = current[-1].with_suffix('.invalid_snapshot')
+    (invalid / 'objects').mkdir(parents=True, exist_ok=True)
+    (invalid / 'objects/older').write_bytes(b'older')
+    return invalid / object_file.relative_to(current[-1])
 
 
 def check_full_history(host):

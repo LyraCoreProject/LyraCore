@@ -884,6 +884,19 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_snapshot_replaces_an_invalid_one_of_the_same_offset() {
+        let fixture = Fixture::new();
+        let snapshot = fixture.repo.snapshot_dir_path(29).0;
+        let invalid = snapshot.with_extension("invalid_snapshot");
+        fs::create_dir(&invalid).unwrap();
+        fs::write(invalid.join("older"), b"older").unwrap();
+        fs::write(snapshot.join("newer"), b"newer").unwrap();
+        fixture.repo.invalidate_snapshot(29).unwrap();
+        assert!(invalid.join("newer").exists() && !invalid.join("older").exists());
+        assert_eq!(fixture.offsets(), [9, 19]);
+    }
+
+    #[test]
     fn a_snapshot_for_another_replica_cannot_authorize_cleanup() {
         let fixture = Fixture::new();
         let foreign =
