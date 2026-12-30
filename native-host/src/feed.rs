@@ -13,7 +13,7 @@ use spacetimedb_data_structures::map::{HashMap, HashSet};
 use spacetimedb_lib::{bsatn, ConnectionId, Identity, SpacetimeType};
 use tokio::sync::{mpsc::Receiver, watch};
 
-use super::sockets::{count_relays, World};
+use super::sockets::{count_relays, pause, World};
 use super::wire::Line;
 use crate::StandaloneEnv;
 
@@ -693,7 +693,7 @@ impl Drop for FeedLifetime {
 async fn send_relays(feed: Arc<Feed>) {
     while !feed.closed() {
         feed.2.notified().await;
-        tokio::time::sleep(relay_pause(feed.flush_relays())).await;
+        pause(relay_pause(feed.flush_relays())).await;
     }
 }
 
@@ -1461,13 +1461,22 @@ mod tests {
         assert_eq!(heartbeat(0.5), [1, 1]);
     }
 
+    /// Stands in for the socket loop, which polls its work again at the end of a `pause`.
+    async fn on_time(work: impl Future<Output = ()>) {
+        let mut work = std::pin::pin!(work);
+        while tokio::time::timeout(Duration::from_millis(1), &mut work)
+            .await
+            .is_err()
+        {}
+    }
+
     #[tokio::test]
     async fn a_relay_goes_out_at_once_and_the_next_one_waits_for_the_interval() {
         let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
         let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
         let lifetime = FeedLifetime(feed.clone());
-        let sending = tokio::spawn(send_relays(feed.clone()));
+        let sending = tokio::spawn(on_time(send_relays(feed.clone())));
         assert!(mover.relay(0x0ee, &[1]));
         tokio::task::yield_now().await;
         assert_eq!(take(&deliveries).unwrap().packets.len(), 1);
@@ -1502,7 +1511,7 @@ mod tests {
         }
         let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
-        let sending = tokio::spawn(send_relays(feed.clone()));
+        let sending = tokio::spawn(on_time(send_relays(feed.clone())));
         assert!(mover.relay(0x0ee, &[1]));
         tokio::task::yield_now().await;
         assert_eq!(ids(take(&deliveries).unwrap()), [0]);
@@ -1520,7 +1529,7 @@ mod tests {
         let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
         let (mover, _mover_deliveries) = feed.register(OTHER_VIEWER).unwrap();
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
-        let sending = tokio::spawn(send_relays(feed.clone()));
+        let sending = tokio::spawn(on_time(send_relays(feed.clone())));
         assert!(mover.relay(0x0ee, &[1]));
         permit(&feed, OTHER_VIEWER, SUBJECT, true);
         assert_eq!(take(&deliveries).unwrap().packets[0].body[2], 1);

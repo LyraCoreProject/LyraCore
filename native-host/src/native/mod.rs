@@ -7,7 +7,7 @@ pub mod damage;
 mod idc;
 pub mod idle;
 mod loader;
-pub(crate) mod log_lines;
+pub mod log_lines;
 pub mod publish;
 pub(crate) mod query;
 pub mod reload;

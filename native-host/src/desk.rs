@@ -3,7 +3,7 @@
 
 use super::sockets::Owner;
 use mio::Token;
-use spacetimedb::host::native::idle::Idle;
+use spacetimedb::host::native::{idle::Idle, log_lines};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -212,6 +212,8 @@ impl Desk {
 
     /// The thread `world-sockets`. It ends with the loop, or with the Host if the loop ends on a writer.
     pub(super) fn help(&self, owner: Owner) {
+        // All players wait for this thread, so it must not wait for the log.
+        log_lines::queue(true);
         let mut owner = owner;
         loop {
             if !owner.turn(self, Runner::Helper) {

@@ -233,16 +233,16 @@ def check_packets_during_a_stop(host, shard, hung):
 
 def check_blocked_log(host, shard):
     """Nobody reads the output of the Host, so its first log line of the stop never returns. Neither do the
-    lines of a player who enters, reaches a limit and stays while the Shard gets much to do."""
+    lines of two players who reach a limit, one on each thread that runs the world sockets."""
     [[guid]] = host.rows("SELECT guid FROM game_character WHERE name = 'Blitzaa'")
-    player = host.enter_world('Loud', at=(0, 0, 900, 0))
-    make_it_log(host, player)
-    lines = ['Account LOUD reached its request limit']
+    players = [host.enter_world(name, at=(0, 0, 900, 0)) for name in ('Loud', 'Louder', 'Quiet')]
+    make_it_log(host, *players)
+    lines = [f'Account {name} reached its request limit' for name in ('LOUD', 'LOUDER')]
     if host.native:
         lines += ['the writer of the World Shard can run', 'of a core and run on two threads']
     for line in lines:
         host.wait_until(lambda: line in host.log_text(), f'the Host did not log: {line}')
-    [[full_health]] = host.rows(f'SELECT health FROM game_world_entity WHERE guid = {player.guid}')
+    [[full_health]] = host.rows(f'SELECT health FROM game_world_entity WHERE guid = {players[0].guid}')
     host.kill()
     log = host.log
     reader, writer = os.pipe()
@@ -260,9 +260,9 @@ def check_blocked_log(host, shard):
                     while True:
                         os.write(filler, bytes(size))
             os.close(filler)
-            player = host.log_in(player.guid)
-            host.call('debug_set_health', [player.guid, 9])
-            make_it_log(host, player)
+            players = [host.log_in(player.guid) for player in players]
+            host.call('debug_set_health', [players[0].guid, 9])
+            make_it_log(host, *players)
             elapsed = stop(host, signal.SIGTERM)
     finally:
         host.log = log
@@ -272,19 +272,18 @@ def check_blocked_log(host, shard):
     saved, after = shard.last_stop(host)
     assert saved[guid][3] == struct.pack('<I', 9) and not after, (saved[guid], after)
     # Its last save before the stop was at the login. Since then it can have healed a little.
-    assert 9 <= unpacked(saved[player.guid])[3] < full_health, (unpacked(saved[player.guid]), full_health)
+    health = unpacked(saved[players[0].guid])[3]
+    assert 9 <= health < full_health, (health, full_health)
     host.restart()
-    for each in (guid, player.guid):
+    for each in (guid, players[0].guid):
         assert stored(host, each) == saved[each], each
 
 
-def make_it_log(host, player):
-    """The player sends more than the Host takes at once. Then the writer is busy for some seconds, which
-    takes the world sockets away from it. Returns early if the Host does not answer."""
-    for number in range(FLOOD):
-        player.send(PING, struct.pack('<II', number, 0))
-    # The writer has the world sockets now, so the line about the limit comes from there.
-    time.sleep(1)
+def make_it_log(host, first, second, quiet):
+    """Two players send more than the Host takes at once, and a third one still gets an answer. In between the
+    writer is busy for some seconds, which takes the world sockets away from it."""
+    # The writer has the world sockets now, so the line about this limit comes from there.
+    flood(first)
 
     def load():
         until = time.monotonic() + BUSY_SECONDS
@@ -293,7 +292,17 @@ def make_it_log(host, player):
                 host.rows(EVERY_THREE)
     thread = threading.Thread(target=load, daemon=True)
     thread.start()
+    # The Host does not answer if the writer waits for the log.
     thread.join(timeout=LIMIT_SECONDS)
+    # The thread `world-sockets` keeps them for five calm seconds, so this line comes from there.
+    flood(second)
+    quiet.collect()
+
+
+def flood(player):
+    for number in range(FLOOD):
+        player.send(PING, struct.pack('<II', number, 0))
+    time.sleep(1)
 
 
 def check_split_realm(host):

@@ -33,11 +33,27 @@ thread_local! {
     static READS_LEFT: Cell<usize> = const { Cell::new(IO_BURST) };
     static WRITES_LEFT: Cell<usize> = const { Cell::new(IO_BURST) };
     static RELAYS: Cell<u64> = const { Cell::new(0) };
+    /// When the loop has to poll the current connection or Feed again without a wake.
+    static ALARM: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 /// The Feed queued so many relayed packets in this turn of the loop.
 pub(super) fn count_relays(packets: u64) {
     RELAYS.set(RELAYS.get() + packets);
+}
+
+/// Like `tokio::time::sleep`, but only for work on the loop. The loop keeps the time itself, so no other
+/// thread wakes for it.
+pub(super) async fn pause(time: Duration) {
+    let end = Instant::now() + time;
+    std::future::poll_fn(|_| {
+        if Instant::now() >= end {
+            return Step::Ready(());
+        }
+        ALARM.set(Some(ALARM.get().map_or(end, |alarm| alarm.min(end))));
+        Step::Pending
+    })
+    .await
 }
 
 #[derive(Clone)]
@@ -69,6 +85,7 @@ impl World {
             desk: desk.clone(),
             events: Events::with_capacity(512),
             entries: HashMap::new(),
+            alarms: HashMap::new(),
             incoming,
             stopping,
             next: 1,
@@ -272,6 +289,7 @@ pub(super) struct Owner {
     events: Events,
     desk: Arc<Desk>,
     entries: HashMap<Token, Entry>,
+    alarms: HashMap<Token, Instant>,
     incoming: mpsc::Receiver<Arrival>,
     stopping: stop::Stopping,
     next: usize,
@@ -295,7 +313,8 @@ impl Owner {
     }
 
     fn step(&mut self, desk: &Desk, runner: Runner) -> Result<bool> {
-        let wait = desk.wait(runner, self.scan);
+        let next = self.alarms.values().copied().fold(self.scan, Instant::min);
+        let wait = desk.wait(runner, next);
         let polled = self.poll.poll(&mut self.events, Some(wait));
         desk.begin(runner, !wait.is_zero(), &mut self.turn);
         match polled {
@@ -352,6 +371,13 @@ impl Owner {
                 });
             }
         }
+        for (token, _) in self.alarms.extract_if(|_, alarm| now >= *alarm) {
+            // An alarm can outlive its pause or its Feed, which costs one empty turn.
+            let entry = self.entries.get(&token);
+            if entry.is_some_and(|entry| !entry.signal.queued.swap(true, Ordering::AcqRel)) {
+                self.turn.push(token);
+            }
+        }
         for token in self.turn.drain(..) {
             // A late reply or edge may belong to a socket that has closed. Tokens never repeat.
             let Some(entry) = self.entries.get_mut(&token) else {
@@ -361,7 +387,11 @@ impl Owner {
             let mut cx = TaskContext::from_waker(&entry.waker);
             READS_LEFT.set(IO_BURST);
             WRITES_LEFT.set(IO_BURST);
-            match entry.arrival.work.as_mut().poll(&mut cx) {
+            let step = entry.arrival.work.as_mut().poll(&mut cx);
+            if let Some(alarm) = ALARM.take() {
+                self.alarms.insert(token, alarm);
+            }
+            match step {
                 Step::Pending => continue,
                 Step::Ready(Ok(())) => {}
                 Step::Ready(Err(error)) => log::debug!("native world transport: {error:#}"),
@@ -735,6 +765,42 @@ pub(super) mod tests {
             }
         });
         (calls, thread)
+    }
+
+    #[tokio::test]
+    async fn the_loop_wakes_for_the_end_of_a_pause_on_both_threads() {
+        const PAUSE: Duration = Duration::from_millis(20);
+        const ROUNDS: usize = 10;
+        for split in [false, true] {
+            let (_stop, stopping) = watch::channel(false);
+            let world = World::start(stopping).unwrap();
+            let (_calls, _writer) = writer(&world);
+            world.desk.split(split);
+            let (report, reported) = oneshot::channel();
+            let work = async move {
+                let mut late = 0;
+                for _ in 0..ROUNDS {
+                    let start = Instant::now();
+                    let first = async {
+                        pause(PAUSE).await;
+                        start.elapsed()
+                    };
+                    let (took, ()) = tokio::join!(first, pause(PAUSE * 5));
+                    assert!(took >= PAUSE, "{took:?}");
+                    late += usize::from(took >= PAUSE * 5);
+                }
+                let thread = std::thread::current().name().map(str::to_owned);
+                report.send((late, thread)).unwrap();
+                Ok(())
+            };
+            world.feed(work).unwrap();
+            let (late, thread) = timeout(SCAN * 10, reported).await.unwrap().unwrap();
+            assert!(
+                late < ROUNDS,
+                "the shorter pause always ended with the longer one"
+            );
+            assert_eq!(thread.as_deref() == Some("world-sockets"), split);
+        }
     }
 
     pub(in super::super) fn change_layout(world: &World) {

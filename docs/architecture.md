@@ -85,7 +85,7 @@ call that will probably be long, and for any other call that has run for 50 to 1
 loop while both together need more than half a core, or while players relay more than 60,000 packets
 per second to each other, as in a dense crowd. There a creature round would wait for the end of a relay
 pass. After five calm seconds the writer takes the loop back. The Host logs each of these changes. A
-log can block, so what the loop logs on the writer goes through a queue, and lines get lost while that
+log can block, so what the loop logs goes through a queue, and lines get lost while that
 is full. With `LYRACORE_WRITER_SOCKETS=0` the loop always stays on `world-sockets`.
 
 The loop checks silence and unfinished frames once a second. During a Shard Stop the Host keeps
