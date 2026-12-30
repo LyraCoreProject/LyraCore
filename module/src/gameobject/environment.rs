@@ -5,7 +5,8 @@ use std::ops::RangeInclusive;
 
 use super::wide::NEAR_RADIUS;
 use super::*;
-use crate::outside_writes::Derived;
+use crate::aoi::objects::{in_cell, Spot};
+use crate::outside_writes::{Derived, Watched};
 use lyracore_shared::spatial::{covering_cell_box, grid_cell_id};
 use rustc_hash::FxHashMap;
 
@@ -421,6 +422,67 @@ struct ProximityTrap {
     custom_anim: bool,
 }
 
+/// The proximity traps of a cell in the order of the index.
+type Traps = Rc<[Spot]>;
+
+/// Held between calls.
+#[derive(Default)]
+struct CellTraps {
+    watched: Watched,
+    cells: Derived<FxHashMap<(u32, u64, i64), Traps>>,
+}
+
+thread_local! {
+    static CELL_TRAPS: RefCell<CellTraps> = RefCell::default();
+}
+
+fn object_written(before: Option<&GameObject>, after: Option<&GameObject>) {
+    CELL_TRAPS.with_borrow_mut(|held| {
+        // An undone call names no row.
+        if before.is_none() && after.is_none() {
+            return held.cells = Derived::default();
+        }
+        for object in before.into_iter().chain(after) {
+            let place = (object.map_id, object.instance_id, object.cell);
+            held.cells.held().remove(&place);
+        }
+    });
+}
+
+/// `None` where the Module cannot know of every write.
+fn traps_in(ctx: &ReducerContext, map: u32, instance: u64, cell: i64) -> Option<Traps> {
+    let find = || -> Traps {
+        in_cell(ctx, map, instance, cell)
+            .filter(|spot| proximity_trap(ctx, spot.entry).is_some())
+            .collect()
+    };
+    let db = &ctx.db;
+    let revisions = [
+        db.game_gameobject_template().revision(),
+        db.game_gameobject_query().revision(),
+        db.game_gameobject_trap().revision(),
+    ];
+    let held = CELL_TRAPS.with_borrow_mut(|held| {
+        let objects = db.game_gameobject();
+        if held.watched.register(|| objects.on_write(object_written)) {
+            held.cells = Derived::default();
+        }
+        if !held.watched.holds() {
+            return None;
+        }
+        let cells = held.cells.at(revisions.into_iter().sum());
+        let traps = cells.entry((map, instance, cell)).or_insert_with(find);
+        Some(traps.clone())
+    })?;
+    crate::pass::audit("the traps of a cell", || held.clone(), find);
+    Some(held)
+}
+
+/// For [`crate::outside_writes::lyracore_forget`] only.
+pub(crate) fn start_over() {
+    CELL_TRAPS.with_borrow_mut(|held| held.cells = Derived::default());
+}
+
 /// Whether the template is a trap, held between calls: every move asks it for the objects around.
 fn is_trap(ctx: &ReducerContext, entry: u32) -> bool {
     thread_local! {
@@ -561,8 +623,7 @@ pub(super) fn advance(ctx: &ReducerContext) -> usize {
     let now_secs = crate::time::now_secs(ctx);
     owned_traps(ctx, now_secs, &mut traps);
     for session in ctx.db.game_native_player().iter().shared() {
-        let guid = session.character_guid;
-        let Ok(player) = crate::helpers::live_entity(ctx, guid) else {
+        let Some(player) = crate::pass::unit(ctx, session.character_guid) else {
             continue;
         };
         if player.dead || session.teleport.is_some() {
@@ -642,7 +703,7 @@ fn search(
             // An activation may change other objects, so read each cell when its turn comes.
             let mut close: Vec<GameObject> = Vec::new();
             let (map, instance) = (player.map_id, player.instance_id);
-            for spot in crate::aoi::objects::in_cell(ctx, map, instance, cell) {
+            let consider = |spot: Spot| {
                 let delta = [at.x - spot.x, at.y - spot.y, at.z - spot.z];
                 if !spot.despawned
                     && in_range(delta, NEAR_RADIUS, padding)
@@ -650,6 +711,10 @@ fn search(
                 {
                     close.extend(ctx.db.game_gameobject().guid().find(spot.guid));
                 }
+            };
+            match traps_in(ctx, map, instance, cell) {
+                Some(traps) => traps.iter().copied().for_each(consider),
+                None => in_cell(ctx, map, instance, cell).for_each(consider),
             }
             close
         });

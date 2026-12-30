@@ -7,7 +7,7 @@ pub(crate) mod darrowshire;
 pub(crate) mod deadmines;
 pub(crate) mod dreadsteed;
 pub(crate) mod endurance;
-mod environment;
+pub(crate) mod environment;
 pub(crate) use environment::{
     active_placement_in, approach, sweep_delete_game_trap_approach,
     sweep_transfer_game_trap_approach,
