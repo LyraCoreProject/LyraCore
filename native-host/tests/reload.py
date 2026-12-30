@@ -171,8 +171,9 @@ def under_load(host, root, builds):
                     host.wait_until(lambda: len(observed) > start + 1 and observed[-1] % 10 == 1 - i % 2,
                                     'rule did not switch')
                     host.wait_until(lambda: not host.rows('SELECT id FROM volatile_alarm'), 'timer did not fire')
-                    fired = sorted(host.rows('SELECT * FROM ordinary'))
-                    assert fired == [[n, n] for n in range(1, i + 3)], ('missed or duplicate timer', fired)
+                    # Changed columns drop the reserved ids of a live table, so ids may skip.
+                    fired = [timer for _, timer in sorted(host.rows('SELECT * FROM ordinary'))]
+                    assert len(fired) == i + 2 and fired == sorted(set(fired)), ('missed or duplicate timer', fired)
             finally:
                 stop.set()
                 running.result()

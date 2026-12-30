@@ -151,6 +151,36 @@ jobs:
       - if: steps.passed.outputs.cache-hit != 'true'
         run: touch .native-host-tests-passed
 
+  # The lifecycle and the whole reload of a Shard, with small rules that fail, hang and die on request.
+  sample-rules:
+    if: >-
+      github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'full-ci')
+    needs: host
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-host-toolchain
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-host
+          path: ${{ runner.temp }}/rules/debug
+      - name: Check the lifecycle and the reload of a Shard
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/rules
+        run: |
+          chmod +x "$CARGO_TARGET_DIR/debug/spacetimedb-standalone"
+          rev=$(sed -nE 's/^\+lyracore-rules-abi = .* rev = "([0-9a-f]{40})".*/\1/p' native-host/native-build.patch)
+          git init -q "$RUNNER_TEMP/bindings"
+          git -C "$RUNNER_TEMP/bindings" fetch -q --depth 1 https://github.com/LyraCoreProject/spacetimedb-bindings "${rev:?no bindings revision}"
+          git -C "$RUNNER_TEMP/bindings" checkout -q FETCH_HEAD
+          export RUSTUP_TOOLCHAIN="$HOST_TOOLCHAIN"
+          python3 -B native-host/tests/life.py "$RUNNER_TEMP/bindings"
+          python3 -B native-host/tests/reload.py "$RUNNER_TEMP/bindings"
+
   module:
     if: >-
       github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
