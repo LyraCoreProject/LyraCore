@@ -93,12 +93,15 @@ thread_local! {
     static PREYS: RefCell<Preys> = RefCell::default();
 }
 
-/// For [`crate::outside_writes::lyracore_forget`] only.
+/// After a write that names no row, and for [`crate::outside_writes::lyracore_forget`].
 pub(crate) fn start_over() {
     PREYS.with_borrow_mut(|preys| preys.factions.clear());
 }
 
 fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
+    if before.is_none() && after.is_none() {
+        return start_over();
+    }
     let prey = |unit: &WorldEntity| {
         let cell = (unit.map_id, unit.instance_id, unit.cell);
         is_prey(unit).then_some((cell, unit.faction_template))
@@ -321,5 +324,17 @@ impl CtxWorld<'_> {
         }
         SENSES.set(held);
         sensors
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_write_that_names_no_row_ends_all_factions() {
+        PREYS.with_borrow_mut(|preys| preys.factions.insert((0, 0, 1), Rc::from([7])));
+        unit_written(None, None);
+        PREYS.with_borrow(|preys| assert!(preys.factions.is_empty()));
     }
 }
