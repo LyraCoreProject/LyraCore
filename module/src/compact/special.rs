@@ -11,13 +11,13 @@ use crate::creatures::tick::game_creature_spline;
 use crate::fatigue::game_fatigue_state;
 use crate::game_world_entity;
 use crate::gameobject::fishing::game_fishing_channel;
-use crate::items::tables::game_item_set_bonus;
+use crate::items::tables::{game_item_instance, game_item_set_bonus, ItemInstance};
 use crate::native::game_native_player;
 use crate::quest::channel::game_quest_channel;
 use crate::spell::charm::game_charm;
 use crate::spell::knock_back::game_knock_back_flight;
 use crate::spell::spellbook::game_player_spell;
-use crate::spell::tables::{game_ground_area, game_pending_cast};
+use crate::spell::tables::{game_aura, game_ground_area, game_pending_cast, Aura};
 use crate::spell::{game_channel_delay, game_triggered_channel};
 use crate::summoning_ritual::game_summoning_ritual_participant;
 use crate::taxi::game_active_taxi_flight;
@@ -84,7 +84,10 @@ macro_rules! table {
             bit: $bit,
             watch: |ctx| {
                 ctx.db.$table().on_write(|before, after| {
-                    written($bit, before.map($of), after.map($of));
+                    let [before, after] = [before, after].map(|row| row.map($of));
+                    if before != after || before.is_none() {
+                        written($bit, before, after);
+                    }
                 })
             },
             holds: $holds,
@@ -158,13 +161,19 @@ const TABLES: &[Entry] = &[
         |row| [row.character_guid, 0],
         crate::mount::knows_outdoor_passive
     ),
-    // A write to this saved table is about everyone. The writers of an Item name its owner.
-    table!(
-        OUTDOOR_SET,
-        game_item_set_bonus,
-        |_| [0; 2],
-        crate::mount::may_wear_outdoor_set
-    ),
+    Entry {
+        bit: OUTDOOR_SET,
+        watch: |ctx| {
+            let bonuses = ctx.db.game_item_set_bonus();
+            let items = ctx.db.game_item_instance();
+            bonuses.on_write(|_, _| written(OUTDOOR_SET, None, None))
+                && items.on_write(|before, after| {
+                    let owner = |item: &ItemInstance| [item.owner_guid, 0];
+                    written(OUTDOOR_SET, before.map(owner), after.map(owner));
+                })
+        },
+        holds: crate::mount::may_wear_outdoor_set,
+    },
     table!(
         CAMERA,
         game_aoi_viewer,
@@ -196,14 +205,20 @@ const TABLES: &[Entry] = &[
                 .is_some()
         }
     ),
-    // The writers of an Aura name its unit and its caster to the parent module.
     Entry {
         bit: AURA,
-        watch: |_| true,
+        watch: |ctx| {
+            ctx.db.game_aura().on_write(|before, after| {
+                let units = |aura: &Aura| [aura.target_guid, aura.caster_guid];
+                let [before, after] = [before, after].map(|aura| aura.map(units));
+                written(AURA | CHANNEL_AURA, before, after);
+            })
+        },
         holds: |ctx, guid| crate::spell::auras_on(ctx, guid).any(|aura| aura.answers_moves(ctx)),
     },
     Entry {
         bit: CHANNEL_AURA,
+        // The entry before this one tells of both.
         watch: |_| true,
         holds: |ctx, guid| crate::spell::channel_auras(ctx, guid).next().is_some(),
     },
@@ -277,7 +292,6 @@ fn may_have(ctx: &ReducerContext, guid: u64, bits: u32) -> bool {
     if !super::follows() || lyracore_shared::guid::high(guid) != 0 {
         return true;
     }
-    super::follow_calls();
     let word = WORDS.with_borrow(|words| words.get(&guid).copied());
     let mut word = word.unwrap_or(UNKNOWN);
     let ask = word.unsure & bits;
@@ -300,30 +314,17 @@ pub(super) fn watch(ctx: &ReducerContext) -> bool {
 }
 
 /// The Characters that a row was about and is about now, or two `None` when any can be meant.
-fn written(bit: u32, before: Option<[u64; 2]>, after: Option<[u64; 2]>) {
-    if before.is_none() && after.is_none() {
-        WORDS.with_borrow_mut(|words| words.values_mut().for_each(|word| word.unsure |= bit));
-    } else if before != after {
-        for guid in before.into_iter().chain(after).flatten() {
-            ask_again(guid, bit);
-        }
-    }
-}
-
-fn ask_again(guid: u64, bits: u32) {
+fn written(bits: u32, before: Option<[u64; 2]>, after: Option<[u64; 2]>) {
     WORDS.with_borrow_mut(|words| {
-        if let Some(word) = words.get_mut(&guid) {
-            word.unsure |= bits;
+        if before.is_none() && after.is_none() {
+            words.values_mut().for_each(|word| word.unsure |= bits);
+        }
+        for guid in before.into_iter().chain(after).flatten() {
+            if let Some(word) = words.get_mut(&guid) {
+                word.unsure |= bits;
+            }
         }
     });
-}
-
-pub(super) fn aura_written(unit: u64) {
-    ask_again(unit, AURA | CHANNEL_AURA);
-}
-
-pub(super) fn items_written(owner: u64) {
-    ask_again(owner, OUTDOOR_SET);
 }
 
 pub(super) fn forget(guid: u64) {
@@ -374,19 +375,5 @@ mod tests {
         [GUID, 8].into_iter().for_each(know);
         written(TAXI, None, None);
         assert_eq!([GUID, 8].map(unsure), [TAXI, TAXI]);
-    }
-
-    #[test]
-    fn a_written_item_makes_only_the_sets_of_its_owner_unsure() {
-        [GUID, 8].into_iter().for_each(know);
-        items_written(GUID);
-        assert_eq!([GUID, 8].map(unsure), [OUTDOOR_SET, 0]);
-    }
-
-    #[test]
-    fn a_write_that_is_about_the_same_character_changes_nothing() {
-        know(GUID);
-        written(PET, Some([GUID, 0]), Some([GUID, 0]));
-        assert_eq!(unsure(GUID), 0);
     }
 }

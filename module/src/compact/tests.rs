@@ -425,3 +425,18 @@ fn a_pass_tests_a_body_only_as_the_rows_were_when_it_began() {
     scan::tested(GUID, passes::now());
     assert_ne!(changed(), passes::TESTED);
 }
+
+#[test]
+fn a_body_is_read_again_after_the_call_that_wrote_its_aura_is_undone() {
+    let mut world = World::default();
+    world.unit_written(None, Some(&unit(GUID, 0, 20.)));
+    settled(&mut world);
+    WORLD.set(Some(world));
+    let stale = || with(|world| std::mem::take(&mut world.stale).len());
+    read_stale(|_| {});
+    saved_row_written(None, Some(GUID), 0);
+    assert_eq!(stale(), Some(1));
+    with(|world| world.bodies[0].state &= !Body::STALE);
+    saved_row_written(None, None, 0);
+    assert_eq!(stale(), Some(1));
+}

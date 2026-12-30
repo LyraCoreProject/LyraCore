@@ -11,7 +11,8 @@ use spacetimedb::{ReducerContext, Table};
 use crate::aoi::{creature_range, passes};
 use crate::creatures::tick::{game_creature_spline, CreatureSpline};
 use crate::gameobject::{game_gameobject, GameObject};
-use crate::spell::tables::game_aura;
+use crate::outside_writes::Watched;
+use crate::spell::tables::{game_aura, Aura};
 use crate::{game_world_entity, WorldEntity};
 
 #[cfg(feature = "conformance_test_fixture")]
@@ -94,18 +95,10 @@ struct World {
     audit: audit::Audit,
 }
 
-/// What a row was about that this call wrote in a table that cannot tell what an undo restores.
-#[derive(Clone, Copy)]
-enum Subject {
-    Object(u64),
-    AuraOn(u64),
-    AuraBy(u64),
-    ItemsOf(u64),
-}
-
+/// The bodies whose saved rows one call wrote, with [`Body::OBJECT`] or 0. An undo names no row.
 #[derive(Default)]
 struct Named {
-    subjects: Vec<Subject>,
+    bodies: Vec<(u64, u32)>,
     /// As [`ended_calls`] counts.
     call: u64,
 }
@@ -113,7 +106,7 @@ struct Named {
 thread_local! {
     static WORLD: RefCell<Option<World>> = const { RefCell::new(None) };
     static NAMED: RefCell<Named> = RefCell::default();
-    static WATCHES: Cell<bool> = const { Cell::new(false) };
+    static WATCHED: Watched = Watched::default();
     /// The Shard has more bodies than numbers. Every reader reads the rows.
     static TOO_MANY: Cell<bool> = const { Cell::new(false) };
 }
@@ -127,7 +120,7 @@ fn ended_calls() -> u64 {
 
 /// Whether the tables tell of each write, so that every reader can use the copy.
 pub(crate) fn follows() -> bool {
-    WATCHES.get() && !TOO_MANY.get()
+    WATCHED.with(Watched::holds) && !TOO_MANY.get()
 }
 
 /// Makes the copy agree with every row. `false` where the tables cannot tell of a write.
@@ -135,17 +128,19 @@ pub(crate) fn ready(ctx: &ReducerContext) -> bool {
     if passes::start_over_at_the_end() {
         start_over();
     }
+    if !WATCHED.with(Watched::holds) {
+        if !watch(ctx) {
+            return false;
+        }
+        start_over();
+    }
     if TOO_MANY.get() {
         return false;
     }
     if WORLD.with_borrow(Option::is_none) {
-        if !watch(ctx) {
-            return false;
-        }
         let world = World::read(ctx);
         WORLD.set(Some(world));
     }
-    follow_calls();
     read_stale(|number| read_again(ctx, number));
     if with(|world| world.full) == Some(true) {
         crate::aoi::held::forget(ctx);
@@ -177,12 +172,22 @@ fn with<T>(change: impl FnOnce(&mut World) -> T) -> Option<T> {
 }
 
 fn watch(ctx: &ReducerContext) -> bool {
-    WATCHES.get() || {
-        let units = ctx.db.game_world_entity().on_write(unit_written);
-        let legs = ctx.db.game_creature_spline().on_write(leg_written);
-        WATCHES.set(units && legs && special::watch(ctx));
-        WATCHES.get()
+    let db = &ctx.db;
+    let watches = db.game_world_entity().on_write(unit_written)
+        && db.game_creature_spline().on_write(leg_written)
+        && db.game_gameobject().on_write(|before, after| {
+            let guid = |object: &GameObject| object.guid;
+            saved_row_written(before.map(guid), after.map(guid), Body::OBJECT);
+        })
+        && db.game_aura().on_write(|before, after| {
+            let unit = |aura: &Aura| aura.target_guid;
+            saved_row_written(before.map(unit), after.map(unit), 0);
+        })
+        && special::watch(ctx);
+    if watches {
+        WATCHED.with(Watched::set);
     }
+    watches
 }
 
 fn unit_written(before: Option<&WorldEntity>, after: Option<&WorldEntity>) {
@@ -193,60 +198,26 @@ fn leg_written(before: Option<&CreatureSpline>, after: Option<&CreatureSpline>) 
     with(|world| world.leg_written(before, after));
 }
 
-/// Every write to a GameObject names it here, after the write.
-pub(crate) fn object_written(guid: u64) {
-    name(Subject::Object(guid));
-}
-
-/// Every write to an Aura names it here, after the write.
-pub(crate) fn aura_written(aura: &crate::Aura) {
-    name(Subject::AuraOn(aura.target_guid));
-    if aura.caster_guid != aura.target_guid {
-        name(Subject::AuraBy(aura.caster_guid));
-    }
-}
-
-/// Every write to an Item names its owner here, after the write.
-pub(crate) fn items_written(owner: u64) {
-    name(Subject::ItemsOf(owner));
-}
-
-fn name(subject: Subject) {
-    if cfg!(target_arch = "wasm32") {
-        return;
-    }
-    follow_calls();
-    subject.mark();
-    NAMED.with_borrow_mut(|named| named.subjects.push(subject));
-}
-
-impl Subject {
-    fn mark(self) {
-        match self {
-            Self::Object(guid) => {
-                with(|world| world.mark(guid, Body::OBJECT));
+/// The body is read again, and once more when the call is undone. Only an undo names no row here: the
+/// Host itself writes only timers and messages.
+fn saved_row_written(before: Option<u64>, after: Option<u64>, kind: u32) {
+    let call = ended_calls();
+    let mark = |guid, kind| with(|world| world.mark(guid, kind));
+    NAMED.with_borrow_mut(|named| {
+        if before.is_none() && after.is_none() {
+            for (guid, kind) in named.bodies.drain(..) {
+                mark(guid, kind);
             }
-            Self::AuraOn(guid) => {
-                with(|world| world.mark(guid, 0));
-                special::aura_written(guid);
-            }
-            Self::AuraBy(guid) => special::aura_written(guid),
-            Self::ItemsOf(guid) => special::items_written(guid),
+            return;
         }
-    }
-}
-
-/// What earlier calls named can be undone, so it is read again.
-fn follow_calls() {
-    let ended = ended_calls();
-    let subjects = NAMED.with_borrow_mut(|named| {
-        let old = std::mem::replace(&mut named.call, ended) != ended;
-        old.then(|| std::mem::take(&mut named.subjects))
+        if std::mem::replace(&mut named.call, call) != call {
+            named.bodies.clear();
+        }
+        for guid in before.into_iter().chain(after.filter(|_| before != after)) {
+            named.bodies.push((guid, kind));
+            mark(guid, kind);
+        }
     });
-    subjects
-        .into_iter()
-        .flatten()
-        .for_each(|subject| subject.mark());
 }
 
 fn read_again(ctx: &ReducerContext, number: u32) {

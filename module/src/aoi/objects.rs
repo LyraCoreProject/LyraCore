@@ -64,7 +64,6 @@ pub(super) fn forget(now: Timestamp) {
 }
 
 pub(crate) fn changed(ctx: &ReducerContext, object: &GameObject) {
-    crate::compact::object_written(object.guid);
     let (key, _) = block_of(object.map_id, object.instance_id, object.cell);
     BLOCKS.with_borrow_mut(|blocks| blocks.changed(ctx.timestamp, key));
 }

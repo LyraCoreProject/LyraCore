@@ -393,11 +393,12 @@ its leg, and lanes of eight bodies that a scan compares at once. The
 - **The rows stay the record.** Each rule writes rows as before. Nothing but the functions that
   `Table::on_write` calls changes the compact form, so no rule has to name what it changed. An undone
   write comes to them as one more write, back to the old row.
-- **Two tables cannot tell which row they wrote.** `game_aura` and `game_gameobject` are saved tables.
-  Every write to them goes through `Aura` or `GameObject`, which name the body. A reader reads it
-  again, and once more after the end of the call, because the call can have failed.
+- **A saved table names no row when a call is undone.** `game_aura` and `game_gameobject` are saved
+  tables. A write to them marks the body, and the next reader reads its rows again. The copy keeps the
+  bodies that a call marked so, and marks them once more when that call is undone.
 - **A reader calls `compact::ready` first.** It builds the form from the rows when there is none, and
-  reads again what is stale. An import and a write from outside the rules drop the whole form.
+  reads again what is stale. An import and a write from outside the rules drop the whole form. So does a
+  patch of the rules, because the tables drop the watchers of the old code then.
 - **A body needs a number.** The lanes have room for 1,048,576 bodies in one Shard. With one more, the
   rules drop the form until the next import or edit by SQL, and take the way through the rows.
 - **WASM has no such form.** Its tables cannot tell of every write, `ready` returns `false`, and the
@@ -421,15 +422,15 @@ bit for each of these tables. While the bit is not set, `special::ask` leaves th
 
 - **A write makes a bit unsure.** A watcher of the table names the Characters that the row was about
   and is about now. The next question with this bit asks the table itself, so nobody counts rows, and
-  an undone write needs no care. A write to a saved table names nobody, and all Characters are unsure.
+  an undone write needs no care. A saved table names no row then, and all Characters are unsure.
 - **A bit that is not set is certain.** One that is set only means that the question is asked as
   before. The same goes for a unit that is no Character, and for WASM, where no table can tell of a
   write.
 - **The Aura bits say more than that there is an Aura.** They are set for an Aura that can stop, hide
   or mount its unit, one that ends on a move, in water, on land or indoors, and one that the Character
-  channels (`Aura::answers_moves`). The writers of an Aura name both its unit and its caster.
+  channels (`Aura::answers_moves`). A written Aura is about its unit and its caster.
 - **The bit of the Item sets is about what the Character wears.** It is set for one Item of a set that can
-  give a passive for the outdoors. The writers of an Item name its owner.
+  give a passive for the outdoors. A written Item is about its owner.
 
 A question must get nothing for an answer and change nothing when none of its tables holds anything.
 Fixture builds ask it all the same, and fail when it does either. A question that starts to read one

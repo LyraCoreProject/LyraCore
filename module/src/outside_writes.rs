@@ -2,6 +2,8 @@
 //! An edit by SQL and a queued call of the old instance after a publish are writes that it does not
 //! see. `native-host/outside-writes.patch` reports them.
 
+use std::cell::Cell;
+
 use spacetimedb::Timestamp;
 
 /// The Native Host calls this under the write lock of the Shard, before the first reducer of this
@@ -12,7 +14,7 @@ pub extern "C" fn lyracore_forget() {
     #[cfg(not(target_arch = "wasm32"))]
     {
         spacetimedb::native::outside_write();
-        // `quiet::watch` registers again, and the tables would keep its old watchers too.
+        // A patch would leave closures of the old code.
         spacetimedb::native::drop_watchers();
     }
     crate::aoi::held::start_over();
@@ -25,6 +27,26 @@ pub extern "C" fn lyracore_forget() {
     crate::quest::reward_casts::forget();
     crate::rest::start_over();
     crate::spell::movement::start_over();
+}
+
+/// Whether the tables have the watchers of one memory. A patch and a write from outside drop them all.
+#[derive(Default)]
+pub(crate) struct Watched(Cell<u64>);
+
+impl Watched {
+    /// Never in WASM, whose tables cannot tell of every write.
+    pub(crate) fn holds(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.0.get() == spacetimedb::native::watchers();
+        #[cfg(target_arch = "wasm32")]
+        false
+    }
+
+    /// The tables have the watchers now. What they missed must be dropped.
+    pub(crate) fn set(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.0.set(spacetimedb::native::watchers());
+    }
 }
 
 /// Something read from tables that only imports and edits of content write. Each of those writers in
@@ -92,6 +114,16 @@ mod tests {
         let before = spacetimedb::native::watchers();
         lyracore_forget();
         assert_ne!(spacetimedb::native::watchers(), before);
+    }
+
+    #[test]
+    fn a_memory_learns_that_the_tables_dropped_its_watchers() {
+        let watched = Watched::default();
+        assert!(!watched.holds());
+        watched.set();
+        assert!(watched.holds());
+        spacetimedb::native::drop_watchers();
+        assert!(!watched.holds());
     }
 
     #[test]

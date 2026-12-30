@@ -16,6 +16,7 @@ use rustc_hash::FxHashMap;
 use spacetimedb::{ReducerContext, Table};
 
 use super::cycle::IdleCreature;
+use crate::outside_writes::Watched;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Pass {
@@ -29,7 +30,7 @@ pub(crate) const UNTIL_CHANGED: u64 = u64::MAX;
 
 #[derive(Default)]
 struct Notes {
-    watched: bool,
+    watched: Watched,
     of: FxHashMap<u64, Note>,
 }
 
@@ -46,7 +47,7 @@ thread_local! {
 
 pub(crate) fn note(guid: u64, pass: Pass, quiet_ms: Range<u64>) {
     NOTES.with_borrow_mut(|notes| {
-        if notes.watched {
+        if notes.watched.holds() {
             notes.of.entry(guid).or_default().quiet_ms[pass as usize] = quiet_ms;
         }
     });
@@ -108,9 +109,9 @@ pub(crate) fn end_of_leg(now_ms: u64, leg_ends_ms: u32) -> u64 {
     now_ms + u64::from(leg_ends_ms.wrapping_sub(now_ms as u32))
 }
 
-/// For [`crate::outside_writes::lyracore_forget`] only. The tables keep their watchers.
+/// For [`crate::outside_writes::lyracore_forget`] only.
 pub(crate) fn start_over() {
-    NOTES.with_borrow_mut(|notes| notes.of.clear());
+    NOTES.take();
 }
 
 /// Names the rows that notes follow from. Run it before the first pass of a call.
@@ -125,7 +126,7 @@ pub(crate) fn watch(ctx: &ReducerContext) {
     use super::u2_b::game_patrol_member;
     use crate::*;
 
-    if NOTES.with_borrow(|notes| notes.watched) {
+    if NOTES.with_borrow(|notes| notes.watched.holds()) {
         return;
     }
     fn changed(guid: Option<u64>) {
@@ -165,7 +166,10 @@ pub(crate) fn watch(ctx: &ReducerContext) {
         db.game_creature_ai_script_policy()
             .on_change(|_| changed(None)),
     ];
-    NOTES.with_borrow_mut(|notes| notes.watched = watched.into_iter().all(|named| named));
+    start_over();
+    if watched.into_iter().all(|named| named) {
+        NOTES.with_borrow(|notes| notes.watched.set());
+    }
 }
 
 #[cfg(test)]
@@ -176,7 +180,7 @@ mod tests {
     fn a_note_holds_for_its_time_and_its_pass() {
         note(7, Pass::Patrol, 100..200);
         assert!(!has_nothing_to_do(7, Pass::Patrol, 150), "nobody watches");
-        NOTES.with_borrow_mut(|notes| notes.watched = true);
+        NOTES.with_borrow(|notes| notes.watched.set());
         note(7, Pass::Patrol, 100..200);
         let at = |pass, now| has_nothing_to_do(7, pass, now);
         assert!(at(Pass::Patrol, 100) && at(Pass::Patrol, 199));

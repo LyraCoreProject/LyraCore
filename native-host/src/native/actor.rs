@@ -292,6 +292,8 @@ impl Instance {
         if dispatch.is_some_and(|take| unsafe { take(false, None) })
             && callbacks.failure != Some(abi::PANIC)
         {
+            // The rules can hold what the call left half done.
+            self.stale = Some("patch_panic");
             return Ok(Err(ExecutionError::User(
                 "development patch panicked".into(),
             )));
