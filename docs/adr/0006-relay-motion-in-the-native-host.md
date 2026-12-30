@@ -52,6 +52,8 @@ transaction: keep the fast path out of the database and cross into it on purpose
    queued Coalescible Motion relay after its last discrete one, so a client that floods heartbeats
    adds no routing work. The Feed sends ready relays before it applies a permit change or routes
    movement that the Module sent for a connection with an earlier relay still queued.
+   Withdrawing a permit also sends any waiting relays accepted under that permit before the
+   withdrawal’s packets. Otherwise a later grant could replay the old pose after a teleport.
 7. Movement opcode lists the Host and Module share live in `native-host/src/motion_opcodes.rs`.
    A Module test checks them against `lyracore-shared`.
 8. A Module must be published before a Host that subscribes to `game_native_motion_permit`. An
