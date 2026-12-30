@@ -1172,9 +1172,8 @@ fn refresh_subject(
     };
     let unsettled = edge.map(|edge| Unsettled::new(ctx, edge));
     let at = passes::now();
-    if unsettled.as_ref().is_some_and(Unsettled::none)
-        && !cfg!(feature = "conformance_test_fixture")
-    {
+    let ends_here = unsettled.as_ref().is_some_and(Unsettled::none);
+    if ends_here && !cfg!(feature = "conformance_test_fixture") {
         return around::tested(ctx, guid, at);
     }
     let subject = Subject::of(&entity);
@@ -1202,7 +1201,10 @@ fn refresh_subject(
         seen.add(entity.guid);
     }
     #[cfg(feature = "conformance_test_fixture")]
-    audit::subject(ctx, &entity, &seen.all());
+    {
+        audit::early_end(ends_here, &seen);
+        audit::subject(ctx, &entity, &seen.all());
+    }
     settle_subject(ctx, WORLD_ENTITY, guid, seen, newly_added);
     around::tested(ctx, guid, at);
 }
@@ -1647,7 +1649,8 @@ fn refresh_from(
     }
     let keeps_transports = step.as_ref().is_some_and(Step::keeps_transports);
     // Most steps end here. Fixture builds go on, to compare the Grants.
-    if keeps_transports && around.is_empty() && !cfg!(feature = "conformance_test_fixture") {
+    let ends_here = keeps_transports && around.is_empty();
+    if ends_here && !cfg!(feature = "conformance_test_fixture") {
         let clock = passes::now();
         let settled = settled.filter(|_| around.own.stands);
         settled.iter().for_each(|settled| {
@@ -1740,7 +1743,10 @@ fn refresh_from(
         }
     }
     #[cfg(feature = "conformance_test_fixture")]
-    audit::viewer(ctx, viewer, &view, &existing, &seen.all());
+    {
+        audit::early_end(ends_here, &seen);
+        audit::viewer(ctx, viewer, &view, &existing, &seen.all());
+    }
     let clock = passes::now();
     let (gone, new) = seen.ends(viewer.guid);
     // The writes then change the held list in place.

@@ -3,6 +3,8 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::helpers::tests::entity;
 
+mod random;
+
 const GUID: u64 = 0xF130_0000_0000_0007;
 
 fn unit(guid: u64, instance: u64, x: f32) -> WorldEntity {
