@@ -8,12 +8,12 @@ use std::collections::VecDeque;
 use rustc_hash::FxHashMap;
 use spacetimedb::{ReducerContext, Table};
 
-use crate::aoi::{creature_range, passes};
+use crate::aoi::{object_range, passes, unit_range};
 use crate::creatures::tick::{game_creature_spline, CreatureSpline};
-use crate::gameobject::{game_gameobject, GameObject};
+use crate::gameobject::{game_gameobject, game_gameobject_copy, game_gameobject_sight};
 use crate::outside_writes::{ended_calls, Watched};
 use crate::spell::tables::{game_aura, Aura};
-use crate::{game_world_entity, WorldEntity};
+use crate::{game_corpse, game_dynamic_object, game_world_entity, WorldEntity};
 
 #[cfg(feature = "conformance_test_fixture")]
 mod audit;
@@ -34,25 +34,31 @@ use leg::Leg;
 
 const MAP_EDGE_YD: f32 = 32. * 533.333_3;
 const BLOCK_YD: f32 = 100.;
-const BLOCKS_PER_SIDE: u32 = 342;
+const BLOCKS_PER_SIDE: u32 = 344;
+/// Blocks lie in the memory in tiles of 8 by 8.
+const TILE_SIDE: u32 = 8;
+const TILE: usize = (TILE_SIDE * TILE_SIDE) as usize;
+const TILES_PER_SIDE: u32 = BLOCKS_PER_SIDE / TILE_SIDE;
 /// A body that reaches farther from its place in the lane stands in the wide block of its map.
 const SPREAD_YD: f32 = 24.;
-const WIDE: u32 = u32::MAX - 1;
+const WIDE: u32 = NONE - 2;
 /// The block of the units with a sight range of their own.
-const FAR: u32 = u32::MAX;
+const FAR: u32 = NONE - 1;
 /// A viewer that has not moved for longer asks about all around it.
 const MOST_LEFT: usize = 1024;
 
 struct Place {
     map: u32,
     instance: u64,
+    /// Bodies and legs.
     bodies: u32,
+    tiles: Vec<Option<Box<[Block; TILE]>>>,
+    wide: Block,
+    far: Block,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Block {
-    place: u32,
-    at: u32,
     units: Run,
     objects: Run,
 }
@@ -65,7 +71,7 @@ struct Left {
     place: u32,
     block: u32,
     guid: u64,
-    object: bool,
+    layer: u8,
 }
 
 /// Bounding radii by kind of unit, display and scale.
@@ -79,9 +85,6 @@ struct World {
     legs: Vec<Leg>,
     free_legs: Vec<u32>,
     lanes: Lanes,
-    blocks: Vec<Block>,
-    free_blocks: Vec<u32>,
-    block_at: FxHashMap<(u32, u32), u32>,
     places: Vec<Place>,
     free_places: Vec<u32>,
     place_at: FxHashMap<(u32, u64), u32>,
@@ -167,12 +170,21 @@ fn with<T>(change: impl FnOnce(&mut World) -> T) -> Option<T> {
 
 fn watch(ctx: &ReducerContext) -> bool {
     let db = &ctx.db;
+    macro_rules! things {
+        ($table:ident.$guid:ident) => {
+            db.$table().on_write(|before, after| {
+                let [before, after] = [before, after].map(|row| row.map(|row| row.$guid));
+                saved_row_written(before, after, Body::OBJECT);
+            })
+        };
+    }
     db.game_world_entity().on_write(unit_written)
         && db.game_creature_spline().on_write(leg_written)
-        && db.game_gameobject().on_write(|before, after| {
-            let guid = |object: &GameObject| object.guid;
-            saved_row_written(before.map(guid), after.map(guid), Body::OBJECT);
-        })
+        && things!(game_gameobject.guid)
+        && things!(game_gameobject_sight.go_guid)
+        && things!(game_gameobject_copy.guid)
+        && things!(game_corpse.guid)
+        && things!(game_dynamic_object.guid)
         && db.game_aura().on_write(|before, after| {
             let unit = |aura: &Aura| aura.target_guid;
             saved_row_written(before.map(unit), after.map(unit), 0);
@@ -216,11 +228,10 @@ fn read_again(ctx: &ReducerContext, number: u32) {
         return;
     };
     if body.is(Body::OBJECT) {
-        let object = ctx.db.game_gameobject().guid().find(body.guid);
-        let object = object.map(|object| (body.with_object(ctx, &object), object));
+        let object = body.thing(ctx);
         with(|world| {
-            let now = object.map(|(body, object)| Body {
-                place: world.place(object.map_id, object.instance_id),
+            let now = object.map(|(body, (map, instance))| Body {
+                place: world.place(map, instance),
                 ..body
             });
             world.put(number, now);
@@ -243,12 +254,48 @@ fn read_again(ctx: &ReducerContext, number: u32) {
     with(|world| world.put(number, now));
 }
 
+impl Body {
+    /// What the row of a thing says, with its map and Instance. `None` when the row is gone.
+    fn thing(self, ctx: &ReducerContext) -> Option<(Self, (u32, u64))> {
+        use lyracore_shared::guid;
+        Some(match guid::high(self.guid) {
+            guid::CORPSE => {
+                let corpse = ctx.db.game_corpse().guid().find(self.guid)?;
+                let place = (corpse.map_id, corpse.instance_id);
+                (self.with_corpse(&corpse), place)
+            }
+            guid::DYNAMIC_OBJECT => {
+                let object = ctx.db.game_dynamic_object().guid().find(self.guid)?;
+                let place = (object.map_id, object.instance_id);
+                (self.with_dynamic_object(&object), place)
+            }
+            _ => {
+                let object = ctx.db.game_gameobject().guid().find(self.guid)?;
+                let place = (object.map_id, object.instance_id);
+                (self.with_object(ctx, &object), place)
+            }
+        })
+    }
+}
+
 fn model(unit: &WorldEntity) -> (bool, u32, u32) {
     (unit.is_player(), unit.display_id, unit.scale_x.to_bits())
 }
 
 fn block_at(x: f32, y: f32) -> u32 {
-    side(x) * BLOCKS_PER_SIDE + side(y)
+    block_of(side(x), side(y))
+}
+
+fn block_of(x: u32, y: u32) -> u32 {
+    let tile = x / TILE_SIDE * TILES_PER_SIDE + y / TILE_SIDE;
+    tile * TILE as u32 + x % TILE_SIDE * TILE_SIDE + y % TILE_SIDE
+}
+
+/// The way back from [`block_of`].
+fn sides_of(block: u32) -> (u32, u32) {
+    let (tile, at) = (block / TILE as u32, block % TILE as u32);
+    let x = tile / TILES_PER_SIDE * TILE_SIDE + at / TILE_SIDE;
+    (x, tile % TILES_PER_SIDE * TILE_SIDE + at % TILE_SIDE)
 }
 
 fn side(v: f32) -> u32 {
@@ -278,7 +325,16 @@ impl World {
             world.add_unit(ctx, &unit);
         }
         for object in ctx.db.game_gameobject().iter().shared() {
-            world.add_object(ctx, &object);
+            let add = |body: Body| body.with_object(ctx, &object);
+            world.add_thing(object.guid, (object.map_id, object.instance_id), add);
+        }
+        for corpse in ctx.db.game_corpse().iter() {
+            let add = |body: Body| body.with_corpse(&corpse);
+            world.add_thing(corpse.guid, (corpse.map_id, corpse.instance_id), add);
+        }
+        for object in ctx.db.game_dynamic_object().iter() {
+            let add = |body: Body| body.with_dynamic_object(&object);
+            world.add_thing(object.guid, (object.map_id, object.instance_id), add);
         }
         // Auras and legs whose unit is gone.
         for number in 0..world.bodies.len() as u32 {
@@ -300,12 +356,17 @@ impl World {
         self.put(number, Some(Body { radius, ..body }));
     }
 
-    fn add_object(&mut self, ctx: &ReducerContext, object: &GameObject) {
-        let Some(number) = self.number(object.guid) else {
+    fn add_thing(
+        &mut self,
+        guid: u64,
+        (map, instance): (u32, u64),
+        thing: impl FnOnce(Body) -> Body,
+    ) {
+        let Some(number) = self.number(guid) else {
             return;
         };
-        let place = self.place(object.map_id, object.instance_id);
-        let body = self.bodies[number as usize].with_object(ctx, object);
+        let place = self.place(map, instance);
+        let body = thing(self.bodies[number as usize]);
         self.put(number, Some(Body { place, ..body }));
     }
 
@@ -347,10 +408,15 @@ impl World {
 
     fn place(&mut self, map: u32, instance: u64) -> u32 {
         *self.place_at.entry((map, instance)).or_insert_with(|| {
+            let mut tiles = Vec::new();
+            tiles.resize_with((TILES_PER_SIDE * TILES_PER_SIDE) as usize, || None);
             let place = Place {
                 map,
                 instance,
                 bodies: 0,
+                tiles,
+                wide: Block::default(),
+                far: Block::default(),
             };
             match self.free_places.pop() {
                 Some(free) => {
@@ -412,7 +478,17 @@ impl World {
             return;
         };
         let mut body = self.bodies[number as usize];
-        match (after.and_then(Leg::of), body.leg) {
+        let leg = after.and_then(|row| {
+            let leg = Leg::of(row)?;
+            let place = self.place(row.map_id, row.instance_id);
+            Some(Leg { place, ..leg })
+        });
+        let old = self.legs.get(body.leg as usize).map(|leg| leg.place);
+        if let Some(leg) = &leg {
+            self.places[leg.place as usize].bodies += 1;
+        }
+        old.into_iter().for_each(|place| self.leave_place(place));
+        match (leg, body.leg) {
             (None, NONE) => return self.let_go(number),
             (None, leg) => {
                 self.free_legs.push(leg);
@@ -441,7 +517,7 @@ impl World {
         self.audit.touch(self.bodies[number as usize].guid);
         let old = self.bodies[number as usize];
         let body = now.unwrap_or(Body {
-            state: old.state & Body::OBJECT,
+            state: old.state & Body::KINDS,
             block: old.block,
             slot: old.slot,
             leg: old.leg,
@@ -457,7 +533,7 @@ impl World {
         }
         self.bodies[number as usize] = body;
         let stand = self.stand_of(number, &body);
-        self.stand(number, stand);
+        self.stand(number, old.place, stand);
         if body.place != old.place {
             self.leave_place(old.place);
         }
@@ -471,6 +547,7 @@ impl World {
         left.bodies -= 1;
         if left.bodies == 0 {
             let key = (left.map, left.instance);
+            left.tiles = Vec::new();
             self.place_at.remove(&key);
             self.free_places.push(place);
         }
@@ -487,18 +564,24 @@ impl World {
             radius,
             word: Word::new(number, reach, body.kinds()),
         };
-        if body.far_milliyards != 0 {
-            let map = self.places[body.place as usize].map;
-            let range = creature_range(map, body.far_milliyards, true);
+        let map = self.places[body.place as usize].map;
+        if body.own_sight_yd != 0. && !body.is(Body::OBJECT) {
+            let range = unit_range(map, body.own_sight_yd, true);
             return Some((FAR, stand(body.x, body.y, range, 0.)));
         }
         let Some(leg) = self.legs.get(body.leg as usize) else {
-            let at = if body.radius > SPREAD_YD {
+            // The edges of a scan hold the range of the map. The radius adds what exceeds it.
+            let radius = if body.own_sight_yd == 0. {
+                body.radius
+            } else {
+                body.radius + (body.own_sight_yd - object_range(map, 0., false)).max(0.)
+            };
+            let at = if radius > SPREAD_YD {
                 WIDE
             } else {
                 block_at(body.x, body.y)
             };
-            return Some((at, stand(body.x, body.y, body.radius, 0.)));
+            return Some((at, stand(body.x, body.y, radius, 0.)));
         };
         // The unit is on its leg, or where its row says when the leg does not move it.
         let (x, y) = leg.middle;
@@ -513,14 +596,14 @@ impl World {
         })
     }
 
-    fn stand(&mut self, number: u32, stand: Option<(u32, Stand)>) {
+    /// `from` is the place where the body stood before.
+    fn stand(&mut self, number: u32, from: u32, stand: Option<(u32, Stand)>) {
         let body = self.bodies[number as usize];
         let objects = body.is(Body::OBJECT);
         let mut walked = 0;
-        if let (Some(block), Some((at, now))) = (self.blocks.get(body.block as usize), stand) {
-            let run = *block.run(objects);
+        if let (Some(run), Some((at, now))) = (self.run(from, &body), stand) {
             let before = self.lanes.get(run, body.slot);
-            let stays = (block.place, block.at) == (body.place, at);
+            let stays = (from, body.block) == (body.place, at);
             if stays && before == now {
                 return;
             }
@@ -530,7 +613,7 @@ impl World {
                 ..before
             };
             let tested = self.lanes.changed(run, body.slot) == passes::TESTED;
-            if tested && block.place == body.place && there == now {
+            if tested && from == body.place && there == now {
                 walked = Body::WALKED;
             }
             #[cfg(feature = "conformance_test_fixture")]
@@ -544,31 +627,24 @@ impl World {
         }
         self.bodies[number as usize].state = body.state & !Body::WALKED | walked;
         if body.block != NONE {
-            let block = self.blocks[body.block as usize];
             self.leave(Left {
                 at: passes::tick(),
-                place: block.place,
-                block: block.at,
+                place: from,
+                block: body.block,
                 guid: body.guid,
-                object: objects,
+                layer: body.layer(),
             });
-            let block = &mut self.blocks[body.block as usize];
-            let moved = self.lanes.take(block.run_mut(objects), body.slot);
-            if block.units.bodies + block.objects.bodies == 0 {
-                self.block_at.remove(&(block.place, block.at));
-                self.free_blocks.push(body.block);
-            }
-            if let Some(word) = moved {
+            let run = self.places[from as usize].run_mut(body.block, objects);
+            if let Some(word) = self.lanes.take(run, body.slot) {
                 self.bodies[word.number() as usize].slot = body.slot;
             }
             self.bodies[number as usize].block = NONE;
         }
         if let Some((at, stand)) = stand {
-            let block = self.block(body.place, at);
-            let run = self.blocks[block as usize].run_mut(objects);
+            let run = self.places[body.place as usize].run_mut(at, objects);
             let slot = self.lanes.push(run, stand);
             let body = &mut self.bodies[number as usize];
-            (body.block, body.slot) = (block, slot);
+            (body.block, body.slot) = (at, slot);
         }
     }
 
@@ -580,42 +656,44 @@ impl World {
         self.left.push_back(left);
     }
 
-    fn block(&mut self, place: u32, at: u32) -> u32 {
-        *self.block_at.entry((place, at)).or_insert_with(|| {
-            let block = Block {
-                place,
-                at,
-                units: Run::default(),
-                objects: Run::default(),
-            };
-            match self.free_blocks.pop() {
-                Some(free) => {
-                    self.blocks[free as usize] = block;
-                    free
-                }
-                None => {
-                    self.blocks.push(block);
-                    self.blocks.len() as u32 - 1
-                }
-            }
+    /// The lanes of a body that stands in a place.
+    fn run(&self, place: u32, body: &Body) -> Option<Run> {
+        let block = self.places.get(place as usize)?.block(body.block)?;
+        Some(if body.is(Body::OBJECT) {
+            block.objects
+        } else {
+            block.units
         })
     }
 }
 
-impl Block {
-    fn run(&self, objects: bool) -> &Run {
-        if objects {
-            &self.objects
-        } else {
-            &self.units
+impl Place {
+    fn block(&self, at: u32) -> Option<&Block> {
+        match at {
+            NONE => None,
+            WIDE => Some(&self.wide),
+            FAR => Some(&self.far),
+            _ => {
+                let tile = self.tiles.get(at as usize / TILE)?.as_ref()?;
+                Some(&tile[at as usize % TILE])
+            }
         }
     }
 
-    fn run_mut(&mut self, objects: bool) -> &mut Run {
+    fn run_mut(&mut self, at: u32, objects: bool) -> &mut Run {
+        let block = match at {
+            WIDE => &mut self.wide,
+            FAR => &mut self.far,
+            _ => {
+                let tile = &mut self.tiles[at as usize / TILE];
+                let tile = tile.get_or_insert_with(|| Box::new([Block::default(); TILE]));
+                &mut tile[at as usize % TILE]
+            }
+        };
         if objects {
-            &mut self.objects
+            &mut block.objects
         } else {
-            &mut self.units
+            &mut block.units
         }
     }
 }

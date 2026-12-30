@@ -1960,14 +1960,11 @@ def check_world_objects(host):
     assert ground not in creates(outside.collect())
     assert host.rows(f'SELECT entity_guid FROM game_aoi_grant WHERE viewer_guid = {first_guid} AND layer = 3') == [[ground]]
     original_grant = host.rows(f'SELECT id FROM game_aoi_grant WHERE viewer_guid = {first_guid} AND layer = 3 AND entity_guid = {ground}')
+    cell = host.rows(f'SELECT cell FROM game_dynamic_object WHERE guid = {ground}')
     host.sql(f'UPDATE game_dynamic_object SET cell = 0 WHERE guid = {ground}')
-    host.call('debug_enter_instance', [second_guid, 0])
-    second.collect()
-    host.call('debug_enter_instance', [second_guid, instance])
-    assert ground not in creates(second.collect())
     host.call('debug_backfill_cell_ids', [])
-    assert ground in creates(second.collect())
-    assert ground not in creates(first.collect())
+    assert host.rows(f'SELECT cell FROM game_dynamic_object WHERE guid = {ground}') == cell != [[0]]
+    assert ground not in creates(first.collect() + second.collect())
     assert host.rows(f'SELECT id FROM game_aoi_grant WHERE viewer_guid = {first_guid} AND layer = 3 AND entity_guid = {ground}') == original_grant
     host.call('debug_enter_instance', [second_guid, 0])
     assert ground not in creates(second.collect())

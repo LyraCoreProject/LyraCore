@@ -480,17 +480,19 @@ pub(crate) fn visible_on(ctx: &ReducerContext, map_id: u32, instance_id: u64) ->
     if instance_id != 0 {
         return Rc::default();
     }
-    let revision = [
-        ctx.db.game_transport().revision(),
-        ctx.db.game_transport_crossing().revision(),
-    ];
     let load = || transports_on(ctx, map_id);
     let visible = HELD.with_borrow_mut(|held| {
-        let maps = held.at(revision.into_iter().sum());
+        let maps = held.at(revision(ctx));
         maps.entry(map_id).or_insert_with(load).clone()
     });
     crate::pass::audit("Transports of a map", || visible.clone(), load);
     visible
+}
+
+/// Changes with what [`visible_on`] returns for any map.
+pub(crate) fn revision(ctx: &ReducerContext) -> Option<u64> {
+    let crossings = ctx.db.game_transport_crossing().revision()?;
+    Some(ctx.db.game_transport().revision()? + crossings)
 }
 
 fn transports_on(ctx: &ReducerContext, map_id: u32) -> Rc<[u64]> {

@@ -69,6 +69,14 @@ fn viewers(ctx: &ReducerContext, entity: &WorldEntity) -> Vec<(u64, bool, bool)>
         .collect()
 }
 
+/// A build without this audit ends the pass before it looks at the Grants.
+pub(super) fn early_end<T: sight::Keyed>(ends_here: bool, seen: &Seen<T>) {
+    assert!(
+        !ends_here || seen.gone().is_empty() && seen.new.is_empty(),
+        "AOI AUDIT: a pass that ends early leaves out a change of a Grant"
+    );
+}
+
 pub(super) fn subject(ctx: &ReducerContext, entity: &WorldEntity, wanted: &BTreeSet<u64>) {
     let mut full: BTreeSet<_> = viewers(ctx, entity)
         .into_iter()
@@ -189,7 +197,7 @@ pub(super) fn viewer(
             }
         }
     }
-    for row in map_sight(ctx, map) {
+    for row in ctx.db.game_gameobject_sight().by_map().filter(map) {
         let Some(object) = row.object(ctx, instance) else {
             continue;
         };

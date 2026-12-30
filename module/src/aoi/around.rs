@@ -5,16 +5,25 @@ use super::objects::Spot;
 use super::*;
 use crate::compact::body::Body;
 use crate::compact::lanes::Edges;
-use crate::compact::scan::{self, Met, Own};
+use crate::compact::leg::Leg;
+use crate::compact::scan::{self, Own};
 
 /// Everything around the eye that the step does not settle, except the viewer itself.
 #[derive(Default)]
 pub(super) struct Around {
     pub(super) units: Vec<Footprint>,
-    pub(super) objects: Vec<Spot>,
+    pub(super) things: Vec<Thing>,
     /// Certainly out of sight, although the viewer can hold their Grants.
     pub(super) gone: Vec<(u8, u64)>,
     pub(super) own: Own,
+}
+
+/// A GameObject, a Corpse or a DynamicObject.
+pub(super) struct Thing {
+    pub(super) layer: u8,
+    pub(super) spot: Spot,
+    /// Its own sight range, 0 for the range of the map.
+    pub(super) own_sight_yd: f32,
 }
 
 /// The pass of a viewer whose body stood at `from` when the last one ended.
@@ -27,7 +36,7 @@ pub(super) struct Pass<'a> {
 
 pub(super) fn scan(ctx: &ReducerContext, pass: &Pass) -> Around {
     if crate::compact::ready(ctx) {
-        pass.scan_lanes()
+        pass.scan_lanes(crate::time::now_micros(ctx))
     } else {
         pass.scan_blocks(ctx)
     }
@@ -51,9 +60,13 @@ pub(super) fn maybe_veiled(
             far: reach,
             since: u32::MAX,
         };
-        let met = scan::around(place, edges, edges).met.into_iter();
-        let veiled = met.filter(|met| met.body.is(Body::VEILED));
-        return veiled.map(|met| met.body.guid).collect();
+        let mut veiled = Vec::new();
+        scan::around(place, edges, edges, |body, _| {
+            if body.is(Body::VEILED) {
+                veiled.push(body.guid);
+            }
+        });
+        return veiled;
     }
     let cells = covering_cell_disc(eye.0, eye.1, reach + GRID_CELL_SIZE)
         .flat_map(|(x, low, high)| column_ranges(x, low, high))
@@ -108,31 +121,42 @@ pub(super) fn body_offset(
 }
 
 impl Around {
-    fn add(&mut self, met: &Met, map: u32) {
-        let body = &met.body;
+    pub(super) fn is_empty(&self) -> bool {
+        self.units.is_empty() && self.things.is_empty() && self.gone.is_empty()
+    }
+
+    fn add(&mut self, body: &Body, leg: Option<&Leg>, map: u32, now_micros: u64) {
         let open = !body.is(Body::HIDES | Body::VEILED);
         if body.is(Body::OBJECT) {
-            return self.objects.push(Spot {
-                guid: body.guid,
-                entry: body.template,
-                x: body.x,
-                y: body.y,
-                z: body.z,
-                open,
-                ..Spot::default()
+            return self.things.push(Thing {
+                layer: body.layer(),
+                spot: Spot {
+                    guid: body.guid,
+                    entry: body.template,
+                    x: body.x,
+                    y: body.y,
+                    z: body.z,
+                    open,
+                    ..Spot::default()
+                },
+                own_sight_yd: body.own_sight_yd,
             });
         }
-        let far = body.far_milliyards != 0;
+        let far = body.own_sight_yd != 0.;
+        let walks = leg.and_then(|leg| leg.at(body, now_micros));
+        let (x, y) = walks.unwrap_or((body.x, body.y));
         self.units.push(Footprint {
             guid: body.guid,
-            x: body.x,
-            y: body.y,
+            x,
+            y,
             radius: if far {
-                creature_range(map, body.far_milliyards, true)
+                unit_range(map, body.own_sight_yd, true)
             } else {
                 body.radius
             },
-            leg: met.leg.filter(|_| !far),
+            leg: leg
+                .filter(|_| !far && walks.is_none())
+                .map(|leg| (leg.middle.0, leg.middle.1, leg.reach)),
             open: open && !far,
             cell: 0,
             far,
@@ -145,7 +169,7 @@ impl Pass<'_> {
         (self.viewer.map_id, self.viewer.instance_id)
     }
 
-    fn scan_lanes(&self) -> Around {
+    fn scan_lanes(&self, now_micros: u64) -> Around {
         let (map, _) = self.place();
         let [units, objects] = match self.step {
             Some(step) => step.edges(),
@@ -155,23 +179,19 @@ impl Pass<'_> {
             own: scan::own(self.viewer.guid).unwrap_or_default(),
             ..Around::default()
         };
-        let found = scan::around(self.place(), units, objects);
-        for met in found.met {
-            if met.body.guid == self.viewer.guid {
-                continue;
+        let viewer = self.viewer.guid;
+        let gone = scan::around(self.place(), units, objects, |body, leg| {
+            if body.guid == viewer {
+                return;
             }
-            if self.view.reads_cell_of(&met.body) {
-                around.add(&met, map);
+            if self.view.reads_cell_of(body) {
+                around.add(body, leg, map, now_micros);
             } else {
-                around.gone.push((WORLD_ENTITY, met.body.guid));
+                around.gone.push((body.layer(), body.guid));
             }
-        }
-        let gone = found.gone.into_iter();
-        let gone = gone.filter(|(guid, _)| *guid != self.viewer.guid);
-        around.gone.extend(gone.map(|(guid, object)| {
-            let layer = if object { GAME_OBJECT } else { WORLD_ENTITY };
-            (layer, guid)
-        }));
+        });
+        let gone = gone.into_iter().filter(|(_, guid)| *guid != viewer);
+        around.gone.extend(gone);
         around
     }
 
@@ -194,11 +214,9 @@ impl Pass<'_> {
         });
         // What was in sight at the start of a step can stand that much farther away now.
         let reach = OBJECT_RADIUS + self.step.map_or(0., Step::length);
-        for (block, covered) in blocks::covering(cells(reach)) {
-            let (read_at, objects) = objects::in_block(ctx, block, covered);
-            let settled = |o: &Spot| self.step.is_some_and(|s| s.settles_object(o, read_at));
-            around.objects.extend(objects.filter(|o| !settled(o)));
-        }
+        let blocks = blocks::covering(cells(reach)).into_iter();
+        self.objects(ctx, blocks, &mut around.things);
+        self.corpses_and_effects(ctx, || cells(reach), &mut around.things);
         let only_walked = before
             .zip(standing)
             .is_some_and(|((before, changed), now)| {
@@ -214,6 +232,69 @@ impl Pass<'_> {
     }
 }
 
+/// What the tables hold around the eye, for WASM.
+impl Pass<'_> {
+    fn objects(
+        &self,
+        ctx: &ReducerContext,
+        blocks: impl Iterator<Item = (blocks::BlockKey, blocks::Cells)>,
+        things: &mut Vec<Thing>,
+    ) {
+        let (map, instance) = self.place();
+        let sights: Vec<GameObjectSight> = ctx
+            .db
+            .game_gameobject_sight()
+            .by_map()
+            .filter(map)
+            .collect();
+        let game_object = |spot, own_sight_yd| Thing {
+            layer: GAME_OBJECT,
+            spot,
+            own_sight_yd,
+        };
+        for (block, covered) in blocks {
+            let (read_at, objects) = objects::in_block(ctx, block, covered);
+            let settled = |o: &Spot| self.step.is_some_and(|s| s.settles_object(o, read_at));
+            let ordinary = objects
+                .filter(|o| !settled(o))
+                .filter(|o| !has_own_sight(ctx, &sights, o.guid, self.place()));
+            things.extend(ordinary.map(|spot| game_object(spot, 0.)));
+        }
+        things.extend(sights.iter().filter_map(|row| {
+            let object = row.object(ctx, instance)?;
+            Some(game_object(Spot::of(ctx, &object), row.distance_yd))
+        }));
+    }
+
+    fn corpses_and_effects<C: Iterator<Item = (u32, u64, RangeInclusive<i64>)>>(
+        &self,
+        ctx: &ReducerContext,
+        cells: impl Fn() -> C,
+        things: &mut Vec<Thing>,
+    ) {
+        let thing = |layer, guid, x, y| Thing {
+            layer,
+            spot: Spot {
+                guid,
+                x,
+                y,
+                ..Spot::default()
+            },
+            own_sight_yd: 0.,
+        };
+        let corpses = ctx.db.game_corpse();
+        if corpses.count() != 0 {
+            let near = cells().flat_map(|cells| corpses.by_cell().filter(cells));
+            things.extend(near.map(|row| thing(CORPSE, row.guid, row.x, row.y)));
+        }
+        let effects = ctx.db.game_dynamic_object();
+        if effects.count() != 0 {
+            let near = cells().flat_map(|cells| effects.by_cell().filter(cells));
+            things.extend(near.map(|row| thing(DYNAMIC_OBJECT, row.guid, row.x, row.y)));
+        }
+    }
+}
+
 impl Sight {
     /// The ranges of a grid that cover all that a new or a held Grant can reach, and `padding`.
     pub(super) fn cells(&self, padding: f32) -> impl Iterator<Item = RangeInclusive<i64>> {
@@ -225,7 +306,7 @@ impl Sight {
     /// Whether the unit stands in the cells that a full pass reads. A large model can be in range
     /// beyond them, and only a pass of the unit itself shows it there.
     fn reads_cell_of(&self, body: &Body) -> bool {
-        if body.is(Body::OBJECT) || body.far_milliyards != 0 {
+        if body.is(Body::OBJECT) || body.own_sight_yd != 0. {
             return true;
         }
         let sure = object_range(self.viewer.map_id, 0., true) + GRID_CELL_SIZE;
@@ -241,11 +322,13 @@ impl Sight {
         /// Keeps rounding from deciding a pair.
         const MARGIN_YD: f32 = 0.1;
         let map = self.viewer.map_id;
-        let (units, objects) = if self.viewer.is_flying() {
-            (flight_range(true, true, 0.), object_range(0, 0., true))
+        let units = if self.viewer.is_flying() {
+            flight_range(true, true, 0.)
         } else {
-            (creature_range(map, 0, true), object_range(map, 0., true))
+            creature_range(map, 0, true)
         };
+        // A flyer has the range of the open world. A lane adds what an object has over its own map.
+        let objects = object_range(map, 0., true).max(object_range(0, 0., true));
         let eye = (self.eye.x, self.eye.y);
         [units, objects].map(|range| Edges {
             from: eye,
@@ -254,5 +337,29 @@ impl Sight {
             far: range + self.radius + MARGIN_YD,
             since: u32::MAX,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pass_leaves_out_a_unit_beyond_the_cells_that_it_reads() {
+        let viewer = crate::helpers::tests::entity(1, 0, 0, 0, 0);
+        let sight = Sight {
+            gm: OnceCell::new(),
+            world: ViewerWorld::new(viewer.guid),
+            eye: Position::stored(&viewer),
+            viewer: viewer.into(),
+            from_body: true,
+            radius: OBJECT_RADIUS,
+        };
+        let reads = |x| {
+            let mut body = Body::new(2);
+            body.x = x;
+            sight.reads_cell_of(&body)
+        };
+        assert!(reads(120.) && !reads(200.));
     }
 }

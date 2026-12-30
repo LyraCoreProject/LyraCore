@@ -3,13 +3,6 @@
 use super::lanes::Edges;
 use super::*;
 
-/// A body near the edge of sight, or one that can hide or has changed.
-pub(crate) struct Met {
-    pub(crate) body: Body,
-    /// A circle around its whole leg.
-    pub(crate) leg: Option<(f32, f32, f32)>,
-}
-
 /// What the pass of a walking viewer has to know of the viewer's own body.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Own {
@@ -18,16 +11,15 @@ pub(crate) struct Own {
     pub(crate) only_walked: bool,
 }
 
-#[derive(Default)]
-pub(crate) struct Around {
-    /// The bodies that a step of an eye does not settle.
-    pub(crate) met: Vec<Met>,
-    /// What stood here at the last pass and stands nowhere on this map now. `true` for an object.
-    pub(crate) gone: Vec<(u64, bool)>,
-}
-
-pub(crate) fn around(place: (u32, u64), units: Edges, objects: Edges) -> Around {
-    with(|world| world.around(place, units, objects)).unwrap_or_default()
+/// Names the bodies that a step of an eye does not settle, each with its leg. Returns the layer and
+/// the GUID of what stood here at the last pass and stands nowhere on this map now.
+pub(crate) fn around(
+    place: (u32, u64),
+    units: Edges,
+    objects: Edges,
+    meet: impl FnMut(&Body, Option<&Leg>),
+) -> Vec<(u8, u64)> {
+    with(|world| world.around(place, units, objects, meet)).unwrap_or_default()
 }
 
 /// Whether the copy can name all that left a block after a pass that ended at `clock`.
@@ -45,7 +37,7 @@ pub(crate) fn own(guid: u64) -> Option<Own> {
             only_walked: stands
                 && body.is(Body::WALKED)
                 && !body.is(changes)
-                && body.far_milliyards == 0,
+                && body.own_sight_yd == 0.,
         })
     })?
 }
@@ -95,17 +87,10 @@ impl World {
         };
         let body = &mut self.bodies[*number as usize];
         body.state &= !Body::WALKED;
-        if let Some(block) = self.blocks.get(body.block as usize) {
-            let run = *block.run(body.is(Body::OBJECT));
+        let body = *body;
+        if let Some(run) = self.run(body.place, &body) {
             self.lanes.set_changed(run, body.slot, changed);
         }
-    }
-
-    /// When a body in a block changed, or [`passes::TESTED`].
-    fn changed(&self, body: &Body) -> u32 {
-        let block = &self.blocks[body.block as usize];
-        let run = *block.run(body.is(Body::OBJECT));
-        self.lanes.changed(run, body.slot)
     }
 
     /// The pass of the body itself asked every viewer about it, wherever it stood before.
@@ -115,55 +100,57 @@ impl World {
         }
     }
 
-    fn around(&self, place: (u32, u64), units: Edges, objects: Edges) -> Around {
-        let mut around = Around::default();
-        let Some(&place) = self.place_at.get(&place) else {
-            return around;
+    fn around(
+        &self,
+        place: (u32, u64),
+        units: Edges,
+        objects: Edges,
+        mut meet: impl FnMut(&Body, Option<&Leg>),
+    ) -> Vec<(u8, u64)> {
+        let mut gone = Vec::new();
+        let Some(&number) = self.place_at.get(&place) else {
+            return gone;
         };
+        let place = &self.places[number as usize];
         let mut visit = |at: u32, units: Edges| {
-            let Some(block) = self.block_at.get(&(place, at)) else {
+            let Some(block) = place.block(at) else {
                 return;
             };
-            let block = &self.blocks[*block as usize];
             let units = self.lanes.unsettled(block.units, units);
             let objects = self.lanes.unsettled(block.objects, objects);
-            let bodies = units.chain(objects).map(|word| word.number() as usize);
-            around.met.extend(bodies.map(|n| self.met(self.bodies[n])));
+            for word in units.chain(objects) {
+                let body = &self.bodies[word.number() as usize];
+                meet(body, self.legs.get(body.leg as usize));
+            }
         };
         let reach = units.far.max(objects.far) + SPREAD_YD;
         let [xs, ys] = [(units.from.0, units.to.0), (units.from.1, units.to.1)]
             .map(|(a, b)| side(a.max(b) + reach)..=side(a.min(b) - reach));
         for x in xs.clone() {
             for y in ys.clone() {
-                visit(x * BLOCKS_PER_SIDE + y, units);
+                visit(block_of(x, y), units);
             }
         }
         // A large body can be in range and still stand outside the cells that a pass reads.
         visit(WIDE, units.never_near());
         visit(FAR, units.never_near());
         let here = |block: u32| {
-            block >= WIDE
-                || xs.contains(&(block / BLOCKS_PER_SIDE))
-                    && ys.contains(&(block % BLOCKS_PER_SIDE))
+            let (x, y) = sides_of(block);
+            block == WIDE || block == FAR || xs.contains(&x) && ys.contains(&y)
         };
         let since = self.left.iter().rev();
         let since = since.take_while(|left| left.at > units.since);
-        for left in since.filter(|left| left.place == place && here(left.block)) {
-            match self.body(left.guid) {
-                Some(body) if body.place == place && body.block != NONE => {
-                    if self.changed(body) > units.since {
-                        around.met.push(self.met(*body));
+        for left in since.filter(|left| left.place == number && here(left.block)) {
+            let body = self.body(left.guid);
+            match body.and_then(|body| Some((body, self.run(number, body)?))) {
+                Some((body, run)) if body.place == number => {
+                    if self.lanes.changed(run, body.slot) > units.since {
+                        meet(body, self.legs.get(body.leg as usize));
                     }
                 }
-                _ => around.gone.push((left.guid, left.object)),
+                _ => gone.push((left.layer, left.guid)),
             }
         }
-        around
-    }
-
-    fn met(&self, body: Body) -> Met {
-        let leg = self.legs.get(body.leg as usize);
-        let leg = leg.map(|leg| (leg.middle.0, leg.middle.1, leg.reach));
-        Met { body, leg }
+        gone
     }
 }

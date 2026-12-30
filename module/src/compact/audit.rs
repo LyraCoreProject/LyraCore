@@ -64,7 +64,7 @@ impl Audit {
 struct Known {
     body: Body,
     place: Option<(u32, u64)>,
-    leg: Option<Leg>,
+    leg: Option<(Leg, (u32, u64))>,
     stand: Option<(u32, Stand)>,
 }
 
@@ -74,13 +74,11 @@ impl World {
         let body = self.bodies[number as usize];
         assert!(!body.is(Body::STALE), "COMPACT AUDIT: {guid} is stale");
         let place = self.places.get(body.place as usize);
-        let block = self.blocks.get(body.block as usize);
-        let stand = block.map(|block| {
-            assert_eq!(block.place, body.place, "COMPACT AUDIT: map of {guid}");
-            let stand = self.lanes.get(*block.run(body.is(Body::OBJECT)), body.slot);
+        let stand = self.run(body.place, &body).map(|run| {
+            let stand = self.lanes.get(run, body.slot);
             assert_eq!(stand.word.number(), number, "COMPACT AUDIT: slot of {guid}");
             let word = stand.word.unnumbered();
-            (block.at, Stand { word, ..stand })
+            (body.block, Stand { word, ..stand })
         });
         Some(Known {
             body: Body {
@@ -92,7 +90,10 @@ impl World {
                 ..body
             },
             place: place.map(|place| (place.map, place.instance)),
-            leg: self.legs.get(body.leg as usize).copied(),
+            leg: self.legs.get(body.leg as usize).map(|leg| {
+                let place = &self.places[leg.place as usize];
+                (Leg { place: 0, ..*leg }, (place.map, place.instance))
+            }),
             stand,
         })
     }
@@ -105,14 +106,13 @@ impl World {
     /// Where a body stands, and when that changed.
     fn stood(&self, guid: u64) -> (Stood, u32) {
         let body = self.numbers.get(&guid).map(|n| self.bodies[*n as usize]);
-        let stands = body.and_then(|body| Some((body, self.blocks.get(body.block as usize)?)));
-        let Some((body, block)) = stands else {
+        let stands = body.and_then(|body| Some((body, self.run(body.place, &body)?)));
+        let Some((body, run)) = stands else {
             return (None, passes::TESTED);
         };
-        let run = *block.run(body.is(Body::OBJECT));
         let stand = self.lanes.get(run, body.slot);
         let place = [stand.x, stand.y, stand.radius].map(f32::to_bits);
-        let stood = (block.place, block.at, place, stand.word.unnumbered());
+        let stood = (body.place, body.block, place, stand.word.unnumbered());
         (Some(stood), self.lanes.changed(run, body.slot))
     }
 
@@ -154,7 +154,8 @@ impl World {
         };
         let mut left = self.left.iter().rev().take_while(|left| left.at > at);
         assert!(
-            at < self.left_unnamed
+            now.is_some() && changed == passes::TESTED
+                || at < self.left_unnamed
                 || left.any(|left| (left.guid, left.place, left.block) == (guid, place, block)),
             "COMPACT AUDIT: {guid} left block {block} of place {place} in silence"
         );
@@ -171,8 +172,8 @@ impl World {
         }
         if let Some(unit) = ctx.db.game_world_entity().guid().find_shared(guid) {
             world.add_unit(ctx, &unit);
-        } else if let Some(object) = ctx.db.game_gameobject().guid().find(guid) {
-            world.add_object(ctx, &object);
+        } else if let Some((body, place)) = Body::new(guid).thing(ctx) {
+            world.add_thing(guid, place, |_| body);
         } else if let Some(number) = world.numbers.get(&guid) {
             world.let_go(*number);
         }
@@ -183,8 +184,14 @@ impl World {
         let mut bodies = vec![0; self.places.len()];
         for number in self.numbers.values() {
             let place = self.bodies[*number as usize].place;
-            if let Some(bodies) = bodies.get_mut(place as usize) {
-                *bodies += 1;
+            let leg = self.legs.get(self.bodies[*number as usize].leg as usize);
+            for place in [Some(place), leg.map(|leg| leg.place)]
+                .into_iter()
+                .flatten()
+            {
+                if let Some(bodies) = bodies.get_mut(place as usize) {
+                    *bodies += 1;
+                }
             }
         }
         for (key, place) in &self.place_at {
@@ -193,11 +200,14 @@ impl World {
             assert_eq!(self.places[place].bodies, bodies[place]);
             assert_ne!(bodies[place], 0, "COMPACT AUDIT: an empty map {key:?}");
         }
-        let standing = |block: &u32| {
-            let block = &self.blocks[*block as usize];
-            block.units.bodies + block.objects.bodies
-        };
-        let blocks: u32 = self.block_at.values().map(standing).sum();
+        let blocks = self.place_at.values().flat_map(|place| {
+            let place = &self.places[*place as usize];
+            let tiles = place.tiles.iter().flatten().flat_map(|tile| tile.iter());
+            tiles.chain([&place.wide, &place.far])
+        });
+        let blocks: u32 = blocks
+            .map(|block| block.units.bodies + block.objects.bodies)
+            .sum();
         let stand = |number: &&u32| self.bodies[**number as usize].block != NONE;
         let bodies = self.numbers.values().filter(stand).count();
         assert_eq!(blocks as usize, bodies, "COMPACT AUDIT: bodies in lanes");

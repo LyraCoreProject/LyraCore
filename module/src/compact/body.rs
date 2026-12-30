@@ -1,11 +1,13 @@
-//! A unit or a GameObject in one cache line.
+//! A unit or a thing in one cache line.
 
 use lyracore_shared::constants::{creature_traits, player_flags};
 use spacetimedb::ReducerContext;
 
 use super::lanes::Word;
+use crate::aoi::{CORPSE, DYNAMIC_OBJECT, GAME_OBJECT, OBJECT_RADIUS, WORLD_ENTITY};
 use crate::gameobject::GameObject;
 use crate::world::{Position, WorldEntity};
+use crate::{Corpse, DynamicObject};
 
 pub(super) const NONE: u32 = u32::MAX;
 
@@ -27,7 +29,7 @@ pub(crate) struct Body {
     pub(super) slot: u32,
     pub(super) leg: u32,
     /// Its own sight range, 0 for the range of the map.
-    pub(crate) far_milliyards: u32,
+    pub(crate) own_sight_yd: f32,
     /// The template of a GameObject.
     pub(crate) template: u32,
 }
@@ -35,6 +37,7 @@ pub(crate) struct Body {
 impl Body {
     pub(crate) const EXISTS: u32 = 1;
     pub(crate) const CHARACTER: u32 = 1 << 1;
+    /// A GameObject, or one of the next two.
     pub(crate) const OBJECT: u32 = 1 << 2;
     /// Its row says that something other than range can decide who sees it.
     pub(crate) const HIDES: u32 = 1 << 3;
@@ -48,8 +51,12 @@ impl Body {
     pub(super) const STALE: u32 = 1 << 8;
     /// Its place is all that changed since every pair with it was tested, and it changed once.
     pub(super) const WALKED: u32 = 1 << 9;
+    pub(crate) const CORPSE: u32 = 1 << 10;
+    pub(crate) const DYNAMIC_OBJECT: u32 = 1 << 11;
+    /// What [`Body::layer`] asks.
+    pub(super) const KINDS: u32 = Self::OBJECT | Self::CORPSE | Self::DYNAMIC_OBJECT;
 
-    pub(super) fn new(guid: u64) -> Self {
+    pub(crate) fn new(guid: u64) -> Self {
         Self {
             guid,
             x: 0.,
@@ -64,7 +71,7 @@ impl Body {
             block: NONE,
             slot: 0,
             leg: NONE,
-            far_milliyards: 0,
+            own_sight_yd: 0.,
             template: 0,
         }
     }
@@ -91,7 +98,7 @@ impl Body {
                 | kind(unit.dead, Self::DEAD)
                 | kind(unit.player_flags & player_flags::GHOST != 0, Self::GHOST),
             place,
-            far_milliyards: unit.visibility_milliyards,
+            own_sight_yd: unit.visibility_milliyards as f32 / 1000.,
             ..self
         }
     }
@@ -103,13 +110,43 @@ impl Body {
             y: object.y,
             z: object.z,
             facing: object.orientation,
-            radius: crate::aoi::OBJECT_RADIUS,
+            radius: OBJECT_RADIUS,
+            own_sight_yd: crate::gameobject::sight(ctx, object).map_or(0., |s| s.distance_yd),
             template: object.template_entry,
             state: Self::EXISTS
                 | Self::OBJECT
                 | if hides { Self::HIDES } else { 0 }
                 | if object.despawned { Self::ABSENT } else { 0 },
             ..self
+        }
+    }
+
+    pub(super) fn with_corpse(self, corpse: &Corpse) -> Self {
+        self.lying([corpse.x, corpse.y, corpse.z], Self::CORPSE)
+    }
+
+    pub(super) fn with_dynamic_object(self, object: &DynamicObject) -> Self {
+        self.lying([object.x, object.y, object.z], Self::DYNAMIC_OBJECT)
+    }
+
+    fn lying(self, [x, y, z]: [f32; 3], kind: u32) -> Self {
+        Self {
+            x,
+            y,
+            z,
+            radius: OBJECT_RADIUS,
+            state: Self::EXISTS | Self::OBJECT | kind,
+            ..self
+        }
+    }
+
+    /// The AOI layer of its Grants.
+    pub(crate) fn layer(&self) -> u8 {
+        match self.state & Self::KINDS {
+            0 => WORLD_ENTITY,
+            Self::OBJECT => GAME_OBJECT,
+            state if state & Self::CORPSE != 0 => CORPSE,
+            _ => DYNAMIC_OBJECT,
         }
     }
 

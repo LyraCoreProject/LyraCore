@@ -381,6 +381,9 @@ range in both directions, so a Character whose pair is left out keeps its Grant 
 pass of the walker then asks only the viewers near the edge, those that look from elsewhere, and those
 whose own last pass is not known. This needs a walker whose rows say nothing new but its place.
 
+Most steps change nothing. The pass then ends after the scan and does not read the Grants of the viewer,
+as long as no Transport has changed since the last pass.
+
 The scan reads the lanes of [the compact world](#the-compact-world), where each body has the time of its
 last change. Time here is a count of passes. A pass that has asked every viewer clears the time of its
 subject. A viewer keeps the time of its own last pass, so a body with a later time is asked about. The
@@ -428,16 +431,17 @@ reads the same lists from it.
 ### The compact world
 
 A row of a unit has 640 bytes, and the rows that one scan needs lie all over the memory. On the Native
-Host the rules therefore keep a second form of each unit and GameObject: 64 bytes for the body, 64 for
-its leg, and lanes of eight bodies that a scan compares at once. The
+Host the rules therefore keep a second form of each unit, GameObject, Corpse and DynamicObject: 64 bytes
+for the body, 64 for the leg of a unit, and lanes of eight bodies that a scan compares at once. The
 [code](../module/src/compact.rs) follows these rules:
 
 - **The rows stay the record.** Each rule writes rows as before. Nothing but the functions that
   `Table::on_write` calls changes the compact form, so no rule has to name what it changed. An undone
   write to a Volatile Table comes to them as one more write, back to the old row.
-- **A saved table names no row when a call is undone.** `game_aura` and `game_gameobject` are saved
-  tables. A write to them marks the body, and the next reader reads its rows again. The copy keeps the
-  bodies that a call marked so, and marks them once more when that call is undone.
+- **A saved table names no row when a call is undone.** `game_aura`, `game_gameobject`,
+  `game_gameobject_copy` and `game_corpse` are saved tables. A write to them marks the body, and the next
+  reader reads its rows again. The copy keeps the bodies that a call marked so, and marks them once more
+  when that call is undone.
 - **A reader calls `compact::ready` first.** It builds the form from the rows when there is none, and
   reads again what is stale. An import and a write from outside the rules drop the whole form. So does a
   patch of the rules, because the tables drop the watchers of the old code then.
@@ -451,10 +455,11 @@ its leg, and lanes of eight bodies that a scan compares at once. The
 - **WASM has no such form.** Its tables cannot tell of every write, `ready` returns `false`, and the
   caller takes the way through the rows.
 
-Blocks are 100 yards wide. A body stands in the block of its place, and a unit on a leg in the block of
-the middle of its leg, together with how far the leg reaches from there. It does not move in the lanes
-while it walks. A body that reaches more than 24 yards from its place stands in the wide block of its
-map, and a unit with a sight range of its own in the far block. A scan reads both.
+Blocks are 100 yards wide, and each map holds them in a grid. A body stands in the block of its place,
+and a unit on a leg in the block of the middle of its leg, together with how far the leg reaches from
+there. It does not move in the lanes while it walks, and a scan computes where a straight leg has taken
+it. A body that reaches more than 24 yards from its place stands in the wide block of its map, and one
+with a sight range of its own in the far block. A scan reads both.
 
 Fixture builds compare each changed body with its rows at the next `ready`. Nobody tells the rules that a
 call failed, so the first `ready` of a call compares again all that the last call changed. A small Shard is
