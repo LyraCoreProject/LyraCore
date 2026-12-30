@@ -1,8 +1,7 @@
-use std::cell::Cell;
-
 use spacetimedb::ReducerContext;
 
 use crate::game_world_entity;
+use crate::open_scopes::OPEN;
 
 use super::formulas::{drain_mana_shields, ManaShield};
 use super::{
@@ -136,24 +135,21 @@ fn scaled_pool(current: u32, old: u32, new: u32) -> u32 {
     ((new as f32 * percent / 100.0) as u32).min(new)
 }
 
-thread_local! {
-    /// The unit whose sheet `recompute_sheet_once` holds, and whether the sheet is out of date.
-    static HELD_SHEET: Cell<Option<(u64, bool)>> = const { Cell::new(None) };
-}
-
 /// Computes the unit's sheet once, after `body`, if `body` changes it. Until then its sheet columns
 /// are out of date.
 pub(crate) fn recompute_sheet_once(ctx: &ReducerContext, unit_guid: u64, body: impl FnOnce()) {
-    let outer = HELD_SHEET.replace(Some((unit_guid, false)));
+    let outer = OPEN.with(|open| open.held_sheet.replace(Some((unit_guid, false))));
     body();
-    if let Some((_, true)) = HELD_SHEET.replace(outer) {
+    if let Some((_, true)) = OPEN.with(|open| open.held_sheet.replace(outer)) {
         recompute_sheet(ctx, unit_guid);
     }
 }
 
 pub(crate) fn recompute_sheet(ctx: &ReducerContext, unit_guid: u64) {
-    match HELD_SHEET.get() {
-        Some((held, _)) if held == unit_guid => HELD_SHEET.set(Some((held, true))),
+    match OPEN.with(|open| open.held_sheet.get()) {
+        Some((held, _)) if held == unit_guid => {
+            OPEN.with(|open| open.held_sheet.set(Some((held, true))))
+        }
         _ => crate::pass::run(ctx, || write_sheet(ctx, unit_guid)),
     }
 }

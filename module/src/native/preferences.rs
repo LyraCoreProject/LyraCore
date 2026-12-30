@@ -1,14 +1,13 @@
 //! What the client keeps for its Account and Character between logins: its saved account data,
 //! dismissed tutorial hints, the extra action bars it shows, and the ammunition it chose.
 
-use std::cell::Cell;
-
 use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
 use spacetimedb::{sats::bsatn, table, ConnectionId, ReducerContext, SpacetimeType, Table};
 
 use super::preference_sync::{self, Change};
 use super::Rollback;
 use crate::account_data::AccountDataSection;
+use crate::open_scopes::OPEN;
 
 /// The client can finish writing preferences after its Character has left the world.
 #[table(accessor = game_native_recent_logout, name = "volatile_game_native_recent_logout")]
@@ -170,17 +169,13 @@ fn publish_tutorials(ctx: &ReducerContext, guid: u64, account: u64) {
     }
 }
 
-thread_local! {
-    /// An ammunition choice waiting for the sheet update it causes: vmangos sends PLAYER_AMMO_ID
-    /// and the ranged damage it changes in one update.
-    static SHEET_AMMO: Cell<Option<(u64, u32)>> = const { Cell::new(None) };
-}
-
 pub(super) fn take_sheet_ammo(guid: u64) -> Option<u32> {
-    let (owner, ammo) = SHEET_AMMO.get()?;
-    (owner == guid).then(|| {
-        SHEET_AMMO.set(None);
-        ammo
+    OPEN.with(|open| {
+        let (owner, ammo) = open.sheet_ammo.get()?;
+        (owner == guid).then(|| {
+            open.sheet_ammo.set(None);
+            ammo
+        })
     })
 }
 
@@ -236,7 +231,7 @@ pub(super) fn receive(
         codec::CMSG_SET_AMMO_OPCODE => {
             let item = u32::from_le_bytes(body.try_into().map_err(|_| "invalid ammo choice")?);
             let user = super::available_entity(ctx, guid)?;
-            SHEET_AMMO.set(Some((guid, item)));
+            OPEN.with(|open| open.sheet_ammo.set(Some((guid, item))));
             let choice = crate::client_state::choose_ammo(ctx, &user, item);
             let unsent = take_sheet_ammo(guid).is_some();
             match choice {

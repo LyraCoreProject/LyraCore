@@ -1,4 +1,5 @@
 use super::inventory::EquipmentBefore;
+use crate::open_scopes::OPEN;
 use crate::{game_world_entity, ItemInstance};
 use lyracore_protocol::{codec, world::Packet};
 use spacetimedb::ReducerContext;
@@ -15,7 +16,7 @@ pub(super) enum Action {
 // AddQuest refreshes objects before the source item. RewardQuest sends
 // receipts and the follow-up offer before queued player field updates.
 #[derive(Default)]
-pub(super) struct OwnerPackets {
+pub(crate) struct OwnerPackets {
     player: u64,
     action: Action,
     pub moves: Vec<(ItemInstance, ItemInstance, EquipmentBefore)>,
@@ -47,32 +48,26 @@ impl OwnerPackets {
     }
 }
 
-thread_local! {
-    static OWNER_PACKETS: std::cell::RefCell<Option<OwnerPackets>> = const { std::cell::RefCell::new(None) };
-}
-
 pub(super) fn collect_packets<T>(
     player: u64,
     action: Action,
     run: impl FnOnce() -> T,
 ) -> (T, OwnerPackets) {
-    let previous = OWNER_PACKETS.replace(Some(OwnerPackets {
+    let opened = OwnerPackets {
         player,
         action,
         ..Default::default()
-    }));
+    };
+    let previous = OPEN.with(|open| open.owner_packets.replace(Some(opened)));
     let result = run();
-    (
-        result,
-        OWNER_PACKETS
-            .replace(previous)
-            .expect("active owner transaction"),
-    )
+    let collected = OPEN.with(|open| open.owner_packets.replace(previous));
+    (result, collected.expect("active owner transaction"))
 }
 
 fn during_action(guid: u64, add: impl FnOnce(&mut OwnerPackets)) {
-    OWNER_PACKETS.with_borrow_mut(|open| {
-        if let Some(batch) = open.as_mut().filter(|batch| batch.player == guid) {
+    OPEN.with(|open| {
+        let mut batch = open.owner_packets.borrow_mut();
+        if let Some(batch) = batch.as_mut().filter(|batch| batch.player == guid) {
             add(batch);
         }
     });
