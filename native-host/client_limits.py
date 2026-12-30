@@ -141,7 +141,7 @@ def summary(answers):
 def flood(client, packet):
     """Sends `packet(step)` from a thread without a pause. Yields the growing list of pong arrival times."""
     client.socket.settimeout(60)
-    # Closing then drops what the Host has not read, so the World Session ends at once.
+    # Reset the connection on close, even with a full send buffer.
     client.socket.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
     pongs = []
 
@@ -167,7 +167,8 @@ def flood(client, packet):
         assert all(thread.is_alive() for thread in threads), 'the Host closed the client that it slowed down'
     finally:
         with contextlib.suppress(OSError):
-            client.socket.shutdown(socket.SHUT_RD)
+            # Wake both threads. A sender waiting in poll can keep the socket open past close().
+            client.socket.shutdown(socket.SHUT_RDWR)
         client.close()
         for thread in threads:
             thread.join(timeout=5)
