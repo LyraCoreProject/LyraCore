@@ -75,8 +75,8 @@ NEUTRAL_FACTION_TEMPLATE = 50909
 STANDING_RESPAWN_SECS, WANDERING_RESPAWN_SECS = 300, 301
 MOVEMENT_IDLE, MOVEMENT_RANDOM = 0, 1
 SPAWN_BATCH = 256
-# World opcodes: MSG_MOVE_START_FORWARD, MSG_MOVE_STOP, MSG_MOVE_HEARTBEAT, CMSG_ATTACKSTOP.
-START_FORWARD, STOP, HEARTBEAT, ATTACK_STOP = 0xb5, 0xb7, 0xee, 0x142
+# World opcodes: MSG_MOVE_START_FORWARD, MSG_MOVE_STOP, MSG_MOVE_SET_FACING, MSG_MOVE_HEARTBEAT, CMSG_ATTACKSTOP.
+START_FORWARD, STOP, SET_FACING, HEARTBEAT, ATTACK_STOP = 0xb5, 0xb7, 0xda, 0xee, 0x142
 MOVEFLAG_FORWARD = 0x1
 FACING_CREATURE = math.pi / 2
 # One client clock for every movement the benchmark sends; the Module drops a movement older than the last.
@@ -660,6 +660,25 @@ def lookup_cases(host, directory):
             actor = {'guid': leader, 'ownership': None}
             measure(f'raid-{size}', 'gw_group_loot_method', lambda: host.call('gw_group_loot_method', [actor, 1, 0, 2]))
             assert host.rows(f'SELECT loot_method FROM game_group WHERE leader_guid = {leader}') == [[1]]
+
+    # The Module holds what earlier calls read, and stores a step only when it is longer than 4 yd.
+    client = host.enter_world('Walker', at=(0, 7999, 3000, 0))
+    client.send(0xfc)
+
+    def move(opcode, x, orientation, seconds):
+        (directory / 'next').write_text(f'170000000{seconds}000000')
+        (directory / 'next').replace(directory / 'clock')
+        packet(opcode, struct.pack('<IIffffI', 0, seconds * 1000, x, 3000, 0, orientation, 0))
+        assert host.rows(f'SELECT x, orientation FROM game_world_entity WHERE guid = {client.guid}') == [[x, orientation]]
+
+    # Four yards past the edge of its cell, which the viewer row still names.
+    move(HEARTBEAT, 8004, 0, 2)
+    measure('turn', 'native_world_motion', lambda: move(SET_FACING, 8004, 1, 3))
+
+    [worn, *_] = host.rows(f'SELECT entry FROM game_item_instance WHERE owner_guid = {client.guid} AND slot < 19')
+    host.sql(f'INSERT INTO game_item_set_item (entry,set_id) VALUES ({worn[0]},5090901)')
+    move(HEARTBEAT, 7999, 1, 4)
+    measure('step in a set', 'native_world_motion', lambda: move(HEARTBEAT, 7994, 1, 5))
     return found
 
 
