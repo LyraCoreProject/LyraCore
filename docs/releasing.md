@@ -66,7 +66,7 @@ No other build uses a profile, also not the Release build of a pull request. `de
 
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) makes the
 [Official Release](../CONTEXT.md#releases) for Linux x86_64. It runs on a `v*` tag, on a
-manual run with a version, and on a pull request that changes the workflow or the update check.
+manual run with a version, and when a pull request that can change the archive gets the `full-ci` label.
 
 1. `packages` tests the Official Packages that pair with the branch: those of the branch with the same name in
    `LyraCoreProject/packages`, else those of its `main`. The archive records the commit that passed, so no

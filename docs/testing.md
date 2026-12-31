@@ -20,7 +20,7 @@ are what recent runs took.
 | Native Host, job `host-tests` | Each push, unless the pull request is a draft or changes none of the files the Host builds from | Up to 20 minutes |
 | Module durable tests | The `full-ci` label | 45 to 70 minutes |
 | Native Host, the other jobs | The `full-ci` label | About 30 minutes |
-| Release, with the [update check](./releasing.md#the-official-release) | A change to `release.yml` or to the update check | About 30 minutes |
+| Release, with the [update check](./releasing.md#the-official-release) | The `full-ci` label | 35 to 50 minutes |
 
 - **Only a maintainer can add the `full-ci` label.** They add it after review, once. Later pushes do not
   start these checks again.
@@ -29,7 +29,7 @@ are what recent runs took.
 - **`Startup failure` is not about your change.** GitHub did not start the workflow because of a repository
   setting. Leave it to a maintainer.
 - Path filters skip checks that a change cannot affect. The Native Host and Module durable checks skip a
-  change to documents, for example. The workflows in `.github/workflows/` hold the filters.
+  change to documents, for example, and so does the Release. The workflows in `.github/workflows/` hold the filters.
 
 When a check fails, read its log, find the step that failed and run only that step. `scripts/check
 --dry-run STAGE` prints the commands of a Rust job.

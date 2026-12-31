@@ -11,16 +11,23 @@ on:
         required: true
   push:
     tags: ["v*"]
-  # workflow_dispatch needs this file on main, so a change to it proves itself on its PR. So does the
-  # update check. Other pull requests do not run it, because the build takes about 25 minutes.
+  # Almost every folder goes into the archive, so all files count except the ones with `!`. The last line that
+  # matches a file decides.
   pull_request:
+    types: [labeled]
     paths:
-      - ".github/workflows/release.yml"
-      - "native-host/release_update.py"
-      - "packaging/first-release.sha256"
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!.claude/**"
+      - "!conformance/**"
+      - "conformance/Cargo.toml"
+      - "docs/package-api.md"
+      - "packaging/**"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Each label gets its own group, so another label does not cancel a full-ci run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.event.label.name, github.event.pull_request.number) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -29,10 +36,12 @@ permissions:
 env:
   PLATFORM: linux-x86_64
 
+# A PR runs these jobs once, when the full-ci label is added, because they take about 40 minutes.
 jobs:
   # The Release records the commit that this job tests, so `lyracore packages add NAME` installs a collection
   # that fits. If the check fails, no archive is built.
   packages:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'full-ci'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -46,6 +55,7 @@ jobs:
         uses: ./.github/actions/check-packages
 
   meld:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'full-ci'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
