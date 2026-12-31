@@ -36,51 +36,81 @@ impl Polygon {
     }
 
     pub fn read(bytes: &mut &[u8]) -> Option<Self> {
-        fn take<const N: usize>(input: &mut &[u8]) -> Option<[u8; N]> {
-            let (head, tail) = input.split_at_checked(N)?;
-            *input = tail;
-            head.try_into().ok()
-        }
-        let id = u32::from_le_bytes(take(bytes)?);
-        let climb = f32::from_le_bytes(take(bytes)?);
-        let [n, d, t] = take(bytes)?;
-        if !(3..=6).contains(&n) || !climb.is_finite() || climb < 0.0 {
-            return None;
-        }
-        let mut point = || {
-            let mut p = [0.0; 3];
-            for c in &mut p {
-                *c = f32::from_le_bytes(take(bytes)?);
-                if !c.is_finite() {
-                    return None;
-                }
-            }
-            Some(p)
+        let stored = Stored::read(bytes)?;
+        let (n, d) = (stored.sides(), stored.detail());
+        let polygon = Self {
+            id: stored.id,
+            climb: stored.climb,
+            vertices: (0..n).map(|i| stored.vertex(i)).collect(),
+            neighbours: (0..n).map(|i| stored.neighbour(i)).collect(),
+            detail: (n..n + d).map(|i| stored.vertex(i)).collect(),
+            triangles: stored.triangles().collect(),
         };
-        let vertices = (0..n).map(|_| point()).collect::<Option<_>>()?;
-        let detail = (0..d).map(|_| point()).collect::<Option<_>>()?;
-        let neighbours = (0..n)
-            .map(|_| Some(u16::from_le_bytes(take(bytes)?)))
-            .collect::<Option<_>>()?;
-        let mut triangles = Vec::new();
-        for _ in 0..t {
-            let tri: [u8; 4] = take(bytes)?;
-            if tri[..3]
-                .iter()
-                .any(|&i| usize::from(i) >= usize::from(n) + usize::from(d))
-            {
-                return None;
-            }
-            triangles.push(tri);
+        let points = polygon.vertices.iter().chain(&polygon.detail);
+        let corners = polygon.triangles.iter().flat_map(|t| &t[..3]);
+        let valid = polygon.climb.is_finite()
+            && polygon.climb >= 0.0
+            && points.flatten().all(|c| c.is_finite())
+            && corners.into_iter().all(|&i| usize::from(i) < n + d);
+        valid.then_some(polygon)
+    }
+}
+
+/// A polygon where it lies in its cell, for a reader that needs few of them. [`Polygon::read`] has
+/// checked the values when the cell was stored.
+#[derive(Clone, Copy)]
+pub struct Stored<'a> {
+    pub id: u32,
+    pub climb: f32,
+    points: &'a [[u8; 12]],
+    neighbours: &'a [[u8; 2]],
+    triangles: &'a [[u8; 4]],
+}
+
+impl<'a> Stored<'a> {
+    pub fn read(bytes: &mut &'a [u8]) -> Option<Self> {
+        fn take<'a, const N: usize>(input: &mut &'a [u8], count: usize) -> Option<&'a [[u8; N]]> {
+            let (part, rest) = input.split_at_checked(N * count)?;
+            *input = rest;
+            Some(part.as_chunks().0)
         }
+        let id = u32::from_le_bytes(take(bytes, 1)?[0]);
+        let climb = f32::from_le_bytes(take(bytes, 1)?[0]);
+        let [n, d, t] = take(bytes, 1)?[0].map(usize::from);
+        (3..=6).contains(&n).then_some(())?;
         Some(Self {
             id,
             climb,
-            vertices,
-            neighbours,
-            detail,
-            triangles,
+            points: take(bytes, n + d)?,
+            neighbours: take(bytes, n)?,
+            triangles: take(bytes, t)?,
         })
+    }
+
+    pub fn sides(&self) -> usize {
+        self.neighbours.len()
+    }
+
+    fn detail(&self) -> usize {
+        self.points.len() - self.sides()
+    }
+
+    /// The corners of the outline, then the points of the detail triangles.
+    pub fn vertex(&self, i: usize) -> Point {
+        let coord = |at| f32::from_le_bytes(std::array::from_fn(|j| self.points[i][at + j]));
+        [coord(0), coord(4), coord(8)]
+    }
+
+    pub fn vertices(&self) -> impl Iterator<Item = Point> + Clone + use<'a, '_> {
+        (0..self.sides()).map(|i| self.vertex(i))
+    }
+
+    pub fn neighbour(&self, i: usize) -> u16 {
+        u16::from_le_bytes(self.neighbours[i])
+    }
+
+    pub fn triangles(&self) -> impl Iterator<Item = [u8; 4]> + use<'a> {
+        self.triangles.iter().copied()
     }
 }
 

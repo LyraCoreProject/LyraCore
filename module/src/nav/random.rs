@@ -3,10 +3,32 @@
 mod corridor;
 use super::*;
 pub(super) use corridor::corners;
-use lyracore_shared::nav::polygon::{Point, Polygon};
+use lyracore_shared::nav::polygon::{Point, Stored};
 use std::collections::BTreeMap;
 
-type Mesh = BTreeMap<u32, Polygon>;
+/// The polygons of some cells by id, read where the rows hold them.
+struct Mesh<'a>(Vec<Stored<'a>>);
+
+impl<'a> Mesh<'a> {
+    /// Each cell that a polygon touches holds a copy of it.
+    fn new(mut polygons: Vec<Stored<'a>>) -> Self {
+        polygons.sort_by_key(|p| p.id);
+        polygons.dedup_by_key(|p| p.id);
+        Self(polygons)
+    }
+
+    fn find(&self, id: u32) -> Option<&Stored<'a>> {
+        let at = self.0.binary_search_by_key(&id, |p| p.id).ok()?;
+        Some(&self.0[at])
+    }
+}
+
+impl<'a> std::ops::Index<u32> for Mesh<'a> {
+    type Output = Stored<'a>;
+    fn index(&self, id: u32) -> &Stored<'a> {
+        self.find(id).expect("a polygon of this mesh")
+    }
+}
 
 pub(crate) fn ground_point(
     ctx: &ReducerContext,
@@ -17,8 +39,11 @@ pub(crate) fn ground_point(
 ) -> Option<Point> {
     let distance = radius * roll();
 
-    if let Some(mesh) = local_mesh(ctx, map, center, radius, Slopes::ExcludeSteep) {
-        return sample(&mesh, center, radius, distance, &mut roll);
+    let sampled = with_mesh(ctx, map, center, radius, Slopes::ExcludeSteep, |mesh| {
+        sample(mesh, center, radius, distance, &mut roll)
+    });
+    if let Some(point) = sampled {
+        return point;
     }
     let (sin, cos) = (roll() * std::f32::consts::TAU).sin_cos();
     valid([
@@ -39,18 +64,15 @@ pub(crate) fn mapped_wander(
     center: Point,
     radius: f32,
 ) -> Option<Vec<(f32, f32, f32)>> {
-    let mesh = {
-        let _timer = crate::creatures::cycle::profile::span("idle.mesh");
-        local_mesh(ctx, map, center, radius, Slopes::ExcludeSteep)?
-    };
-    let to = if radius < 0.1 {
-        center
-    } else {
+    let to = with_mesh(ctx, map, center, radius, Slopes::ExcludeSteep, |mesh| {
+        if radius < 0.1 {
+            return Some(center);
+        }
         let distance = radius * ctx.random::<f32>();
-        let Some(to) = sample(&mesh, center, radius, distance, &mut || ctx.random::<f32>()) else {
-            return Some(Vec::new());
-        };
-        to
+        sample(mesh, center, radius, distance, &mut || ctx.random::<f32>())
+    })?;
+    let Some(to) = to else {
+        return Some(Vec::new());
     };
     Some(
         sample_route(
@@ -75,21 +97,21 @@ pub(crate) enum Slopes {
 }
 
 impl Slopes {
-    fn add_cell(self, mesh: &mut Mesh, data: &[u8]) -> Option<()> {
+    fn add_cell<'a>(self, polygons: &mut Vec<Stored<'a>>, data: &'a [u8]) -> Option<()> {
         let (ordinary, steep) = lyracore_shared::nav::polygon::cell_sections(data)?;
-        let mut add = |mut bytes: &[u8]| {
-            while !bytes.is_empty() {
-                let p = Polygon::read(&mut bytes)?;
-                mesh.entry(p.id).or_insert(p);
-            }
-            Some(())
-        };
-        add(ordinary)?;
+        add_section(polygons, ordinary)?;
         if matches!(self, Self::AllowSteep) {
-            add(steep)?;
+            add_section(polygons, steep)?;
         }
         Some(())
     }
+}
+
+fn add_section<'a>(polygons: &mut Vec<Stored<'a>>, mut bytes: &'a [u8]) -> Option<()> {
+    while !bytes.is_empty() {
+        polygons.push(Stored::read(&mut bytes)?);
+    }
+    Some(())
 }
 
 thread_local! {
@@ -100,13 +122,17 @@ thread_local! {
         std::cell::RefCell::default();
 }
 
-fn local_mesh(
+/// What `find` answers on the polygons of the cells within `radius` and five more yards of `center`.
+/// None on a map without a mesh.
+fn with_mesh<T>(
     ctx: &ReducerContext,
     map: u32,
     center: Point,
     radius: f32,
     slopes: Slopes,
-) -> Option<Mesh> {
+    find: impl FnOnce(&Mesh) -> T,
+) -> Option<T> {
+    let timer = crate::creatures::cycle::profile::span("idle.mesh");
     if let Some(generation) =
         geometry_generation::active(ctx, GeometryKind::Navigation, map).filter(|_| nav_enabled(ctx))
     {
@@ -140,17 +166,18 @@ fn local_mesh(
             })
         });
         if loaded {
-            let mut mesh = Mesh::new();
+            let mut rows = Vec::new();
             for x in range(center[0]) {
                 let keys = cell_key(map, x, *ys.start())..=cell_key(map, x, *ys.end());
-                for cell in cells.filter((generation, keys)) {
-                    if let Some(bytes) = cell.polygons.as_deref() {
-                        let _timer = crate::creatures::cycle::profile::span("idle.decode");
-                        slopes.add_cell(&mut mesh, bytes)?;
-                    }
-                }
+                rows.extend(cells.filter((generation, keys)).shared());
             }
-            return Some(mesh);
+            let mut polygons = Vec::new();
+            for bytes in rows.iter().filter_map(|cell| cell.polygons.as_deref()) {
+                slopes.add_cell(&mut polygons, bytes)?;
+            }
+            let mesh = Mesh::new(polygons);
+            crate::creatures::cycle::profile::end(timer);
+            return Some(find(&mesh));
         }
     }
     None
@@ -169,13 +196,13 @@ pub(crate) fn point_path_available(
     if !nav_enabled(ctx) {
         return false;
     }
-    let Some(start) = local_mesh(ctx, map, from, 0.0, slopes) else {
+    let on_mesh = |p| with_mesh(ctx, map, p, 0.0, slopes, |mesh| nearest(mesh, p).is_some());
+    let Some(start) = on_mesh(from) else {
         return geometry_generation::active(ctx, GeometryKind::Navigation, map).is_some()
             || coverage_generation(ctx, map).is_some()
             || ctx.db.game_nav_chunk().iter().any(|row| row.map_id == map);
     };
-    nearest(&start, from).is_some()
-        && local_mesh(ctx, map, to, 0.0, slopes).is_some_and(|end| nearest(&end, to).is_some())
+    start && on_mesh(to) == Some(true)
 }
 
 /// Map::GetWalkHitPosition casts from the leader's nearest polygon, then checks
@@ -187,14 +214,10 @@ pub(crate) fn walk_hit(
     origin: Point,
     dest: Point,
 ) -> Option<Point> {
-    let mesh = local_mesh(
-        ctx,
-        map,
-        origin,
-        squared(origin, dest).sqrt(),
-        Slopes::ExcludeSteep,
-    )?;
-    trace_walk_hit(ctx, map, instance, &mesh, origin, dest)
+    let radius = squared(origin, dest).sqrt();
+    with_mesh(ctx, map, origin, radius, Slopes::ExcludeSteep, |mesh| {
+        trace_walk_hit(ctx, map, instance, mesh, origin, dest)
+    })?
 }
 
 /// Unit::GetRandomAttackPoint casts from the target towards contact.
@@ -208,19 +231,14 @@ pub(crate) fn attack_point(
     dest: Point,
     bypass_ground: impl FnOnce() -> bool,
 ) -> Option<Point> {
-    let Some(mesh) = local_mesh(
-        ctx,
-        map,
-        origin,
-        squared(origin, dest).sqrt(),
-        Slopes::ExcludeSteep,
-    ) else {
-        return Some(dest);
-    };
-    if bypass_ground() {
-        return Some(dest);
-    }
-    trace_walk_hit(ctx, map, instance, &mesh, origin, dest)
+    let radius = squared(origin, dest).sqrt();
+    with_mesh(ctx, map, origin, radius, Slopes::ExcludeSteep, |mesh| {
+        if bypass_ground() {
+            return Some(dest);
+        }
+        trace_walk_hit(ctx, map, instance, mesh, origin, dest)
+    })
+    .unwrap_or(Some(dest))
 }
 
 fn trace_walk_hit(
@@ -273,22 +291,14 @@ fn project(a: Point, b: Point, p: Point) -> Point {
     )
 }
 
-fn edge(p: &Polygon, i: usize) -> (Point, Point) {
-    (p.vertices[i], p.vertices[(i + 1) % p.vertices.len()])
+fn edge(p: &Stored, i: usize) -> (Point, Point) {
+    (p.vertex(i), p.vertex((i + 1) % p.sides()))
 }
 
-fn closest(poly: &Polygon, p: Point) -> (Point, bool) {
-    let vertex = |i: u8| {
-        let i = usize::from(i);
-        if i < poly.vertices.len() {
-            poly.vertices[i]
-        } else {
-            poly.detail[i - poly.vertices.len()]
-        }
-    };
-    let mut best = poly.vertices[0];
-    for &[a, b, c, flags] in &poly.triangles {
-        let [a, b, c] = [a, b, c].map(vertex);
+fn closest(poly: &Stored, p: Point) -> (Point, bool) {
+    let mut best = poly.vertex(0);
+    for [a, b, c, flags] in poly.triangles() {
+        let [a, b, c] = [a, b, c].map(|i| poly.vertex(usize::from(i)));
         let total = area(a, b, c);
         let u = area(a, p, c) / total;
         let v = area(a, b, p) / total;
@@ -313,10 +323,9 @@ fn closest(poly: &Polygon, p: Point) -> (Point, bool) {
 fn nearest(mesh: &Mesh, p: Point) -> Option<(u32, Point)> {
     let mut best = None;
     let mut score = f32::INFINITY;
-    for poly in mesh.values() {
+    for poly in &mesh.0 {
         if [5.0, 5.0, 10.0].into_iter().enumerate().any(|(i, r)| {
-            poly.vertices.iter().all(|q| q[i] < p[i] - r)
-                || poly.vertices.iter().all(|q| q[i] > p[i] + r)
+            poly.vertices().all(|q| q[i] < p[i] - r) || poly.vertices().all(|q| q[i] > p[i] + r)
         }) {
             continue;
         }
@@ -337,24 +346,24 @@ fn nearest(mesh: &Mesh, p: Point) -> Option<(u32, Point)> {
 
 // Internal edges carry an exact neighbour number. At tile seams Detour
 // connects overlapping external edges on opposite sides within climb height.
-fn portals(mesh: &Mesh, p: &Polygon, i: usize) -> Vec<(u32, Point, Point)> {
-    let n = p.neighbours[i];
+fn portals(mesh: &Mesh, p: &Stored, i: usize) -> Vec<(u32, Point, Point)> {
+    let n = p.neighbour(i);
     if n == 0 {
         return Vec::new();
     }
     let (a, b) = edge(p, i);
     if n & 0x8000 == 0 {
         let id = (p.id & 0xffff0000) | u32::from(n);
-        return if mesh.contains_key(&id) {
+        return if mesh.find(id).is_some() {
             vec![(id, a, b)]
         } else {
             Vec::new()
         };
     }
     let mut links = Vec::new();
-    for other in mesh.values().filter(|q| q.id >> 16 != p.id >> 16) {
-        for (j, &side) in other.neighbours.iter().enumerate() {
-            if side != (n ^ 4) {
+    for other in mesh.0.iter().filter(|q| q.id >> 16 != p.id >> 16) {
+        for j in 0..other.sides() {
+            if other.neighbour(j) != (n ^ 4) {
                 continue;
             }
             let (c, d) = edge(other, j);
@@ -388,12 +397,14 @@ fn portals(mesh: &Mesh, p: &Polygon, i: usize) -> Vec<(u32, Point, Point)> {
 /// so that a ship turn carries every waypoint along with the passenger.
 pub(crate) fn deck_path(bytes: &[u8], from: Point, to: Point) -> Option<Vec<Point>> {
     use std::collections::VecDeque;
-    let mut bytes = bytes.strip_prefix(&[1])?;
-    let mut mesh = Mesh::new();
-    while !bytes.is_empty() {
-        let poly = Polygon::read(&mut bytes)?;
-        mesh.insert(poly.id, poly);
+    let bytes = bytes.strip_prefix(&[1])?;
+    let mut unchecked = bytes;
+    while !unchecked.is_empty() {
+        lyracore_shared::nav::polygon::Polygon::read(&mut unchecked)?;
     }
+    let mut polygons = Vec::new();
+    add_section(&mut polygons, bytes)?;
+    let mesh = Mesh::new(polygons);
     let (start, _) = nearest(&mesh, from)?;
     let (end, destination) = nearest(&mesh, to)?;
     let mut queue = VecDeque::from([start]);
@@ -410,8 +421,8 @@ pub(crate) fn deck_path(bytes: &[u8], from: Point, to: Point) -> Option<Vec<Poin
             route.reverse();
             return Some(route);
         }
-        let poly = &mesh[&id];
-        for i in 0..poly.vertices.len() {
+        let poly = &mesh[id];
+        for i in 0..poly.sides() {
             for (next, a, b) in portals(&mesh, poly, i) {
                 if let std::collections::btree_map::Entry::Vacant(slot) = previous.entry(next) {
                     slot.insert((id, lerp(a, b, 0.5)));
@@ -444,16 +455,13 @@ fn random_poly(
         let (pos, cost, closed) = nodes.get_mut(&id).unwrap();
         *closed = true;
         let (pos, cost) = (*pos, *cost);
-        let p = &mesh[&id];
-        let weight = p.vertices[1..]
-            .windows(2)
-            .map(|v| area(p.vertices[0], v[0], v[1]))
-            .sum::<f32>();
+        let p = &mesh[id];
+        let weight = fan(p).map(|(b, c)| area(p.vertex(0), b, c)).sum::<f32>();
         sum += weight;
         if roll() * sum <= weight {
             selected = id;
         }
-        for i in 0..p.vertices.len() {
+        for i in 0..p.sides() {
             for (next, a, b) in portals(mesh, p, i) {
                 if squared(center, project(a, b, center)) > radius * radius {
                     continue;
@@ -478,25 +486,24 @@ fn random_poly(
     selected
 }
 
-fn random_point(p: &Polygon, s: f32, t: f32) -> Point {
-    let a = p.vertices[0];
-    let fan = p.vertices[1..].windows(2);
-    let mut threshold = s * fan
-        .clone()
-        .map(|v| area(a, v[0], v[1]).max(0.001))
-        .sum::<f32>();
-    for pair in fan {
-        let weight = area(a, pair[0], pair[1]);
+/// The sides of the outline that do not touch its first corner.
+fn fan<'a>(p: &'a Stored) -> impl Iterator<Item = (Point, Point)> + use<'a> {
+    (1..p.sides() - 1).map(|i| (p.vertex(i), p.vertex(i + 1)))
+}
+
+fn random_point(p: &Stored, s: f32, t: f32) -> Point {
+    let a = p.vertex(0);
+    let mut threshold = s * fan(p).map(|(b, c)| area(a, b, c).max(0.001)).sum::<f32>();
+    for (b, c) in fan(p) {
+        let weight = area(a, b, c);
         if threshold < weight {
             let u = threshold / weight;
             let v = t.sqrt();
-            return std::array::from_fn(|i| {
-                (1.0 - v) * a[i] + (1.0 - u) * v * pair[0][i] + u * v * pair[1][i]
-            });
+            return std::array::from_fn(|i| (1.0 - v) * a[i] + (1.0 - u) * v * b[i] + u * v * c[i]);
         }
         threshold -= weight;
     }
-    lerp(a, *p.vertices.last().unwrap(), t.sqrt())
+    lerp(a, p.vertex(p.sides() - 1), t.sqrt())
 }
 
 fn cast(mesh: &Mesh, id: u32, from: Point, end: Point) -> Option<Point> {
@@ -514,14 +521,14 @@ fn trace(
     let mut last = id;
     // Random points keep ten visited references, walk hits keep fifty.
     let capacity = if walk_origin.is_some() { 50 } else { 10 };
-    for visited in 0..mesh.len() {
+    for visited in 0..mesh.0.len() {
         if visited < capacity {
             last = id;
         }
-        let p = &mesh[&id];
+        let p = &mesh[id];
         let mut exit = None;
         let mut t = 1.0;
-        for i in 0..p.vertices.len() {
+        for i in 0..p.sides() {
             let (a, b) = edge(p, i);
             let start = area(a, b, from);
             let finish = area(a, b, end);
@@ -557,7 +564,7 @@ fn trace(
         end[1] += (b[0] - a[0]) * offset;
         break;
     }
-    let q = closest(&mesh[&last], end).0;
+    let q = closest(&mesh[last], end).0;
     valid(crossing(q).unwrap_or(q))
 }
 
@@ -570,7 +577,7 @@ fn sample(
 ) -> Option<Point> {
     let (start, from) = nearest(mesh, center)?;
     let id = random_poly(mesh, start, from, radius, roll);
-    let q = valid(random_point(&mesh[&id], roll(), roll()))?;
+    let q = valid(random_point(&mesh[id], roll(), roll()))?;
     let d = squared(center, q).sqrt();
     if d == 0.0 {
         return None;
@@ -585,6 +592,22 @@ fn sample(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lyracore_shared::nav::polygon::Polygon;
+
+    /// `polygons` as a cell holds them.
+    pub(super) fn section(polygons: &[Polygon]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for polygon in polygons {
+            polygon.append(&mut bytes);
+        }
+        bytes
+    }
+
+    pub(super) fn mesh(section: &[u8]) -> Mesh<'_> {
+        let mut polygons = Vec::new();
+        add_section(&mut polygons, section).unwrap();
+        Mesh::new(polygons)
+    }
 
     pub(super) fn square(id: u32, x: f32, width: f32) -> Polygon {
         Polygon {
@@ -607,10 +630,12 @@ mod tests {
         let mut left = square(1, -2.0, 2.0);
         let right = square(2, 0.0, 2.0);
         let route = |start: &Polygon| {
-            let mut bytes = vec![1];
-            start.append(&mut bytes);
-            right.append(&mut bytes);
-            deck_path(&bytes, [-1.0, 0.0, 2.0], [1.0, 0.0, 2.0])
+            let polygons = section(&[start.clone(), right.clone()]);
+            deck_path(
+                &[&[1][..], &polygons].concat(),
+                [-1.0, 0.0, 2.0],
+                [1.0, 0.0, 2.0],
+            )
         };
         assert!(route(&left).is_none());
         left.neighbours[1] = 2;
@@ -623,7 +648,8 @@ mod tests {
         let mut east = square(2, 1., 6.);
         start.neighbours[1] = 2;
         east.neighbours[3] = 1;
-        let mesh = Mesh::from([(1, start), (2, east), (3, square(3, -11., 10.))]);
+        let polygons = section(&[start, east, square(3, -11., 10.)]);
+        let mesh = mesh(&polygons);
         // The eastern portal touches the circle. Its full polygon has three
         // times the start area. The larger western polygon has no portal.
         let center = [0., 0., 2.5];
@@ -650,8 +676,9 @@ mod tests {
 
     #[test]
     fn walk_hit_needs_a_start_polygon_within_five_yards_on_the_targets_floor() {
-        let mesh = Mesh::from([(1, square(1, -1., 2.))]);
-        assert!(nearest(&Mesh::new(), [0., 0., 2.]).is_none());
+        let polygons = section(&[square(1, -1., 2.)]);
+        let mesh = mesh(&polygons);
+        assert!(nearest(&Mesh::new(Vec::new()), [0., 0., 2.]).is_none());
         assert!(nearest(&mesh, [6., 0., 2.]).is_some());
         assert!(nearest(&mesh, [6.1, 0., 2.]).is_none());
         assert!(nearest(&mesh, [0., 0., -1.1]).is_none());
@@ -659,7 +686,8 @@ mod tests {
 
     #[test]
     fn formation_ray_clips_at_the_wall_on_the_leaders_floor() {
-        let mesh = Mesh::from([(1, square(1, -1., 2.))]);
+        let polygons = section(&[square(1, -1., 2.)]);
+        let mesh = mesh(&polygons);
         let origin = [0., 0., 2.];
         let slot = [4., 2., -8.];
         assert_eq!(
@@ -676,20 +704,33 @@ mod tests {
 
     #[test]
     fn ray_uses_the_tenth_visited_polygon_and_detail_height() {
-        let mut mesh = Mesh::new();
-        for id in 1..=12 {
+        let row = (1..=12).map(|id| {
             let mut p = square(id, (id - 1) as f32, 1.);
             p.neighbours[1] = id as u16 + 1;
             p.neighbours[3] = id as u16 - 1;
-            mesh.insert(id, p);
-        }
+            p
+        });
+        let polygons = section(&row.collect::<Vec<_>>());
         assert_eq!(
-            cast(&mesh, 1, [0.5, 0., 2.], [11.5, 0., 2.]),
+            cast(&mesh(&polygons), 1, [0.5, 0., 2.], [11.5, 0., 2.]),
             Some([10., 0., 2.])
         );
         let mut p = square(1, -1., 2.);
         p.detail.push([0., 0., 3.]);
         p.triangles = vec![[0, 1, 4, 1], [1, 2, 4, 1], [2, 3, 4, 1], [3, 0, 4, 1]];
-        assert_eq!(closest(&p, [0.5, 0., 0.]), ([0.5, 0., 2.5], true));
+        let polygons = section(&[p]);
+        assert_eq!(
+            closest(&mesh(&polygons)[1], [0.5, 0., 0.]),
+            ([0.5, 0., 2.5], true)
+        );
+    }
+
+    #[test]
+    fn a_mesh_holds_a_polygon_of_several_cells_once_and_in_the_order_of_ids() {
+        let polygons = section(&[square(7, 0., 1.), square(3, 1., 1.), square(7, 0., 1.)]);
+        let mesh = mesh(&polygons);
+        assert_eq!(mesh.0.iter().map(|p| p.id).collect::<Vec<_>>(), [3, 7]);
+        assert_eq!(mesh[7].vertex(1), [1., -1., 2.]);
+        assert!(mesh.find(4).is_none());
     }
 }
