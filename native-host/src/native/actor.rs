@@ -22,7 +22,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicU32, Ordering::Relaxed},
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub type Writer = WasmModuleInstance<Instance>;
 
@@ -290,6 +290,28 @@ impl Instance {
             .inc();
     }
 
+    /// Calls the rules and measures the time.
+    pub(super) fn run(
+        &mut self,
+        op: ReducerOp<'_>,
+    ) -> (Result<Option<Bytes>, ExecutionError>, Duration) {
+        self.current.store(op.id.0, Relaxed);
+        let kind = super::idle::Lengths::kind(&op);
+        let start = Instant::now();
+        self.lengths.starts(kind, start);
+        self.last = Some(kind);
+        self.env
+            .start_funcall(op.name().clone(), op.timestamp, op.call_type());
+        let call_result = self
+            .invoke(op)
+            .unwrap_or_else(|err| Err(ExecutionError::Recoverable(err)));
+        self.env.finish_funcall();
+        self.current.store(u32::MAX, Relaxed);
+        let duration = start.elapsed();
+        self.lengths.ended(kind, duration);
+        (call_result, duration)
+    }
+
     fn invoke(&mut self, op: ReducerOp<'_>) -> Result<Result<Option<Bytes>, ExecutionError>> {
         self.open()?;
         let writer = self.env.relational_db().writers.count();
@@ -367,6 +389,20 @@ impl Instance {
     }
 }
 
+/// Native rules use no energy.
+pub(crate) fn executed(
+    call_result: Result<Option<Bytes>, ExecutionError>,
+    duration: Duration,
+    budget: FunctionBudget,
+) -> ReducerExecuteResult {
+    let mut stats = ExecutionStats {
+        energy: EnergyStats::from_used(budget, FunctionBudget::ZERO),
+        ..Default::default()
+    };
+    stats.timings.total_duration = duration;
+    ExecutionResult { stats, call_result }
+}
+
 impl WasmInstance for Instance {
     fn native(&mut self) -> Option<&mut Self> {
         Some(self)
@@ -395,25 +431,8 @@ impl WasmInstance for Instance {
     }
 
     fn call_reducer(&mut self, op: ReducerOp<'_>, budget: FunctionBudget) -> ReducerExecuteResult {
-        self.current.store(op.id.0, Relaxed);
-        let kind = super::idle::Lengths::kind(&op);
-        let start = Instant::now();
-        self.lengths.starts(kind, start);
-        self.last = Some(kind);
-        self.env
-            .start_funcall(op.name().clone(), op.timestamp, op.call_type());
-        let call_result = self
-            .invoke(op)
-            .unwrap_or_else(|err| Err(ExecutionError::Recoverable(err)));
-        self.env.finish_funcall();
-        self.current.store(u32::MAX, Relaxed);
-        let mut stats = ExecutionStats {
-            energy: EnergyStats::from_used(budget, FunctionBudget::ZERO),
-            ..Default::default()
-        };
-        stats.timings.total_duration = start.elapsed();
-        self.lengths.ended(kind, stats.timings.total_duration);
-        ExecutionResult { stats, call_result }
+        let (call_result, duration) = self.run(op);
+        executed(call_result, duration, budget)
     }
 
     fn log_traceback(&self, kind: &str, name: &str, err: &anyhow::Error) {

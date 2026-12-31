@@ -120,7 +120,8 @@ database `spacetime_num_rows_scanned_total`, `spacetime_num_index_seeks_total` a
 - **Records, per window.** For every reducer: firings, which are the count of
   `spacetime_reducer_plus_query_duration_sec`, and the mean, p95 bucket bound and busy time per
   second of that histogram. Also CPU per firing from `spacetime_txn_cpu_time_sec`. A committed
-  firing reports two transactions, so `spacetime_num_txns_total` does not count firings. Rows and
+  firing reports two transactions, or only the one with `txn_type="Reducer"` if it saved nothing and no
+  subscription or timer reads its live rows. So `spacetime_num_txns_total` does not count firings. Rows and
   index entries written per firing for each table, from the counters above. Rows scanned and index
   seeks per second. The growth in bytes per second of the Shard's commit log files. Host CPU. The
   Module and Host hashes, the commit they were built from, the CPU model, the date and the

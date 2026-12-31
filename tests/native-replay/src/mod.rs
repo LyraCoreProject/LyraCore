@@ -5,7 +5,7 @@ mod crowd;
 mod database;
 mod faults;
 mod native;
-pub(crate) use native::capture;
+pub(crate) use native::{capture, capture_unsaved};
 mod reads;
 mod recovery;
 mod wasm;
@@ -168,7 +168,14 @@ impl Pair {
             self.clients = Default::default();
         }
         let ids = right.ids.iter().map(|_| "id");
-        for kind in right.effects.iter().map(|e| &*e.0).chain(ids) {
+        let unsaved = self.native.unsaved.then_some("unsaved");
+        for kind in right
+            .effects
+            .iter()
+            .map(|e| &*e.0)
+            .chain(ids)
+            .chain(unsaved)
+        {
             *self.traced.entry(kind.into()).or_default() += 1;
         }
         // Native rules keep rows between calls, so the reads of a game call differ. What it does with

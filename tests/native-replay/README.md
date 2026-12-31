@@ -82,7 +82,8 @@ schema bytes before creating tables. Calls go through the Shard writer with reco
 identity, connection and time. Only recorded timer calls run. The wall clock cannot fire timers.
 
 Saved tables use the open engine transaction. The writer owns live rows, indexes and undo.
-A scratch hook observes the combined committed changes before routing. Each step scans both
+A scratch hook observes the combined committed changes before routing. A call that saves nothing and
+changes no timer ends without a commit, as in a Host without a subscription. Each step scans both
 stores, verifies that the engine has no live rows, and checks the Character index and sequences.
 Fixture inserts and restart clears use separate transactions and invalidate remembered state. A row
 that the Host deletes ends only what the rules hold of its table.

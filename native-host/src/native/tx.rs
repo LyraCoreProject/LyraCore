@@ -290,6 +290,13 @@ pub(crate) struct Prepared {
     timers: Vec<ArmedTimer>,
 }
 
+impl Prepared {
+    /// Whether no subscription and no timer needs the rows.
+    pub(crate) fn only_for_the_reader(&self) -> bool {
+        self.changes.num_tables_affected() == 0 && self.timers.is_empty()
+    }
+}
+
 impl Instance {
     pub(crate) fn prepare(&mut self) -> Result<Prepared> {
         ensure!(!self.fenced, "writer fenced");
@@ -338,22 +345,34 @@ impl Instance {
         self.env.tx.clear_timers();
     }
 
-    pub(crate) fn finish(&mut self, mut prepared: Prepared, saved: Arc<TxData>) -> Arc<TxData> {
+    /// Ends the live rows of a call. Returns those that a subscription or a timer reads.
+    fn finish_live(&mut self, prepared: Prepared, saved: &TxData) -> Option<TxData> {
         let world = self.world.as_ref().expect("prepared native world");
         if unsafe { (world.rules.finish)(world.handle) } != abi::OK {
             // The commit is final. Fence this writer and suppress unconfirmed live output.
             log::error!("native finish failed after commit, writer fenced");
             self.env.tx.clear_timers();
-            return saved;
+            return None;
         }
         self.fenced = false;
         self.live_reports = prepared.reports;
         self.committed_live = prepared.rows;
-        self.commit_timers(&saved, &prepared.changes);
+        self.commit_timers(saved, &prepared.changes);
         for timer in prepared.timers {
             timer.send();
         }
-        let combined = &mut prepared.changes;
+        Some(prepared.changes)
+    }
+
+    /// Ends the live rows of a call that saved nothing. No subscription and no timer reads them.
+    pub(crate) fn finish_unsaved(&mut self, prepared: Prepared) {
+        self.finish_live(prepared, &TxData::default());
+    }
+
+    pub(crate) fn finish(&mut self, prepared: Prepared, saved: Arc<TxData>) -> Arc<TxData> {
+        let Some(mut combined) = self.finish_live(prepared, &saved) else {
+            return saved;
+        };
         if combined.num_tables_affected() == 0 {
             return saved;
         }
@@ -369,7 +388,7 @@ impl Instance {
         if let Some(offset) = saved.tx_offset() {
             combined.set_tx_offset(offset);
         }
-        Arc::new(prepared.changes)
+        Arc::new(combined)
     }
 }
 

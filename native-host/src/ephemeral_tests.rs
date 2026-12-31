@@ -109,6 +109,44 @@ fn a_reserved_volatile_id_rolls_back_and_needs_no_new_log_offset() -> ResultTest
     assert_eq!(tx.get_next_sequence_value(sequence)?, second);
     let within_reservation = commit(&datastore, tx)?;
     assert!(within_reservation.tx_offset().is_none());
+
+    // A transaction that saves nothing else can end without a commit.
+    let mut tx = begin_mut_tx(&datastore);
+    let third = tx.get_next_sequence_value(sequence)?;
+    assert!(third > second && tx.saves_nothing());
+    let (last, _) = tx.commit_nothing(|_, _| ());
+    assert_eq!(Some(last), reservation.tx_offset());
+    let mut tx = begin_mut_tx(&datastore);
+    assert!(tx.get_next_sequence_value(sequence)? > third);
+    Ok(())
+}
+
+#[test]
+fn a_saved_row_that_goes_again_still_needs_a_commit() -> ResultTest<()> {
+    let datastore = Locking::bootstrap(Identity::ZERO, PagePool::new_for_test())?;
+    let mut tx = begin_mut_tx(&datastore);
+    let table = datastore.create_table_mut_tx(&mut tx, schema("saved"))?;
+    commit(&datastore, tx)?;
+    let row = bsatn::to_vec(&product!["row"])?;
+    let mut tx = begin_mut_tx(&datastore);
+    assert!(tx.saves_nothing());
+    datastore.insert_mut_tx(&mut tx, table, &row)?;
+    assert_eq!(tx.clear_table(table)?, 1);
+    assert!(!tx.saves_nothing());
+    Ok(())
+}
+
+#[test]
+fn a_call_that_only_deletes_a_saved_row_needs_a_commit() -> ResultTest<()> {
+    let datastore = Locking::bootstrap(Identity::ZERO, PagePool::new_for_test())?;
+    let mut tx = begin_mut_tx(&datastore);
+    let table = datastore.create_table_mut_tx(&mut tx, schema("saved"))?;
+    datastore.insert_mut_tx(&mut tx, table, &bsatn::to_vec(&product!["row"])?)?;
+    commit(&datastore, tx)?;
+    let mut tx = begin_mut_tx(&datastore);
+    let row = datastore.iter_mut_tx(&tx, table)?.next().unwrap().pointer();
+    assert_eq!(datastore.delete_mut_tx(&mut tx, table, [row]), 1);
+    assert!(!tx.saves_nothing());
     Ok(())
 }
 

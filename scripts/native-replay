@@ -38,7 +38,7 @@ def driver():
 
     # Observe the combined, committed TxData on the writer thread, before it is routed.
     tx = (ROOT / 'native-host/src/native/tx.rs').read_text()
-    signature = 'pub(crate) fn finish(&mut self, mut prepared: Prepared, saved: Arc<TxData>)'
+    signature = 'pub(crate) fn finish(&mut self, prepared: Prepared, saved: Arc<TxData>)'
     if tx.count(signature) != 1:
         sys.exit('check the Host replay observation point')
     tx = tx.replace(signature, '''pub(crate) fn finish(&mut self, prepared: Prepared, saved: Arc<TxData>) -> Arc<TxData> {
@@ -48,12 +48,23 @@ def driver():
         delta
     }
 
-    fn finish_and_observe(&mut self, mut prepared: Prepared, saved: Arc<TxData>)''')
+    fn finish_and_observe(&mut self, prepared: Prepared, saved: Arc<TxData>)''')
+    unsaved = 'self.finish_live(prepared, &TxData::default());'
+    if tx.count(unsaved) != 1:
+        sys.exit('check the Host replay observation point of calls that save nothing')
+    tx = tx.replace(unsaved, '''let changes = self.finish_live(prepared, &TxData::default());
+        #[cfg(test)]
+        super::replay::capture_unsaved(changes);''')
     # The comparison reads every live row, also one that no subscription uses.
     decoded = 'self.env.replica_ctx.subscriptions.queries_read_table(id)'
     if tx.count(decoded) != 1:
         sys.exit('check the live rows of the Host replay')
     tx = tx.replace(decoded, 'true')
+    # So only a timer still needs the commit of a call that saves nothing.
+    unread = 'self.changes.num_tables_affected() == 0'
+    if tx.count(unread) != 1:
+        sys.exit('check which calls of the Host replay need a commit')
+    tx = tx.replace(unread, 'self.rows.iter().all(|delta| delta.schema.schedule.is_none())')
     write(host / 'tx.rs', tx.encode())
     output = subprocess.check_output(
         ['cargo', 'test', '--locked', '-j', JOBS, '-p', 'spacetimedb-core', '--lib',

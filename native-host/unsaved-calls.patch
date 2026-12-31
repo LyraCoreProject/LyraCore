@@ -1,0 +1,273 @@
+diff --git a/crates/core/src/host/wasm_common/module_host_actor.rs b/crates/core/src/host/wasm_common/module_host_actor.rs
+--- a/crates/core/src/host/wasm_common/module_host_actor.rs
++++ b/crates/core/src/host/wasm_common/module_host_actor.rs
+@@ -8,6 +8,7 @@ use crate::energy::{EnergyMonitor, FunctionBudget, FunctionFingerprint};
+ use crate::error::DBError;
+ use crate::host::host_controller::CallProcedureReturn;
+ use crate::host::host_controller::ReducerCallResultWithTxOffset;
++use crate::host::native;
+ use crate::host::instance_env::{InstanceEnv, TxSlot};
+ use crate::host::module_common::{build_common_module_from_raw, ModuleCommon};
+ use crate::host::module_host::{
+@@ -28,7 +29,7 @@ use crate::module_host_context::ModuleCreationContext;
+ use crate::replica_context::ReplicaContext;
+ use crate::sql::execute::run_with_instance;
+ use crate::subscription::module_subscription_actor::{commit_and_broadcast_event, CommitAndBroadcastEventSuccess};
+-use crate::subscription::module_subscription_manager::TransactionOffset;
++use crate::subscription::module_subscription_manager::{from_tx_offset, TransactionOffset};
+ use crate::worker_metrics::WORKER_METRICS;
+ use anyhow::{anyhow, bail, ensure, Context};
+ use bytes::{Buf, Bytes};
+@@ -38,7 +39,7 @@ use prometheus::IntCounter;
+ use spacetimedb_auth::identity::ConnectionAuthCtx;
+ use spacetimedb_datastore::db_metrics::DB_METRICS;
+ use spacetimedb_datastore::error::{DatastoreError, ViewError};
+-use spacetimedb_datastore::execution_context::{self, ReducerContext, Workload};
++use spacetimedb_datastore::execution_context::{self, ExecutionContext, ReducerContext, Workload};
+ use spacetimedb_datastore::locking_tx_datastore::state_view::StateView;
+ use spacetimedb_datastore::locking_tx_datastore::{FuncCallType, MutTxId, ViewCallInfo, ViewInstanceArgs};
+ use spacetimedb_datastore::system_tables::StInboundMsgResultStatus;
+@@ -1236,8 +1237,6 @@ impl InstanceCommon {
+         } = params;
+         let caller_connection_id_opt = (caller_connection_id != ConnectionId::ZERO).then_some(caller_connection_id);
+ 
+-        let replica_ctx = inst.replica_ctx();
+-        let stdb = replica_ctx.relational_db();
+         let info = self.info.clone();
+         let reducer_def = info.module_def.reducer_by_id(reducer_id);
+         let reducer_name = &reducer_def.name;
+@@ -1255,8 +1254,18 @@ impl InstanceCommon {
+             args: &args,
+         };
+ 
+-        let workload = Workload::Reducer(ReducerContext::from(op.clone()));
+-        let tx = tx.unwrap_or_else(|| stdb.begin_mut_tx(IsolationLevel::Serializable, workload));
++        // Such a call of native rules can end without a commit.
++        let short = tx.is_none()
++            && client.is_none()
++            && on_success.is_none()
++            && reducer_def.lifecycle.is_none()
++            && inst.native().is_some();
++        let workload = || Workload::Reducer(ReducerContext::from(op.clone()));
++        let tx = tx.unwrap_or_else(|| {
++            let stdb = inst.replica_ctx().relational_db();
++            let workload = if short { Workload::Internal } else { workload() };
++            stdb.begin_mut_tx(IsolationLevel::Serializable, workload)
++        });
+         let mut tx_slot = inst.tx_slot();
+ 
+         let vm_metrics = self.vm_metrics.get_for_reducer_id(reducer_id);
+@@ -1264,10 +1273,36 @@ impl InstanceCommon {
+             .relational_db()
+             .late_timer(vm_metrics.reducer_plus_query_duration, tx.timer);
+ 
+-        tx_slot.clear_timers();
+-        let (mut tx, result) = tx_slot.set(tx, || {
+-            self.call_function(caller_identity, reducer_name, |budget| inst.call_reducer(op, budget))
+-        });
++        let mut prepared = None;
++        let (mut tx, result) = if short {
++            let rules = inst.native().expect("a short call has native rules");
++            match rules.call_unsaved(tx, op.clone(), &info.subscriptions) {
++                Ok((offset, duration)) => {
++                    let micros = duration.as_micros() as u64;
++                    count(info.relational_db(), vm_metrics.reducer_duration_usec, micros);
++                    maybe_log_long_running_function(reducer_name, duration);
++                    let result = ReducerCallResult {
++                        outcome: ReducerOutcome::Committed,
++                        execution_budget_used: FunctionBudget::ZERO,
++                        execution_duration: duration,
++                    };
++                    let tx_offset = from_tx_offset(offset);
++                    return (ReducerCallResultWithTxOffset { result, tx_offset }, false);
++                }
++                Err(mut call) => {
++                    call.tx.ctx = ExecutionContext::with_workload(info.database_identity, workload());
++                    prepared = call.prepared;
++                    maybe_log_long_running_function(reducer_name, call.duration);
++                    let budget = FunctionBudget::DEFAULT_BUDGET;
++                    (call.tx, native::executed(call.result, call.duration, budget))
++                }
++            }
++        } else {
++            tx_slot.clear_timers();
++            tx_slot.set(tx, || {
++                self.call_function(caller_identity, reducer_name, |budget| inst.call_reducer(op, budget))
++            })
++        };
+ 
+         // Report execution metrics on each reducer call.
+         vm_metrics.report(info.relational_db(), &result.stats);
+@@ -1379,7 +1414,7 @@ impl InstanceCommon {
+         };
+         let CommitAndBroadcastEventSuccess { event, tx_offset, .. } = info
+             .subscriptions
+-            .commit_with_live(client, event, out.tx, inst.native())
++            .commit_with_live(client, event, out.tx, inst.native(), prepared)
+             .expect("commit and broadcast")
+             .unwrap_or_else(|_| unreachable!("serializable writer"));
+ 
+@@ -1799,7 +1834,7 @@ impl InstanceCommon {
+             .info
+             .subscriptions
+             // Saved cleanup after a trap must commit without entering the fenced world.
+-            .commit_with_live(None, event, view_result.tx, inst.native().filter(|writer| !writer.fenced))
++            .commit_with_live(None, event, view_result.tx, inst.native().filter(|writer| !writer.fenced), None)
+             .map(|_| ())
+             .map_err(anyhow::Error::from)
+             .and(outcome);
+diff --git a/crates/core/src/subscription/module_subscription_actor.rs b/crates/core/src/subscription/module_subscription_actor.rs
+--- a/crates/core/src/subscription/module_subscription_actor.rs
++++ b/crates/core/src/subscription/module_subscription_actor.rs
+@@ -17,14 +17,14 @@ use crate::error::DBError;
+ use crate::estimation::{check_row_limit, estimate_rows_scanned};
+ use crate::host::module_host::{DatabaseUpdate, EventStatus, ModuleEvent, RefInstance, WasmInstance};
+ use crate::host::native::query::Live;
+-use crate::host::native::{CommitOrder, LiveCommit, LiveReader};
++use crate::host::native::{self, CommitOrder, LiveCommit, LiveReader};
+ use crate::host::{self, ModuleHost};
+ use crate::subscription::query::is_subscribe_to_all_tables;
+ use crate::subscription::row_list_builder_pool::{BsatnRowListBuilderPool, JsonRowListBuilderFakePool};
+ use crate::subscription::{collect_table_update, collect_table_update_for_view, execute_plans};
+ use crate::worker_metrics::WORKER_METRICS;
+ use core::panic;
+-use parking_lot::RwLock;
++use parking_lot::{RwLock, RwLockReadGuard};
+ use prometheus::{Histogram, HistogramTimer, IntCounter, IntGauge};
+ use scopeguard::ScopeGuard;
+ use spacetimedb_client_api_messages::websocket::v1 as ws_v1;
+@@ -41,10 +41,11 @@ use spacetimedb_execution::ExecutionParams;
+ use spacetimedb_expr::expr::{CollectViews, ViewCall};
+ use spacetimedb_lib::identity::RequestId;
+ use spacetimedb_lib::metrics::ExecutionMetrics;
+-use spacetimedb_lib::Identity;
++use spacetimedb_lib::{ConnectionId, Identity};
+ use spacetimedb_lib::{bsatn, identity::AuthCtx};
+ use spacetimedb_metrics::utils::IntGaugeExt;
+ use spacetimedb_physical_plan::plan::ProjectPlan;
++use spacetimedb_schema::reducer_name::ReducerName;
+ use spacetimedb_schema::def::RawModuleDefVersion;
+ use spacetimedb_table::static_assert_size;
+ use std::{
+@@ -2100,7 +2101,43 @@ impl ModuleSubscriptions {
+         event: ModuleEvent,
+         tx: MutTx,
+     ) -> Result<CommitAndBroadcastEventResult, DBError> {
+-        self.commit_with_live(caller, event, tx, None)
++        self.commit_with_live(caller, event, tx, None, None)
++    }
++
++    fn lock_for_update(&self) -> RwLockReadGuard<'_, SubscriptionManager> {
++        let wait = self.metrics.update_lock_wait;
++        if let Some(free) = self.subscriptions.try_read() {
++            self.relational_db.count_late(wait, 0.0);
++            return free;
++        }
++        // How contended is the lock?
++        let _wait_guard = self.metrics.update.lock_waiters.inc_scope();
++        let _wait_timer = self.relational_db.late_timer(wait, Instant::now());
++        self.subscriptions.read()
++    }
++
++    /// Ends a call that saved nothing. Nobody but the reader of this process needs its live rows.
++    pub(crate) fn end_unsaved(
++        &self,
++        caller: Option<ConnectionId>,
++        reducer: &ReducerName,
++        tx: MutTxId,
++        rules: &mut native::Instance,
++        live: native::Prepared,
++    ) -> TxOffset {
++        // Both locks and their order are those of a commit, so a new reader gets each row once.
++        let subscriptions = self.lock_for_update();
++        let (offset, metrics) = tx.commit_nothing(|offset, metrics| {
++            rules.finish_unsaved(live);
++            let rows = rules.report_live(metrics);
++            if let Some(reader) = &subscriptions.live_reader {
++                reader.send(caller, offset, &TxData::default(), rows);
++            }
++        });
++        drop(subscriptions);
++        self.relational_db
++            .report_tx_metrics(Some(reducer.clone()), None, Some(metrics), None);
++        offset
+     }
+ 
+     pub(crate) fn commit_with_live(
+@@ -2109,12 +2146,13 @@ impl ModuleSubscriptions {
+         mut event: ModuleEvent,
+         tx: MutTx,
+         mut writer: Option<&mut crate::host::native::Instance>,
++        already: Option<anyhow::Result<native::Prepared>>,
+     ) -> Result<CommitAndBroadcastEventResult, DBError> {
+         let mut prepared = None;
+         if matches!(event.status, EventStatus::Committed(_))
+             && let Some(instance) = writer.as_deref_mut()
+         {
+-            match instance.prepare() {
++            match already.unwrap_or_else(|| instance.prepare()) {
+                 Ok(live) => prepared = Some(live),
+                 Err(err) => {
+                     event.status = EventStatus::FailedInternal(err.to_string());
+@@ -2128,17 +2166,7 @@ impl ModuleSubscriptions {
+ 
+         // Take a read lock on `subscriptions` before committing tx
+         // else it can result in subscriber receiving duplicate updates.
+-        let subscriptions = if let Some(free) = self.subscriptions.try_read() {
+-            self.relational_db.count_late(self.metrics.update_lock_wait, 0.0);
+-            free
+-        } else {
+-            // How contended is the lock?
+-            let _wait_guard = subscription_metrics.lock_waiters.inc_scope();
+-            let _wait_timer = self
+-                .relational_db
+-                .late_timer(self.metrics.update_lock_wait, Instant::now());
+-            self.subscriptions.read()
+-        };
++        let subscriptions = self.lock_for_update();
+ 
+         let stdb = &self.relational_db;
+         // Downgrade mutable tx.
+diff --git a/crates/datastore/src/locking_tx_datastore/mut_tx.rs b/crates/datastore/src/locking_tx_datastore/mut_tx.rs
+--- a/crates/datastore/src/locking_tx_datastore/mut_tx.rs
++++ b/crates/datastore/src/locking_tx_datastore/mut_tx.rs
+@@ -3009,6 +3009,39 @@ impl MutTxId {
+         (tx_data, tx_metrics, tx, datastore_memory_bytes)
+     }
+ 
++    /// Whether the transaction wrote to no saved table, not even a row that it took back, and changed no view.
++    /// Today each insert marks `delete_tables` too. This does not rely on it.
++    pub fn saves_nothing(&self) -> bool {
++        let state = &self.tx_state;
++        state.insert_tables.is_empty()
++            && state.delete_tables.is_empty()
++            && state.pending_schema_changes.is_empty()
++            && self.read_sets.is_empty()
++            && self.view_instances.changes.is_empty()
++    }
++
++    /// Ends a reducer that [`Self::saves_nothing`] and is no connect or disconnect. Only the ids that it took stay.
++    /// `before_release` gets the offset of the last transaction in the log.
++    pub fn commit_nothing(mut self, before_release: impl FnOnce(TxOffset, &mut TxMetrics)) -> (TxOffset, TxMetrics) {
++        debug_assert!(self.saves_nothing());
++        self.committed_state_write_lock
++            .reservations
++            .extend(self.tx_state.reservations);
++        self.ctx.workload = crate::execution_context::WorkloadType::Reducer;
++        let mut metrics = TxMetrics::new(
++            &self.ctx,
++            self.timer,
++            self.lock_wait_time,
++            self.metrics,
++            true,
++            None,
++            &self.committed_state_write_lock,
++        );
++        let offset = self.committed_state_write_lock.next_tx_offset.saturating_sub(1);
++        before_release(offset, &mut metrics);
++        (offset, metrics)
++    }
++
+     /// Rolls back this transaction, discarding its changes.
+     ///
+     /// Returns:

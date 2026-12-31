@@ -250,7 +250,9 @@ fn large_reads_subscriptions_and_deletes_cover_the_whole_table() -> Result<()> {
 }
 
 /// A database whose metrics a task of `runtime` records, as in a Host.
-fn recorded(runtime: &Runtime) -> Result<(Arc<RelationalDB>, spacetimedb_runtime::AbortHandle)> {
+pub(super) fn recorded(
+    runtime: &Runtime,
+) -> Result<(Arc<RelationalDB>, spacetimedb_runtime::AbortHandle)> {
     let handle = spacetimedb_runtime::Handle::tokio(runtime.handle().clone());
     let (queue, task) = spacetimedb_engine::spawn_tx_metrics_recorder(&handle);
     let history = spacetimedb_durability::EmptyHistory::new();
