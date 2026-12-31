@@ -265,10 +265,12 @@ keeps the Host up when one of them does not start.
 length in one go when the Module reads a row, also when other columns vary in length, as an `Option` or
 a string does. The bytes are the same.
 [`idle-wakeups.patch`](../native-host/idle-wakeups.patch) lets the Host's own tasks sleep while they
-have nothing to do.
+have nothing to do. The clock that times the warning about a long WASM call starts with the first WASM
+Module.
 [`late-metrics.patch`](../native-host/late-metrics.patch) and
 [`recorder.rs`](../native-host/src/recorder.rs) let a call write its numbers into one list. A task adds
-them to the metrics up to 100 ms later.
+them to the metrics once per second, or sooner when 10,000 transactions and changed rows wait. A reader
+of `/v1/metrics` adds them first.
 [`unsaved-calls.patch`](../native-host/unsaved-calls.patch) and
 [`unsaved.rs`](../native-host/src/native/unsaved.rs) end a call of the native rules without a commit, if
 it saves no row and no subscription or timer needs its live rows.

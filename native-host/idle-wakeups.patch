@@ -1,8 +1,14 @@
 diff --git a/crates/core/src/host/wasmtime/mod.rs b/crates/core/src/host/wasmtime/mod.rs
-index d6ff8ea..9b8448c 100644
+index d6ff8ea..796f667 100644
 --- a/crates/core/src/host/wasmtime/mod.rs
 +++ b/crates/core/src/host/wasmtime/mod.rs
-@@ -31,7 +31,8 @@ pub struct WasmtimeRuntime {
+@@ -27,11 +27,14 @@ pub struct WasmtimeRuntime {
+     async_engine: Engine,
+     async_linker: Box<Linker<WasmInstanceEnv>>,
+     config: WasmConfig,
++    /// The clock of the calls runs from the first WASM Module on. Native rules need none.
++    ticking: std::sync::Once,
+     /// Set under Development reload.
      dev_modules: Option<std::sync::Arc<dev_modules::DevModules>>,
  }
  
@@ -12,6 +18,113 @@ index d6ff8ea..9b8448c 100644
  
  pub(crate) const EPOCH_TICKS_PER_SECOND: u64 = ticks_in_duration(Duration::from_secs(1));
  
+@@ -64,21 +67,6 @@ impl WasmtimeRuntime {
+         let sync_engine = Engine::new(&sync_config).unwrap();
+         let async_engine = Engine::new(&async_config).unwrap();
+ 
+-        let weak_sync_engine = sync_engine.weak();
+-        let weak_async_engine = async_engine.weak();
+-        epoch_ticker(move || {
+-            let mut ticked = false;
+-            if let Some(engine) = weak_sync_engine.upgrade() {
+-                engine.increment_epoch();
+-                ticked = true;
+-            }
+-            if let Some(engine) = weak_async_engine.upgrade() {
+-                engine.increment_epoch();
+-                ticked = true;
+-            }
+-            ticked.then_some(())
+-        });
+-
+         let mut sync_linker = Box::new(Linker::new(&sync_engine));
+         WasmtimeModule::link_imports(&mut sync_linker).unwrap();
+ 
+@@ -92,6 +80,7 @@ impl WasmtimeRuntime {
+             async_engine,
+             async_linker,
+             config,
++            ticking: std::sync::Once::new(),
+             dev_modules: development().then(|| {
+                 std::sync::Arc::new(dev_modules::DevModules::new(
+                     data_dir.map(|dir| dir.wasmtime_cache().0.join("development")),
+@@ -171,6 +160,23 @@ fn wasm_worker_thread_name(database_identity: &spacetimedb_lib::Identity) -> Str
+ }
+ 
+ impl WasmtimeRuntime {
++    fn tick(&self) {
++        let weak_sync_engine = self.sync_engine.weak();
++        let weak_async_engine = self.async_engine.weak();
++        epoch_ticker(move || {
++            let mut ticked = false;
++            if let Some(engine) = weak_sync_engine.upgrade() {
++                engine.increment_epoch();
++                ticked = true;
++            }
++            if let Some(engine) = weak_async_engine.upgrade() {
++                engine.increment_epoch();
++                ticked = true;
++            }
++            ticked.then_some(())
++        });
++    }
++
+     pub fn make_actor(
+         &self,
+         mcc: ModuleCreationContext,
+@@ -234,6 +240,7 @@ impl WasmtimeRuntime {
+         patch: Option<dev_modules::Compiled>,
+         core: AllocatedJobCore,
+     ) -> anyhow::Result<super::module_host::ModuleWithInstance> {
++        self.ticking.call_once(|| self.tick());
+ 
+         let func_imports = module
+             .imports()
+@@ -464,3 +471,44 @@ impl<T> NullableMemOp<T> for Result<T, MemError> {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::db::relational_db::tests_utils::TestDB;
++    use crate::energy::NullEnergyMonitor;
++    use crate::host::{instance_env::test::instance_env, Scheduler};
++    use spacetimedb_lib::Hash;
++    use std::sync::Arc;
++
++    #[test]
++    fn the_first_wasm_module_starts_the_clock() -> anyhow::Result<()> {
++        let db = TestDB::in_memory()?.db;
++        let (env, tokio) = instance_env(db.clone())?;
++        let _entered = tokio.enter();
++        let tasks = || tokio.metrics().num_alive_tasks();
++        let before = tasks();
++        let wasm = WasmtimeRuntime::new(None, WasmConfig::default());
++        assert_eq!(tasks(), before, "native rules need no clock");
++        for _ in 0..2 {
++            let context = ModuleCreationContext {
++                replica_ctx: env.replica_ctx.clone(),
++                scheduler: Scheduler::open(db.clone()).0,
++                idc_sender: env.idc_sender.clone(),
++                program_hash: Hash::ZERO,
++                energy_monitor: Arc::new(NullEnergyMonitor),
++            };
++            assert!(wasm.make_actor(context, b"\0asm\x01\0\0\0", Default::default()).is_err());
++            assert_eq!(tasks(), before + 1);
++        }
++        let looping = b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0\x07\x07\x01\x03run\0\0\x0a\x09\x01\x07\0\x03\x40\x0c\0\x0b\x0b";
++        let module = wasmtime::Module::new(&wasm.sync_engine, looping)?;
++        let mut store = wasmtime::Store::new(&wasm.sync_engine, ());
++        store.set_fuel(u64::MAX)?;
++        store.set_epoch_deadline(2);
++        let instance = wasmtime::Instance::new(&mut store, &module, &[])?;
++        let run = instance.get_typed_func::<(), ()>(&mut store, "run")?.call(&mut store, ());
++        assert_eq!(run.unwrap_err().downcast_ref(), Some(&wasmtime::Trap::Interrupt));
++        Ok(())
++    }
++}
 diff --git a/crates/core/src/subscription/module_subscription_manager.rs b/crates/core/src/subscription/module_subscription_manager.rs
 index 433af84..ececacf 100644
 --- a/crates/core/src/subscription/module_subscription_manager.rs
