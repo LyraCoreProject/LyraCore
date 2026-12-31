@@ -66,8 +66,14 @@ pub(super) fn recipient(ctx: &ReducerContext, guid: u64) -> Option<Recipient> {
     row
 }
 
+impl Recipient {
+    pub(super) fn remember(self, guid: u64) {
+        remember(guid, Some(self));
+    }
+}
+
 impl NativePlayer {
-    fn recipient(&self) -> Recipient {
+    pub(super) fn recipient(&self) -> Recipient {
         Recipient {
             connection_id: self.connection_id,
             world_porting: self.teleport == Some(NativeTeleport::WorldPort),
@@ -76,7 +82,7 @@ impl NativePlayer {
     }
 
     pub(super) fn remember_recipient(&self) {
-        remember(self.character_guid, Some(self.recipient()));
+        self.recipient().remember(self.character_guid);
     }
 
     pub(super) fn insert(self, ctx: &ReducerContext) {

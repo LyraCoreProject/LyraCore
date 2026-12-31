@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -4235,20 +4236,42 @@ def check_decoder_bounds(host):
     assert 'fatal error' not in errors and 'panicked' not in errors, errors
 
 
+def stride(step, x, y, z):
+    """The body of a heartbeat that a running client sends as its `step`."""
+    return struct.pack('<IIffffI', 0, 800 * (step + 1), x, y, z, 0, 0)
+
+
+def walk(host, client, step):
+    """Takes one step of 5 yards and returns where the Character stands. The Host passes on each step of over
+    4 yards, but a shorter one only once a second."""
+    [[x, y, z]] = host.rows(f'SELECT x, y, z FROM game_world_entity WHERE guid = {client.guid}')
+    client.send(0xee, stride(step, x + 5, y, z))
+    client.collect()
+    [stands] = host.rows(f'SELECT x, y, z FROM game_world_entity WHERE guid = {client.guid}')
+    assert abs(stands[0] - x - 5) < 0.01, (f'step {step} did not count', stands, x)
+    return stands
+
+
 def check_session_revocation(host):
-    for index, cause in enumerate(['ban', 'missing', 'replaced', 'banignored']):
-        account = host.account('REVOKE' + cause.upper())
+    witness = host.enter_world('Witness')
+    # The first move after a write from outside holds no connection, so the witness makes it.
+    walk(host, witness, 0)
+    for index, cause in enumerate(['ban', 'missing', 'replaced', 'migrated', 'banignored']):
+        username = 'REVOKE' + cause.upper()
+        account = host.account(username)
         client = host.log_in(host.character('Revoked' + chr(ord('a') + index), account=account))
         guid = client.guid
-        position = host.rows(f'SELECT x, y, z FROM game_world_entity WHERE guid = {guid}')
+        position = [walk(host, client, 0)]
         if cause.startswith('ban'):
             host.sql(f'UPDATE game_account SET banned = true WHERE id = {account.id}')
         elif cause == 'missing':
             host.sql(f'DELETE FROM game_session WHERE account_id = {account.id}')
+        elif cause == 'migrated':
+            host.call('migrate_account', [[username, [0] * 32, [1] * 32, True]])
         else:
             host.call('establish_session', [account.id, [0x59] * 40, [account.identity]])
-        client.send(0x0331 if cause == 'banignored' else 0xee,
-            struct.pack('<IIffffI', 0, 1000, 1000, 1000, 0, 0, 0))
+        walk(host, witness, index + 1)
+        client.send(0x0331 if cause == 'banignored' else 0xee, stride(1, 1000, 1000, 0))
         deadline = time.monotonic() + 5
         client.socket.settimeout(2)
         while time.monotonic() < deadline:
@@ -4260,10 +4283,57 @@ def check_session_revocation(host):
                 raise AssertionError(f'{cause} did not close the World Session') from None
         else:
             raise AssertionError(f'{cause} did not close the World Session')
-        host.await_empty('game_native_player')
+        host.await_empty(f'game_native_player WHERE character_guid = {guid}')
         assert host.rows(f'SELECT x, y, z FROM game_character WHERE guid = {guid}') == position
         assert not host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}')
         client.close()
+    witness.close()
+
+
+def check_late_moves(host):
+    """Moves that were on their way when their World Session ended move nobody."""
+    def place(guid, table='game_world_entity'):
+        return host.rows(f'SELECT x, y, z FROM {table} WHERE guid = {guid}')
+
+    def send_late(client, x, y, z):
+        for late in range(5):
+            client.send(0xee, stride(3 + late, x + 5 * (late + 1), y, z))
+
+    # The next Character of the Account uses the connection of the one that logged out.
+    account = host.account('LATEMOVES')
+    first, second = (host.character(name, account=account) for name in ['Lateone', 'Latetwo'])
+    host.call('set_gm_level', ['Lateone', 1])
+    client = host.log_in(first)
+    for step in range(3):
+        stands = walk(host, client, step)
+    client.send(0x4b)
+    send_late(client, *stands)
+    while client.read()[0] != 0x4d:
+        pass
+    client.collect()
+    assert not place(first) and place(first, 'game_character') == [stands], 'a late move was saved'
+    client.send(0x3d, struct.pack('<Q', second))
+    assert second in creates(client.collect())
+    client.guid = second
+    client.send(0x26a, struct.pack('<Q', second))
+    for step in range(3):
+        walk(host, client, step)
+    client.close()
+
+    # A second login of the Account ends the first World Session and enters with the same Character.
+    guid = host.character('Latetwice', account=host.account('LATETWICE'))
+    kicked = host.log_in(guid)
+    for step in range(3):
+        stands = walk(host, kicked, step)
+    send_late(kicked, *stands)
+    client = host.log_in(guid)
+    [entered] = place(guid)
+    with contextlib.suppress(ConnectionError):
+        send_late(kicked, *stands)
+        kicked.read_until_closed()
+    client.collect()
+    assert place(guid) == [entered], 'the ended World Session moved the Character'
+    walk(host, client, 0)
 
 
 def check_slow_readers(host):
@@ -6157,11 +6227,17 @@ def check_continent_shards(host):
             client.collect()
             away_before = host.rows('SELECT world FROM game_native_away')
             inventory = host.rows(f'SELECT guid, entry, slot, stack_count FROM game_item_instance WHERE owner_guid = {guid}', source)
+            [[x, y, z]] = host.rows(f'SELECT x, y, z FROM game_world_entity WHERE guid = {guid}', source)
+            client.send(0xee, struct.pack('<IIffffI', 0, 1000, x, y, z, 0, 0))
+            client.collect()
             host.call('debug_teleport', [guid, map_id, 20, 0, 0, 0], database=source)
             departure = client.collect(auto_ack=False)
             assert [opcode for opcode, _ in departure if opcode in (0x3f, 0x3e)] == [0x3f, 0x3e]
             assert not host.rows(f'SELECT guid FROM game_character WHERE guid = {guid}', target)
+            # Moves that are on their way when the teleport starts and when the Character leaves the Shard.
+            client.send(0xee, struct.pack('<IIffffI', 0, 1500, x, y, z, 0, 0))
             client.send(0xdc)
+            client.send(0xee, struct.pack('<IIffffI', 0, 2000, 20, 0, 0, 0, 0))
             for sequence in range(256):
                 client.send(0x1dc, struct.pack('<II', sequence, 0))
                 client.send(0x2ce, struct.pack('<QI', guid, 30))
@@ -6478,7 +6554,7 @@ SHARED = named(
     check_member_stats, check_guild, check_petitions, check_trade, check_duels, check_meeting_stones, check_mail,
     check_auctions, check_pets, check_areatriggers, check_world_objects, check_transports, check_transport_crossings, check_addon, check_chat, check_eventai_speech,
     check_sessionless_movement, check_charge_movement, check_logon_limits, check_decoder_bounds,
-    check_session_expiry, check_gm_commands, check_who_bounds, check_session_revocation, check_combo_points,
+    check_session_expiry, check_gm_commands, check_who_bounds, check_session_revocation, check_late_moves, check_combo_points,
     check_http_door,
 ) | {'admission': admission.run}
 
