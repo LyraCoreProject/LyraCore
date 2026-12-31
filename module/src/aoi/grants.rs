@@ -345,7 +345,13 @@ pub(super) fn unwatched(ctx: &ReducerContext, map: u32, instance: u64, subject: 
 }
 
 impl AoiGrant {
+    /// Only for a pair without a Grant. Native rules would replace the old one, WASM would add a row.
     pub(super) fn insert(self, ctx: &ReducerContext) -> Self {
+        crate::pass::audit(
+            "a pair without a Grant",
+            || None,
+            || grant_of(ctx, self.viewer_guid, self.layer, self.entity_guid),
+        );
         home::store(ctx, self)
     }
 

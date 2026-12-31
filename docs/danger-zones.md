@@ -264,9 +264,23 @@ fills, restart the Host before you call `debug_repair_after_publish`.
 With native rules, a Volatile Table can keep its facts in a type of the rules, its `Home`:
 `#[table(…, home = T)]`. Rules use `home()` and `home_mut()`. `count()` and `clear()` also work. Do not use
 the other handles for rows, nor `on_write`: they panic. SQL, a new subscription and a whole reload still see
-rows. Each of them makes every row of the table. After that, a commit tells a subscription only what
-changed. A join is dearer: it makes every row again for each row of the other table, also at a commit. The
-Host shows no row count for such a table.
+rows, and each of them reads the whole table. After that, a commit tells a subscription only what changed.
+A query that filters by an index is dearer than one without: it first makes a copy of the table with all
+its indexes. So does an SQL statement that writes. A join makes one for each row of the other table, also
+at a commit. The Host shows no row count for such a table.
+
+### The last id of an AOI Grant
+
+With native rules an [AOI Grant](../CORE_TERMS.md#aoi-grant) keeps five bytes of its id. They last about
+22 years at 1,000 new Grants a second. After the last id, the next new Grant disconnects every player, and
+so does each login from then on. The Host log repeats "a Grant with an id of five bytes". A restart does not
+help, because the Host saves the position of the sequence. Set it back, also while the Host runs:
+
+```sh
+lyracore sql "UPDATE st_sequence SET allocated = 1 WHERE sequence_name = 'volatile_game_aoi_grant_id_seq'"
+```
+
+Players can log in again at once.
 
 ### Restoring a Shard of a split Realm
 

@@ -73,8 +73,8 @@ The area of interest that decides which entities a World Session sees.
 _Avoid_: visibility set, interest radius
 
 <a id="aoi-grant"></a>**AOI Grant**:
-A private Module row that permits a Character to observe an entity. Its id stays unchanged while
-that permission holds. WorldEntity, GameObject, Corpse and DynamicObject grants use separate layers.
+A record that the client of a Character was told about an entity. Its id stays unchanged while the
+client shows the entity. WorldEntity, GameObject, Corpse and DynamicObject grants use separate layers.
 
 ## Characters and Sessions
 
