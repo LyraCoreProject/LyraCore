@@ -158,7 +158,12 @@ pub(crate) fn spell_values(
 
 impl Drop for SpellValues<'_> {
     fn drop(&mut self) {
-        for (owner, packet) in SPELL_VALUES.take().unwrap_or_default() {
+        let held = SPELL_VALUES.take().unwrap_or_default();
+        // A write that fails here would be a second panic, which ends the Host.
+        if std::thread::panicking() {
+            return;
+        }
+        for (owner, packet) in held {
             super::owner::send_items(self.0, owner, vec![packet]);
         }
     }
@@ -1305,6 +1310,19 @@ pub(super) fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A second panic here would abort the test run.
+    #[test]
+    fn a_panic_inside_a_cast_sends_no_held_values() {
+        let ctx = ReducerContext::__dummy();
+        let cast = std::panic::AssertUnwindSafe(|| {
+            let _values = spell_values(&ctx, 1, None);
+            item_values(1, update((0, Vec::new())), &mut Vec::new());
+            panic!("stopped");
+        });
+        assert!(std::panic::catch_unwind(cast).is_err());
+        assert!(SPELL_VALUES.with_borrow(Option::is_none));
+    }
 
     #[test]
     fn swaps_validate_source_then_destination_before_identifying_items() {
