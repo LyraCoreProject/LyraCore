@@ -33,8 +33,11 @@ machine with 8 GiB is therefore at its limit in a Source Checkout: stop other pr
 runs.
 
 For a Realm with the full world, 8 GiB of memory is enough, also during the import.
-Keep about 3 GB of RAM free for the Native Host while the Realm runs. If the machine moves Host
-memory to swap, the Realm can stall for a moment at each snapshot.
+Keep about 3 GB of RAM free for the Native Host while the Realm runs. With 301 players it used about 2.5 GB.
+`lyracore import` does not load the path data (`mmaps`) of vMaNGOS unless you
+[add it](./data-ingestion.md#geometry-generations). With this data for both continents, the Host used about
+4.1 GB. We have not measured the memory of an import with it. If the machine moves Host memory to swap, the Realm
+can stall for a moment at each snapshot.
 [Time, memory and disk](./importing-the-world.md#time-memory-and-disk) says how much disk space to
 leave free.
 

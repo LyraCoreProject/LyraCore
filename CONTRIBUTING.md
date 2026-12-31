@@ -86,10 +86,10 @@ quests, items and creatures. Open an issue before you start on one of these, so 
 twice.
 
 **LyraCore should run faster than any other 1.12.1 server.** With the same players in the same places,
-it should use less CPU and answer sooner. We are not there yet: vMaNGOS, which we measure against, still
-uses less CPU. [#2247](https://github.com/LyraCoreProject/LyraCore/issues/2247) has the numbers and the
-next steps, and [#2257](https://github.com/LyraCoreProject/LyraCore/issues/2257) the larger change that
-could pass it. Speed must not cost correct 1.12.1 behaviour, saved progress or live reload.
+it should use less CPU and answer sooner. We measure against vMaNGOS. With 301 players who move, 0.2 uses
+less CPU than vMaNGOS, and the [release notes](docs/release-notes-0.2.md#speed) have the numbers. Memory is
+still open, because LyraCore uses more. Nobody has compared fights, spells and dungeons yet. Speed must not
+cost correct 1.12.1 behaviour, saved progress or live reload.
 
 ## Making a change
 

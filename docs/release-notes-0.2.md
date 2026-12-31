@@ -19,7 +19,43 @@ files: you need your own 1.12.1 client.
 
 ## Speed
 
-SPEED NUMBERS: from the coordinator
+With 301 players who move, 0.2 needs less CPU than vMaNGOS. We measured both servers on one machine, with the
+same world, the same simulated players in the same places, and the same path data for creatures. The players
+walk, turn and use emotes.
+
+The table shows the CPU time of the whole server in milliseconds per second. 1,000 is one full core, and less
+is better.
+
+| 301 players | LyraCore 0.2 | vMaNGOS, default settings | vMaNGOS, pauses the continent without players |
+| --- | ---: | ---: | ---: |
+| Spread over one continent | 217 | 285 | 246 |
+| All in one place | 256 | 518 | 475 |
+
+Each number is the mean of two or three starts. In every row, the highest start of LyraCore was below the lowest
+start of vMaNGOS.
+
+Moves also arrive sooner. 99 of 100 reached the other players within 23 ms when the players were spread out, and
+within 38 ms in one place. vMaNGOS needed about 250 ms.
+
+In a second test with up to 1,000 players, LyraCore needed 687 ms per second spread out and 594 in one place. We
+made one start for each. Every creature round ran on time, nobody was disconnected, and 99 of 100 moves arrived
+within 42 ms and 64 ms.
+
+What the numbers do not say:
+
+- **Fights, spells, dungeons and battlegrounds** were not compared.
+- **With 1,000 players spread out**, the two servers were close. One start is too few to say which one needs less
+  CPU there.
+- **A normal Realm does not have this path data.** Both servers used the movement maps (`mmaps`) that the tools of
+  vMaNGOS make, for both continents. Your client has none, so `lyracore import` loads none unless you
+  [add them](./data-ingestion.md#geometry-generations). Without them, a creature that wanders goes to a point at a
+  random angle.
+- **LyraCore uses more memory:** about 4.1 GB with the full world and path data, where vMaNGOS and its database use
+  about 1.2 GB. Without the path data, as after a normal import, LyraCore used about 2.5 GB.
+- **If a player turns right after a step**, LyraCore passes on only the newer of the two messages. It has the same
+  position.
+- **It was a development build of 0.2**, on 31 December 2026, with vMaNGOS commit `d9173eca3` and two cores of a
+  rented server.
 
 ## If you run a Realm
 
