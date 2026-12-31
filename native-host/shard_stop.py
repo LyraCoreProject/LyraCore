@@ -4,7 +4,6 @@ and that no Shard can keep the Host from ending in time."""
 from contextlib import contextmanager, suppress
 import os
 import re
-import shutil
 import signal
 import socket
 import struct
@@ -77,8 +76,7 @@ def check_signal(host, shard, signalled, y):
         elapsed = stop(host, signalled)
     assert host.process.returncode == 0 and elapsed < LIMIT_SECONDS, (host.process.returncode, elapsed)
     # The process that supervises native rules passes every signal on as SIGTERM.
-    reported = signal.SIGTERM if host.native else signalled
-    assert f'{reported.name}: stopping every Shard' in host.log_text()
+    assert 'SIGTERM: stopping every Shard' in host.log_text()
 
     saved, after = shard.last_stop(host)
     assert set(guids) <= set(saved) and not after, (saved, after)
@@ -151,25 +149,13 @@ def check_signals_before_a_shard_is_open(host):
 
     host.start()
     host.wait_until(host.answers, 'the Shard did not open')
-    if host.native:
-        return
-    # Without its cache the Host compiles the Module again, so the Shard opens for many seconds.
-    log = reopen(host, before_start=lambda: shutil.rmtree(host.data / 'cache'))
-    elapsed = stop(host, signal.SIGINT)
-    assert host.process.returncode == 0 and elapsed < LIMIT_SECONDS / 2, (host.process.returncode, elapsed)
-    assert '`native_shard_start` took' not in log(), 'the Shard was open before the signal'
-    # Requests wait for the Shard all the while, and must not make the Host report it as closed.
-    host.restart()
-    host.wait_until(lambda: 'accepts players' in log(), 'the game ports did not open')
 
 
-def reopen(host, before_start=None):
+def reopen(host):
     """Kills the Host and starts it again. Returns once it has begun to open the Shard, with a function
     that reads its log from this start on."""
     launch = f'launching module db={identity_of(host)}'
     host.kill()
-    if before_start:
-        before_start()
     logged = len(host.log_text())
 
     def log():
@@ -238,8 +224,7 @@ def check_blocked_log(host, shard):
     players = [host.enter_world(name, at=(0, 0, 900, 0)) for name in ('Loud', 'Louder', 'Quiet')]
     make_it_log(host, *players)
     lines = [f'Account {name} reached its request limit' for name in ('LOUD', 'LOUDER')]
-    if host.native:
-        lines += ['the writer of the World Shard can run', 'of a core and run on two threads']
+    lines += ['the writer of the World Shard can run', 'of a core and run on two threads']
     for line in lines:
         host.wait_until(lambda: line in host.log_text(), f'the Host did not log: {line}')
     [[full_health]] = host.rows(f'SELECT health FROM game_world_entity WHERE guid = {players[0].guid}')

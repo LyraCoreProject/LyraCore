@@ -26,11 +26,7 @@ MODULE = ROOT / f"target/release/liblyracore_module.{'dylib' if sys.platform == 
 Account = namedtuple('Account', 'id username identity')
 SETTLE_SECONDS = 30
 PUBLISH_SECONDS = 600
-# A Host that has the Module only as a development reload, or has lost its cache, compiles it at its start.
 RESTART_SECONDS = 180
-# A directory of compiled Modules that every Host of one run shares, so the first compile serves the rest.
-# Leave it unset for each Host to compile into its own data directory.
-CACHE_ENV = 'LYRACORE_CHECK_WASM_CACHE'
 # Transfer waits end before the 30 s stale Escrow reap, which would also clear the state they wait on.
 TRANSFER_SECONDS = 15
 
@@ -52,22 +48,16 @@ def lan_address():
 class Host:
     """A Native Host on free local ports with its own data directory, the Module published and
     the Operator claimed. Use it as a context manager; it stops the process and deletes the data
-    on exit. A Host that compiles the Module the same way shares the compiled code through `CACHE_ENV`.
-    A development Host, or one with `own_cache`, keeps an empty cache of its own, for checks that depend
-    on compiling or on losing the compiled code. With `lan` the game ports are on this machine's own
-    address, because the Host does not limit the connections of loopback. A `module` that is not WASM is
-    a library of native rules."""
+    on exit. With `lan` the game ports are on this machine's own address, because the Host does not limit
+    the connections of loopback. The `module` is a library of native rules."""
 
-    def __init__(self, binary, module=MODULE, dev=False, seeded=False, short_log=False, own_cache=False, lan=False):
+    def __init__(self, binary, module=MODULE, dev=False, seeded=False, short_log=False, lan=False):
         self.binary = Path(binary)
         self.module = Path(module)
-        self.native = self.module.suffix != '.wasm'
         self.dev = dev
         self.seeded = seeded
-        # With a `short_log`, each publish ends a segment of the log and little else does. A publish writes
-        # a WASM Module, but only the description of a native library.
-        self.segment_bytes = (1 << 16 if self.native else 1 << 25) if short_log else None
-        self.own_cache = own_cache
+        # With a `short_log`, each publish ends a segment of the log and little else does.
+        self.segment_bytes = 1 << 16 if short_log else None
         self.game_address = lan_address() if lan else '127.0.0.1'
         self.clients = []
         self.restorations = []
@@ -87,10 +77,9 @@ class Host:
         self.database = f'disposable-native-{time.time_ns()}'
         self.operator_token = run / 'operator-token'
         self.data = run / 'data'
-        self.data.mkdir()
+        self.make_data()
         self.rules = run / 'rules'
         self.rules.mkdir(mode=0o700)
-        self.share_compile_cache()
         # The Host ignores `level` when there are directives, so each target that a check reads needs one.
         config = ('[logs]\nlevel = "WARN"\n'
                   'directives = ["spacetimedb_standalone::native_world=debug", "spacetimedb_engine::snapshot=info", '
@@ -114,14 +103,8 @@ class Host:
             raise
         return self
 
-    def share_compile_cache(self):
-        """Wasmtime keys each entry by Module and compiler and writes it whole, so Hosts can fill one cache at once."""
-        shared = os.environ.get(CACHE_ENV)
-        if not shared or self.dev or self.own_cache or self.native:
-            return
-        Path(shared).mkdir(parents=True, exist_ok=True)
-        (self.data / 'cache').mkdir()
-        (self.data / 'cache/wasmtime').symlink_to(Path(shared).resolve())
+    def make_data(self):
+        self.data.mkdir()
 
     def ensure_home_map(self, database=None):
         # A transferred character can have a home on either continent.
@@ -173,8 +156,7 @@ class Host:
             LYRACORE_NATIVE_OPERATOR_TOKEN=str(self.operator_token))
         if self.dev:
             env['LYRACORE_NATIVE_DEV'] = '1'
-        if self.native:
-            env['LYRACORE_RULES_DIR'] = str(self.rules)
+        env['LYRACORE_RULES_DIR'] = str(self.rules)
         self.process = subprocess.Popen([str(self.binary), 'start', '--listen-addr', f'127.0.0.1:{self.http_port}',
             '--data-dir', str(self.data), '--non-interactive', '--jwt-priv-key-path', str(self.private),
             '--jwt-pub-key-path', str(self.public), '--page_pool_max_size', '1073741824'],
@@ -190,7 +172,7 @@ class Host:
                 self.kill()
 
     def kill(self):
-        """Ends the Host at once, as a power cut does. With native rules, that is two processes."""
+        """Ends the Host at once, as a power cut does. That is two processes."""
         serving = self.pid
         # First the process that would start the other one again.
         self.process.kill()
@@ -214,11 +196,9 @@ class Host:
 
     @property
     def pid(self):
-        """The process that serves. With native rules, it is the child of the process that was started."""
-        if self.native:
-            child = subprocess.run(['pgrep', '-P', str(self.process.pid)], capture_output=True, text=True).stdout.split()
-            return int(child[0]) if child else self.process.pid
-        return self.process.pid
+        """The process that serves. It is the child of the process that was started."""
+        child = subprocess.run(['pgrep', '-P', str(self.process.pid)], capture_output=True, text=True).stdout.split()
+        return int(child[0]) if child else self.process.pid
 
     def log_text(self):
         self.log.flush()
@@ -266,10 +246,8 @@ class Host:
         return digest
 
     def variant(self, mark):
-        """The same rules with other bytes. The loader reads nothing behind a library's last section, and a
-        WASM custom section changes nothing either."""
-        module = self.module.read_bytes()
-        return module + mark if self.native else module + b'\x00' + bytes([len(mark) + 1, len(mark)]) + mark
+        """The same rules with other bytes. The loader reads nothing behind a library's last section."""
+        return self.module.read_bytes() + mark
 
     def reload(self, digest, database=None):
         """Replaces the running rules and keeps the connections, as `native-host/tests/reload.md` says."""
@@ -281,14 +259,13 @@ class Host:
 
     def publish(self, module, database=None):
         """A development Host that runs a Module replaces it without closing a connection."""
-        if self.native and self.dev and self.token and self.answers(database):
+        if self.dev and self.token and self.answers(database):
             self.schemas.pop(database or self.database, None)
             return self.reload(self.install(module), database)
         started = time.monotonic()
         self.schemas.pop(database or self.database, None)
-        body = self.install(module).encode() if self.native else module
-        kind, content_type = ('Native', 'application/octet-stream') if self.native else ('Wasm', 'application/wasm')
-        response = self.request(f'/v1/database/{database or self.database}?host_type={kind}', body, 'PUT', content_type, timeout=PUBLISH_SECONDS)
+        response = self.request(f'/v1/database/{database or self.database}?host_type=Native', self.install(module).encode(),
+                                'PUT', 'application/octet-stream', timeout=PUBLISH_SECONDS)
         if time.monotonic() - started > 60:
             print(f'Module publish took {time.monotonic() - started:.0f} s', flush=True)
         return response
@@ -437,16 +414,3 @@ class Host:
             elif columns:
                 values = ', '.join(f'{column} = {json.dumps(value)}' for column, value in zip(columns, rows[0]))
                 self.sql(f'UPDATE {table} SET {values} WHERE {condition}')
-
-
-def warm_compile_cache(binary, module=MODULE):
-    """Publishes the Module on a Host once, so the Hosts that follow take its compiled code from the shared cache.
-    A cache that stays empty only costs the later Hosts their own compile, so it does not fail the run."""
-    shared = Path(os.environ[CACHE_ENV])
-    with Host(binary, module) as host:
-        try:
-            # The cache writes in the background, so the Host must live until the file is there.
-            host.wait_until(lambda: any(path.is_file() and not path.name.startswith('.') for path in shared.rglob('*')),
-                            'the Host stored no compiled Module', timeout=60)
-        except AssertionError as error:
-            print(f'warning: {error}', flush=True)

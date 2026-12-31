@@ -2,7 +2,6 @@
 import argparse
 import contextlib
 import json
-import os
 from pathlib import Path
 import resource
 import secrets
@@ -20,7 +19,7 @@ import crash
 from eventai_speech import check_eventai_speech
 from headless import (AUTH_CHALLENGE, INSTANT_LOGOUT, Logon, cast, creates, creates_for, destroys, item_pointer, packed_guid, read_exact,
                       gameobject_guid, out_of_range, spell_go_misses, spell_go_parts, spell_id, teleport_ack, update_blocks, values)
-from host import CACHE_ENV, MODULE, TRANSFER_SECONDS, Host, warm_compile_cache
+from host import MODULE, TRANSFER_SECONDS, Host
 from http_door import check_http_door
 from operator_items import check_operator_items
 from operator_spells import check_operator_spells
@@ -6560,7 +6559,6 @@ SHARED = named(
 
 # Each of these checks gets its own Host, built from these options.
 ALONE = {
-    # A development Host keeps its own cache, and the Module reaches it only as a reload.
     'reload': (reload.run, {'dev': True, 'seeded': True}),
     'retention': (retention.check, {'dev': True, 'seeded': True, 'short_log': True}),
     'volatile-tables': (volatile_tables.check, {'seeded': True, 'short_log': True}),
@@ -6569,9 +6567,8 @@ ALONE = {
     'connections': (connections.check, {'seeded': True}),
     'split-crowd': (connections.check_split_crowd, {'seeded': True}),
     'shard-start': (shard_start.check, {'seeded': True}),
-    # These stop the Host while it compiles the Module, so they delete the cache and need it empty.
-    'shard-stop': (shard_stop.check, {'seeded': True, 'short_log': True, 'own_cache': True}),
-    'split-shard-stop': (shard_stop.check_split_realm, {'seeded': True, 'short_log': True, 'own_cache': True}),
+    'shard-stop': (shard_stop.check, {'seeded': True, 'short_log': True}),
+    'split-shard-stop': (shard_stop.check_split_realm, {'seeded': True, 'short_log': True}),
     'restart': (restart.check, {'seeded': True}),
     'recovery': (check_recovery, {'seeded': True}),
     'slow-readers': (check_slow_readers, {'seeded': True}),
@@ -6643,8 +6640,6 @@ def main():
         'Without CHECK names it runs every shared check.')
     parser.add_argument('--host', type=Path, help='spacetimedb-standalone built by prepare-host.py')
     parser.add_argument('--module', type=Path, default=MODULE)
-    parser.add_argument('--warm-cache', action='store_true',
-        help=f'compile the Module once into the cache that {CACHE_ENV} names and exit')
     parser.add_argument('--list', action='store_true', help='print the check names and exit')
     parser.add_argument('checks', nargs='*', metavar='CHECK')
     args = parser.parse_args()
@@ -6654,11 +6649,6 @@ def main():
         return
     if not args.host:
         parser.error('--host is required')
-    if args.warm_cache:
-        if CACHE_ENV not in os.environ:
-            parser.error(f'--warm-cache needs {CACHE_ENV}')
-        warm_compile_cache(args.host, args.module)
-        return
     unknown = [name for name in args.checks if name not in SHARED and name not in ALONE]
     if unknown:
         parser.error(f'unknown checks: {", ".join(unknown)}; see --list')

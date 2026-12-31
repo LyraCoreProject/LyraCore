@@ -49,11 +49,11 @@ def check(host):
     assert host.process.returncode == 0, host.process.returncode
     check_start(host, {first: money}, 'SIGTERM', host.restart)
 
-    money, tick = write(host, first)
+    money, _ = write(host, first)
     snapshots, segments = retention.history(host)
     retention.rotate_log(host, 33)
     # A publish of native rules stops the Shard and starts it again.
-    assert ticks(host) == [0 if host.native else tick], 'a publish left another tick than expected'
+    assert ticks(host) == [0], 'a publish left another tick than expected'
     # Once this write is on disk, so is the segment that the last publish began.
     host.call('debug_rearm_creature_tick', [IDLE_TICK_MS])
     host.wait_until(lambda: last_segment_follows_a_snapshot(host), 'the last publish left no snapshot')
