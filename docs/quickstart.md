@@ -20,7 +20,7 @@ of the Release. It needs the source.
 
 Clone the source and make your changes. With [`lyracore dev watch`](./development-reload.md), most
 Rust changes go into the running Realm when you save, while you stay logged in. A change that the
-Realm cannot load this way, such as a new table column, needs a restart, which logs players out.
+Realm cannot load this way, such as a removed table, needs a restart, which logs players out.
 
 Then run `lyracore build` to turn your work into a Release, which you can run on a server or share.
 

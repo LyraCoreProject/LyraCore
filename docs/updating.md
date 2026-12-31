@@ -3,35 +3,152 @@
 This page has the steps that one version needs and another does not. [Update the
 Realm](./quickstart-release.md#update-the-realm) explains `lyracore update` itself.
 
-`lyracore update` moves a 0.1 Realm to the last 0.1 release first. Then it offers 0.2 and asks before it goes
-on.
-
 If you skip versions, read each section between your version and the new one. `lyracore --version` in the
 project folder shows the version that the Realm runs.
 
 ## From 0.1 to 0.2
 
-The Realm keeps its database: Accounts, Characters, Packages, World Editor edits and the imported world stay.
-0.2 only takes over a Realm that the last 0.1 release runs. `lyracore update` moves an older one there first.
+In 0.1, the game rules ran as WebAssembly inside the database. In 0.2 they are a native library, which makes
+the server faster. So the update puts new rules into the database of your Realm. The database itself stays.
 
-1. Read the release notes of 0.2.
-2. Check that the server has enough [disk and memory](#what-the-update-needs).
-3. In the project folder, run the update and answer `yes`. In a script, pass `--yes`:
+**The Realm keeps** its Accounts, Characters, mail, auctions and dungeon progress. It also keeps the imported
+world, the World Editor edits, the Packages and their settings. You need no new import and no new client.
+
+**The update is one way.** 0.1 cannot open the database after the update. The only way back is the copy that
+the update makes, and [it does not have what players did after the update](#going-back).
+
+### Before you begin
+
+1. Read the [release notes of 0.2](./release-notes-0.2.md).
+2. Run `lyracore --version` in the project folder. 0.2 takes over a Realm from 0.1.2 on. If the version is
+   lower, run `lyracore update` once. It moves the Realm to the last 0.1 release and stops there. From 0.1.0,
+   [install the newest Release](./quickstart-release.md#1-install) first, because 0.1.0 cannot download one.
+3. [Get your Packages ready](#get-the-packages-ready).
+4. Check that the machine has enough [disk and memory](#what-the-update-needs).
+5. If you have no recent backup, [make one](./quickstart-release.md#what-to-back-up). The copy of the update
+   is on the same disk as the Realm.
+
+Two kinds of Realm need another way:
+
+- **A Realm in a [Source Checkout](#a-realm-in-a-source-checkout).** `lyracore update` does not move it.
+- **A Realm that runs a Custom Release.** Read [A Custom Release](#a-custom-release) first.
+
+### Update
+
+1. In the project folder, run:
 
    ```bash
    lyracore update
    ```
 
+2. The command names 0.2 and asks. Type `yes`. It then downloads 0.2 and moves the Realm. In a script, pass
+   `--yes`.
+3. Check that `lyracore --version` prints 0.2.
 4. Log in and check your Characters.
+5. Get the 0.2 versions of your Official Packages, as [the next section](#get-the-packages-ready) says.
 
-The Realm is down during the update. 0.2 has no Module any more, so the update stops the Realm and puts new
-rules into its database. First it tries them on every Shard and saves nothing. Then it copies the data. If a
-later step fails, it puts the copy back and starts 0.1 again.
+If a [service](./quickstart-release.md#keep-the-realm-running) runs the Realm, the update prints three commands
+and stops. Run those. The service file stays as it is.
+
+Players cannot log in during the update. It does these steps:
+
+1. It stops the Realm, which saves every Character.
+2. It tries the new rules on every Shard and saves nothing. If a Shard does not take them, the Realm starts
+   again with 0.1.
+3. It copies the data and the keys to `.lyracore/backups/`.
+4. It puts the new rules into the database and starts the Realm with 0.2.
+5. It applies your Packages again and checks the imported world.
+
+If a step after the copy fails, the update puts the copy back and starts 0.1 again. If the update is
+interrupted, for example by a power cut, run `lyracore update` again.
+
+### Get the Packages ready
+
+A Package without Rust that works on 0.1.2 also works on 0.2. The Package API has the same version, and
+TypeScript, spell changes and Lua script files build as before. The update applies the enabled Packages. If
+one of them fails there, the whole update goes back to 0.1. So bring the Packages up to date first:
+
+1. While the Realm still runs 0.1, get the newest version of each Package that came from a Git URL, and
+   apply it:
+
+   ```bash
+   lyracore packages update
+   lyracore packages apply
+   ```
+
+   `packages update` does not fetch a Package that you added from a folder. To replace it, run
+   `lyracore packages disable NAME`, `lyracore packages remove NAME` and `lyracore packages add FOLDER`.
+2. If a Package has no version that works with 0.2, disable it before the update. Its folder moves to
+   `.lyracore/packages-disabled/`:
+
+   ```bash
+   lyracore packages disable NAME
+   lyracore packages apply
+   ```
+
+3. Update the Realm to 0.2.
+4. Run the two commands of step 1 again. A Release installs an Official Package in the version that it was
+   tested with, so only 0.2 can fetch the version for 0.2.
+5. If you disabled a Package, run `lyracore packages enable NAME` and `lyracore packages apply` when it has a
+   version for 0.2.
+
+**A Package with Rust** is a part of the rules. The Official Release does not have it, so you need a Custom
+Release of 0.2 with this Package.
+
+### A Custom Release
+
+Your 0.1 Realm runs a Custom Release if you or somebody else made that Release with `lyracore build`. If a
+Package of it has tables with rows, the Official Release of 0.2 refuses the Realm. Then you need a Custom
+Release of 0.2 with the same Packages.
+
+**The version of your 0.1 Release decides whether the Realm can move.** `lyracore --version` in the project
+folder shows it:
+
+- **It starts with `custom-`.** `lyracore build` uses such a name if you give it no version. No release can take
+  over a Realm of this Release. The Realm stays on it.
+- **It is lower than 0.1.2.** First build a Custom Release of the last 0.1 release with the same Packages, and
+  move the Realm to it. Use the steps below with a version such as `0.1.2+myname`.
+- **It is 0.1.2 or higher.** Go on with the steps below.
+
+1. Make a [Source Checkout](./quickstart-source.md) of 0.2, and add the 0.2 versions of your Rust Packages to
+   it.
+2. Build it. The version decides which Realms the Release takes over. It must be `0.2.0`, a plus sign and a
+   name of your own:
+
+   ```bash
+   lyracore build --version 0.2.0+myname
+   ```
+
+3. On the machine of the Realm, unpack the archive beside the other Releases. The commands are for Linux
+   x86_64:
+
+   ```bash
+   sha256sum -c lyracore-0.2.0+myname-linux-x86_64.tar.gz.sha256
+   tar -xzf lyracore-0.2.0+myname-linux-x86_64.tar.gz -C ~/.local/share/lyracore/releases
+   ```
+
+4. In the project folder, name this Release in the update:
+
+   ```bash
+   lyracore update --version 0.2.0+myname
+   ```
+
+Always give `--version` to update this Realm, also later. Without it, `lyracore update` takes the newest
+Official Release. That one lacks your Package, so it refuses the Realm or puts the old data back.
+
+### A Realm in a Source Checkout
+
+There is no command that moves the Realm of a Source Checkout from 0.1 to 0.2. If you check out 0.2 there,
+`lyracore dev up` stops with `this Realm still has the rules of LyraCore 0.1 and must be converted first`. The
+data does not change. Check out your 0.1 tag again, and the Realm starts as before.
+
+Keep the 0.1 checkout for that Realm. For 0.2, clone LyraCore into another folder and make a new Realm there.
 
 ### What the update needs
 
 - **Free disk:** the size of the data plus 2 GiB, because the update keeps a copy. With less, it refuses
-  before it stops the Realm. `lyracore update --check` of 0.1 does not show the amount, so look yourself:
+  before it stops the Realm. On Btrfs and XFS the copy takes almost no space, so 2 GiB are enough. In the
+  project folder, these commands show the size of the data and the free disk:
 
   ```bash
   du -sh .lyracore/native-data
@@ -43,18 +160,24 @@ later step fails, it puts the copy back and starts 0.1 again.
 We measured a Realm with 2.1 GiB of data and 3.5 million rows on a server with four processors. It was down
 for 23 seconds, half of that for the copy. The update took 2.3 GiB of disk and 2 GiB of memory.
 
-### The update names tables with rows
+To see every step and the free disk before you update, [install 0.2](./quickstart-release.md#1-install). The
+Realm stays up and goes on with 0.1. Then run `lyracore update --check` in the project folder. If 0.2 is not
+installed, that command only says that 0.2 is out.
+
+### What stops the update
+
+#### The update names tables with rows
 
 0.2 does not have these tables, and it does not delete rows by itself. Nothing has changed, and your Realm
 runs 0.1 as before. The tables belong to a Package that your 0.1 Release has and 0.2 does not. Move to a
-Custom Release of 0.2 that has this Package.
+[Custom Release](#a-custom-release) of 0.2 that has this Package.
 
-### The update says that a log is damaged
+#### The update says that a log is damaged
 
 A place in the log of a Shard is damaged, by the disk or by a power cut. 0.1 and 0.2 both read the log only up
 to that place, so the changes after it are lost. The update asks before it goes on. If you do not answer
 `yes`, or if there is no terminal, nothing is updated and the Realm stays stopped, because a start writes to
-the damaged data.
+the damaged data. The `--yes` that you give to 0.1 does not answer this question.
 
 1. Copy the data first. The update has not made a copy yet. The message has this command with your paths:
 
@@ -69,11 +192,37 @@ the damaged data.
 After a crash or a power cut, the last write often lacks its end. That is no damage, and the update does not
 ask.
 
+### What cannot move
+
+- **A 0.2 Realm that is already in play cannot take in old Characters.** The update moves a whole 0.1 Realm.
+  It cannot add the Characters of a 0.1 Realm to another Realm. So do not start a new 0.2 Realm for your
+  players if you want to keep their old Characters. Update the old Realm.
+- **A split Realm is not tested.** A Realm has one Shard. Split Realms were not supported in 0.1, and their
+  move to 0.2 is not tested. `lyracore update` does not refuse one: it converts every Shard and keeps the
+  rows, but it repairs only the Shard `lyracore`. Do not update a split Realm that has players.
+- **A Realm from before 0.1.0** cannot move to any release.
+
 ### Going back
 
-0.1 cannot read the data of 0.2, so the copy in `.lyracore/backups/previous/` is the only way back. [Restore
-it](./native-operations.md#going-back-to-010), and start the 0.1 Release that its `project.json` names.
-Everything that players did after the update is then lost.
+**Going back loses all progress since the update.** The copy is from the moment before it. Levels, Items,
+money, mail and new Characters from after the update are gone. No tool brings them into 0.1.
+
+Follow [Go back to the copy](#go-back-to-the-copy). The copy holds no Packages. If you updated a Package after
+the move to 0.2, get its version for 0.1 again.
+
+### Delete the copy
+
+Keep the copy until you have played on 0.2 and are sure that you do not want to go back. The next successful
+update replaces it. To free the disk earlier, run this in the project folder:
+
+```bash
+rm -r .lyracore/backups/previous
+```
+
+If an update failed before, its data is in `.lyracore/backups/failed/`, `failed-2/` and so on. No update deletes
+these folders. You can delete them if you do not need what is in them.
+
+When no project folder runs 0.1 any more, you can also delete its folder in `~/.local/share/lyracore/releases`.
 
 ## From 0.1.1 to 0.1.2
 
@@ -149,7 +298,53 @@ spells. Read [What it replaces](./importing-the-world.md#what-it-replaces) first
    Coverage, also run the commands that the import prints for it.
 4. If you use Packages that change imported spells, run `lyracore packages apply`.
 
-### Going back
+### Going back to 0.1.0
 
-The update keeps a copy of the data from before it. To return to 0.1.0, you must [restore that
-copy](./native-operations.md#going-back-to-010). Everything that players did after the update is then lost.
+The update keeps a copy of the data from before it. To return to 0.1.0, [go back to the
+copy](#go-back-to-the-copy). Everything that players did after the update is then lost.
+
+## Go back to the copy
+
+Every update that succeeds leaves a copy of the data from before it in `.lyracore/backups/previous/`. The next
+one replaces it. Without that copy, or a [backup of your own](./quickstart-release.md#restore-a-backup), there is
+no way back.
+
+**This gives up everything that players did since the update.**
+
+If the last update did not finish, do not use these steps. `lyracore update --check` prints the right ones.
+
+1. Check that the earlier Release is still installed. `cat .lyracore/backups/previous/project.json` names it,
+   and `ls ~/.local/share/lyracore/releases` lists the installed ones. If it is gone, install it again with
+   `sh install.sh --release --version <version>`.
+2. In the project folder, stop the Realm. For a service, run `systemctl --user stop lyracore` first.
+
+   ```bash
+   lyracore stop
+   lyracore status
+   ```
+
+   Go on when `lyracore status` shows that nothing runs.
+3. Paste all of this into `bash` or `zsh`, in the project folder. It moves the present data to a new folder
+   `.lyracore/backups/given-up-…` and moves the copy back.
+
+   ```bash
+   (
+     set -e
+     cd .lyracore/backups/previous
+     away=$(mktemp -d ../given-up-XXXXXX)
+     for part in native-data native-jwt native-owner-token; do
+       if [ -e "$part" ]; then
+         if [ -e "../../$part" ]; then mv "../../$part" "$away/"; fi
+         mv "$part" ../../
+       fi
+     done
+     if [ -e project.json ]; then mv project.json ../../; fi
+     echo "The data from before the update is back."
+   )
+   ```
+
+4. Go on only if the last line says that the data is back. If not, the commands stopped at the first error.
+   Solve that, then paste them again.
+5. Start the Realm as before the update, with `lyracore start` or `systemctl --user start lyracore`. It runs the
+   earlier Release, because the project folder names it again.
+6. Check `lyracore --version`, log in and look at your Characters. Then you can delete the `given-up-…` folder.

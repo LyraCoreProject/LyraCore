@@ -1,7 +1,7 @@
 # Package API, version 5
 
 The Package API is the part of the Module a Package may name. A Package compiles into the Module
-wasm and can reach any `crate::` path the compiler resolves. This document says which of those paths
+and can reach any `crate::` path the compiler resolves. This document says which of those paths
 core will keep working. `cargo test -p lyracore-source-scan --test package_api_lint` reports paths
 outside that contract.
 
@@ -14,12 +14,12 @@ Custom Release that carries the Package.
 
 ## Version 5 changes
 
-LyraCore 0.1 uses version 5 for the vmangos World Source. The Official Release installs the
+LyraCore 0.1 and 0.2 use version 5 for the vmangos World Source. The Official Release installs the
 collection commit recorded in `release.json`. A Source Checkout selects the `api-v5` tag from this
 page's heading. Packages CI moves that tag to each `main` commit that passes the compatibility
 checks.
 
-Version 5 is still a draft in 0.1. A breaking change lands in LyraCore first, then in the collection.
+Version 5 is still a draft in 0.2. A breaking change lands in LyraCore first, then in the collection.
 Until the collection change is on `main` and CI moves the tag, `lyracore packages add` in a
 Source Checkout can install a collection that fails to compile against Core.
 
@@ -141,8 +141,9 @@ reducer.
   ports refuse every player. The Host does not try again: publish a corrected Module to open the Shard.
 - Runtime Scripts cannot handle this event.
 
-A publish over a running Shard is not a Shard Start. A Package added that way first gets this event at
-the next restart, so do first-time setup in a tick pass.
+A publish ends with a Shard Start, so a Package that `packages apply` adds gets this event at once. A reload
+of `lyracore dev watch` is no Shard Start. A Package added that way first gets this event at the next publish
+or restart, so do first-time setup in a tick pass.
 
 ### Session-less action consent
 
@@ -828,8 +829,9 @@ the catalogue in `datascripts/runtime-scripts/events.json`. Login and level-up g
 `event.player`; level-up carries its attained level in `newLevel`. Other fields follow each event's
 declaration.
 
-TypeScript is the supported source language. In 0.1, Lua source files and the older `@event` and `@id`
-directives still build, and 0.2 removes both. The Module keeps running Lua, which the toolchain emits.
+TypeScript is the supported source language. In 0.1 and 0.2, Lua source files and the older `@event`
+and `@id` directives still build, and 0.3 removes both. The Module keeps running Lua, which the
+toolchain emits.
 
 ### Script Identities
 
@@ -860,8 +862,8 @@ family also owns the Package Form Range. `crates/lyracore-package-delta/src/ids.
 band's floor sits two decimal orders above the highest identifier a real client holds for its tables,
 clear of every reserved band. An apply clears the whole band before it writes.
 
-In 0.1, `lyracore packages apply` applies only `game_spell` and `game_spell_effect` claims and Script
-Artifacts, and refuses to run while an enabled Package claims another table. 0.1 has no supported way to
+`lyracore packages apply` applies only `game_spell` and `game_spell_effect` claims and Script
+Artifacts, and refuses to run while an enabled Package claims another table. There is no supported way to
 apply claims on other tables to a Realm. The sections below also give the rules for those tables.
 
 The Operator Spawn Range, 14,000,000 to 14,999,999, is not a Package band. It holds the creature and

@@ -17,7 +17,7 @@ The new runtime does not read data from the old one. Your local Accounts and Cha
 old SpacetimeDB data and do not come across. Plan to import content and create Accounts and
 Characters again.
 
-1. Keep the old data intact. Use a [0.1 Source Checkout](./quickstart-source.md) for the new
+1. Keep the old data intact. Use a new [Source Checkout](./quickstart-source.md) for the new
    Realm. `./lyracore` installs the pinned CLI on its next run.
 2. In the old checkout, stop the runtime with `./lyracore dev down`. Native startup refuses a
    running legacy Realm or an unrelated process on port 3000, 3724 or 8085.

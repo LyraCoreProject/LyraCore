@@ -80,16 +80,16 @@ Core is the engine: the rules that hold for every creature, place and quest. The
 belongs in Packages. Core still holds a lot of code for single bosses, dungeons and quests, and 0.3
 starts to move it out, dungeons and raids first. Please add no more of it.
 
-0.2 comes first and makes the server faster. A 0.1 Realm will keep its database when it moves to 0.2.
-0.3 also changes how a Package is written. We plan for a Package to describe a boss in TypeScript, and
-later to add and change quests, items and creatures. Open an issue before you start on one of these, so
-that you do not build it twice.
+0.2 makes the server faster, and a 0.1 Realm keeps its database when it moves to 0.2. 0.3 also changes how
+a Package is written. We plan for a Package to describe a boss in TypeScript, and later to add and change
+quests, items and creatures. Open an issue before you start on one of these, so that you do not build it
+twice.
 
 **LyraCore should run faster than any other 1.12.1 server.** With the same players in the same places,
-it should use less CPU and answer sooner. We are not there yet: vMaNGOS, which we measure against, still
-uses less CPU. [#2247](https://github.com/LyraCoreProject/LyraCore/issues/2247) has the numbers and the
-next steps, and [#2257](https://github.com/LyraCoreProject/LyraCore/issues/2257) the larger change that
-could pass it. Speed must not cost correct 1.12.1 behaviour, saved progress or live reload.
+it should use less CPU and answer sooner. We measure against vMaNGOS. With 301 players who move, 0.2 uses
+less CPU than vMaNGOS, and the [release notes](docs/release-notes-0.2.md#speed) have the numbers. Memory is
+still open, because LyraCore uses more. Nobody has compared fights, spells and dungeons yet. Speed must not
+cost correct 1.12.1 behaviour, saved progress or live reload.
 
 ## Making a change
 
@@ -269,7 +269,8 @@ running Realm:
 ./lyracore packages apply             # builds it and applies it to the Realm
 ```
 
-[`packages/README.md`](packages/README.md) explains the parts of a Package and what 0.1 can apply.
+[`packages/README.md`](packages/README.md) explains the parts of a Package and what `packages apply` can
+apply.
 [`docs/package-api.md`](docs/package-api.md) lists what its Rust code may call, and names the version of
 that API. Keep the Package in its own Git repository: `lyracore packages add` accepts a Git URL.
 

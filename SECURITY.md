@@ -1,9 +1,9 @@
 # Security
 
-LyraCore 0.1 is an early release. It is made for one machine, or a home network of people you trust. It is
+LyraCore is an early release. It is made for one machine, or a home network of people you trust. It is
 not made for a public Realm.
 
-## What 0.1 supports
+## What we support
 
 | Use | Supported |
 | --- | --- |
@@ -33,12 +33,28 @@ support a machine whose other users you do not trust:
 
 Fixes go into the next release. We do not patch older ones.
 
-A Package's Rust code runs inside the Module, and its Datascripts run on your machine. Install only
-Packages whose author you trust.
+## The game rules run with all rights of the Host
 
-The Host runs the Module as WebAssembly with Wasmtime 39. LyraCore 0.1 does not treat a Module as
-untrusted code. Publish only a Module that you built from source you trust. Only the Operator can
-publish one.
+The game rules are a native library that the Host loads into its own process. Nothing separates them from the
+Host. They can read and change every file of the user who runs the Realm, also the Operator's token. So, as an
+Operator, install rules and Packages only from people you trust:
+
+- **Releases:** take them from [our GitHub page](https://github.com/LyraCoreProject/LyraCore/releases) or from
+  a person you trust. A Custom Release holds rules that its author built.
+- **Packages:** the Rust code of a Package becomes part of the rules, and its Datascripts run on your machine.
+- **The user:** run the Realm as an ordinary user, never as root.
+
+**Protect the rules folder.** The Host loads rules from `.lyracore/rules/<SHA-256>/` in the project folder or
+checkout. The file is `rules.so` on Linux and `rules.dylib` on macOS. If you start the Host from a service of
+your own, `LYRACORE_RULES_DIR` names the folder. Whoever can write there can run code of their own in the Host.
+The same holds for the folder of the installed Release, where the rules come from (`share/rules.so`).
+
+- The Host refuses a rules folder, a library or its `receipt.json` if it belongs to another user, or if the
+  group or others can write to it. `lyracore` creates the folder with mode `0700`. Do not open it to others.
+- The Host also checks the SHA-256 of the library. This finds a damaged or exchanged file. It does not tell
+  who made the rules.
+
+Only the Operator can publish rules.
 
 ## Report a vulnerability
 
@@ -66,7 +82,7 @@ We know about these, and they are documented. Do not report them as vulnerabilit
 - movement cheats with a modified client;
 - a player or a stranger who slows or fills a Realm with traffic;
 - chat and mail that can be read on the network;
-- `.speed` and `.tele`, which every new Account has in 0.1;
+- `.speed` and `.tele`, which every new Account has unless the Operator turns them off;
 - anything that needs the Operator's own files or credentials.
 
 If you are not sure, report it privately.

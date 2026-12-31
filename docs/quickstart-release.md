@@ -23,11 +23,11 @@ files: you need your own 1.12.1 client.
   are missing.
 - **Early release:**
   - The debug commands are compiled in. Only the Operator can call them.
-  - You can [update a Realm](#update-the-realm) to a later 0.1 Release, such as 0.1.1. 0.2 is not out
-    yet. A 0.1 Realm will keep its database when it moves there.
-  - The [0.1 release notes](./release-notes-0.1.md) list what works and what does not.
+  - You can [update a Realm](#update-the-realm) to a later Release. It keeps its database. A Realm of
+    0.1 also moves to 0.2: read [From 0.1 to 0.2](./updating.md#from-01-to-02) first.
+  - The [0.2 release notes](./release-notes-0.2.md) say what is new and what does not work yet.
 - **Local only:** everything binds to `127.0.0.1`. You can let people you trust [play over your home
-  network](./lan-play.md). Do not run 0.1 on a rented server or forward its ports to the internet:
+  network](./lan-play.md). Do not run LyraCore on a rented server or forward its ports to the internet:
   [it is not safe there](../SECURITY.md).
 
 ## 1. Install
@@ -35,7 +35,7 @@ files: you need your own 1.12.1 client.
 1. Download the installer. You can read it before you run it.
 
    ```bash
-   curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.1/install.sh
+   curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.2.0/install.sh
    ```
 
 2. Run it:
@@ -89,8 +89,8 @@ The project folder holds this Realm's data, keys and Packages. Run every later c
 ### What to back up
 
 Everything is in the project folder. The Realm's data is in `.lyracore/native-data/`, its keys are
-in `.lyracore/native-owner-token` and `.lyracore/native-jwt/`, and the logs are in
-`.lyracore/logs/`.
+in `.lyracore/native-owner-token` and `.lyracore/native-jwt/`, the game rules that it runs are in
+`.lyracore/rules/`, and the logs are in `.lyracore/logs/`.
 
 Stop the Realm before you copy the folder. If a [service](#keep-the-realm-running) runs it, stop it
 with `systemctl --user stop lyracore` first. Then, from the folder that holds `my-realm`, run:
@@ -143,7 +143,7 @@ lyracore start
 world listener sends a WoW authentication challenge. On a slow machine, allow:
 
 - up to five minutes for the database to open,
-- then time for the Module to publish,
+- then time to publish the game rules,
 - then up to five minutes for the world listener.
 
 `start` returns when the Realm is ready and leaves it running in the background, so you can close the
@@ -245,9 +245,9 @@ and money, set levels, become invulnerable and change the XP rate for the whole 
 to someone you would trust with every Character. It does not give access to the Operator's
 credentials. [Chat commands](./commands.md) lists what each level can do.
 
-**In 0.1, a new Account can use
+**A new Account can use
 [`.speed` and `.tele`](./commands.md#alpha-test-tools-or-gm-level-1-and-above) unless you turn that
-off.** The [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how.
+off.** The [release notes](./release-notes-0.2.md#what-does-not-work-or-not-yet) say how.
 
 ### Change the Realm's name and type
 
@@ -277,8 +277,7 @@ restart the Realm.
 ## Keep the Realm running
 
 On Linux with systemd, a user service can start and stop the Realm. The Realm then survives a logout
-and starts again after a reboot or a crash. In the project folder, `lyracore --version` must show 0.1.1
-or later. 0.1.0 does not have the `--foreground` option.
+and starts again after a reboot or a crash.
 
 1. Create `~/.config/systemd/user/lyracore.service`. Set `WorkingDirectory` to the full path of your
    project folder:
@@ -319,8 +318,10 @@ From now on, use `systemctl --user stop lyracore` and `systemctl --user start ly
 
 ### Crashes
 
-If the Realm crashes, the service starts it again after 10 seconds. A Character can then be back at its
-last save, up to a minute and a half earlier.
+If the Host crashes, or if it hangs for two minutes, it starts again by itself after a second. After each
+further crash it waits longer, up to a minute. This also works without a service. If the whole program ends,
+for example because the system killed it, the service starts it again after 10 seconds. A Character can then be
+back at its last save, up to a minute and a half earlier.
 
 `systemctl --user stop lyracore` saves every Character and causes no restart. `lyracore stop` does the
 same after the Realm has started. Do not use it while the service is still starting, because the service
@@ -328,7 +329,7 @@ can then start the Realm again.
 
 The service starts the Realm at most five times in an hour. Your own starts count too. After that, it
 stops trying, and `systemctl --user status lyracore` shows it as failed. This prevents endless restarts
-of a Realm with a full disk or damaged data.
+of a Realm that cannot start, for example because of a full disk or damaged data.
 
 1. Read `journalctl --user -u lyracore` and `lyracore logs`, and correct the cause. The console output of
    the five runs before the last one is in `.lyracore/logs/spacetime.log.1` to `spacetime.log.5`.
@@ -355,9 +356,13 @@ restart a Realm that crashes. To replace it:
 
 ## Update the Realm
 
-An update moves a Realm to a later Release with the same first two version numbers, such as from 0.1.1
-to 0.1.2. It keeps your Accounts, Characters, imported world, Packages and World Editor edits.
-[Updating a Realm](./updating.md) says what else your version needs.
+An update moves a Realm to a later Release and keeps your Accounts, Characters, imported world, Packages
+and World Editor edits. It first goes to the newest Release with the same first two version numbers, such
+as from 0.2.0 to 0.2.1. When the Realm has that one, the next update offers the following version, such as
+0.3.
+
+**If your Realm runs 0.1,** read [From 0.1 to 0.2](./updating.md#from-01-to-02) before you update.
+[Updating a Realm](./updating.md) also says what other versions need.
 
 **If your Realm runs 0.1.0,** install the newest Release first, with the commands in
 [step 1](#1-install). 0.1.0 cannot download an update itself. You need not stop the Realm for the
@@ -424,8 +429,8 @@ A Release has these limits:
 - It has no live reload of Rust code. `lyracore dev watch` compiles Rust, so it needs a
   [Source Checkout](./quickstart-source.md). `lyracore packages apply` and the World Editor still
   change spells, scripts, spawns, items and creatures in the running Realm.
-- It refuses a Package with Rust code. Such a Package changes the Module itself, and a Release cannot
-  compile it. Use [Build from source](./quickstart-source.md) and `lyracore build` for that.
+- It refuses a Package with Rust code. Such a Package changes the game rules themselves, and a Release
+  cannot compile it. Use [Build from source](./quickstart-source.md) and `lyracore build` for that.
 - `lyracore packages new` and `lyracore client sync` need a Source Checkout. With a Release, make the
   Package folder yourself.
 - It does not install a Package's client files.
@@ -480,7 +485,7 @@ Deleting the project folder deletes the Realm, with every Account and Character.
 
 ## Licences
 
-LyraCore's own programs and Module are under MIT or Apache 2.0, at your option. A Release also
+LyraCore's own programs and game rules are under MIT or Apache 2.0, at your option. A Release also
 contains the work of others:
 
 - **SpacetimeDB 2.14, modified by LyraCore.** SpacetimeDB is under the

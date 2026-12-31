@@ -235,8 +235,8 @@ _Avoid_: ephemeral table, in-memory table, transient table
 
 **Shard Start**:
 The one transaction the Native Host runs each time it opens a Shard, before schedules, stale
-connections and clients. It rebuilds from durable rows what the Volatile Tables lost. Publishing a
-Module does not run it.
+connections and clients. It rebuilds from durable rows what the Volatile Tables lost. A
+publish of native rules runs it too.
 _Avoid_: bootstrap, recovery phase, boot
 
 **Shard Stop**:

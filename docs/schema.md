@@ -847,8 +847,8 @@ stamps `saved_at_micros`. A change to the unit's money, XP, level, bank slots, d
 zone or rest saves in the same transaction (`owned` and `WorldEntity::write`), so a crash never takes
 those back ([ADR 0013](adr/0013-volatile-tables.md) §6). A login, a teleport and a landing save too.
 Everything else on the unit, such as position, health and power, is as old as the last save: the
-periodic one, a logout request or the departure. Time that the row has credited, such as rest, ends
-at `saved_at_micros`, so whatever credits more must save. A new `game_world_entity` column fails
+periodic one, a logout request, the departure or a Shard Stop. Time that the row has credited, such as
+rest, ends at `saved_at_micros`, so whatever credits more must save. A new `game_world_entity` column fails
 `every_unit_column_of_a_character_is_owned_saved_or_derived` until someone decides which kind it is,
 and a function that writes some of the saved columns itself fails
 `only_the_save_copies_a_part_of_a_unit_to_its_character`.

@@ -6,8 +6,8 @@ everything a Realm needs, so you install no compiler and no database. You connec
 1.12.1 client, build 5875.
 
 This is an early release for your own machine, or a home network of people you trust. Do not host a public
-Realm with it. You can expect missing and wrong behavior. A Realm can move to a later 0.1 release. 0.2 is
-not out yet. A 0.1 Realm will keep its database when it moves there.
+Realm with it. You can expect missing and wrong behavior. A Realm can move to a later 0.1 release
+and then to [0.2](./release-notes-0.2.md), and keeps its database.
 
 To install it, follow [Run the Official Release](./quickstart-release.md).
 
@@ -120,9 +120,9 @@ those edits.
   gaps we know about, by system.
 - **Dungeons and raids are uneven.** The import brings in the available instance content, but some
   encounters have no gameplay support yet.
-- **You can update only inside 0.1.** [Updating a Realm](./updating.md) has the steps. A Realm made with
-  a build before 0.1.0 cannot be carried over. 0.2 is not out yet. When it is, `lyracore update` moves the
-  Realm to the last 0.1 release first and then offers 0.2. The Realm keeps its database.
+- **An update goes one step at a time.** [Updating a Realm](./updating.md) has the steps. A Realm made with
+  a build before 0.1.0 cannot be carried over. `lyracore update` moves the Realm to the last 0.1 release
+  first and then offers [0.2](./updating.md#from-01-to-02). The Realm keeps its database.
 - **A Realm has one Shard.** Split Realms, with several Shards, are not supported in 0.1.
 - **It is not safe for a public Realm.** A modified client can cheat its movement, because the Module
   records impossible movement but does not refuse it. Several clients together can slow the Realm for
@@ -557,7 +557,7 @@ them up.
   ([cli#143](https://github.com/LyraCoreProject/lyracore-cli/pull/143),
   [cli#148](https://github.com/LyraCoreProject/lyracore-cli/pull/148))
 - The copy stays in `.lyracore/backups/previous/` until the next successful update. To [go back to
-  0.1.0](./native-operations.md#going-back-to-010), you must restore such a copy. You then lose
+  0.1.0](./updating.md#go-back-to-the-copy), you must restore such a copy. You then lose
   everything that happened after the update.
   ([#2118](https://github.com/LyraCoreProject/LyraCore/pull/2118),
   [cli#143](https://github.com/LyraCoreProject/lyracore-cli/pull/143))

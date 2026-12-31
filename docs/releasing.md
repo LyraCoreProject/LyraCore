@@ -9,7 +9,7 @@ describes the archive's contents and the commands a project folder runs.
 In a Source Checkout with the toolchains [requirements.md](./requirements.md) lists:
 
 ```sh
-./lyracore build --version 0.1.0
+./lyracore build --version 0.2.0
 ```
 
 It builds for the machine it runs on: the Native Host, the Module with `debug_reducers` and the
@@ -30,7 +30,7 @@ The compiler makes faster rules when it knows which code runs often. `--tuned` m
 
 ```sh
 rustup component add llvm-tools
-./lyracore build --version 0.1.0 --tuned
+./lyracore build --version 0.2.0 --tuned
 ```
 
 The CLI builds the Native Host first. Then it runs
@@ -90,8 +90,9 @@ manual run with a version, and when a pull request that can change the archive g
    Until 0.1.2 is published, a candidate such as `0.2.0-rc.1` passes with a warning, and `0.2.0` fails. The
    check needs ports 3724 and 8085. To run it by hand on two archives, each with its `.sha256` beside it:
    `python3 native-host/release_update.py NEW.tar.gz --from OLD.tar.gz`. The check has no imported
-   world, so before you publish a patch, also update a copy of a 0.1.0 project folder that has a full world
-   and a played Character, then run `lyracore import check` in it.
+   world. So before you publish a release, also update a copy of a project folder that has a full world and a
+   played Character, then run `lyracore import check` in it. Take a folder of the first Release of the line, and
+   for a release of 0.2 also one of the last 0.1 release.
 
 The archive is the run's artifact. The workflow publishes no GitHub Release.
 
@@ -99,7 +100,7 @@ The archive is the run's artifact. The workflow publishes no GitHub Release.
 
 ## Ship a release
 
-A release ships from its own branch, such as `release/0.1.1`. You need `gh`, logged in with write access to
+A release ships from its own branch, such as `release/0.2.0`. You need `gh`, logged in with write access to
 the repository, and a checkout of that branch.
 
 1. **Set the version.** Put the new version in five places:
@@ -118,7 +119,9 @@ the repository, and a checkout of that branch.
    python3 importer/scripts/check-snapshot-expiry.py --days 60
    ```
 
-   Bring the [release notes](./release-notes-0.1.md) up to date. If an Operator must do something for this
+   Bring the [release notes](./release-notes-0.2.md) up to date. Each pair of first two version numbers has its
+   own page, such as `docs/release-notes-0.3.md` for 0.3.0. A later release of the line, such as 0.3.1, has its
+   changes on that page too, and the page must name it. If an Operator must do something for this
    version, add a section to [Updating a Realm](./updating.md). Merge all of it into `release/<version>`.
    The URLs work once step 5 has pushed the tag.
 2. **Build.** Run the workflow on the branch, then check that all jobs pass. `lyracore build` writes
@@ -148,8 +151,9 @@ the repository, and a checkout of that branch.
 
    The script downloads the archive to `target/publish-release/` and checks it against its
    `.sha256`, the version and the commit of the run. It writes the text of the Release page from the
-   release notes in your checkout, then prints the commands that publish. Read the text and the
-   commands. The script refuses a run that did not succeed and a tag that exists.
+   release notes of this version in your checkout, then prints the commands that publish. Read the text and the
+   commands. The script refuses a run that did not succeed, a tag that exists, and a version without release
+   notes.
 5. **Publish.** Run the same command with `--yes`. It tags the commit that the run built, pushes the
    tag and creates the GitHub Release with the archive and its `.sha256`. A version with a suffix,
    such as `0.2.0-rc.1`, is published as a prerelease.
@@ -182,7 +186,8 @@ hand, because the script refuses the tag from then on.
 
 `lyracore update` in a project folder finds the newest full release of its line in the list of GitHub
 Releases. It downloads the archive and its `.sha256` from there, so keep both under their names and never
-replace an archive. A Realm moves only to a later release with the same first two version numbers. A
+replace an archive. A Realm moves to a later release with the same first two version numbers. From the last
+of these, it moves to the next line, such as from 0.1 to 0.2, and the command asks first. A
 version with a suffix is a prerelease, and only `lyracore update --prerelease` or `--version` selects
 it.
 

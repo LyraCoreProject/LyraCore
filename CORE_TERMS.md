@@ -30,8 +30,8 @@ Shards can share it. Maps and Instances partition gameplay within a Shard.
 _Avoid_: database (when meaning a shard), db, cross-database
 
 <a id="module"></a>**Module**:
-The WebAssembly program that owns durable state, gameplay, AOI and native protocol handling in a
-Realm's Shard.
+The Rust program that owns durable state, gameplay, AOI and native protocol handling in a Realm's Shard.
+It is built as a native library, the rules, which the Native Host loads.
 
 <a id="operator"></a>**Operator**:
 The identity that publishes and owns the Realm's Shard. The Native Host connects as the Operator,

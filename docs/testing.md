@@ -80,6 +80,9 @@ cargo test -p lyracore-module --test weather -- --include-ignored --exact \
   forced_weather_is_per_zone_and_a_refusal_leaves_every_row_unchanged
 ```
 
+This command builds the Module for WASM. CI and a Realm run the native rules. To reproduce a failure from CI, use
+the commands under [Durable tier](#durable-tier).
+
 **A test of another crate:** `cargo test -p lyracore-protocol <part of the name>`.
 
 **A conformance scenario** compares the packets that the Module sends with a recording of the reference

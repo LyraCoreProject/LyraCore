@@ -1,6 +1,6 @@
 # Getting help
 
-LyraCore 0.1 is an early release, maintained by a few people in their spare time. There is no support contract
+LyraCore is an early release, maintained by a few people in their spare time. There is no support contract
 and no hosted service.
 
 ## Look here first
@@ -64,7 +64,7 @@ This repository and that Discord server are the only official channels.
 We support:
 
 - The Official Release on Linux x86_64, as [`docs/quickstart-release.md`](./docs/quickstart-release.md)
-  describes. The [release notes](./docs/release-notes-0.1.md) list its known limits.
+  describes. The [release notes](./docs/release-notes-0.2.md) list its known limits.
 - The local development fixture on Linux and macOS: `./lyracore` and everything
   [`docs/quickstart-source.md`](./docs/quickstart-source.md) describes.
 - WSL2 with Ubuntu on Windows, as [`docs/windows.md`](./docs/windows.md) describes. We have not
