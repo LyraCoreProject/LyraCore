@@ -7,8 +7,8 @@ use super::{area_aura, ground_area, scheduler, scripted_aura, source_behavior};
 use crate::creatures::tick::AwakeCells;
 use crate::{game_aura, game_spell_effect, game_world_entity, Aura};
 
-/// Holds the pulses of creatures in sleeping cells and gives back those in awake ones. It reads the
-/// awake cells on every pass, so no event can be missed.
+/// Holds the pulses of creatures in sleeping cells and gives back those in awake ones. It asks for
+/// each of them on every pass, so a wake that one pass misses counts on the next.
 pub(super) fn follow(ctx: &ReducerContext, now_micros: i64) {
     let cells = std::cell::LazyCell::new(|| AwakeCells::read(ctx));
     let ticking = ctx.db.game_aura().by_next_tick();
@@ -30,6 +30,12 @@ pub(super) fn follow(ctx: &ReducerContext, now_micros: i64) {
         };
         aura.update(ctx);
     }
+}
+
+/// Starts the area Aura pass again when it has stopped and one of its sources is awake. The creature
+/// tick calls it, because only that tick finds a cell awake.
+pub(crate) fn resume_area_auras(ctx: &ReducerContext) {
+    let cells = std::cell::LazyCell::new(|| AwakeCells::read(ctx));
     if area_aura::any_awake(ctx, |unit| cells.contains(ctx, unit)) {
         scheduler::arm_ground_area_tick(ctx);
     }
