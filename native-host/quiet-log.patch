@@ -1,0 +1,13 @@
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -272,7 +272,8 @@ jsonwebtoken = { version = "11.0.0", features = ["rust_crypto"] }
+ junction = "1"
+ lazy_static = "1.4.0"
+ lean_string = "0.5.1"
+-log = "0.4.17"
++# Without this each `trace!` of a call asks all filters, because the default ones allow `trace` for one target.
++log = { version = "0.4.17", features = ["release_max_level_debug"] }
+ memchr = "2"
+ mimalloc = "0.1.39"
+ names = "0.14"
