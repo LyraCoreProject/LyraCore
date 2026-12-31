@@ -1,4 +1,5 @@
-//! One task adds the numbers of calls and transactions to the metrics, up to 100 ms later.
+//! One task adds the numbers of calls and transactions to the metrics, up to a second later. Whoever reads
+//! the metrics adds them first.
 //!
 //! Each metric lies in several places of the memory. So a call only writes its numbers into one list.
 
@@ -13,10 +14,12 @@ use spacetimedb_datastore::locking_tx_datastore::datastore::{TxCounters, TxMetri
 use spacetimedb_datastore::traits::TxData;
 use spacetimedb_runtime::sync::mpsc;
 use spacetimedb_schema::reducer_name::ReducerName;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-const INTERVAL: Duration = Duration::from_millis(100);
+const INTERVAL: Duration = Duration::from_secs(1);
+
+static RECORDERS: Mutex<Vec<Weak<Recorder>>> = Mutex::new(Vec::new());
 
 /// The place of a metric in the books of its database. A reload does not change it.
 #[derive(Clone, Copy, Debug)]
@@ -219,10 +222,23 @@ impl Drop for LateTimer<'_> {
     }
 }
 
+/// Adds the numbers of every database that is open, for a reader of the metrics.
+pub fn record_now() {
+    let recorders: Vec<_> = RECORDERS.lock().iter().filter_map(Weak::upgrade).collect();
+    for recorder in recorders {
+        recorder.record();
+    }
+}
+
 pub fn spawn_tx_metrics_recorder(
     handle: &spacetimedb_runtime::Handle,
 ) -> (MetricsRecorderQueue, spacetimedb_runtime::AbortHandle) {
     let recorder = Arc::<Recorder>::default();
+    {
+        let mut recorders = RECORDERS.lock();
+        recorders.retain(|recorder| recorder.strong_count() > 0);
+        recorders.push(Arc::downgrade(&recorder));
+    }
     // One wake says that the list is no longer empty.
     let (wake, mut woken) = mpsc::channel(1);
     let task = handle.spawn({
@@ -249,7 +265,7 @@ mod tests {
         spawn_tx_metrics_recorder(&spacetimedb_runtime::Handle::tokio_current())
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_recorder_wakes_after_a_quiet_time_and_ends_with_its_senders() {
         let recorders = || {
             tokio::runtime::Handle::current()
@@ -270,7 +286,7 @@ mod tests {
         assert_eq!(recorders(), 0);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_stop_loses_no_number_and_counts_none_twice() {
         for aborted in [false, true] {
             let (calls, micros) = (histogram(), IntCounter::new("micros", "micros").unwrap());
@@ -294,7 +310,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_metric_keeps_its_place_when_a_reload_asks_for_it_again() {
         let (first, second) = (histogram(), histogram());
         let (queue, _) = start();
@@ -310,5 +326,19 @@ mod tests {
             (first.get_sample_count(), second.get_sample_count()),
             (2, 1)
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reader_of_the_metrics_gets_the_numbers_of_every_database_at_once() {
+        let calls = [histogram(), histogram()];
+        let queues = [start().0, start().0];
+        for (queue, calls) in queues.iter().zip(&calls) {
+            let late = queue.place("calls", "", || calls.clone());
+            queue.add(|batch| batch.values.push((late, 0.5)));
+        }
+        record_now();
+        assert_eq!(calls.each_ref().map(Histogram::get_sample_count), [1, 1]);
+        tokio::time::sleep(INTERVAL * 2).await;
+        assert_eq!(calls.each_ref().map(Histogram::get_sample_count), [1, 1]);
     }
 }

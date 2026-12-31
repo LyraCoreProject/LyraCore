@@ -89,6 +89,12 @@ pass. After five calm seconds the writer takes the loop back. The Host logs each
 log can block, so what the loop logs goes through a queue, and lines get lost while that
 is full. With `LYRACORE_WRITER_SOCKETS=0` the loop always stays on `world-sockets`.
 
+The thread `jobs` in [`jobs.rs`](../native-host/src/jobs.rs) runs the small jobs of all Shards. It hands
+new rows to the disk, starts scheduled calls on time and adds numbers to the metrics. No job may work
+long there. A write to the disk waits on a thread `jobs-disk`, and a scheduled call runs on the writer of
+its Shard. What these threads log goes through the same kind of queue. So a slow disk or a log that
+nobody reads stops neither the schedule nor the saves. The workers of Tokio keep the logons, HTTP and SQL.
+
 The loop checks silence and unfinished frames once a second. During a Shard Stop the Host keeps
 the connections open. A player gives others a turn after sixteen frames. Even within a frame,
 each turn allows at most 128 read attempts and 128 write attempts. A reset discards pending input.
@@ -259,7 +265,9 @@ a string does. The bytes are the same.
 have nothing to do.
 [`late-metrics.patch`](../native-host/late-metrics.patch) and
 [`recorder.rs`](../native-host/src/recorder.rs) let a call write its numbers into one list. A task adds
-them to the metrics up to 100 ms later.
+them to the metrics up to a second later. A reader of `/v1/metrics` adds them first.
+[`jobs-thread.patch`](../native-host/jobs-thread.patch) moves the small jobs of each Shard from the workers
+of Tokio to the thread `jobs`. It starts the clock that ends long WASM calls with the first WASM Module.
 [`unsaved-calls.patch`](../native-host/unsaved-calls.patch) and
 [`unsaved.rs`](../native-host/src/native/unsaved.rs) end a call of the native rules without a commit, if
 it saves no row and no subscription or timer needs its live rows.

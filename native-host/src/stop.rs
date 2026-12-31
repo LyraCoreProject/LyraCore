@@ -3,6 +3,7 @@
 
 use crate::StandaloneEnv;
 use anyhow::{anyhow, Context, Result};
+use spacetimedb::host::native::log_lines;
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 use tokio::signal::unix::{signal, Signal, SignalKind};
@@ -111,6 +112,7 @@ pub(super) async fn on_signal(ctx: Arc<StandaloneEnv>) -> Result<Stopping> {
                 // Returning would wait for every thread, and a Shard that hangs never gives its
                 // thread back. The databases stay open: another task that still commits to a closed
                 // one ends the process before the other Shards have saved.
+                log_lines::finish();
                 std::process::exit(if saved { 0 } else { 1 });
             })
         })?;

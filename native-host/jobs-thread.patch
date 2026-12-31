@@ -1,0 +1,266 @@
+diff --git a/crates/client-api/src/routes/metrics.rs b/crates/client-api/src/routes/metrics.rs
+index b946e8a..336e135 100644
+--- a/crates/client-api/src/routes/metrics.rs
++++ b/crates/client-api/src/routes/metrics.rs
+@@ -16,6 +16,7 @@ use crate::NodeDelegate;
+ // }
+ 
+ pub async fn metrics<S: NodeDelegate>(State(ctx): State<S>) -> axum::response::Result<impl IntoResponse> {
++    spacetimedb::db::record_metrics_now();
+     let mut buf = String::new();
+ 
+     let mut encode_to_buffer = |mfs: &[_]| {
+diff --git a/crates/core/src/db/mod.rs b/crates/core/src/db/mod.rs
+index a7117db..41a46a4 100644
+--- a/crates/core/src/db/mod.rs
++++ b/crates/core/src/db/mod.rs
+@@ -48,6 +48,8 @@ pub struct Config {
+ 
+ pub type MetricsRecorderQueue = spacetimedb_engine::MetricsRecorderQueue;
+ 
++pub use spacetimedb_engine::record_now as record_metrics_now;
++
+ pub fn spawn_tx_metrics_recorder(
+     handle: &spacetimedb_runtime::Handle,
+ ) -> (MetricsRecorderQueue, spacetimedb_runtime::AbortHandle) {
+diff --git a/crates/core/src/host/host_controller.rs b/crates/core/src/host/host_controller.rs
+index bf64604..f64de2f 100644
+--- a/crates/core/src/host/host_controller.rs
++++ b/crates/core/src/host/host_controller.rs
+@@ -1565,7 +1565,8 @@ impl Host {
+         } = host_controller;
+         let replica_dir = data_dir.replica(replica_id);
+         let runtime = spacetimedb_runtime::Handle::tokio_current();
+-        let (tx_metrics_queue, tx_metrics_recorder_task) = spawn_tx_metrics_recorder(&runtime);
++        let jobs = spacetimedb_runtime::Handle::tokio(spacetimedb_engine::jobs::runtime());
++        let (tx_metrics_queue, tx_metrics_recorder_task) = spawn_tx_metrics_recorder(&jobs);
+         let tx_metrics_recorder_task = guard(tx_metrics_recorder_task, |task| task.abort());
+ 
+         let (db, _connected_clients) = match config.storage {
+diff --git a/crates/core/src/host/scheduler.rs b/crates/core/src/host/scheduler.rs
+index 2863111..a37695a 100644
+--- a/crates/core/src/host/scheduler.rs
++++ b/crates/core/src/host/scheduler.rs
+@@ -181,7 +181,7 @@ impl SchedulerStarter {
+             }
+         }
+ 
+-        tokio::spawn(
++        spacetimedb_engine::jobs::runtime().spawn(
+             SchedulerActor {
+                 rx: self.rx,
+                 queue,
+diff --git a/crates/core/src/host/wasmtime/mod.rs b/crates/core/src/host/wasmtime/mod.rs
+index 9b8448c..251fd05 100644
+--- a/crates/core/src/host/wasmtime/mod.rs
++++ b/crates/core/src/host/wasmtime/mod.rs
+@@ -27,6 +27,8 @@ pub struct WasmtimeRuntime {
+     async_engine: Engine,
+     async_linker: Box<Linker<WasmInstanceEnv>>,
+     config: WasmConfig,
++    /// The clock of the calls runs from the first WASM Module on. Native rules need none.
++    ticking: std::sync::Once,
+     /// Set under Development reload.
+     dev_modules: Option<std::sync::Arc<dev_modules::DevModules>>,
+ }
+@@ -41,7 +43,7 @@ pub(crate) const fn ticks_in_duration(duration: Duration) -> u64 {
+ }
+ 
+ pub(crate) fn epoch_ticker(mut on_tick: impl 'static + Send + FnMut() -> Option<()>) {
+-    tokio::spawn(async move {
++    spacetimedb_engine::jobs::runtime().spawn(async move {
+         let mut interval = tokio::time::interval(EPOCH_TICK_LENGTH);
+         loop {
+             interval.tick().await;
+@@ -65,21 +67,6 @@ impl WasmtimeRuntime {
+         let sync_engine = Engine::new(&sync_config).unwrap();
+         let async_engine = Engine::new(&async_config).unwrap();
+ 
+-        let weak_sync_engine = sync_engine.weak();
+-        let weak_async_engine = async_engine.weak();
+-        epoch_ticker(move || {
+-            let mut ticked = false;
+-            if let Some(engine) = weak_sync_engine.upgrade() {
+-                engine.increment_epoch();
+-                ticked = true;
+-            }
+-            if let Some(engine) = weak_async_engine.upgrade() {
+-                engine.increment_epoch();
+-                ticked = true;
+-            }
+-            ticked.then_some(())
+-        });
+-
+         let mut sync_linker = Box::new(Linker::new(&sync_engine));
+         WasmtimeModule::link_imports(&mut sync_linker).unwrap();
+ 
+@@ -93,6 +80,7 @@ impl WasmtimeRuntime {
+             async_engine,
+             async_linker,
+             config,
++            ticking: std::sync::Once::new(),
+             dev_modules: development().then(|| {
+                 std::sync::Arc::new(dev_modules::DevModules::new(
+                     data_dir.map(|dir| dir.wasmtime_cache().0.join("development")),
+@@ -172,6 +160,23 @@ fn wasm_worker_thread_name(database_identity: &spacetimedb_lib::Identity) -> Str
+ }
+ 
+ impl WasmtimeRuntime {
++    fn tick(&self) {
++        let weak_sync_engine = self.sync_engine.weak();
++        let weak_async_engine = self.async_engine.weak();
++        epoch_ticker(move || {
++            let mut ticked = false;
++            if let Some(engine) = weak_sync_engine.upgrade() {
++                engine.increment_epoch();
++                ticked = true;
++            }
++            if let Some(engine) = weak_async_engine.upgrade() {
++                engine.increment_epoch();
++                ticked = true;
++            }
++            ticked.then_some(())
++        });
++    }
++
+     pub fn make_actor(
+         &self,
+         mcc: ModuleCreationContext,
+@@ -235,6 +240,7 @@ impl WasmtimeRuntime {
+         patch: Option<dev_modules::Compiled>,
+         core: AllocatedJobCore,
+     ) -> anyhow::Result<super::module_host::ModuleWithInstance> {
++        self.ticking.call_once(|| self.tick());
+ 
+         let func_imports = module
+             .imports()
+@@ -465,3 +471,44 @@ impl<T> NullableMemOp<T> for Result<T, MemError> {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::db::relational_db::tests_utils::TestDB;
++    use crate::energy::NullEnergyMonitor;
++    use crate::host::{instance_env::test::instance_env, Scheduler};
++    use spacetimedb_lib::Hash;
++    use std::sync::Arc;
++
++    #[test]
++    fn the_first_wasm_module_starts_the_clock_that_ends_a_wait() -> anyhow::Result<()> {
++        let db = TestDB::in_memory()?.db;
++        let (env, tokio) = instance_env(db.clone())?;
++        let _entered = tokio.enter();
++        let tasks = || tokio.metrics().num_alive_tasks();
++        let before = tasks();
++        let wasm = WasmtimeRuntime::new(None, WasmConfig::default());
++        assert_eq!(tasks(), before, "native rules need no clock");
++        for _ in 0..2 {
++            let context = ModuleCreationContext {
++                replica_ctx: env.replica_ctx.clone(),
++                scheduler: Scheduler::open(db.clone()).0,
++                idc_sender: env.idc_sender.clone(),
++                program_hash: Hash::ZERO,
++                energy_monitor: Arc::new(NullEnergyMonitor),
++            };
++            assert!(wasm.make_actor(context, b"\0asm\x01\0\0\0", Default::default()).is_err());
++            assert_eq!(tasks(), before + 1);
++        }
++        let looping = b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0\x07\x07\x01\x03run\0\0\x0a\x09\x01\x07\0\x03\x40\x0c\0\x0b\x0b";
++        let module = wasmtime::Module::new(&wasm.sync_engine, looping)?;
++        let mut store = wasmtime::Store::new(&wasm.sync_engine, ());
++        store.set_fuel(u64::MAX)?;
++        store.set_epoch_deadline(2);
++        let instance = wasmtime::Instance::new(&mut store, &module, &[])?;
++        let run = instance.get_typed_func::<(), ()>(&mut store, "run")?.call(&mut store, ());
++        assert_eq!(run.unwrap_err().downcast_ref(), Some(&wasmtime::Trap::Interrupt));
++        Ok(())
++    }
++}
+diff --git a/crates/engine/Cargo.toml b/crates/engine/Cargo.toml
+index c1c99ae..01a3318 100644
+--- a/crates/engine/Cargo.toml
++++ b/crates/engine/Cargo.toml
+@@ -53,4 +53,4 @@ pretty_assertions.workspace = true
+ spacetimedb-commitlog = { path = "../commitlog", features = ["test"] }
+ spacetimedb-datastore = { path = "../datastore", features = ["test"] }
+ spacetimedb-schema = { path = "../schema", features = ["test"] }
+-tokio.workspace = true
++tokio = { workspace = true, features = ["test-util"] }
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 6ee4ca9..be3029b 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -1,5 +1,6 @@
+ pub(crate) mod durability;
+ pub mod error;
++pub mod jobs;
+ pub mod metrics;
+ pub mod persistence;
+ mod recorder;
+@@ -14,7 +15,7 @@ pub mod util;
+ mod volatile_tests;
+ pub mod writers;
+ 
+-pub use recorder::{spawn_tx_metrics_recorder, Late, LateTimer, MetricsRecorderQueue};
++pub use recorder::{record_now, spawn_tx_metrics_recorder, Late, LateTimer, MetricsRecorderQueue};
+ pub use spacetimedb_lib::identity;
+ pub use spacetimedb_lib::Identity;
+ pub use spacetimedb_sats::hash;
+diff --git a/crates/engine/src/relational_db.rs b/crates/engine/src/relational_db.rs
+index 44c3e23..00fd246 100644
+--- a/crates/engine/src/relational_db.rs
++++ b/crates/engine/src/relational_db.rs
+@@ -1924,7 +1924,7 @@ pub async fn local_durability_with_options(
+             snapshot_worker.request_snapshot_ignore_closed();
+         }) as Arc<OnNewSegmentFn>
+     });
+-    let durability_runtime = runtime.clone();
++    let durability_runtime = crate::jobs::started().map_or_else(|| runtime.clone(), Handle::tokio);
+     let local = asyncify(&runtime, move || {
+         durability::Local::open(
+             replica_dir.clone(),
+diff --git a/crates/standalone/src/main.rs b/crates/standalone/src/main.rs
+index eb65b76..9d6a8bc 100644
+--- a/crates/standalone/src/main.rs
++++ b/crates/standalone/src/main.rs
+@@ -5,8 +5,6 @@ use spacetimedb::util::jobs::JobCores;
+ use tokio::runtime::Builder;
+ 
+ use spacetimedb_standalone::*;
+-use std::panic;
+-use std::process;
+ 
+ async fn async_main(db_cores: JobCores) -> anyhow::Result<()> {
+     let matches = get_command().get_matches();
+@@ -67,15 +65,7 @@ fn main() -> anyhow::Result<()> {
+     if spacetimedb::host::native::watchdog::start()? {
+         return Ok(());
+     }
+-    // take_hook() returns the default hook in case when a custom one is not set
+-    let orig_hook = panic::take_hook();
+-    panic::set_hook(Box::new(move |panic_info| {
+-        // The native callback boundary catches its own panics and fences the writer.
+-        orig_hook(panic_info);
+-        if !spacetimedb::host::native::in_callback() {
+-            process::exit(1);
+-        }
+-    }));
++    spacetimedb::host::native::end_on_panic();
+ 
+     let cores = startup::pin_threads();
+ 
+diff --git a/crates/standalone/src/subcommands/start.rs b/crates/standalone/src/subcommands/start.rs
+index 4651107..529ec04 100644
+--- a/crates/standalone/src/subcommands/start.rs
++++ b/crates/standalone/src/subcommands/start.rs
+@@ -178,6 +178,7 @@ pub async fn exec(args: &ArgMatches, db_cores: JobCores) -> anyhow::Result<()> {
+         }),
+     });
+ 
++    spacetimedb::host::native::start_jobs()?;
+     let certs = certs
+         .or(config.common.certificate_authority)
+         .or_else(|| cert_dir.map(CertificateAuthority::in_cli_config_dir))

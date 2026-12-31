@@ -233,8 +233,8 @@ created and writes back the rows the check recorded with `host.restore()`. Creat
 spawns stay in the world. The shared checks must pass in the registry order, in the reverse order
 and one at a time. Checks that are not shared (`reload`, `retention`, `volatile-tables`,
 `shard-start`, `shard-stop`, `split-shard-stop`, `crash`, `recovery`, `admission-wait`,
-`connections`, `split-crowd`, `slow-readers`, `restart`, `accept-recovery`, `client-limits`,
-`address-limits` and the Shard checks) get their own Host; the workflow groups them.
+`connections`, `split-crowd`, `slow-readers`, `slow-disk`, `restart`, `accept-recovery`,
+`client-limits`, `address-limits` and the Shard checks) get their own Host; the workflow groups them.
 
 `python3 native-host/full_disk.py --host <binary>` runs a Disposable Host on a volume of 1 GiB and fills
 it. It needs Linux with user namespaces and no root access.

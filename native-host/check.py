@@ -42,6 +42,7 @@ import restart
 import retention
 import shard_start
 import shard_stop
+import slow_disk
 import volatile_tables
 from spell_source import check_spell_source_behavior
 
@@ -6497,6 +6498,7 @@ ALONE = {
     'shard-stop': (shard_stop.check, {'seeded': True, 'short_log': True, 'own_cache': True}),
     'split-shard-stop': (shard_stop.check_split_realm, {'seeded': True, 'short_log': True, 'own_cache': True}),
     'restart': (restart.check, {'seeded': True}),
+    'slow-disk': (slow_disk.check, {'seeded': True}),
     'recovery': (check_recovery, {'seeded': True}),
     'slow-readers': (check_slow_readers, {'seeded': True}),
     'accept-recovery': (check_accept_recovery, {}),

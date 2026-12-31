@@ -3,11 +3,18 @@
 use std::cell::Cell;
 use std::io::{Result, Write};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicU64, AtomicUsize,
+    Ordering::{Acquire, Relaxed, Release},
+};
 use std::sync::mpsc::{SyncSender, sync_channel};
+use std::time::{Duration, Instant};
 use tracing_subscriber::fmt::{MakeWriter, writer::EitherWriter};
 
 const LINES: usize = 1_024;
+
+/// The lines in all queues that are not in the log yet.
+static WAITING: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     static QUEUED: Cell<bool> = const { Cell::new(false) };
@@ -16,6 +23,14 @@ thread_local! {
 /// Do the next lines of this thread go through the queue? The others go straight to the log.
 pub fn queue(queued: bool) {
     QUEUED.set(queued);
+}
+
+/// Gives the queued lines a moment to reach the log, because the process ends now.
+pub fn finish() {
+    let end = Instant::now() + Duration::from_millis(200);
+    while WAITING.load(Acquire) > 0 && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 pub struct Queued<W> {
@@ -45,6 +60,7 @@ impl<W: for<'a> MakeWriter<'a> + Send + Sync + 'static> Queued<W> {
                         line.extend(note.bytes());
                     }
                     let _ = W::make_writer(&writes).write_all(&line);
+                    WAITING.fetch_sub(1, Release);
                 }
             })
             .expect("cannot start the thread of the log queue");
@@ -70,7 +86,9 @@ impl<'a, W: MakeWriter<'a>> MakeWriter<'a> for Queued<W> {
 impl Write for &Queue {
     /// Takes the whole line or loses it, and never waits.
     fn write(&mut self, line: &[u8]) -> Result<usize> {
+        WAITING.fetch_add(1, Relaxed);
         if self.lines.try_send(line.to_vec()).is_err() {
+            WAITING.fetch_sub(1, Relaxed);
             self.lost.fetch_add(1, Relaxed);
         }
         Ok(line.len())

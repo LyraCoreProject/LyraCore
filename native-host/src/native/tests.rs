@@ -414,6 +414,7 @@ fn generated_table_handles_use_both_stores() -> Result<()> {
 }
 
 mod home;
+mod jobs;
 mod names;
 mod query;
 mod subscription;

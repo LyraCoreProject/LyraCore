@@ -32,6 +32,7 @@ CROWD = 500
 # `FunctionBudget::DEFAULT_BUDGET` in SpacetimeDB.
 FUEL = 120_000_000_000
 PING = 0x1dc
+ACTION_BAR, TEXT_EMOTE, SEEN_EMOTE, WAVE = 0x2bf, 0x104, 0x105, 101
 # More requests than an Account may send at once, see native-host/src/limits.rs. The budget refills meanwhile.
 FLOOD = 5_000
 # Every three Characters of a map, once for each entity on it. For 500 Characters and one entity the writer
@@ -233,7 +234,8 @@ def check_packets_during_a_stop(host, shard, hung):
 
 def check_blocked_log(host, shard):
     """Nobody reads the output of the Host, so its first log line of the stop never returns. Neither do the
-    lines of two players who reach a limit, one on each thread that runs the world sockets."""
+    lines of two players who reach a limit, one on each thread that runs the world sockets, and a line of
+    every worker that serves the other ports."""
     [[guid]] = host.rows("SELECT guid FROM game_character WHERE name = 'Blitzaa'")
     players = [host.enter_world(name, at=(0, 0, 900, 0)) for name in ('Loud', 'Louder', 'Quiet')]
     make_it_log(host, *players)
@@ -263,6 +265,8 @@ def check_blocked_log(host, shard):
             players = [host.log_in(player.guid) for player in players]
             host.call('debug_set_health', [players[0].guid, 9])
             make_it_log(host, *players)
+            block_the_workers(host)
+            check_saves_go_on(*players[1:])
             elapsed = stop(host, signal.SIGTERM)
     finally:
         host.log = log
@@ -297,6 +301,33 @@ def make_it_log(host, first, second, quiet):
     # The thread `world-sockets` keeps them for five calm seconds, so this line comes from there.
     flood(second)
     quiet.collect()
+
+
+def block_the_workers(host):
+    """Each broken logon connection makes the worker that serves it write a line."""
+    for _ in range(4 * os.cpu_count()):
+        with socket.create_connection((host.game_address, host.logon_port)) as connection:
+            connection.sendall(b'\xff' * 40)
+        time.sleep(0.02)
+    try:
+        host.request('/v1/ping', timeout=2)
+    except OSError:
+        return
+    raise AssertionError('a worker of the Host does not wait for the log')
+
+
+def check_saves_go_on(listener, speaker):
+    """Each change of the action bar is saved, and nobody hears the emote before that is done."""
+    for number in range(1, 6):
+        speaker.send(ACTION_BAR, bytes([number]))
+        speaker.send(TEXT_EMOTE, struct.pack('<IIQ', WAVE, number, 0))
+        until = time.monotonic() + LIMIT_SECONDS
+        heard = False
+        while not heard and time.monotonic() < until:
+            if listener.readable(0.1):
+                opcode, body = listener.read()
+                heard = opcode == SEEN_EMOTE and struct.unpack_from('<I', body, 12)[0] == number
+        assert heard, f'the save {number} waits for the log'
 
 
 def flood(player):
