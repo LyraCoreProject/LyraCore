@@ -17,6 +17,9 @@ LIBRARY = 'liblyracore_module' + ('.dylib' if sys.platform == 'darwin' else '.so
 # No code runs this often in a recording of about a minute. LLVM 22 counts a few `select` instructions
 # wrongly, and one such count makes all other code look unused.
 IMPOSSIBLE = 10**11
+# rustc calls functions of other crates through a table of addresses, unless this level is partial.
+# `-z now` still makes the table read-only at the start. direct-calls.patch has the same for the Host.
+DIRECT_CALLS = {'x86_64-unknown-linux-gnu': ('-Crelro-level=partial', '-Clink-arg=-Wl,-z,now')}
 
 
 def compile_crate(command):
@@ -30,7 +33,7 @@ def build(platform, target, *flags):
     subprocess.run(['cargo', 'build', '--locked', '--release', '-p', 'lyracore-module', '--lib',
                     '--features', 'debug_reducers', '--target', platform], cwd=ROOT, check=True,
                    env=dict(os.environ, RUSTC_WRAPPER=__file__, CARGO_TARGET_DIR=str(target),
-                            LYRACORE_RULES_FLAGS='\x1f'.join(flags)))
+                            LYRACORE_RULES_FLAGS='\x1f'.join((*DIRECT_CALLS.get(platform, ()), *flags))))
     return target / platform / 'release' / LIBRARY
 
 

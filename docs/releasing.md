@@ -44,6 +44,11 @@ The CLI builds the Native Host first. Then it runs
 3. It merges the counts into `target/release-rules/rules.profdata`.
 4. It builds the library again with that profile. This library goes into the archive.
 
+On Linux x86_64, both builds call the functions of other crates directly. By default, rustc reads the address of
+each such function from a table first, and a move of a player then reads about 50 more cache lines. The rest of
+the table stays read-only while the Host runs. [`direct-calls.patch`](../native-host/direct-calls.patch) does the
+same for the Host.
+
 If a step fails, the build of the Release fails. It never ships rules without the profile in their place.
 
 On a GitHub runner with 16 GB of memory and 10 GB more swap, the script takes 10 minutes, and 15 on a slow one.
