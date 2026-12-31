@@ -25,7 +25,7 @@ def cli_source(revision):
     raise ValueError(f"missing cargo install checkout of lyracore-cli {revision}")
 
 
-def source_access(programs, version, revision):
+def source_access(programs, version):
     covered = {("Bun", name, v, "MPL-2.0") for name, v in [
         ("cssparser", "0.36.0"), ("dtoa-short", "0.3.5"), ("selectors", "0.33.0")]}
     for program, packages in programs.items():
@@ -37,7 +37,7 @@ def source_access(programs, version, revision):
     links = [f"- {program}, {licence}, [{name} {v}](https://static.crates.io/crates/{name}/{name}-{v}.crate)"
              for program, name, v, licence in sorted(covered)]
     return ((HERE / "source.txt").read_text().replace("@CRATES@", "\n".join(links))
-            .replace("@CLI@", revision).replace("@CORE@", output(".", "git", "rev-parse", "HEAD"))
+            .replace("@CORE@", output(".", "git", "rev-parse", "HEAD"))
             .replace("@VERSION@", version))
 
 
@@ -144,11 +144,10 @@ def main(action, stage, host, features, bun, version):
         for name, pin in pins.items():
             if f'name = "{name}"\nversion = "{pin}"' not in lock:
                 raise ValueError(f"review native notices for {name}")
-    revision = Path(".lyracore-cli-rev").read_text().strip()
-    programs = inventory(cli_source(revision), host, features)
+    programs = inventory(cli_source(Path(".lyracore-cli-rev").read_text().strip()), host, features)
     expected = {name: (HERE / "files" / name).read_bytes() for name in STATIC}
     expected.update(npm(stage))
-    expected["SOURCE-ACCESS.md"] = source_access(programs, version, revision).encode()
+    expected["SOURCE-ACCESS.md"] = source_access(programs, version).encode()
     expected["THIRD_PARTY_NOTICES.md"] = render(programs).encode()
     if action == "generate":
         for name, data in expected.items():

@@ -3,6 +3,7 @@
 
 use crate::StandaloneEnv;
 use anyhow::{anyhow, Context, Result};
+use std::io::Write as _;
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 use tokio::signal::unix::{signal, Signal, SignalKind};
@@ -161,6 +162,13 @@ async fn stop_shards(
 }
 
 fn report(ctx: &StandaloneEnv, signal: &str, reported: mpsc::Receiver<Stopped>) {
+    // The log of a Release goes to another folder, and `lyracore` looks for this line in the console log.
+    if std::env::var_os("LYRACORE_RELEASE_LOG_DIR").is_some() {
+        let _ = writeln!(
+            std::io::stdout(),
+            "{signal}: stopping every Shard within {LIMIT:?}"
+        );
+    }
     log::info!("{signal}: stopping every Shard within {LIMIT:?}");
     for (replica_id, stopped) in reported {
         match stopped {

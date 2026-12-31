@@ -275,7 +275,12 @@ jobs:
       - name: Stop the Realm
         if: always() && steps.start.outcome == 'success'
         working-directory: ${{ runner.temp }}/realm
-        run: lyracore status && lyracore stop
+        run: |
+          lyracore status
+          lyracore stop
+          # The Host logs to the folder that the CLI names, and reports its stop on the console too.
+          grep -q 'stopping every Shard' .lyracore/logs/realm/host.*.log
+          grep 'SIGTERM: stopping every Shard' .lyracore/logs/spacetime.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && steps.desktop.outcome != 'skipped'
         with:
