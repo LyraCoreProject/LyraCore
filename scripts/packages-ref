@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # scripts/packages-ref
 #
-# Prints the ref of LyraCoreProject/packages that pairs with a branch: the commit of the branch
-# named $BRANCH, else of the one named $BASE_BRANCH, else `main`.
+# Prints the commit of LyraCoreProject/packages that pairs with a branch: that of the branch named
+# $BRANCH, else of the one named $BASE_BRANCH, else of `main`. `main` can move at any time, so test and
+# ship the printed commit.
 set -euo pipefail
 
-candidates=("${BRANCH:-}" "${BASE_BRANCH:-}")
-for candidate in "${candidates[@]}"; do
+for candidate in "${BRANCH:-}" "${BASE_BRANCH:-}" main; do
   [ -n "$candidate" ] || continue
   if paired=$(git ls-remote --exit-code --heads https://github.com/LyraCoreProject/packages "refs/heads/$candidate"); then
     echo "${paired%%[[:space:]]*}"
@@ -16,4 +16,5 @@ for candidate in "${candidates[@]}"; do
     [ "$status" -eq 2 ] || exit "$status"
   fi
 done
-echo main
+echo "scripts/packages-ref: LyraCoreProject/packages has no branch main" >&2
+exit 1

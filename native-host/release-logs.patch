@@ -1,0 +1,46 @@
+diff --git a/crates/core/src/startup.rs b/crates/core/src/startup.rs
+--- a/crates/core/src/startup.rs
++++ b/crates/core/src/startup.rs
+@@ -60,9 +60,22 @@ pub fn configure_tracing(opts: TracingOptions) {
+ 
+     let use_ansi = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+ 
+-    let file_fmt_layer = if let Some(logs_dir) = opts.disk_logging {
+-        let roller = rolling::Builder::new()
+-            .filename_prefix(LogsDir::filename_prefix(&opts.edition))
++    // A Release writes one file for each day to this folder and nothing to the console.
++    let release_logs = std::env::var_os("LYRACORE_RELEASE_LOG_DIR").map(PathBuf::from);
++    let disk_dir = release_logs
++        .as_deref()
++        .or_else(|| opts.disk_logging.as_ref().map(AsRef::as_ref));
++    let file_fmt_layer = if let Some(logs_dir) = disk_dir {
++        let builder = rolling::Builder::new();
++        let builder = if release_logs.is_some() {
++            builder
++                .rotation(rolling::Rotation::DAILY)
++                .max_log_files(7)
++                .filename_prefix("host")
++        } else {
++            builder.filename_prefix(LogsDir::filename_prefix(&opts.edition))
++        };
++        let roller = builder
+             .filename_suffix(LogsDir::filename_extension())
+             .build(logs_dir)
+             .unwrap();
+@@ -76,10 +89,12 @@ pub fn configure_tracing(opts: TracingOptions) {
+         None
+     };
+ 
+-    let fmt_layer = tracing_subscriber::fmt::Layer::default()
+-        .with_ansi(use_ansi)
+-        .with_writer(Queued::new(std::io::stdout))
+-        .event_format(format);
++    let fmt_layer = release_logs.is_none().then(|| {
++        tracing_subscriber::fmt::Layer::default()
++            .with_ansi(use_ansi)
++            .with_writer(Queued::new(std::io::stdout))
++            .event_format(format)
++    });
+ 
+     let env_filter_layer = conf_to_filter(opts.config);
+ 

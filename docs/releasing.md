@@ -66,28 +66,33 @@ No other build uses a profile, also not the Release build of a pull request. `de
 
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) makes the
 [Official Release](../CONTEXT.md#releases) for Linux x86_64. It runs on a `v*` tag, on a
-manual run with a version, and on a pull request that changes the workflow or the update check.
+manual run with a version, and when a pull request that can change the archive gets the `full-ci` label.
 
-1. `meld` builds the World Editor from the commit in `.lyracore-editor-rev`, on Ubuntu 22.04.
-2. `build` runs `./lyracore build --editor` on a clean checkout on Ubuntu 22.04, so the Release runs
+1. `packages` tests the Official Packages that pair with the branch: those of the branch with the same name in
+   `LyraCoreProject/packages`, else those of its `main`. The archive records the commit that passed, so no
+   later push to that repository changes what a Release installs.
+2. `meld` builds the World Editor from the commit in `.lyracore-editor-rev`, on Ubuntu 22.04.
+3. `build` runs `./lyracore build --editor` on a clean checkout on Ubuntu 22.04, so the Release runs
    on glibc 2.35 and later. For a tag and a manual run it adds [`--tuned`](#native-rules), and the jobs
    below check that same archive.
-3. `editor` checks the World Editor against the Native Host, Module and importer in the archive.
-4. `clean-machine` takes the archive to a runner with Rust and Go removed and no SpacetimeDB or Bun.
+4. `editor` checks the World Editor against the Native Host, Module and importer in the archive.
+5. `clean-machine` takes the archive to a runner with Rust and Go removed and no SpacetimeDB or Bun.
    It checks the digest, makes a project folder, runs `start` and `account create`, checks that the
    world listener sends a 1.12.1 authentication challenge, checks that `dev up` is refused, installs
    WebKitGTK 4.1, starts the bundled World Editor, and stops the Realm.
-5. `update` moves a Realm from the first Release of the line to this one with `lyracore update`, after an
+6. `update` moves a Realm from the first Release of the line to this one with `lyracore update`, after an
    update that fails. [`packaging/first-release.sha256`](../packaging/first-release.sha256) names that
    first Release. Replace the line in it when a new line, such as 0.2, has its first Release. For that
-   first Release, two copies of it stand in: a release candidate, and a later release. The check
-   needs ports 3724 and 8085. To run it by hand on two archives, each with its `.sha256` beside it:
-   `python3 native-host/release_update.py NEW.tar.gz --from OLD.tar.gz`. For a release of 0.2, also run it
-   from the last release of 0.1, once alone and once with `--made-by`, which names the archive of 0.1.0: that
-   Realm goes to the last 0.1 release first. There it also compares `module/tests/schema-0.1.json` with the
-   schema of the last 0.1 release, because the tests of the rules trust that file. The check has no imported
-   world, so before you publish a patch, also update a copy of a 0.1.0 project folder that has a full world
-   and a played Character, then run `lyracore import check` in it.
+   first Release, two copies of it stand in: a release candidate, and a later release. For a release of 0.2,
+   the check also finds the last 0.1 release on GitHub and moves two Realms from there: one that this release
+   made, and one that 0.1.0 made. There it also compares `module/tests/schema-0.1.json` with the schema of the
+   last 0.1 release, because the tests of the rules trust that file. A Realm moves to 0.2 only from 0.1.2 on.
+   Until 0.1.2 is published, a candidate such as `0.2.0-rc.1` passes with a warning, and `0.2.0` fails. The
+   check needs ports 3724 and 8085. To run it by hand on two archives, each with its `.sha256` beside it:
+   `python3 native-host/release_update.py NEW.tar.gz --from OLD.tar.gz`. The check has no imported
+   world. So before you publish a release, also update a copy of a project folder that has a full world and a
+   played Character, then run `lyracore import check` in it. Take a folder of the first Release of the line, and
+   for a release of 0.2 also one of the last 0.1 release.
 
 The archive is the run's artifact. The workflow publishes no GitHub Release.
 
@@ -115,7 +120,8 @@ the repository, and a checkout of that branch.
    ```
 
    Bring the [release notes](./release-notes-0.2.md) up to date. Each pair of first two version numbers has its
-   own page, such as `docs/release-notes-0.3.md` for 0.3.0. If an Operator must do something for this
+   own page, such as `docs/release-notes-0.3.md` for 0.3.0. A later release of the line, such as 0.3.1, has its
+   changes on that page too, and the page must name it. If an Operator must do something for this
    version, add a section to [Updating a Realm](./updating.md). Merge all of it into `release/<version>`.
    The URLs work once step 5 has pushed the tag.
 2. **Build.** Run the workflow on the branch, then check that all jobs pass. `lyracore build` writes
@@ -146,7 +152,8 @@ the repository, and a checkout of that branch.
    The script downloads the archive to `target/publish-release/` and checks it against its
    `.sha256`, the version and the commit of the run. It writes the text of the Release page from the
    release notes of this version in your checkout, then prints the commands that publish. Read the text and the
-   commands. The script refuses a run that did not succeed and a tag that exists.
+   commands. The script refuses a run that did not succeed, a tag that exists, and a version without release
+   notes.
 5. **Publish.** Run the same command with `--yes`. It tags the commit that the run built, pushes the
    tag and creates the GitHub Release with the archive and its `.sha256`. A version with a suffix,
    such as `0.2.0-rc.1`, is published as a prerelease.

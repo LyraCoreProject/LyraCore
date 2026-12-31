@@ -1,4 +1,4 @@
-use super::{Actor, Image, callbacks, tx};
+use super::{Actor, Image, Writer, callbacks, tx};
 use crate::client::{
     ClientActorId, ClientConfig, ClientConnectionReceiver, ClientConnectionSender, OutboundMessage,
     WsVersion,
@@ -17,7 +17,8 @@ use anyhow::{Result, ensure};
 use lyracore_rules_abi as abi;
 use spacetimedb_auth::identity::ConnectionAuthCtx;
 use spacetimedb_client_api_messages::websocket::v2;
-use spacetimedb_lib::{ConnectionId, Hash, Identity, bsatn, identity::AuthCtx};
+use spacetimedb_lib::db::raw_def::v10::{RawModuleDefV10Section, RawReducerDefV10};
+use spacetimedb_lib::{ConnectionId, Hash, Identity, RawModuleDef, bsatn, identity::AuthCtx};
 use spacetimedb_sats::bsatn::ToBsatn;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -93,6 +94,35 @@ impl Shard {
     /// With rules that keep the facts of `volatile_fact` in a `Home`.
     fn with_home() -> Result<Self> {
         Self::with_image(TestDB::in_memory()?.db, true, image("examples/home")?)
+    }
+
+    /// The writer of a reload to the same rules, whose definition has other reducers.
+    fn with_other_reducers(
+        &self,
+        change: impl FnOnce(&mut Vec<RawReducerDefV10>),
+    ) -> Result<Writer> {
+        let image = image("native_module")?;
+        let RawModuleDef::V10(mut def) = image.describe()? else {
+            panic!("another version")
+        };
+        let mut sections = def.sections.iter_mut();
+        change(
+            sections
+                .find_map(|section| match section {
+                    RawModuleDefV10Section::Reducers(reducers) => Some(reducers),
+                    _ => None,
+                })
+                .unwrap(),
+        );
+        let module = &self.actor.module;
+        let context = ModuleCreationContext {
+            replica_ctx: module.replica_ctx().clone(),
+            scheduler: module.scheduler().clone(),
+            idc_sender: module.idc_sender(),
+            program_hash: Hash::from_byte_array([1; 32]),
+            energy_monitor: module.energy_monitor(),
+        };
+        Ok(Actor::prepare(context, RawModuleDef::V10(def), Some(image))?.1)
     }
 
     fn call(&self, name: &str, value: Option<u32>) -> Result<()> {
@@ -416,6 +446,7 @@ fn generated_table_handles_use_both_stores() -> Result<()> {
 mod home;
 mod names;
 mod query;
+mod reload;
 mod subscription;
 mod unsaved;
 mod world_call;

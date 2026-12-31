@@ -147,8 +147,10 @@ Do not run old and new Host binaries against the same data directory.
 
 A publish ends all World Sessions and has the [effects of a restart](#what-a-restart-ends), so tell your
 players first. The Host saves every Character before it replaces the rules, so each one comes back where it
-stood. If the save fails, the Host refuses the publish, and the players stay in the world. If the old rules
-panic during the save, the publish goes on, and Characters return to their last save. The log then says so.
+stood. If the save fails, the Host refuses the publish, and the players stay in the world. If the save fails
+every time, stop the Realm and give it the new rules with `spacetimedb-standalone convert`, as
+[these steps](#replace-rules-that-cannot-save) say. If the old rules panic during the save, the publish goes on,
+and Characters return to their last save. The log then says so.
 
 While a publish runs, a new player waits for up to 5 seconds and is then refused. A first publish of rules
 that the Host rejects in its trial registers nothing. If the publish fails later, the database is registered
@@ -164,6 +166,53 @@ prints the Shard's log with the Operator's token:
 ```bash
 spacetime --config-path .lyracore/native-cli.toml logs --server http://127.0.0.1:3000 lyracore
 ```
+
+The same happens if a publish replaces the rules and the new ones do not start. The save of the old rules is on
+disk. Only rules that fit the present tables open the Shard again. If the publish changed a table, the old rules
+no longer fit, because no publish takes back a column or an index. Then repair the new rules and publish them,
+or restore a backup.
+
+### Replace rules that cannot save
+
+Use these steps only if every publish fails with `the running rules could not save, so they were not replaced`.
+The command [`convert`](../native-host/tests/life.md#convert-a-realm-of-lyracore-01) gives new rules to every Shard
+of a stopped Realm and keeps the rows. It follows the same rules for tables as a publish. It makes no backup.
+Our tests cover the change from the WASM Module of 0.1, but not yet the change from one library to another. So
+try the steps on a restored copy first.
+
+1. Find the SHA-256 of the new rules. The refused publish left them in the rules folder, and the name of their
+   folder is the SHA-256. This command prints the newest one:
+
+   ```bash
+   ls -td .lyracore/rules/*/ | head -n 1
+   ```
+
+2. Stop the Realm, with `./lyracore dev down` or with its service manager. The stop tries the same save. If that
+   fails too, the Host ends with status 1, and Characters return to their last save.
+3. Make a backup of the data directory and of the rules folder, as
+   [Prove recovery before publication](#prove-recovery-before-publication) says.
+4. Try the new rules. Run the command as the user of the Host. The paths below are those of a Host that
+   `./lyracore dev up` started. For another Host, take the executable, the data directory and the rules folder
+   from the configuration of its service:
+
+   ```bash
+   export LYRACORE_RULES_DIR="$PWD/.lyracore/rules"
+   host=.lyracore/native-host/SpacetimeDB/target/release/spacetimedb-standalone
+   data=.lyracore/native-data
+   rules=<SHA-256>
+   "$host" convert --data-dir "$data" --rules "$rules" --check
+   ```
+
+   It prints `takes the new rules` for each Shard. If a Shard refuses, the command says why, and the Realm keeps
+   its old rules.
+5. Run the same command without `--check`:
+
+   ```bash
+   "$host" convert --data-dir "$data" --rules "$rules"
+   ```
+
+   It prints `has the new rules` for each Shard. If something interrupts it, run it again.
+6. Start the Realm, and call `debug_repair_after_publish` on every Shard.
 
 ### Move a deployment from 0.1 to 0.2
 
