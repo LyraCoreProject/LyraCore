@@ -123,7 +123,7 @@ index 3c6b5f9..b7dd8ff 100644
  const START_REDUCER: &str = "native_shard_start";
  /// The reducer that can refuse a module which is about to replace the running one.
  const PUBLISH_REDUCER: &str = "native_shard_publish";
-+/// The reducer that saves what a module keeps in volatile tables, before a planned stop of this host.
++/// The reducer that saves what a module keeps in volatile tables, before a planned stop or a native publish.
 +const STOP_REDUCER: &str = "native_shard_stop";
  
  /// Calls `reducer` as the database itself, so that a module can refuse every other caller.

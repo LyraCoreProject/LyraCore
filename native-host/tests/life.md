@@ -23,7 +23,9 @@ Use the Operator's HTTP token. Send just the 64 digest bytes to
 `PUT /v1/database/{name}?host_type=Native`, and the same body to
 `POST /v1/database/{name}/pre_publish?host_type=Native` to plan an update.
 The stored program is a BSATN pair of receipt JSON and V10, hashed together.
-Each cold update closes the old connections. Schedule downtime for the Realm
+Each cold update closes the old connections. The old rules save first. If the save fails,
+the Host refuses the update. If it panics, the update goes on from the save before it.
+Schedule downtime for the Realm
 and run the usual Operator repair after every Shard has started.
 
 The process launched with `start` supervises a child Host on the same arguments,
@@ -93,7 +95,7 @@ python3 native-host/tests/life.py "$bindings"
 The test extends a private copy of the sample with lifecycle reducers, a saved
 schedule, a history table and injected failures. It starts a Host on loopback,
 updates and reopens two Shards, removes the tables of a Package and brings them
-back, and makes a rule hang twice.
+back, makes a rule hang twice, and publishes over rules that hold unsaved values.
 
 `native-host/tests/convert.py "$bindings"` converts a Realm of two Shards in the same way. It needs the target
 `wasm32-unknown-unknown`. It compares the files after each refusal, kills the command at 30 moments and cuts its

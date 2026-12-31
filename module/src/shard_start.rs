@@ -1,4 +1,5 @@
-//! What the Host runs before anything else when it opens a Shard, and last before it stops one.
+//! What the Host runs before anything else when it opens a Shard, and last before it stops one or
+//! replaces its native rules.
 //! `docs/adr/0013-volatile-tables.md` gives the rules.
 
 use std::cell::Cell;
@@ -44,8 +45,9 @@ pub fn native_shard_publish(
     require_listed(&volatile_tables)
 }
 
-/// The Host calls this as the database itself when it stops on purpose, and lets nothing else run
-/// on the Shard afterwards. A crash skips it, so no other code may depend on it.
+/// The Host calls this as the database itself when it stops on purpose or replaces native rules, and
+/// lets nothing else run on the Shard afterwards. If it refuses the new rules after all, these go on, so
+/// this only saves. A crash skips it, so no other code may depend on it.
 #[reducer]
 pub fn native_shard_stop(ctx: &ReducerContext) -> Result<(), String> {
     require_host(ctx)?;

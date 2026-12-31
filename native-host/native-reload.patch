@@ -66,7 +66,7 @@ index c78e74c..e797e37 100644
 --- a/crates/core/src/host/host_controller.rs
 +++ b/crates/core/src/host/host_controller.rs
 @@ -1429,11 +1429,7 @@ const PUBLISH_REDUCER: &str = "native_shard_publish";
- /// The reducer that saves what a module keeps in volatile tables, before a planned stop of this host.
+ /// The reducer that saves what a module keeps in volatile tables, before a planned stop or a native publish.
  const STOP_REDUCER: &str = "native_shard_stop";
 
 -/// Calls `reducer` as the database itself, so that a module can refuse every other caller.
@@ -155,19 +155,18 @@ index e9f818c..16cebde 100644
                      inst.call_idc_reducer(params, msg, on_success)
                  })
                  .await?
-@@ -2980,11 +2988,13 @@ impl ModuleHost {
+@@ -2982,10 +2990,12 @@ impl ModuleHost {
              args,
              async |PreparedReducerCall { name, params }| {
                  if let Some(actor) = self.native_actor() {
--                    return Ok(actor.run(move |writer| {
+-                    return Ok(actor.run_last(decision, move |writer| {
 +                    let info = self.info.clone();
-+                    return actor.run(move |writer| {
++                    return actor.run_last(decision, move |writer| {
 +                        let params = writer.rebind(&info, params)?;
-                         let result = writer.call_reducer_with_offset(params);
-                         writer.native_instance().fenced = true;
--                        result
+                         // A timer that waited ahead of this save has a later time than the request.
+-                        writer.call_reducer_with_offset(CallReducerParams { timestamp: Timestamp::now(), ..params })
 -                    }).await?);
-+                        Ok(result)
++                        Ok(writer.call_reducer_with_offset(CallReducerParams { timestamp: Timestamp::now(), ..params }))
 +                    }).await?;
                  }
                  let ModuleHostInner::Wasm(wasm) = &*self.inner else {

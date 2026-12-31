@@ -1,5 +1,5 @@
 diff --git a/src/lib.rs b/src/lib.rs
-index 7affa25..1478d62 100644
+index a876a06..5d36692 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -1,7 +1,8 @@
@@ -14,7 +14,7 @@ index 7affa25..1478d62 100644
 
  #[unsafe(no_mangle)]
  pub extern "C" fn lyracore_rules() -> *const abi::Header {
-@@ -10,17 +11,21 @@ pub extern "C" fn lyracore_rules() -> *const abi::Header {
+@@ -10,17 +11,23 @@ pub extern "C" fn lyracore_rules() -> *const abi::Header {
  }
 
  const REDUCERS: &[&str] = &[
@@ -23,6 +23,7 @@ index 7affa25..1478d62 100644
      "bad_finish",
 -    "conflict",
 +    "block",
++    "busy",
 +    "cancel",
 +    "disconnect",
      "empty",
@@ -36,19 +37,24 @@ index 7affa25..1478d62 100644
 +    "native_shard_start",
 +    "native_shard_stop",
      "panic",
++    "play",
      "put",
 +    "schedule",
      "verify",
  ];
  const KEY: u64 = 7;
-@@ -37,6 +42,31 @@ fn schema() -> RawModuleDef {
+@@ -37,6 +44,35 @@ fn schema() -> RawModuleDef {
          .with_unique_constraint(0u16)
          .with_index(btree(0u16), "live_key", "id")
          .finish();
-+    def.build_table_with_new_type("history", [("id", Ty::U64), ("action", Ty::U32)], true)
-+        .with_auto_inc_primary_key(0u16)
-+        .with_index(btree(0u16), "history_key", "id")
-+        .finish();
++    def.build_table_with_new_type(
++        "history",
++        [("id", Ty::U64), ("action", Ty::U32), ("at", Ty::I64)],
++        true,
++    )
++    .with_auto_inc_primary_key(0u16)
++    .with_index(btree(0u16), "history_key", "id")
++    .finish();
 +    let saved_timer = def
 +        .build_table_with_new_type("saved_alarm", [("id", Ty::U64), ("at", ScheduleAt::get_type())], true)
 +        .with_auto_inc_primary_key(0u16)
@@ -56,7 +62,7 @@ index 7affa25..1478d62 100644
 +        .finish();
 +    def.add_schedule("saved_alarm", 1u16, "fire_saved");
 +    let variant = env!("LIFE_VARIANT");
-+    if variant == "append" {
++    if variant.ends_with("append") {
 +        def.build_table_with_new_type("added", [("n", Ty::U32), ("other", Ty::U32)], true)
 +            .with_default_column_value(1u16, 17u32.into())
 +            .finish();
@@ -73,7 +79,7 @@ index 7affa25..1478d62 100644
      let timer = def
          .build_table_with_new_type(
              "volatile_alarm",
-@@ -52,11 +82,25 @@ fn schema() -> RawModuleDef {
+@@ -52,11 +88,25 @@ fn schema() -> RawModuleDef {
      def.add_schedule("volatile_alarm", 1u16, "fire");
      for &name in REDUCERS {
          let params = match name {
@@ -88,7 +94,8 @@ index 7affa25..1478d62 100644
 +            "cancel" => ProductType::from([("saved", Ty::Bool), ("abort", Ty::Bool)]),
 +            "fire_saved" => ProductType::from([("alarm", Ty::Ref(saved_timer))]),
              "fire" => ProductType::from([("alarm", Ty::Ref(timer))]),
-             "put" | "verify" => ProductType::from([("value", Ty::U32)]),
+-            "put" | "verify" => ProductType::from([("value", Ty::U32)]),
++            "play" | "put" | "verify" => ProductType::from([("value", Ty::U32)]),
              _ => ProductType::unit(),
          };
 -        def.add_reducer(name, params);
@@ -100,9 +107,17 @@ index 7affa25..1478d62 100644
      }
      RawModuleDef::V10(def.finish())
  }
-@@ -68,6 +112,11 @@ struct Live {
+@@ -67,7 +117,19 @@ struct Live {
+     alarm: Option<(u64, ScheduleAt)>,
  }
 
++fn busy() {
++    let start = std::time::Instant::now();
++    while start.elapsed().as_millis() < 500 {
++        std::hint::spin_loop()
++    }
++}
++
  struct Sample {
 +    identity: [u8; 32],
 +    history: Table,
@@ -112,16 +127,17 @@ index 7affa25..1478d62 100644
      saved: Table,
      key: u32,
      live: Table,
-@@ -131,6 +180,17 @@ impl Sample {
+@@ -131,6 +193,18 @@ impl Sample {
          self.rows.alarm = Some((key, ScheduleAt::Time(at)));
      }
 
 +    fn record(&self, ctx: &mut Context<'_>, action: u32) {
++        let at = ctx.time().unwrap();
 +        ctx.edit(
 +            self.history,
 +            abi::INSERT,
 +            Scan::All,
-+            &bsatn::to_vec(&(0u64, action)).unwrap(),
++            &bsatn::to_vec(&(0u64, action, at)).unwrap(),
 +        )
 +        .unwrap();
 +    }
@@ -130,7 +146,7 @@ index 7affa25..1478d62 100644
      fn exercise(&self, ctx: &mut Context<'_>) {
          ctx.log(2, "saved callbacks").unwrap();
          assert_eq!(ctx.sender().unwrap(), [9; 32]);
-@@ -170,8 +230,13 @@ impl Module for Sample {
+@@ -170,8 +244,13 @@ impl Module for Sample {
          schema()
      }
 
@@ -145,7 +161,7 @@ index 7affa25..1478d62 100644
              saved: Table(id(tables, "saved")?),
              key: id(indexes, "saved_id_idx_btree")?,
              live: Table(id(tables, "volatile_live")?),
-@@ -198,16 +263,120 @@ impl Module for Sample {
+@@ -198,16 +277,133 @@ impl Module for Sample {
              "empty" => {
                  assert!(self.rows.value.is_none() && self.rows.alarm.is_none());
              }
@@ -180,7 +196,7 @@ index 7affa25..1478d62 100644
 +                    if self.read(ctx) == Some(666) && env!("LIFE_VARIANT") == "first" {
 +                        return Err(CallError::User("broken shard".into()));
 +                    }
-+                    if env!("LIFE_VARIANT") == "broken" {
++                    if env!("LIFE_VARIANT").starts_with("broken") {
 +                        return Err(CallError::User("broken start".into()));
 +                    }
 +                    self.rows.alarm = Some((10, ScheduleAt::Time(Timestamp::from_micros_since_unix_epoch(1))));
@@ -190,16 +206,26 @@ index 7affa25..1478d62 100644
 +                    self.record(ctx, 9);
 +                }
 +            }
++            "play" => self.rows.value = Some(bsatn::from_slice(args).unwrap()),
 +            "native_shard_stop" => {
 +                assert_eq!(ctx.sender().unwrap(), self.identity);
 +                self.record(ctx, 3);
-+                if self.read(ctx) == Some(999) {
-+                    return Err(CallError::User("broken stop".into()));
++                if let Some(value) = self.rows.value {
++                    self.put(ctx, value);
++                }
++                match self.read(ctx) {
++                    Some(997) => loop {
++                        std::hint::spin_loop()
++                    },
++                    Some(998) => panic!("panic in stop"),
++                    Some(999) => return Err(CallError::User("broken stop".into())),
++                    _ => {}
 +                }
 +            }
 +            "block" => loop {
 +                std::hint::spin_loop()
 +            },
++            "busy" => busy(),
 +            "cancel" => {
 +                let (saved, abort): (bool, bool) = bsatn::from_slice(args).unwrap();
 +                if saved {
@@ -249,6 +275,9 @@ index 7affa25..1478d62 100644
 +                self.record(ctx, key as u32);
 +                if key == 52 {
 +                    panic!("scheduled panic");
++                }
++                if key == 53 {
++                    busy();
 +                }
 +                if key == 50 || (key == 51 && self.attempts == 0) {
 +                    self.attempts += 1;

@@ -159,19 +159,30 @@ impl Actor {
         });
     }
 
-    // Dropping the sender resumes the old writer on failure. Sending retires it before another call.
-    pub(in crate::host) async fn pause(&self) -> Result<std::sync::mpsc::Sender<()>> {
-        let (ready, paused) = tokio::sync::oneshot::channel();
-        let (retire, decision) = std::sync::mpsc::channel();
-        self.executor.enqueue_sync_job(move |writer| {
+    /// Runs `last` after every earlier job, and no other job until `decision`. A message retires the
+    /// writer before its next call. The writer goes on if the sender is dropped without one.
+    pub(in crate::host) async fn run_last<R: Send + 'static>(
+        &self,
+        decision: std::sync::mpsc::Receiver<()>,
+        last: impl FnOnce(&mut Writer) -> R + Send + 'static,
+    ) -> Result<R, NoSuchModule> {
+        let (ready, result) = tokio::sync::oneshot::channel();
+        let fence = self.fence.clone();
+        self.executor.enqueue_sync_job(move |w| {
+            if w.fenced() {
+                return;
+            }
             super::idle::long_call();
-            let _ = ready.send(());
+            let result = logged(w, last);
+            if w.fenced() {
+                fence.send_replace(true);
+            }
+            let _ = ready.send(result);
             if decision.recv().is_ok() {
-                writer.native_instance().fenced = true;
+                w.native_instance().fenced = true;
             }
         });
-        paused.await?;
-        Ok(retire)
+        result.await.map_err(|_| NoSuchModule)
     }
 
     pub(in crate::host) fn share(&self, idle: Arc<dyn super::idle::Idle>) {

@@ -27,8 +27,17 @@ fn native_shard_publish(_: &ReducerContext, _tables: Vec<String>) {}
 #[reducer]
 fn native_shard_start(_: &ReducerContext, _tables: Vec<String>) {}
 
+/// Rules without Volatile Tables need none.
+#[cfg(feature = "package")]
 #[reducer]
 fn native_shard_stop(_: &ReducerContext) {}
+
+#[reducer]
+fn block(_: &ReducerContext) {
+    loop {
+        std::hint::spin_loop()
+    }
+}
 
 #[cfg(feature = "package")]
 mod package {
