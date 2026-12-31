@@ -171,7 +171,7 @@ index e9f818c..16cebde 100644
                  }
                  let ModuleHostInner::Wasm(wasm) = &*self.inner else {
                      return self.call_reducer_with_params_and_offset(&name, params).await;
-@@ -3127,11 +3137,13 @@ impl ModuleHost {
+@@ -3127,11 +3137,10 @@ impl ModuleHost {
              args,
              async |call| {
                  let reducer_label = call.name;
@@ -181,12 +181,11 @@ index e9f818c..16cebde 100644
                      reducer_name,
                      call.params,
 -                    |params, inst, _| {
-+                    move |params, inst, _| {
-+                        let params = inst.rebind(&submitted, params).expect("reload preserves queued signatures");
-                         let _ = inst.call_reducer(params);
-                     },
+-                        let _ = inst.call_reducer(params);
+-                    },
++                    move |params, inst, _| inst.call_queued(&submitted, params),
                      |params, inst, on_panic| async move { inst.enqueue_reducer(params, on_panic).await },
-@@ -4429,8 +4441,12 @@ impl WeakModuleHost {
+@@ -4429,8 +4438,12 @@ impl WeakModuleHost {
          let inner = self.inner.upgrade()?;
          let on_panic = self.on_panic.upgrade()?;
          let closed = self.closed.upgrade()?;

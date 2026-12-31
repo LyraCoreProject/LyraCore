@@ -92,7 +92,7 @@ class ReleaseTest(unittest.TestCase):
                 release_update.require_move(old, new)
 
     def test_a_prerelease_of_a_first_release_begins_a_line_too(self):
-        self.assertTrue(release_update.begins_a_line('0.0.0-pr.5.2'))
+        self.assertTrue(release_update.begins_a_line('0.2.0-pr.5.2'))
         self.assertTrue(release_update.begins_a_line('0.2.0-rc.1'))
         self.assertFalse(release_update.begins_a_line('0.1.1-pr.5.2'))
 
@@ -139,13 +139,8 @@ class CopyTest(unittest.TestCase):
             release_update.failing_copy(self.installed('0.1.1', b'other rules'))
 
     def test_two_copies_stand_in_for_the_first_release_of_a_line(self):
-        self.require_stand_ins('0.3.0-rc.2', '0.3.0-rc.1', '0.3.1')
-
-    def test_the_copies_of_a_pull_request_build_are_of_0_2(self):
-        self.require_stand_ins('0.0.0-pr.5.2', '0.2.0-rc.1', '0.2.1')
-
-    def require_stand_ins(self, version, earlier, later):
-        release = self.installed(version)
+        earlier, later = '0.3.0-rc.1', '0.3.1'
+        release = self.installed('0.3.0-pr.5.2')
         archive = self.folder / f'{release.name}.tar.gz'
         subprocess.run(['tar', '-czf', archive, '-C', self.folder, release.name], check=True)
         work = self.folder / 'work'
@@ -169,6 +164,40 @@ class CopyTest(unittest.TestCase):
 
 def archives(*versions):
     return [Path(f'lyracore-{version}-linux-x86_64.tar.gz') for version in versions]
+
+
+class MovesTest(unittest.TestCase):
+    """What the check does without --from. A tag with `!` is a prerelease on GitHub."""
+
+    def moves(self, candidate, *tags):
+        listed = [{'tag_name': tag.removesuffix('!'), 'draft': False, 'prerelease': tag.endswith('!')} for tag in tags]
+        listed.append({'tag_name': 'v0.1.99', 'draft': True, 'prerelease': False})
+        output = io.StringIO()
+        with patch('urllib.request.urlopen', lambda _: io.BytesIO(json.dumps(listed).encode())), \
+                patch.object(release_update, 'download', lambda version, _: archives(version)[0]), \
+                patch.object(release_update, 'download_first_release', lambda _: release_update.recorded_archive()), \
+                patch.object(release_update, 'stand_ins', lambda *_: archives('0.2.0-rc.1', '0.2.1')), \
+                redirect_stdout(output):
+            moves = release_update.moves_to(archives(candidate)[0], Path('folder'))
+        return [release_update.path(*move) for move in moves], output.getvalue()
+
+    def test_0_2_is_reached_from_the_last_published_0_1_release(self):
+        moves, output = self.moves('0.2.0-pr.5.2', 'v0.2.0-rc.1!', 'v0.1.10', 'v0.1.2', 'v0.1.11-rc.1!', 'v0.1.1', 'v0.1.0')
+        self.assertEqual(moves, ['0.1.10 to 0.2.0-pr.5.2', '0.1.0 to 0.1.10 to 0.2.0-pr.5.2', '0.2.0-rc.1 to 0.2.1'])
+        self.assertNotIn('no move', output)
+
+    def test_a_full_release_needs_a_published_0_1_release_that_can_move(self):
+        published = 'v0.1.1', 'v0.1.0', 'v0.1.2-rc.1!'
+        moves, output = self.moves('0.2.0-rc.1', *published)
+        self.assertEqual(moves, ['0.2.0-rc.1 to 0.2.1'])
+        self.assertIn('no move from 0.1 to 0.2.0-rc.1 can be checked. The last published release is 0.1.1', output)
+        with self.assertRaisesRegex(Refused, 'no move from 0.1 to 0.2.0 can be checked'):
+            self.moves('0.2.0', *published)
+
+    def test_a_later_release_is_reached_from_the_first_one_of_its_line(self):
+        self.assertEqual(self.moves('0.1.3', 'v0.1.2', 'v0.1.0'), (['0.1.0 to 0.1.3'], ''))
+        with self.assertRaisesRegex(Refused, 'first-release.sha256'):
+            self.moves('0.2.1', 'v0.1.2', 'v0.1.0')
 
 
 class FakeRealm(Realm):

@@ -1,5 +1,6 @@
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
@@ -9,11 +10,28 @@ pub(super) fn native_fixture() -> Option<&'static Path> {
     static DIRECTORY: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIRECTORY
         .get_or_init(|| {
-            std::env::var_os("LYRACORE_TEST_FIXTURE_MODULE")
+            let directory = std::env::var_os("LYRACORE_TEST_FIXTURE_MODULE")
                 .map(PathBuf::from)
-                .filter(|path| path.is_dir())
+                .filter(|path| path.is_dir());
+            name_rules(if directory.is_some() {
+                "native"
+            } else {
+                "wasm"
+            });
+            directory
         })
         .as_deref()
+}
+
+/// Writes to the log even when the test passes, because libtest captures only the print macros.
+fn name_rules(rules: &str) {
+    let _ = writeln!(std::io::stderr(), "rules under test: {rules}");
+    if let Some(expected) = std::env::var_os("LYRACORE_TEST_RULES") {
+        assert!(
+            expected == rules,
+            "LYRACORE_TEST_RULES expects {expected:?} rules, but the tests would run {rules} rules"
+        );
+    }
 }
 
 pub(super) fn test_host() -> Option<PathBuf> {

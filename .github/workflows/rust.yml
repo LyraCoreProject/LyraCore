@@ -45,21 +45,4 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - uses: ./.github/actions/setup-spacetime
-      - id: packages-ref
-        timeout-minutes: 2
-        env:
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-          BASE_BRANCH: ${{ github.base_ref }}
-        run: |
-          ref=$(scripts/packages-ref)
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: LyraCoreProject/packages
-          ref: ${{ steps.packages-ref.outputs.ref }}
-          path: official-packages
-          persist-credentials: false
-      - run: scripts/check packages
-        env:
-          LYRACORE_OFFICIAL_PACKAGES: official-packages
+      - uses: ./.github/actions/check-packages

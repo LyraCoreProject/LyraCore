@@ -21,7 +21,6 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = "LyraCoreProject/LyraCore"
 WORKFLOW = ".github/workflows/release.yml"
 PLATFORM = "linux-x86_64"
-NOTES = "docs/release-notes-0.1.md"
 
 
 class Refused(Exception):
@@ -85,11 +84,24 @@ def check_archive(archive, checksum, name, version, commit):
     return digest
 
 
+def notes_of(version):
+    """The page of the line, such as 0.2. A later release of the line has its changes on that page too."""
+    release = version.split("-")[0]
+    line, patch = release.rsplit(".", 1)
+    page = ROOT / f"docs/release-notes-{line}.md"
+    if not page.is_file():
+        raise Refused(f"{page.relative_to(ROOT)} does not exist. Write the release notes of {version} first")
+    text = page.read_text(encoding="utf-8")
+    if patch != "0" and not re.search(rf"(?<![\d.]){re.escape(release)}(?!\d)", text):
+        raise Refused(f"{page.relative_to(ROOT)} does not name {release}. Write its release notes first")
+    return page.relative_to(ROOT), text
+
+
 def release_page_text(text, tag):
     """Notes for a Release page, where relative links are dead and each line break shows."""
 
     def absolute(match):
-        path = posixpath.normpath(posixpath.join(posixpath.dirname(NOTES), match[1]))
+        path = posixpath.normpath(posixpath.join("docs", match[1]))
         return f"](https://github.com/{REPO}/blob/{tag}/{path}{match[2] or ''})"
 
     lines = []
@@ -113,6 +125,7 @@ def publish(version, run_id, yes):
         raise Refused(f"'{version}' is not a Release version, such as 0.1.0")
     tag = f"v{version}"
     name = f"lyracore-{version}-{PLATFORM}"
+    page, text = notes_of(version)
     check_tag_is_free(tag)
     commit, branch = check_run(run_id, name)
     readme = output("git", "show", f"{commit}:README.md")
@@ -126,11 +139,11 @@ def publish(version, run_id, yes):
     checksum = folder / f"{name}.tar.gz.sha256"
     digest = check_archive(archive, checksum, name, version, commit)
     notes = folder / "release-notes.md"
-    notes.write_text(release_page_text((ROOT / NOTES).read_text(encoding="utf-8"), tag), encoding="utf-8")
+    notes.write_text(release_page_text(text, tag), encoding="utf-8")
 
     print(f"Commit   {commit} ({branch})")
     print(f"SHA-256  {digest}")
-    print(f"Notes    {notes}, from {NOTES} in this checkout")
+    print(f"Notes    {notes}, from {page} in this checkout")
     if f"/{tag}/install.sh" not in readme:
         print(f"Warning: README.md at that commit does not fetch install.sh from {tag}.")
 

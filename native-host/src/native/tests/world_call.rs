@@ -13,11 +13,8 @@ use enum_map::Enum;
 use spacetimedb_client_api_messages::websocket::v1;
 use spacetimedb_lib::ser::serde::SerializeWrapper;
 use spacetimedb_lib::{
-    ProductType, RawModuleDef, Timestamp,
-    db::raw_def::{
-        v9::Lifecycle,
-        v10::{RawModuleDefV10Builder, RawModuleDefV10Section},
-    },
+    ProductType, Timestamp,
+    db::raw_def::{v9::Lifecycle, v10::RawModuleDefV10Builder},
 };
 use spacetimedb_schema::def::ModuleDef;
 use tokio::sync::watch;
@@ -152,28 +149,13 @@ fn a_closed_module_runs_no_world_call() -> Result<()> {
 
 /// The same rules, but the definition numbers two reducers the other way round.
 fn renumbered(shard: &Shard) -> Result<Writer> {
-    let image = image("native_module")?;
-    let RawModuleDef::V10(mut def) = image.describe()? else {
-        panic!("another version")
-    };
-    for section in &mut def.sections {
-        if let RawModuleDefV10Section::Reducers(reducers) = section {
-            let [open, motion] = [WorldReducer::Open, Motion].map(|wanted| {
-                let mut names = reducers.iter().map(|reducer| &*reducer.source_name);
-                names.position(|name| name == wanted.name()).unwrap()
-            });
-            reducers.swap(open, motion);
-        }
-    }
-    let module = &shard.actor.module;
-    let context = ModuleCreationContext {
-        replica_ctx: module.replica_ctx().clone(),
-        scheduler: module.scheduler().clone(),
-        idc_sender: module.idc_sender(),
-        program_hash: Hash::from_byte_array([1; 32]),
-        energy_monitor: module.energy_monitor(),
-    };
-    Ok(Actor::prepare(context, RawModuleDef::V10(def), Some(image))?.1)
+    shard.with_other_reducers(|reducers| {
+        let [open, motion] = [WorldReducer::Open, Motion].map(|wanted| {
+            let mut names = reducers.iter().map(|reducer| &*reducer.source_name);
+            names.position(|name| name == wanted.name()).unwrap()
+        });
+        reducers.swap(open, motion);
+    })
 }
 
 #[test]

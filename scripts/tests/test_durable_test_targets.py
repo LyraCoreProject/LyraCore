@@ -65,14 +65,17 @@ class DurableTargetTests(unittest.TestCase):
 
     def test_the_shards_test_the_module_that_one_job_builds(self):
         workflow = WORKFLOW.read_text()
-        self.assertEqual(workflow.count("cargo build --release --target wasm32-unknown-unknown"), 1)
+        self.assertEqual(workflow.count("run: python3 scripts/build-durable-native.py fixture-module\n"), 1)
         self.assertIn("    needs: module\n", workflow)
-        self.assertIn("LYRACORE_TEST_FIXTURE_MODULE:", workflow)
 
-    def test_pr_from_native_rules_shares_the_test_host_and_every_native_feature_set(self):
+    def test_every_branch_and_pull_request_tests_native_rules(self):
+        jobs = WORKFLOW.read_text().split("\njobs:\n")[1]
+        self.assertIn("LYRACORE_TEST_FIXTURE_MODULE: ${{ github.workspace }}/fixture-module\n", jobs)
+        self.assertIn("LYRACORE_TEST_RULES: native\n", jobs)
+        self.assertNotRegex(jobs, "head_ref|base_ref|wasm32")
+
+    def test_the_shards_share_the_test_host_and_every_native_feature_set(self):
         workflow = WORKFLOW.read_text()
-        self.assertIn("github.head_ref == 'native-rules'", workflow)
-        self.assertIn("LYRACORE_TEST_FIXTURE_MODULE=$GITHUB_WORKSPACE/fixture-module", workflow)
         self.assertIn("chmod +x fixture-module/lyracore-durable-host", workflow)
         builder = load("build_durable_native", ROOT / "scripts/build-durable-native.py")
         features = set()

@@ -11,16 +11,24 @@ on:
         required: true
   push:
     tags: ["v*"]
-  # workflow_dispatch needs this file on main, so a change to it proves itself on its PR. So does the
-  # update check. Other pull requests do not run it, because the build takes about 25 minutes.
+  # Almost every folder goes into the archive, so all files count except the ones with `!`. The last line that
+  # matches a file decides. The build of the rules runs an example, which needs the conformance library.
   pull_request:
+    types: [labeled]
     paths:
-      - ".github/workflows/release.yml"
-      - "native-host/release_update.py"
-      - "packaging/first-release.sha256"
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!.claude/**"
+      - "!conformance/**"
+      - "conformance/Cargo.toml"
+      - "conformance/src/**"
+      - "docs/package-api.md"
+      - "packaging/**"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Each label gets its own group, so another label does not cancel a full-ci run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.event.label.name, github.event.pull_request.number) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -29,8 +37,26 @@ permissions:
 env:
   PLATFORM: linux-x86_64
 
+# A PR runs these jobs once, when the full-ci label is added, because they take about 40 minutes.
 jobs:
+  # The Release records the commit that this job tests, so `lyracore packages add NAME` installs a collection
+  # that fits. If the check fails, no archive is built.
+  packages:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'full-ci'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - id: check
+        uses: ./.github/actions/check-packages
+
   meld:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'full-ci'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -66,7 +92,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    needs: meld
+    needs: [packages, meld]
     # The oldest supported Ubuntu, so the Release runs on any glibc from 2.35 on.
     runs-on: ubuntu-22.04
     timeout-minutes: 150
@@ -84,10 +110,11 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          # On a branch such as release/0.1.1, the update check needs a version of that line.
+          # The version tells the update check which releases to test. Other branches build the line that
+          # comes next.
           case $GITHUB_BASE_REF in
             release/[0-9]*.[0-9]*.[0-9]*) target=${GITHUB_BASE_REF#release/} ;;
-            *) target=0.0.0 ;;
+            *) target=0.2.0 ;;
           esac
           case $GITHUB_EVENT_NAME in
             push) version=${GITHUB_REF_NAME#v} ;;
@@ -104,21 +131,10 @@ jobs:
           workspaces: |
             . -> target
             .lyracore/native-host/SpacetimeDB -> target
-      # The Release records the Official Packages commit that pairs with this branch, the one the
-      # `packages` check tests, so `lyracore packages add NAME` installs a collection that matches.
-      # Drop the release/0.1 fallback when that branch has merged to main in both repositories.
-      - id: packages-ref
-        timeout-minutes: 2
-        env:
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-          BASE_BRANCH: ${{ github.base_ref || 'release/0.1' }}
-        run: |
-          ref=$(scripts/packages-ref)
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: LyraCoreProject/packages
-          ref: ${{ steps.packages-ref.outputs.ref }}
+          ref: ${{ needs.packages.outputs.commit }}
           path: official-packages
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -275,7 +291,12 @@ jobs:
       - name: Stop the Realm
         if: always() && steps.start.outcome == 'success'
         working-directory: ${{ runner.temp }}/realm
-        run: lyracore status && lyracore stop
+        run: |
+          lyracore status
+          lyracore stop
+          # The Host logs to the folder that the CLI names, and reports its stop on the console too.
+          grep -q 'stopping every Shard' .lyracore/logs/realm/host.*.log
+          grep 'SIGTERM: stopping every Shard' .lyracore/logs/spacetime.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && steps.desktop.outcome != 'skipped'
         with:
@@ -289,12 +310,12 @@ jobs:
         working-directory: ${{ runner.temp }}/realm
         run: lyracore logs --all || true
 
-  # An Operator's Realm of the first Release of the line. It has no imported world. For the first Release of a
-  # line, two copies of it stand in.
+  # An Operator's Realm of an earlier Release. It has no imported world. For the first Release of a line, two
+  # copies of it stand in.
   update:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -303,8 +324,9 @@ jobs:
         with:
           name: ${{ needs.build.outputs.name }}
           path: ${{ runner.temp }}/candidate
-      - name: Update a Realm of the first Release of the line to this one
+      - name: Update Realms of the published Releases to this one
         env:
+          GH_TOKEN: ${{ github.token }}
           NAME: ${{ needs.build.outputs.name }}
         run: |
           python3 -B native-host/release_update.py "$RUNNER_TEMP/candidate/$NAME.tar.gz" --work "$RUNNER_TEMP/update"

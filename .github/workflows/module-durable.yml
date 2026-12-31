@@ -32,11 +32,8 @@ permissions:
 
 # A PR runs these jobs once, when the full-ci label is added.
 # Later pushes skip them; remove the label and add it again to rerun them. Pushes to main run them too.
-env:
-  NATIVE_RULES: ${{ github.head_ref == 'native-rules' || github.base_ref == 'native-rules' || github.ref == 'refs/heads/ci/native-durable' }}
-
 jobs:
-  # The shards test one fixture Module, so one job builds it for all of them.
+  # The shards test the same native libraries, so one job builds them for all.
   module:
     if: >-
       github.event_name == 'push' ||
@@ -51,28 +48,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - name: Build the module wasm
-        if: env.NATIVE_RULES == 'false'
-        run: |
-          cargo build --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture,conformance_test_fixture
-          mkdir fixture-module
-          cp target/wasm32-unknown-unknown/release/lyracore_module.wasm fixture-module/
       - name: Build one native library per feature set
-        if: env.NATIVE_RULES == 'true'
         env:
           CARGO_BUILD_JOBS: 4
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 64
         run: python3 scripts/build-durable-native.py fixture-module
-      - if: env.NATIVE_RULES == 'true'
-        uses: ./.github/actions/setup-host-toolchain
+      - uses: ./.github/actions/setup-host-toolchain
       - id: durable-host
-        if: env.NATIVE_RULES == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: fixture-module/lyracore-durable-host
           key: durable-host-${{ hashFiles('native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs', 'crates/lyracore-test-support/standalone.patch', 'scripts/build-durable-native.py') }}
       - name: Build the loopback test Host
-        if: env.NATIVE_RULES == 'true' && steps.durable-host.outputs.cache-hit != 'true'
+        if: steps.durable-host.outputs.cache-hit != 'true'
         run: python3 scripts/build-durable-native.py fixture-module --host-checkout "$RUNNER_TEMP/durable-host"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -85,7 +73,9 @@ jobs:
     needs: module
     runs-on: ubuntu-latest
     env:
-      LYRACORE_TEST_FIXTURE_MODULE: ${{ github.workspace }}/fixture-module/lyracore_module.wasm
+      LYRACORE_TEST_FIXTURE_MODULE: ${{ github.workspace }}/fixture-module
+      # A test that gets other rules fails.
+      LYRACORE_TEST_RULES: native
       # About 70 test binaries hold a copy of the Module each. With line tables they fill the disk.
       CARGO_PROFILE_DEV_DEBUG: 0
     # Main also repeats the roll checks with the merge seed.
@@ -113,20 +103,11 @@ jobs:
           name: fixture-module
           path: fixture-module
 
-      - name: Use the native fixture for this group and the importer
-        if: env.NATIVE_RULES == 'true'
-        run: |
-          chmod +x fixture-module/lyracore-durable-host
-          echo "LYRACORE_TEST_FIXTURE_MODULE=$GITHUB_WORKSPACE/fixture-module" >> "$GITHUB_ENV"
+      - run: chmod +x fixture-module/lyracore-durable-host
 
       - name: Check the IDC bindings match the Module's idc_ reducers
         if: matrix.shard == 0
-        run: |
-          if [ "$NATIVE_RULES" = true ]; then
-            python3 scripts/idc-bindings.py --module-def fixture-module/definition.json --check
-          else
-            python3 scripts/idc-bindings.py "$LYRACORE_TEST_FIXTURE_MODULE" --check
-          fi
+        run: python3 scripts/idc-bindings.py --module-def fixture-module/definition.json --check
 
       - name: Check populated items reimports
         if: matrix.shard == 0
@@ -144,22 +125,6 @@ jobs:
           load::tests:: world_import::reimport_tests::
           world_import::gameobjects_tests::imported_open_chest_can_be_looted
           spell::tests::same_snapshot_spell_reimport_invalidates_package_apply_and_a_reapply_restores_the_edit
-
-      # The Native Host loads a published Module once, and upstream four times. This is the binary that
-      # native-host.yml built from the same inputs. Without one the tests run on upstream, only slower.
-      - id: native-host
-        if: env.NATIVE_RULES == 'false'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: spacetimedb-standalone
-          key: native-host-${{ hashFiles('native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
-      - if: steps.native-host.outputs.cache-hit == 'true'
-        run: echo "LYRACORE_TEST_NATIVE_HOST=$GITHUB_WORKSPACE/spacetimedb-standalone" >> "$GITHUB_ENV"
-
-      # The first publish compiles the Module into the shared Wasm cache; do it once here.
-      - name: Warm the Module compile caches
-        if: env.NATIVE_RULES == 'false'
-        run: cargo test -p lyracore-module --test gm_level -- --ignored
 
       # Each test owns a standalone process; one thread per core keeps memory use in bounds.
       - name: Run the durable suite, shard ${{ matrix.shard }} of 6
@@ -193,10 +158,13 @@ jobs:
           # Every target runs even after one fails, so one run reports every failure.
           set -o pipefail
           cargo test -p lyracore-module "${args[@]}" --no-fail-fast -- "${libtest[@]}" 2>&1 | tee durable.log
+          grep -o 'rules under test: .*' durable.log | sort | uniq -c
 
       # The Wasm Host refuses a removed table with other words and needs an explicit Shard Start on recovery.
       - name: Check the two Wasm-specific outcomes on the CI branch
         if: ${{ !cancelled() && github.ref == 'refs/heads/ci/native-durable' && steps.durable-suite.outputs.migration == 'true' }}
+        env:
+          LYRACORE_TEST_RULES: wasm
         run: |
           set -o pipefail
           unset LYRACORE_TEST_FIXTURE_MODULE

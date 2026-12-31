@@ -16,10 +16,11 @@ are what recent runs took.
 | Runtime Scripts | Each push | 1 minute |
 | Contribution check | Each push and description edit, for an author who cannot write to this repository | Under a minute |
 | Conformance ratchet | Each push | Under a minute |
+| Native replay | Each push | 7 to 15 minutes |
 | Native Host, job `host-tests` | Each push, unless the pull request is a draft or changes none of the files the Host builds from | Up to 20 minutes |
 | Module durable tests | The `full-ci` label | 45 to 70 minutes |
 | Native Host, the other jobs | The `full-ci` label | About 30 minutes |
-| Release, with the [update check](./releasing.md#the-official-release) | A change to `release.yml` or to the update check | About 30 minutes |
+| Release, with the [update check](./releasing.md#the-official-release) | The `full-ci` label | 35 to 50 minutes |
 
 - **Only a maintainer can add the `full-ci` label.** They add it after review, once. Later pushes do not
   start these checks again.
@@ -28,7 +29,7 @@ are what recent runs took.
 - **`Startup failure` is not about your change.** GitHub did not start the workflow because of a repository
   setting. Leave it to a maintainer.
 - Path filters skip checks that a change cannot affect. The Native Host and Module durable checks skip a
-  change to documents, for example. The workflows in `.github/workflows/` hold the filters.
+  change to documents, for example, and so does the Release. The workflows in `.github/workflows/` hold the filters.
 
 When a check fails, read its log, find the step that failed and run only that step. `scripts/check
 --dry-run STAGE` prints the commands of a Rust job.
@@ -105,7 +106,7 @@ crate before `preflight` and `publish`, so that check does not build the Module.
 
 This stage builds the Module with every Official Package installed, so a Core change that breaks one fails
 before the Package's next publish. It needs `LYRACORE_OFFICIAL_PACKAGES`, a checkout of
-`LyraCoreProject/packages`; `scripts/packages-ref` prints the ref that pairs with your branch.
+`LyraCoreProject/packages`; `scripts/packages-ref` prints the commit that pairs with your branch.
 
 A Core change that breaks an Official Package needs a paired change in that repository, on a branch with
 the same name as yours. A new field in a row struct that a Package builds is one example. CI looks for that
@@ -128,9 +129,9 @@ because each starts its own SpacetimeDB standalone on a free loopback port, publ
 and calls reducers. The `lyracore-test-support` crate owns that fixture. Standalone logs go to
 `lyracore-standalone-logs` under the system temp directory.
 
-A pull request from or into `native-rules` runs the native fixture. The build job compiles one
-library per feature set, then the six groups share those libraries and a loopback Host. To run one
-target locally, point `LYRACORE_TEST_FIXTURE_MODULE` at the directory that holds both.
+CI always tests the native rules, on every branch. The build job compiles one library per feature
+set, then the six groups share those libraries and a loopback Host. To run one target locally, point
+`LYRACORE_TEST_FIXTURE_MODULE` at the directory that holds both.
 
 ```bash
 fixture="$PWD/target/durable"
@@ -143,6 +144,9 @@ Only use a disposable Host checkout, as preparation resets it. The test binary b
 and leaves supervision to the test, so a crash test can kill the Host directly. A test that calls
 `Standalone::start_for_strangers` sends anonymous requests to the Module through this binary.
 The production Host refuses those requests at the HTTP port.
+
+The log of each target says `rules under test: native` or `wasm`. With `LYRACORE_TEST_RULES=native`,
+as in CI, a target that would run other rules fails.
 
 A Wasm file in the same variable selects the prebuilt Wasm fixture. Without the variable the harness
 builds Wasm itself, as it does for the other feature sets in `native_debug_gate` on this path.
@@ -186,7 +190,7 @@ Use `scripts/native-replay gameplay` for one case. The command prints the direct
 `coverage.tsv` and `recordings/`. Pass a recording's JSONL path to the command to replay it on two
 fresh stores and check both against the saved outcome. No Realm or client is needed.
 
-The [replay job](../.github/workflows/native-replay.yml) on `native-rules` requires every registered
+The [replay job](../.github/workflows/native-replay.yml) requires every registered
 reducer, a successful row change for [100 gameplay reducers](../tests/native-replay/cases/gameplay.txt),
 and detection of all planted faults. The list represents synthetic play. We have no player traffic
 ranking. A restart checks saved progress across Shard Start in memory. Use the Native protocol tier
@@ -210,7 +214,7 @@ change before you call it faster. The clock also seeds the random draws. So a ru
 order can move a creature round, a melee round or a hit by a few percent without a new read.
 
 When the count fails, find the new read first: compare the tables with those of the last run on
-`native-rules`. Raise a limit only when the rule needs that read, and name the rule and the old and new count
+your base branch. Raise a limit only when the rule needs that read, and name the rule and the old and new count
 in the pull request. The failure prints the lines to put into `reads.json`, with limits 2% above the counts.
 Lower the limit in a change that saves reads.
 
