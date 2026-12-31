@@ -1,0 +1,75 @@
+diff --git a/crates/core/src/host/mod.rs b/crates/core/src/host/mod.rs
+--- a/crates/core/src/host/mod.rs
++++ b/crates/core/src/host/mod.rs
+@@ -106,6 +106,16 @@ impl ArgsTuple {
+         }
+     }
+ 
++    /// Arguments that only the rules decode and check. The call must have no client, because only a client
++    /// reads them in another form.
++    fn undecoded(bsatn: Bytes) -> Self {
++        ArgsTuple {
++            tuple: spacetimedb_sats::product![],
++            bsatn: OnceCell::with_value(bsatn),
++            json: OnceCell::new(),
++        }
++    }
++
+     #[cfg(test)]
+     pub(crate) fn tuple(&self) -> &ProductValue {
+         &self.tuple
+diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
+--- a/crates/core/src/host/module_host.rs
++++ b/crates/core/src/host/module_host.rs
+@@ -233,6 +233,7 @@ pub struct ModuleInfo {
+     /// Signature hashes computed on first IDC use, keyed by fully qualified reducer name.
+     /// A new module gets a fresh cache on update or restart.
+     reducer_signature_hashes: FxHashMap<ReducerName, OnceLock<Hash>>,
++    pub(super) world_reducers: super::native::WorldReducers,
+     /// The identity of the module.
+     pub owner_identity: Identity,
+     /// The identity of the database.
+@@ -375,6 +376,7 @@ impl ModuleInfo {
+             .map(|(_, reducer)| (reducer.name.clone(), OnceLock::new()))
+             .collect();
+         Arc::new(ModuleInfo {
++            world_reducers: super::native::world_reducers(&module_def),
+             module_def: Arc::new(module_def),
+             reducer_signature_hashes,
+             owner_identity,
+@@ -458,7 +460,7 @@ enum ModuleHostInner {
+ }
+ 
+ /// Counts the time until our function starts running.
+-struct CallTimerGuard {
++pub(super) struct CallTimerGuard {
+     info: Arc<ModuleInfo>,
+     wait: Late,
+     start: Instant,
+@@ -1629,7 +1631,7 @@ pub struct ModuleHost {
+     pub info: Arc<ModuleInfo>,
+     inner: Arc<ModuleHostInner>,
+     /// Called whenever a reducer call on this host panics.
+-    on_panic: Arc<dyn Fn() + Send + Sync + 'static>,
++    pub(super) on_panic: Arc<dyn Fn() + Send + Sync + 'static>,
+ 
+     /// Marks whether this module has been closed by [`Self::exit`].
+     ///
+@@ -2087,7 +2089,7 @@ impl ModuleHost {
+         self.closed.load(std::sync::atomic::Ordering::Relaxed)
+     }
+ 
+-    fn guard_closed(&self) -> Result<(), NoSuchModule> {
++    pub(super) fn guard_closed(&self) -> Result<(), NoSuchModule> {
+         if self.is_marked_closed() {
+             Err(NoSuchModule)
+         } else {
+@@ -2095,7 +2097,7 @@ impl ModuleHost {
+         }
+     }
+ 
+-    fn start_call_timer(&self, label: &str) -> CallTimerGuard {
++    pub(super) fn start_call_timer(&self, label: &str) -> CallTimerGuard {
+         let wait = self.info.relational_db().late("reducer_wait_time", label, || {
+             WORKER_METRICS
+                 .reducer_wait_time

@@ -1,13 +1,14 @@
 use crate::StandaloneEnv;
 use anyhow::{bail, ensure, Context, Result};
 use spacetimedb::client::{ClientActorId, ClientConfig, ClientConnection, Protocol, WsVersion};
-use spacetimedb::host::{FunctionArgs, ReducerCallError, ReducerCallResult};
+use spacetimedb::host::native::WorldReducer;
+use spacetimedb::messages::control_db::HostType;
 use spacetimedb_auth::identity::ConnectionAuthCtx;
 use spacetimedb_client_api::{ControlStateReadAccess, NodeDelegate};
 use spacetimedb_client_api_messages::websocket::v1;
-use spacetimedb_lib::{bsatn, identity::AuthCtx, ser::Serialize, ConnectionId, Identity};
+use spacetimedb_lib::{identity::AuthCtx, ser::Serialize, ConnectionId, Identity};
 use std::net::SocketAddr;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Once};
 use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::{oneshot, watch, OwnedSemaphorePermit, Semaphore};
@@ -380,6 +381,15 @@ async fn attach(
         .get_database_by_identity(&database)
         .await?
         .context("native database missing")?;
+    if db.host_type != HostType::Native {
+        static TOLD: Once = Once::new();
+        TOLD.call_once(|| {
+            log::error!(
+                "nobody can play: {database} has a WASM Module, and players need native rules"
+            )
+        });
+        bail!("a WASM Module");
+    }
     let feed = feed::shared(ctx.clone(), database, world.clone()).await?;
     let leader = ctx.leader(db.id).await?;
     let mut module_rx = leader.module_watcher().await?;
@@ -479,7 +489,7 @@ async fn connect(
 
 async fn request(
     client: &ClientConnection,
-    reducer: &str,
+    reducer: WorldReducer,
     arguments: &impl Serialize,
 ) -> Result<()> {
     let mut used = Duration::ZERO;
@@ -489,11 +499,11 @@ async fn request(
 /// Adds the time that the Module worked on the request to `used`, also when the request fails.
 async fn metered_request(
     client: &ClientConnection,
-    reducer: &str,
+    reducer: WorldReducer,
     arguments: &impl Serialize,
     used: &mut Duration,
 ) -> Result<()> {
-    let result = call(client, reducer, arguments).await?;
+    let result = client.call_world(reducer, arguments).await?;
     *used += result.execution_duration;
     let Err(error) = result.outcome.into_result() else {
         return Ok(());
@@ -504,40 +514,15 @@ async fn metered_request(
     };
     let packets: Vec<(u16, Vec<u8>)> = serde_json::from_str(reply)?;
     ensure!(
-        matches!(reducer, "native_world_receive" | "native_world_motion"),
+        matches!(reducer, WorldReducer::Receive | WorldReducer::Motion),
         "native rollback reply outside a world request"
     );
     if packets.is_empty() {
         return Ok(());
     }
-    let result = call(client, "native_world_reply", &(packets,)).await?;
+    let result = client.call_world(WorldReducer::Reply, &(packets,)).await?;
     *used += result.execution_duration;
     result.outcome.into_result()
-}
-
-// Arguments must match the reducer parameters' order and BSATN layout; trailing bytes go unchecked.
-async fn call(
-    client: &ClientConnection,
-    reducer: &str,
-    arguments: &impl Serialize,
-) -> Result<ReducerCallResult> {
-    let arguments = FunctionArgs::Bsatn(bsatn::to_vec(arguments)?.into());
-    let timer = Instant::now();
-    let invoke = || {
-        client.call_reducer(
-            reducer,
-            arguments.clone(),
-            0,
-            timer,
-            v1::CallReducerFlags::NoSuccessNotify,
-        )
-    };
-    let result = match invoke().await {
-        // NoSuchModule means the replaced Module refused dispatch before the request could execute.
-        Err(ReducerCallError::NoSuchModule(_)) => invoke().await,
-        result => result,
-    };
-    Ok(result?)
 }
 
 async fn serve(
@@ -553,8 +538,8 @@ async fn serve(
     let seed = ProofSeed::new();
     let (client, deliveries, closed) = (&shard.client, &mut shard.deliveries, &mut shard.closed);
     let handshake = async {
-        request(client, "native_world_open", &(seed.seed(),)).await?;
-        request(client, "native_world_peer", &(peer.as_str(),)).await?;
+        request(client, WorldReducer::Open, &(seed.seed(),)).await?;
+        request(client, WorldReducer::Peer, &(peer.as_str(),)).await?;
         let challenge = deliveries
             .recv(&mut None)
             .await
@@ -565,7 +550,7 @@ async fn serve(
         let opcode = stop::unless_begun(&mut stopping, proof).await?;
         // The client can take its time, and a Shard may have closed since it connected.
         admit(ctx).await?;
-        request(client, "native_world_receive", &(opcode, body)).await?;
+        request(client, WorldReducer::Receive, &(opcode, body)).await?;
         let reply = deliveries
             .recv(&mut None)
             .await
@@ -660,7 +645,7 @@ async fn serve(
                             if mover.accept(pose, now) {
                                 metered_request(
                                     &client,
-                                    "native_world_motion",
+                                    WorldReducer::Motion,
                                     &(opcode, &body),
                                     &mut used,
                                 )
@@ -675,7 +660,7 @@ async fn serve(
                             }
                             metered_request(
                                 &client,
-                                "native_world_receive",
+                                WorldReducer::Receive,
                                 &(opcode, &body),
                                 &mut used,
                             )
@@ -728,9 +713,9 @@ async fn serve(
                         let next = attach(ctx, database, connection_id, &handoffs).await?;
                         {
                             let _turn = next.feed.entry_turn(ENTRY_TURN_LIMIT).await;
-                            request(&next.client, "native_world_adopt", &()).await?;
+                            request(&next.client, WorldReducer::Adopt, &()).await?;
                         }
-                        request(&next.client, "native_world_peer", &(peer.as_str(),)).await?;
+                        request(&next.client, WorldReducer::Peer, &(peer.as_str(),)).await?;
                         generation += 1;
                         current.send_replace((generation, next.client.clone(), next.feed.clone()));
                         shard = next;
@@ -758,7 +743,7 @@ async fn serve_logon(
     } = shard;
     request(
         &client,
-        "native_logon_open",
+        WorldReducer::LogonOpen,
         &(socket.peer_addr()?.ip().to_string(),),
     )
     .await?;
@@ -777,7 +762,12 @@ async fn serve_logon(
             if !authenticated {
                 admit(ctx).await?;
             }
-            request(&client, "native_logon_receive", &(frame, entropy::<32>())).await?;
+            request(
+                &client,
+                WorldReducer::LogonReceive,
+                &(frame, entropy::<32>()),
+            )
+            .await?;
             let delivery = deliveries
                 .recv(&mut None)
                 .await

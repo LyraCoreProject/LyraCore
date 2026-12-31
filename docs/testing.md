@@ -239,12 +239,8 @@ and one at a time. Checks that are not shared (`reload`, `retention`, `volatile-
 `python3 native-host/full_disk.py --host <binary>` runs a Disposable Host on a volume of 1 GiB and fills
 it. It needs Linux with user namespaces and no root access.
 
-`--module` takes a library of native rules, or a WASM Module. Each Disposable Host compiles a WASM Module
-on its first publish unless it shares a compile cache. Set `LYRACORE_CHECK_WASM_CACHE` to an empty
-directory and run `check.py --warm-cache` once; every later Host of the run then takes the compiled code
-from it. A development Host (`reload`, `retention`) and the Hosts of `shard-stop` and `split-shard-stop`,
-which delete the cache to stop the Host while it compiles, pass `own_cache` or `dev` and keep an empty
-cache of their own. Use a new directory for each run.
+`--module` takes a library of native rules. The game ports refuse every player while the Shard has a WASM
+Module, and the log says so once.
 
 `native-host/check.py` retains Host and transport properties: TCP, the Login Queue, crash recovery,
 slow readers and World Session replacement. Move gameplay checks into recorded conformance
@@ -277,7 +273,7 @@ Host, Module and importer from the archive. Both jobs compare the request fixtur
 To reproduce the job, use the Go version in Meld's `go.mod` and run
 
 ```sh
-python3 native-host/editor.py --host <host> --module <module.wasm> --importer <lyracore-importer> --meld <Meld-checkout>
+python3 native-host/editor.py --host <host> --module <rules library> --importer <lyracore-importer> --meld <Meld-checkout>
 ```
 
 The driver creates a Disposable Host and a one-row World Source. Meld uses synthetic client

@@ -14,6 +14,32 @@ pub fn forgot() -> bool {
     FORGOT.replace(false)
 }
 
+/// Refuses what generated rules refuse.
+pub fn decode<T: spacetimedb_lib::de::DeserializeOwned>(mut args: &[u8]) -> Result<T, CallError> {
+    let wrong = CallError::InvalidArguments;
+    let value = bsatn::from_reader(&mut args).map_err(|error| wrong(error.to_string()))?;
+    if !args.is_empty() {
+        return Err(wrong(format!("{} trailing bytes", args.len())));
+    }
+    Ok(value)
+}
+
+/// A reducer that the world sockets call.
+pub fn of_a_socket(name: &str) -> bool {
+    name.starts_with("native_world_") || name.starts_with("native_logon_")
+}
+
+/// The value 0 fails, and the error tells all that the rules know of the call.
+pub fn answer(name: &str, value: u32, ctx: &Context<'_>) -> Result<Option<Vec<u8>>, CallError> {
+    if value != 0 {
+        return Ok(None);
+    }
+    let claims = std::str::from_utf8(ctx.claims).unwrap();
+    let (sender, id, time) = (ctx.sender().unwrap(), ctx.connection, ctx.time().unwrap());
+    let known = format!("{name} {sender:?} {id:?} {claims} {time}");
+    Err(CallError::User(known.into()))
+}
+
 pub fn tables(def: &mut RawModuleDefV10Builder) {
     def.build_table_with_new_type("ordinary", [("id", Ty::U64), ("value", Ty::U32)], false)
         .with_access(spacetimedb_lib::db::raw_def::v9::TableAccess::Public)

@@ -78,8 +78,7 @@ local instances:
 cargo test -p lyracore-protocol
 cargo test -p lyracore-module --lib --features=debug_reducers
 python3 native-host/prepare-host.py --checkout .lyracore/native-host/SpacetimeDB --build
-cargo build --locked --release --target wasm32-unknown-unknown \
-  -p lyracore-module --features=debug_reducers
+cargo build --locked --release --lib -p lyracore-module --features=debug_reducers,package_test_fixture
 python3 native-host/check.py \
   --host .lyracore/native-host/SpacetimeDB/target/release/spacetimedb-standalone
 ./lyracore preflight
