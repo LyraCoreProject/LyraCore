@@ -361,7 +361,7 @@ def publish_saves(host, images):
     refused(lambda: host.install(broken, token=host.plan(broken)['token']), 'broken start')
     refused(lambda: host.rows('SELECT * FROM volatile_live'), 'no such module')
     # The migration added a column, so the rules from before no longer fit.
-    refused(lambda: host.install(second), 'removed column other of added')
+    refused(lambda: host.install(second), 'Removing a column other from table added')
     host.install(images['append'])
     assert saved() == [[4]]
 
