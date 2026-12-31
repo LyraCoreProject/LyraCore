@@ -1,6 +1,6 @@
 //! Small rules for `convert.py`. The same source is the WASM Module of an old Realm (`old`, and `foreign`,
 //! which is no LyraCore) and the native library that takes its place (no feature, and the ones that
-//! something refuses: `fewer`, `changed` and `picky`).
+//! something refuses: `fewer`, `changed` and `picky`). `stuck` is the library of an old Realm.
 use spacetimedb::{ReducerContext, reducer, table};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -45,11 +45,21 @@ struct Retired {
     id: u64,
 }
 
-#[cfg(not(feature = "fewer"))]
+#[cfg(any(feature = "old", feature = "foreign"))]
 #[table(accessor = note)]
 struct Note {
     #[primary_key]
     id: u64,
+}
+
+/// The new rules append a column.
+#[cfg(not(any(feature = "old", feature = "foreign", feature = "fewer")))]
+#[table(accessor = note)]
+struct Note {
+    #[primary_key]
+    id: u64,
+    #[default(7u32)]
+    extra: u32,
 }
 
 /// The Host runs no Module that has such a table and not the three reducers below.
@@ -73,11 +83,25 @@ fn put(ctx: &ReducerContext, value: u32) {
     use spacetimedb::Table;
 
     let id = ctx.db.saved().insert(Saved { id: 0, value }).id;
-    ctx.db.note().insert(Note { id });
+    ctx.db.note().insert(Note {
+        id,
+        #[cfg(not(any(feature = "old", feature = "foreign")))]
+        extra: 1,
+    });
     #[cfg(not(feature = "foreign"))]
     ctx.db.unit().insert(Unit { id });
     #[cfg(not(any(feature = "old", feature = "foreign")))]
     ctx.db.added().insert(Added { id });
+}
+
+#[cfg(feature = "old")]
+#[reducer]
+fn fill(ctx: &ReducerContext, notes: u64) {
+    use spacetimedb::Table;
+
+    for id in 0..notes {
+        ctx.db.note().insert(Note { id: 1 << 32 | id });
+    }
 }
 
 #[cfg(not(feature = "foreign"))]
@@ -95,6 +119,13 @@ fn native_shard_publish(_: &ReducerContext, tables: Vec<String>) -> Result<(), S
     Err(format!("not for {tables:?}"))
 }
 
-#[cfg(not(feature = "foreign"))]
+#[cfg(not(any(feature = "foreign", feature = "stuck")))]
 #[reducer]
 fn native_shard_stop(_: &ReducerContext) {}
+
+/// A Host never replaces rules that fail their save.
+#[cfg(feature = "stuck")]
+#[reducer]
+fn native_shard_stop(_: &ReducerContext) -> Result<(), String> {
+    Err("the save fails".into())
+}

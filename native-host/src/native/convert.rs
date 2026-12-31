@@ -21,6 +21,7 @@ use spacetimedb_commitlog::{
 };
 use spacetimedb_datastore::{
     execution_context::Workload,
+    locking_tx_datastore::state_view::StateView,
     system_tables::ModuleKind,
     traits::{IsolationLevel, Program},
 };
@@ -29,7 +30,10 @@ use spacetimedb_engine::retention::newest_readable_snapshot_size;
 use spacetimedb_lib::{Hash, RawModuleDef, bsatn, identity::AuthCtx};
 use spacetimedb_paths::server::{CommitLogDir, ServerDataDir};
 use spacetimedb_runtime::{Handle, sync::watch};
-use spacetimedb_schema::{auto_migrate::ponder_migrate, def::ModuleDef};
+use spacetimedb_schema::{
+    auto_migrate::{AutoMigrateStep, MigratePlan, ponder_migrate},
+    def::ModuleDef,
+};
 use spacetimedb_table::page_pool::PagePool;
 use std::{collections::HashMap, fs, io, sync::Arc};
 
@@ -73,13 +77,13 @@ impl Conversion {
     /// if the Shard already has these rules.
     pub async fn check(&mut self, database: &Database, replica_id: u64) -> Result<Option<u64>> {
         let db = self.read_only(database, replica_id).await.context(CLOSED)?;
-        let Some(tx) = self.change(&db).await? else {
+        let Some((tx, rows)) = self.change(&db).await? else {
             return Ok(None);
         };
         let _ = db.rollback_mut_tx(tx);
         // The log records the old rules too, because a row of the database goes away with them.
         let old = db.program()?.context("it has no rules yet")?;
-        let mut size = (old.bytes.len() + self.program.bytes.len()) as u64;
+        let mut size = (old.bytes.len() + self.program.bytes.len()) as u64 + rows;
         // The engine starts a new file of the log then, and takes a snapshot.
         let directory = self.data_dir.replica(replica_id);
         if newest_file_size(directory.commit_log())? + size >= Options::DEFAULT_MAX_SEGMENT_SIZE {
@@ -133,7 +137,7 @@ impl Conversion {
             .persistence(&stored, replica_id)
             .await?;
         let db = open(database, history, persistence).await?;
-        if let Some(tx) = self.change(&db).await? {
+        if let Some((tx, _)) = self.change(&db).await? {
             let (offset, ..) = db.commit_tx(tx)?.context("the change was not committed")?;
             let mut durable = db.durable_tx_offset().context("the Shard has no log")?;
             durable.wait_for(offset).await?;
@@ -142,8 +146,9 @@ impl Conversion {
         Ok(())
     }
 
-    /// The change in one open transaction, or nothing if the Shard already has these rules.
-    async fn change(&mut self, db: &RelationalDB) -> Result<Option<MutTx>> {
+    /// The change in one open transaction and the size of the rows that it writes again, or nothing if the
+    /// Shard already has these rules.
+    async fn change(&mut self, db: &RelationalDB) -> Result<Option<(MutTx, u64)>> {
         let old = db.program()?.context("it has no rules yet")?;
         if old.hash == self.program.hash {
             return Ok(None);
@@ -164,16 +169,38 @@ impl Conversion {
         );
         let plan = ponder_migrate(old_def, &self.def)?;
         let tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
-        let (tx, ()) = db.with_auto_rollback(tx, |tx| {
+        let changed = db.with_auto_rollback(tx, |tx| {
             publish::check_plan(&plan, tx)?;
+            let widened = widened(&plan);
             db.update_program(tx, self.program.clone())?;
             let owner = AuthCtx::for_current(db.owner_identity());
             // Nobody is connected to a stopped Shard.
             let _ = update_database(db, tx, owner, plan, &Quiet)?;
-            anyhow::Ok(())
+            let mut size = 0;
+            for name in widened {
+                let table = tx.table_id_from_name(&name)?.context("missing table")?;
+                for row in tx.iter(table)? {
+                    size += bsatn::to_len(&row)? as u64;
+                }
+            }
+            anyhow::Ok(size)
         })?;
-        Ok(Some(tx))
+        Ok(Some(changed))
     }
+}
+
+/// The tables that get a new column. The engine makes them anew, so the log gets each of their rows again.
+fn widened(plan: &MigratePlan<'_>) -> Vec<String> {
+    let MigratePlan::Auto(plan) = plan else {
+        return Vec::new();
+    };
+    let steps = plan.steps.iter();
+    steps
+        .filter_map(|step| match step {
+            AutoMigrateStep::AddColumns((_, name)) => Some(name.to_string()),
+            _ => None,
+        })
+        .collect()
 }
 
 fn newest_file_size(log: CommitLogDir) -> io::Result<u64> {
