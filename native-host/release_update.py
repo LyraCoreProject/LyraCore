@@ -1,9 +1,9 @@
 """Checks that `lyracore update` moves a Realm that an earlier Release made to a later one of its line, or
 from 0.1 to 0.2.
 
-It installs both archives in a home folder of its own and plays through their real `lyracore`: an
-update that fails after its publish, then one that succeeds, then one with nothing to do.
-docs/releasing.md says when it runs.
+Without --from it finds the moves to check. For each one it installs both archives in a home folder of its own
+and plays through their real `lyracore`: an update that fails after its publish, then one that succeeds, then
+one with nothing to do. docs/releasing.md says when it runs.
 """
 
 import argparse
@@ -31,6 +31,7 @@ from host import ROOT, Host, free_port
 
 RECORD = ROOT / 'packaging/first-release.sha256'
 DOWNLOADS = 'https://github.com/LyraCoreProject/LyraCore/releases/download'
+RELEASES = 'https://api.github.com/repos/LyraCoreProject/LyraCore/releases?per_page=100'
 PLATFORM = 'linux-x86_64'
 WORLD_PORT, LOGON_PORT = 8085, 3724
 ACCOUNT, CHARACTER = 'UPDATECHECK', 'Updated'
@@ -92,15 +93,59 @@ def recorded_archive():
     return Path(RECORD.read_text().split()[1])
 
 
+def published(line):
+    """The full releases of a line on GitHub, the first one first. `lyracore update` offers the same ones."""
+    request = urllib.request.Request(RELEASES)
+    # Without a token GitHub counts all runners behind one address together.
+    if token := os.environ.get('GH_TOKEN'):
+        request.add_header('Authorization', f'Bearer {token}')
+    with urllib.request.urlopen(request) as answer:
+        releases = json.load(answer)
+    found = [re.fullmatch(r'v(\d+\.\d+\.\d+)', release['tag_name'])
+             for release in releases if not release['draft'] and not release['prerelease']]
+    return sorted((tag[1] for tag in found if tag and numbers(tag[1])[:2] == line), key=numbers)
+
+
+def download(version, folder):
+    """The installer compares the archive with the digest beside it."""
+    name = f'lyracore-{version}-{PLATFORM}.tar.gz'
+    for file in (name, f'{name}.sha256'):
+        url = f'{DOWNLOADS}/v{version}/{file}'
+        print(f'Downloading {url}', flush=True)
+        urllib.request.urlretrieve(url, folder / file)
+    return folder / name
+
+
 def download_first_release(folder):
-    """The installer compares the archive with the digest in the record."""
-    name = recorded_archive()
-    archive = folder / name
-    url = f'{DOWNLOADS}/v{version_of(name)}/{name}'
-    print(f'Downloading {url}', flush=True)
-    urllib.request.urlretrieve(url, archive)
-    shutil.copy(RECORD, folder / f'{name}.sha256')
+    archive = download(version_of(recorded_archive()), folder)
+    shutil.copy(RECORD, archive.with_name(archive.name + '.sha256'))
     return archive
+
+
+def moves_to(candidate, folder):
+    """The moves to check before `candidate` ships: the archives of the old Release and of the new one, and
+    perhaps that of a still earlier Release that makes the Realm."""
+    version = version_of(candidate)
+    if not begins_a_line(version):
+        require_move(version_of(recorded_archive()), version)
+    moves = []
+    if numbers(version)[:2] == (0, 2):
+        first, *_, last = published((0, 1))
+        if converts(last, version):
+            first, last = download(first, folder), download(last, folder)
+            moves += [(last, candidate, None), (last, candidate, first)]
+        else:
+            gap = (f'no move from 0.1 to {version} can be checked. The last published release is {last}, and a '
+                   f'Realm moves only from {".".join(map(str, FIRST_CONVERTED))} on.')
+            if '-' not in version:
+                raise Refused(gap)
+            print(f'{"::warning::" if os.environ.get("GITHUB_ACTIONS") else "Warning: "}{gap}', flush=True)
+    if begins_a_line(version):
+        print(f'LyraCore {version} begins a line, so two copies of it are checked.', flush=True)
+        moves.append((*stand_ins(candidate, folder), None))
+    else:
+        moves.append((download_first_release(folder), candidate, None))
+    return moves
 
 
 class Realm(Host):
@@ -332,8 +377,7 @@ def change_rules(release, change):
 def stand_ins(archive, folder):
     """The first Release of a line has no earlier one in its line. Two copies of it stand in, a release candidate
     and a later release, so that the line's own update is checked before it ships. Both have rules of their own."""
-    # The build of a pull request is 0.0.0, but `lyracore` updates a release candidate only from 0.2 on.
-    major, minor = max(numbers(version_of(archive))[:2], (0, 2))
+    major, minor, _ = numbers(version_of(archive))
     source = folder / 'candidate'
     source.mkdir()
     subprocess.run(['tar', '-xzf', archive, '-C', source, '--strip-components=1'], check=True)
@@ -372,6 +416,10 @@ def require_recorded(schema):
 
 def step(text):
     print(f'\n== {text}', flush=True)
+
+
+def path(old, new, made_by=None):
+    return ' to '.join(version_of(archive) for archive in (made_by, old, new) if archive)
 
 
 def check(realm, old_archive, new_archive, made_by=None):
@@ -481,45 +529,47 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('candidate', type=Path, help='the archive of the later Release, with its .sha256 beside it')
     parser.add_argument('--from', dest='earlier', type=Path, metavar='ARCHIVE',
-                        help=f'the archive of the earlier Release, with its .sha256 beside it (default: download the one in {RECORD.relative_to(ROOT)})')
+                        help='check only the move from this earlier Release, with its .sha256 beside it (default: find the moves and download their Releases)')
     parser.add_argument('--made-by', type=Path, metavar='ARCHIVE',
-                        help='the archive of a still earlier Release, which makes the Realm. It moves to that of --from first')
+                        help='needs --from: the archive of a still earlier Release, which makes the Realm. It moves to that of --from first')
     parser.add_argument('--work', type=Path, default=Path.home() / '.cache/lyracore-scratch/release-update',
                         help='a folder that does not exist yet; a failed check leaves it (default: %(default)s)')
     args = parser.parse_args()
+    if args.made_by and not args.earlier:
+        parser.error('--made-by needs --from')
     try:
         candidate = version_of(args.candidate)
-        first = not args.earlier and begins_a_line(candidate)
-        if not first:
-            require_move(version_of(args.earlier or recorded_archive()), candidate)
+        if args.earlier:
+            require_move(version_of(args.earlier), candidate)
         if args.made_by:
-            require_move(version_of(args.made_by), version_of(args.earlier or recorded_archive()))
+            require_move(version_of(args.made_by), version_of(args.earlier))
         require_free_ports()
         if args.work.exists():
             raise Refused(f'{args.work} exists. Delete it, or give another --work.')
         args.work.mkdir(parents=True)
         work = args.work.resolve()
-        later = args.candidate
-        if first:
-            print(f'LyraCore {candidate} begins a line, so two copies of it are checked.', flush=True)
-            earlier, later = stand_ins(args.candidate.resolve(), work)
+        if args.earlier:
+            moves = [(args.earlier, args.candidate, args.made_by)]
         else:
-            earlier = args.earlier or download_first_release(work)
+            moves = moves_to(args.candidate.resolve(), work)
     except Refused as error:
         print(f'release_update: {error}', file=sys.stderr)
         return 2
-    realm = Realm(work)
-    try:
-        check(realm, earlier, later, args.made_by)
-    except Exception as error:
-        traceback.print_exc(file=sys.stdout)
-        realm.print_logs()
-        print(f'\nFAILED: {error}\nThe Realm is in {work}.')
-        return 1
-    finally:
-        realm.end()
+    for number, move in enumerate(moves, 1):
+        folder = work / f'move-{number}'
+        realm = Realm(folder)
+        try:
+            check(realm, *move)
+        except Exception as error:
+            traceback.print_exc(file=sys.stdout)
+            realm.print_logs()
+            print(f'\nFAILED: {error}\nThe Realm is in {folder}.')
+            return 1
+        finally:
+            realm.end()
+        shutil.rmtree(folder)
     shutil.rmtree(work)
-    print('\nPASSED')
+    print('\nPASSED: ' + ', '.join(path(*move) for move in moves))
     return 0
 
 

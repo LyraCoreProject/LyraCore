@@ -84,10 +84,11 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          # On a branch such as release/0.1.1, the update check needs a version of that line.
+          # The version tells the update check which releases to test. Other branches build the line that
+          # comes next.
           case $GITHUB_BASE_REF in
             release/[0-9]*.[0-9]*.[0-9]*) target=${GITHUB_BASE_REF#release/} ;;
-            *) target=0.0.0 ;;
+            *) target=0.2.0 ;;
           esac
           case $GITHUB_EVENT_NAME in
             push) version=${GITHUB_REF_NAME#v} ;;
@@ -294,12 +295,12 @@ jobs:
         working-directory: ${{ runner.temp }}/realm
         run: lyracore logs --all || true
 
-  # An Operator's Realm of the first Release of the line. It has no imported world. For the first Release of a
-  # line, two copies of it stand in.
+  # An Operator's Realm of an earlier Release. It has no imported world. For the first Release of a line, two
+  # copies of it stand in.
   update:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -308,8 +309,9 @@ jobs:
         with:
           name: ${{ needs.build.outputs.name }}
           path: ${{ runner.temp }}/candidate
-      - name: Update a Realm of the first Release of the line to this one
+      - name: Update Realms of the published Releases to this one
         env:
+          GH_TOKEN: ${{ github.token }}
           NAME: ${{ needs.build.outputs.name }}
         run: |
           python3 -B native-host/release_update.py "$RUNNER_TEMP/candidate/$NAME.tar.gz" --work "$RUNNER_TEMP/update"
