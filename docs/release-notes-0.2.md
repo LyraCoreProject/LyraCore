@@ -51,9 +51,9 @@ SPEED NUMBERS: from the coordinator
 
 ## If you develop, or write Packages
 
-- **A publish logs everybody out.** It has the effects of [a restart](./native-operations.md#what-a-restart-ends),
-  and a Character can be back at its last save. This also applies to `lyracore packages apply` if a Package
-  with Rust is involved. In 0.1, players stayed in the world during a publish.
+- **A publish logs everybody out.** It has the effects of [a restart](./native-operations.md#what-a-restart-ends).
+  This also applies to `lyracore packages apply` if a Package with Rust is involved. In 0.1, players stayed in the
+  world during a publish.
 - **`lyracore dev watch` still changes the rules while you play.** On Linux x86_64, a changed function is in the
   game about half a second after you save. On macOS with Apple Silicon it takes a few seconds. Other changes
   build the whole Module. [Development reload](./development-reload.md) lists what it can load.

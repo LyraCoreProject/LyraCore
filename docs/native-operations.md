@@ -145,11 +145,14 @@ Host and Module reducer arguments and delivery layouts must match. A change to t
 a maintenance interval: keep native client listeners closed until the matching Module is published.
 Do not run old and new Host binaries against the same data directory.
 
-A publish ends all World Sessions and has the [effects of a restart](#what-a-restart-ends). A Character can
-be back at its last save, up to a minute and a half earlier, so tell your players first. While a publish runs,
-a new player waits for up to 5 seconds and is then refused. A first publish of rules that the Host rejects in
-its trial registers nothing. If the publish fails later, the database is registered but closed, and the game
-ports refuse everyone until you publish that database again or delete it.
+A publish ends all World Sessions and has the [effects of a restart](#what-a-restart-ends), so tell your
+players first. The Host saves every Character before it replaces the rules, so each one comes back where it
+stood. If the save fails, the Host refuses the publish, and the players stay in the world. If the old rules
+panic during the save, the publish goes on, and Characters return to their last save. The log then says so.
+
+While a publish runs, a new player waits for up to 5 seconds and is then refused. A first publish of rules
+that the Host rejects in its trial registers nothing. If the publish fails later, the database is registered
+but closed, and the game ports refuse everyone until you publish that database again or delete it.
 
 The Host opens every Shard when it starts, and its game ports accept players when all of them have
 started. If one does not start, the Host stays up and logs `the game ports refuse every player until
@@ -202,7 +205,8 @@ A Host start, a publish, and a restart of the rules after a panic, are each a Sh
 ([ADR 0013](adr/0013-volatile-tables.md)). It ends every World Session and every battleground, and
 each Character that was in the world leaves it as of its last save. Whatever a player gains, spends
 or is owed is saved at once, and so is a death or a change of map. The position inside a map, health
-and power are those of the last save.
+and power are those of the last save. A planned stop and a publish save every Character directly before.
+After a crash or a panic, the last save can be up to a minute and a half old.
 
 The downtime costs the player nothing. Buffs, timed Items, temporary enchantments, timed quests, rest
 and played time go on from the save, conjured Items stay, and nobody gets the Deserter debuff. A dead

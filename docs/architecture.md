@@ -26,9 +26,9 @@ match the reducer parameters' order and layout. The Host owns secure random seed
 framing, socket deadlines and bounded output queues. It applies the grant and revoke instructions the
 Module issues; it does not calculate spatial visibility or gameplay Gates.
 
-A publish of native rules ends all World Sessions. A call that still waits then never runs. The Host does not
-retry a call. A development reload keeps the sessions, and a waiting call finds its reducer again by name
-and signature.
+A publish of native rules ends all World Sessions. The last call of the old rules is a Shard Stop, which saves
+every Character. A call that still waits then never runs. The Host does not retry a call. A development
+reload keeps the sessions, and a waiting call finds its reducer again by name and signature.
 
 A World Session with a Motion Permit has its movement relayed by the Host
 ([ADR 0006](./adr/0006-relay-motion-in-the-native-host.md)). The Module withdraws the permit in the
@@ -234,7 +234,8 @@ snapshot on 16 threads, because a disk that has not cached them answers one at a
 [`volatile-tables.patch`](../native-host/volatile-tables.patch) keeps Volatile Tables out of both and
 calls Shard Start before the Host opens a Shard ([ADR 0013](./adr/0013-volatile-tables.md)).
 [`shard-stop.patch`](../native-host/shard-stop.patch) and [`stop.rs`](../native-host/src/stop.rs) call
-Shard Stop on SIGTERM and SIGINT, before the Host exits.
+Shard Stop on SIGTERM and SIGINT, before the Host exits. [`native-open.patch`](../native-host/native-open.patch)
+calls it before a publish replaces native rules.
 [`open-shards.patch`](../native-host/open-shards.patch) opens every Shard when the process starts and
 keeps the Host up when one of them does not start.
 [`mixed-row-encoding.patch`](../native-host/mixed-row-encoding.patch) copies the columns of a fixed
