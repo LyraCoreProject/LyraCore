@@ -136,8 +136,9 @@ Keep the successful publication log and the SHA-256 of the published rules.
 Read the change's migration requirements before reopening clients. For the AOI index migration,
 call `debug_backfill_cell_ids` with the same publisher and node. The wrapper itself calls
 `debug_repair_after_publish` on each Shard after its publish. If that call fails, the wrapper prints the
-command to repeat it; [After every publish](danger-zones.md#after-every-publish) says what it repairs. Do not call `claim_operator` to replace an owner on an existing Realm, install another
-GUID range, or rerun world imports as an update shortcut.
+command to repeat it; [After every publish](danger-zones.md#after-every-publish) says what it repairs.
+Do not call `claim_operator` to replace an owner on an existing Realm, install another GUID range, or
+rerun world imports as an update shortcut.
 
 If Host code changed, install the tested Native Host executable and restart only its identified
 service. Preserve the data directory, keys, publisher identity, Shard and listener configuration.
