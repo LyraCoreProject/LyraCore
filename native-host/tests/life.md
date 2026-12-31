@@ -48,7 +48,8 @@ With `--check` it only tries the change. It names every Shard that refuses, with
 and that the new rules do not declare. It also refuses rules that do not fit this Host. The files of the
 Shards stay byte for byte the same, with one exception. A snapshot that is newer than its log, or damaged,
 gets a name that marks it as invalid. Each start does that too. The files in `control-db/` also change at
-each start, and their content stays the same.
+each start, and their content stays the same. If a kill or a power cut left an unfinished snapshot there, named
+`snap.*.generating`, the command and each start delete it and write a line to their log.
 
 Without `--check` it tries the change on every Shard first, then saves one Shard after the other, each in
 one transaction. After a kill or a power cut each Shard has either its old or its new rules, and a second run
@@ -96,4 +97,5 @@ back, and makes a rule hang twice.
 
 `native-host/tests/convert.py "$bindings"` converts a Realm of two Shards in the same way. It needs the target
 `wasm32-unknown-unknown`. It compares the files after each refusal, kills the command at 30 moments and cuts its
-last write at 12 places.
+last write at 12 places. If a recovery fails, the control database from before it stays in
+`$CARGO_TARGET_DIR/interrupted-control-db`.
