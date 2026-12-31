@@ -189,6 +189,7 @@ const CUSTOM: &[&str] = &[
     // Only native rules have what these probe.
     "debug_probe_special_word",
     "debug_probe_held_creates",
+    "debug_probe_walker",
 ];
 
 pub fn suite(def: &ModuleDef) -> Result<Vec<String>> {

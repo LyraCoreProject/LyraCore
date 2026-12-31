@@ -296,6 +296,13 @@ fn every_table_that_a_memory_watches_tells_it_of_a_write() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_write_to_a_table_of_the_session_ends_a_held_connection() {
+    let world = World::new("aoi-walk-held-connection");
+    world.shard.assert_call("debug_probe_walker", &[]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_walker_asks_again_about_a_unit_that_lost_what_hid_it() {
     let world = World::new("aoi-walk-unveil");
     let viewer = world.viewer("Watcher", 0., 0.);

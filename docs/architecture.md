@@ -138,17 +138,26 @@ Native Host then detaches from it, is not reported. No later arrival can follow 
 report needs no stamp.
 
 Session revocation Gates run before admission and before every authenticated request, including
-ignored controls. The one-hour Session expiry limits new world authentication only. An established
-World Session continues past that deadline, and the reaper keeps its Session until the connection
-closes. Account bans, deleted Sessions and replacement login proofs still revoke established
-connections. On a split Realm, the World Shard that holds an away World Session receives the new
-Session and revokes that World Session on its next request.
+ignored controls. Only the moves of a held connection, described below, skip the Gate. The one-hour
+Session expiry limits new world authentication only. An established World Session continues past
+that deadline, and the reaper keeps its Session until the connection closes. Account bans, deleted
+Sessions and replacement login proofs still revoke established connections. On a split Realm, the
+World Shard that holds an away World Session receives the new Session and revokes that World Session
+on its next request.
 
-The Gate reads the Account and Session rows on every request, so a change made by SQL revokes as
+The Gate reads the Account and Session rows each time it runs, so a change made by SQL revokes as
 one made by a reducer does. The Module hashes the world proof only when it authenticates a World
 Session and when a Shard adopts one by Handoff; both record what the proof covers
-(`game_native_world_connection.proven`), and every request compares that with the current rows. The
+(`game_native_world_connection.proven`), and the Gate compares that with the current rows. The
 Gate refuses an authenticated connection with no record.
+
+A client that walks its own Character passes the Gate once. From then on the rules hold its
+connection ([`native/walker.rs`](../module/src/native/walker.rs)) with the Character that it moves
+and the receiver of its packets, and its next moves read none of these rows. A write to its
+connection, to its row in `game_native_player` or to its Motion Permit ends this. A write to any
+Account or Session, or a write from outside the rules, ends it for every connection. The next move
+then passes the Gate again. Only a World Session with a Motion Permit for its own Character is held,
+and none that a teleport holds.
 
 On a split Realm the Gate of the World Shard reads its own copies of the Account and Session. An
 Operator bans an Account or deletes a Session by SQL on the Realm Shard, where no reducer sees the
