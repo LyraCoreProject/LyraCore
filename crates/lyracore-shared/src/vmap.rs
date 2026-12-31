@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::rc::Rc;
 
 const FULL_CORNERS_VERSION: u8 = 1;
 const SHARED_CORNERS_VERSION: u8 = 2;
@@ -249,8 +250,79 @@ pub enum RayFlavor {
     Collision,
 }
 
+/// The lowest and the highest place along x, y and z.
+type Extent = [[f32; 2]; 3];
+
+/// Rounding finds a hit at most this far outside of a triangle, unless the ray almost lies in its
+/// plane. There it can find a wall that the ray never comes near.
+const MARGIN_YD: f32 = 0.05;
+
+fn extent(points: impl IntoIterator<Item = [f32; 3]>) -> Extent {
+    let mut extent = [[f32::INFINITY, f32::NEG_INFINITY]; 3];
+    for point in points {
+        for ([low, high], at) in extent.iter_mut().zip(point) {
+            (*low, *high) = (low.min(at), high.max(at));
+        }
+    }
+    extent
+}
+
+/// Without a branch for each axis, because a ray asks this about all of a cell.
+#[inline(always)]
+fn meet(a: &Extent, b: &Extent) -> bool {
+    let apart = |axis: usize| (a[axis][0] > b[axis][1]) | (b[axis][0] > a[axis][1]);
+    !(apart(0) | apart(1) | apart(2))
+}
+
+/// What a ray looks through in one cell.
+pub trait Mesh {
+    /// The triangles that a ray in `extent` can hit, in their order and up to [`LANES`] at a time.
+    fn near<'a>(&'a self, extent: &'a Extent) -> impl Iterator<Item = &'a [VmapTri]>;
+}
+
+impl<T: AsRef<[VmapTri]>> Mesh for T {
+    fn near<'a>(&'a self, _: &'a Extent) -> impl Iterator<Item = &'a [VmapTri]> {
+        self.as_ref().chunks(LANES)
+    }
+}
+
+/// Triangles with a box around each [`LANES`] of them. A ray tests only the ones in a box that it
+/// meets.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Boxed {
+    pub tris: Rc<[VmapTri]>,
+    boxes: Rc<[Extent]>,
+}
+
+impl Boxed {
+    pub fn bytes(&self) -> usize {
+        size_of_val(&*self.tris) + size_of_val(&*self.boxes)
+    }
+}
+
+impl From<Vec<VmapTri>> for Boxed {
+    fn from(tris: Vec<VmapTri>) -> Self {
+        let around = |tris: &[VmapTri]| {
+            let corners = tris.iter().flat_map(|tri| tri.verts);
+            extent(corners).map(|[low, high]| [low - MARGIN_YD, high + MARGIN_YD])
+        };
+        Self {
+            boxes: tris.chunks(LANES).map(around).collect(),
+            tris: tris.into(),
+        }
+    }
+}
+
+impl Mesh for Boxed {
+    fn near<'a>(&'a self, extent: &'a Extent) -> impl Iterator<Item = &'a [VmapTri]> {
+        let boxes = self.boxes.iter();
+        let groups = self.tris.chunks(LANES).zip(boxes);
+        groups.filter_map(|(tris, around)| meet(around, extent).then_some(tris))
+    }
+}
+
 // Triangles span cells, so choose the globally nearest hit across every crossed cell.
-pub fn cast_ray<T: AsRef<[VmapTri]>>(
+pub fn cast_ray<T: Mesh>(
     fetch: &mut impl FnMut(u16, u16) -> Option<T>,
     a: [f32; 3],
     b: [f32; 3],
@@ -263,7 +335,7 @@ pub fn cast_ray<T: AsRef<[VmapTri]>>(
     nearest_hit(fetch, a, b, want).map(|(t, _)| point_at(a, b, t))
 }
 
-pub fn cast_floor<T: AsRef<[VmapTri]>>(
+pub fn cast_floor<T: Mesh>(
     fetch: &mut impl FnMut(u16, u16) -> Option<T>,
     a: [f32; 3],
     b: [f32; 3],
@@ -289,18 +361,19 @@ pub fn supports_walking(normal: [f32; 3], up: [f32; 3]) -> bool {
         && alignment * alignment >= 50.0f32.to_radians().cos().powi(2) * lengths_squared
 }
 
-fn nearest_hit<T: AsRef<[VmapTri]>>(
+fn nearest_hit<T: Mesh>(
     fetch: &mut impl FnMut(u16, u16) -> Option<T>,
     a: [f32; 3],
     b: [f32; 3],
     want: impl Fn(&VmapTri) -> bool,
 ) -> Option<(f32, TriClass)> {
     let mut best: Option<(f32, TriClass)> = None;
+    let extent = extent([a, b]);
     for (cx, cy) in crossed_cells(a, b) {
-        let Some(tris) = fetch(cx, cy) else {
+        let Some(mesh) = fetch(cx, cy) else {
             continue;
         };
-        for tris in tris.as_ref().chunks(LANES) {
+        for tris in mesh.near(&extent) {
             for (t, hit_t) in tris.iter().zip(segment_hits(a, b, tris)) {
                 let cur = best.as_ref().map_or(MISS, |(cur, _)| *cur);
                 if hit_t < cur && want(t) {
@@ -448,7 +521,7 @@ pub fn group_area(key: u32) -> Option<u32> {
     (key & 0x8000_0000 != 0).then_some((key >> 16) & 0x7fff)
 }
 
-pub fn cast_ray_area<T: AsRef<[VmapTri]>>(
+pub fn cast_ray_area<T: Mesh>(
     fetch: &mut impl FnMut(u16, u16) -> Option<T>,
     a: [f32; 3],
     b: [f32; 3],
@@ -1123,6 +1196,134 @@ mod tests {
             assert!(kept.next().is_none(), "the order changed");
         }
         assert!(left_out > 40_000, "{left_out}");
+    }
+
+    /// Halves of walls, floors and ramps that stand next to each other on a grid, so that they share
+    /// edges, corners and sides of a box. The last group is a short one.
+    fn rooms(state: &mut u64, corner: [f32; 3]) -> Vec<VmapTri> {
+        let mut at = corner;
+        let mut tris = Vec::new();
+        while tris.len() < 203 {
+            let mut below = |n: u64| (random(state) % n) as f32;
+            at = at.map(|c| c + below(5) - 2.0);
+            let (long, side) = (1.0 + below(6), 1.0 + below(6));
+            let (one, two) = match below(4) as u32 {
+                0 => ([long, 0.0, 0.0], [0.0, side, 0.0]),
+                1 => ([long, 0.0, 0.0], [0.0, 0.0, side]),
+                2 => ([0.0, long, 0.0], [0.0, 0.0, side]),
+                _ => (
+                    [long, below(3), below(3)],
+                    [below(2) / 3.0, side, below(9) / 7.0],
+                ),
+            };
+            let plus = |from: [f32; 3], way: [f32; 3]| [0, 1, 2].map(|i| from[i] + way[i]);
+            let class = TriClass::Wmo {
+                group_id: tris.len() as u32,
+                mogp_flags: 0,
+            };
+            tris.push(VmapTri {
+                verts: [at, plus(at, one), plus(at, two)],
+                class,
+            });
+        }
+        tris
+    }
+
+    #[test]
+    fn boxes_leave_out_no_triangle_that_a_ray_hits() {
+        let mut state = 11;
+        let (mut hits, mut tested, mut all) = (0, 0, 0);
+        for turn in 0..60 {
+            // Near the middle of the map, a coordinate has the most digits after the point.
+            let far = [0.0, 0.0, 300.0, 12_000.0][turn % 4];
+            let tris = rooms(&mut state, [far, -far, far / 100.0]);
+            let boxed = Boxed::from(tris.clone());
+            for kind in 0..300 {
+                let mut part = || random(&mut state) as f32 / u64::MAX as f32;
+                let tri = tris[(part() * 202.0) as usize].verts;
+                let (e1, e2) = (sub3(tri[1], tri[0]), sub3(tri[2], tri[0]));
+                let (u, v) = match kind % 3 {
+                    0 => (0.0, 0.0),
+                    1 => (part(), 0.0),
+                    _ => (part() / 2.0, part() / 2.0),
+                };
+                // On the triangle, or a few steps of the last bit beside it.
+                let on = [0, 1, 2].map(|i| {
+                    let exact = tri[0][i] + u * e1[i] + v * e2[i];
+                    f32::from_bits(
+                        exact
+                            .to_bits()
+                            .wrapping_add_signed((part() * 7.0) as i32 - 3),
+                    )
+                });
+                let length = [0.002, 0.1, 6.0, 60.0][(part() * 4.0) as usize % 4];
+                let mut way = [0; 3].map(|_| (part() - 0.5) * length);
+                match kind % 5 {
+                    0 => way[2] = 0.0,
+                    1 => (way[0], way[1]) = (way[0] / 500.0, way[1] / 500.0),
+                    2 => way = [0, 1, 2].map(|i| if i == kind % 3 { way[i] } else { 0.0 }),
+                    3 => way = [0, 1, 2].map(|i| way[0] * e1[i] + way[1] * e2[i]),
+                    _ => {}
+                }
+                let back = [0.0, 1.0, part()][(part() * 3.0) as usize % 3];
+                let a = [0, 1, 2].map(|i| on[i] - way[i] * back);
+                let b = [0, 1, 2].map(|i| on[i] + way[i] * (1.0 - back));
+
+                let ray = extent([a, b]);
+                tested += boxed.near(&ray).count();
+                all += boxed.boxes.len();
+                let old = nearest_hit(&mut |_, _| Some(&tris), a, b, |_| true);
+                let new = nearest_hit(&mut |_, _| Some(boxed.clone()), a, b, |_| true);
+                hits += usize::from(old.is_some());
+                assert_eq!(old, new, "from {a:?} to {b:?}");
+            }
+        }
+        assert!(hits > 6_000, "{hits}");
+        assert!(tested * 3 < all, "{tested} of {all}");
+    }
+
+    /// The most that rounding moves a hit is for a long ray that almost lies in the plane.
+    #[test]
+    fn a_box_holds_the_hits_that_rounding_puts_beside_its_triangles() {
+        let mut state = 5;
+        let mut beside = 0;
+        for turn in 0..60 {
+            let far = [0.0, 300.0][turn % 2];
+            let tris = rooms(&mut state, [far, -far, 0.0]);
+            for (n, group) in tris.chunks(LANES).cycle().take(1_000).enumerate() {
+                let axis = n % 3;
+                let corners = group
+                    .iter()
+                    .flat_map(|tri| tri.verts.map(|at| (at, tri.verts)));
+                let (top, tri) = corners
+                    .max_by(|(a, _), (b, _)| a[axis].total_cmp(&b[axis]))
+                    .unwrap();
+                let mut up = [0.0; 3];
+                up[axis] = 1.0;
+                let level = cross3(cross3(sub3(tri[1], tri[0]), sub3(tri[2], tri[0])), up);
+                let size = dot3(level, level).sqrt();
+                if size < 0.01 {
+                    continue;
+                }
+                let along = level.map(|way| way / size);
+                let mut part = || random(&mut state) as f32 / u64::MAX as f32;
+                let (angle, back) = ((part() - 0.5) / 200.0, part());
+                let across = cross3(along, up);
+                let way = [0, 1, 2].map(|i| 60.0 * (along[i] + angle * across[i]));
+                let above = |part: f32| {
+                    let mut at = [0, 1, 2].map(|i| top[i] + way[i] * part);
+                    at[axis] = top[axis] + 0.00004;
+                    at
+                };
+                let (a, b) = (above(-back), above(1.0 - back));
+                let old = nearest_hit(&mut |_, _| Some(group), a, b, |_| true);
+                let boxed = Boxed::from(group.to_vec());
+                let new = nearest_hit(&mut |_, _| Some(boxed.clone()), a, b, |_| true);
+                beside += usize::from(old.is_some());
+                assert_eq!(old, new, "from {a:?} to {b:?}");
+            }
+        }
+        assert!(beside > 100, "{beside}");
     }
 
     #[test]

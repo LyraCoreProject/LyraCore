@@ -26,7 +26,7 @@ pub(super) struct Cell {
     id: CellId,
     indoor: OnceCell<bool>,
     liquid: OnceCell<bool>,
-    triangles: OnceCell<Option<Triangles>>,
+    triangles: OnceCell<Option<Boxed>>,
     /// The [`vertical_reach`] of each triangle.
     reach: OnceCell<Vec<[u8; 2]>>,
     columns: RefCell<BTreeMap<Column, Triangles>>,
@@ -75,7 +75,7 @@ pub(super) fn sight(
     b: [f32; 3],
 ) -> Option<[f32; 3]> {
     let segment = (map_id, a.map(f32::to_bits), b.map(f32::to_bits));
-    let load = || cast_ray(&mut fetcher(ctx, map_id), a, b, RayFlavor::Los);
+    let load = || boxed_ray(ctx, map_id, a, b, RayFlavor::Los);
     let held = geometry(ctx, |held| held.sights.get(&segment).copied());
     let hit = held.unwrap_or_else(load);
     if held.is_none() {
@@ -132,8 +132,8 @@ impl Cell {
     fn bytes(&self) -> usize {
         let columns = self.columns.borrow();
         let whole = self.triangles.get().and_then(Option::as_ref);
-        let lists = whole.into_iter().chain(columns.values());
-        size_of::<Self>() + lists.map(|list| size_of_val(&**list)).sum::<usize>()
+        let columns = columns.values().map(|list| size_of_val(&**list));
+        size_of::<Self>() + whole.map_or(0, Boxed::bytes) + columns.sum::<usize>()
     }
 
     pub(super) fn has_indoor(&self, ctx: &ReducerContext) -> bool {
@@ -152,7 +152,7 @@ impl Cell {
         liquid
     }
 
-    fn load(&self, ctx: &ReducerContext) -> Option<Triangles> {
+    fn load(&self, ctx: &ReducerContext) -> Option<Boxed> {
         let (generation_id, key) = self.id;
         let chunks = ctx.db.game_vmap_generation_chunk();
         let mut triangles = None;
@@ -165,14 +165,14 @@ impl Cell {
                 ),
             }
         }
-        triangles.map(Triangles::from)
+        triangles.map(Boxed::from)
     }
 
     /// `None` where the generation has no chunk.
-    pub(super) fn triangles(&self, ctx: &ReducerContext) -> Option<Triangles> {
+    pub(super) fn triangles(&self, ctx: &ReducerContext) -> Option<Boxed> {
         if self.triangles.get().is_none() {
             let loaded = self.load(ctx);
-            let bytes = loaded.as_deref().map_or(0, size_of_val);
+            let bytes = loaded.as_ref().map_or(0, Boxed::bytes);
             self.triangles.get_or_init(|| loaded);
             geometry(ctx, |held| held.grew(bytes));
         }
@@ -188,7 +188,7 @@ impl Cell {
         if let Some(held) = self.columns.borrow().get(&column) {
             return Some(held.clone());
         }
-        let whole = self.triangles(ctx)?;
+        let whole = self.triangles(ctx)?.tris;
         let reach = || whole.iter().map(|tri| vertical_reach(place, tri)).collect();
         let reach = self.reach.get_or_init(reach);
         let triangles: Triangles = column.triangles(&whole, reach);

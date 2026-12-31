@@ -1,8 +1,8 @@
 use lyracore_shared::terrain::cell_key;
 use lyracore_shared::vmap::{
-    cast_ray, decode, triangle_count, vertical_reach, Column, RayFlavor, VmapTri,
+    cast_ray, decode, triangle_count, vertical_reach, Boxed, Column, RayFlavor, VmapTri,
 };
-use spacetimedb::{reducer, table, ReducerContext, Table};
+use spacetimedb::{log, reducer, table, ReducerContext, Table};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
@@ -1065,8 +1065,56 @@ fn cell(ctx: &ReducerContext, map_id: u32, cx: u16, cy: u16) -> Option<Rc<held::
     Some(held::cell(ctx, generation_id, cell_key(map_id, cx, cy)))
 }
 
-fn fetcher(ctx: &ReducerContext, map_id: u32) -> impl FnMut(u16, u16) -> Option<Triangles> + '_ {
+fn fetcher(ctx: &ReducerContext, map_id: u32) -> impl FnMut(u16, u16) -> Option<Boxed> + '_ {
     move |cx, cy| cell(ctx, map_id, cx, cy)?.triangles(ctx)
+}
+
+fn boxed_ray(
+    ctx: &ReducerContext,
+    map_id: u32,
+    a: [f32; 3],
+    b: [f32; 3],
+    flavor: RayFlavor,
+) -> Option<[f32; 3]> {
+    let hit = cast_ray(&mut fetcher(ctx, map_id), a, b, flavor);
+    crate::pass::audit(
+        "a ray through boxed triangles",
+        || hit,
+        || {
+            let mut cell = fetcher(ctx, map_id);
+            let mut all = |cx, cy| Some(cell(cx, cy)?.tris);
+            let every = cast_ray(&mut all, a, b, flavor);
+            if every == hit {
+                return hit;
+            }
+            // For a ray in the plane of a triangle, rounding can find a wall that the ray never comes
+            // near. The boxes may leave out such a wall, and no other.
+            log::warn!("{every:?} without boxes and {hit:?} with them, from {a:?} to {b:?}");
+            let mut near = |cx, cy| {
+                let mut tris = all(cx, cy)?.to_vec();
+                tris.retain(|tri| {
+                    (0..3).all(|axis| {
+                        let (low, high) = (a[axis].min(b[axis]), a[axis].max(b[axis]));
+                        let corners = tri.verts.map(|corner| corner[axis]);
+                        corners.iter().any(|at| *at > low - 0.04)
+                            && corners.iter().any(|at| *at < high + 0.04)
+                    })
+                });
+                Some(tris)
+            };
+            let order = [every, hit, cast_ray(&mut near, a, b, flavor)].map(|hit| {
+                hit.map_or(f32::INFINITY, |at| {
+                    (0..3).map(|i| (at[i] - a[i]).powi(2)).sum()
+                })
+            });
+            if order.is_sorted() {
+                hit
+            } else {
+                every
+            }
+        },
+    );
+    hit
 }
 
 /// For rays straight up or down at one point.
@@ -1086,7 +1134,7 @@ pub(crate) fn static_los_clear(
     a: [f32; 3],
     b: [f32; 3],
 ) -> bool {
-    !rays_enabled(ctx) || cast_ray(&mut fetcher(ctx, map_id), a, b, RayFlavor::Los).is_none()
+    !rays_enabled(ctx) || boxed_ray(ctx, map_id, a, b, RayFlavor::Los).is_none()
 }
 
 pub(crate) fn los_ray(
@@ -1138,7 +1186,7 @@ fn ray(
     } else if flavor == RayFlavor::Los {
         held::sight(ctx, map_id, a, b)
     } else {
-        cast_ray(&mut fetcher(ctx, map_id), a, b, flavor)
+        boxed_ray(ctx, map_id, a, b, flavor)
     };
     nearest_hit(
         a,
