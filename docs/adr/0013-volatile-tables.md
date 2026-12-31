@@ -255,12 +255,14 @@ rules and calls their `native_shard_publish` while the old ones still play. Then
 3. migrates, drops the old rules, and starts the new ones.
 
 - **If the save fails, the Host refuses the publish,** and the old rules go on. So they do if the migration
-  refuses, because until step 3 the publish has only saved.
+  refuses, because until step 3 the publish has only saved. Rules whose save always fails cannot be replaced
+  while they run: stop the Realm and give its Shards the new rules with `spacetimedb-standalone convert`.
 - **If the save panics, the publish goes on.** A panic ends the old rules with all that they held, so its
   Characters return to their last save, as after any panic. The Host logs that. A refusal would keep a repair
   of that panic out of the Shard.
-- **If the new rules do not start,** the Shard is closed with the save on disk. A publish of the old rules
-  opens it again.
+- **If the new rules do not start,** the Shard is closed with the save on disk. A publish of rules that fit
+  its tables opens it again. The old rules no longer fit if the migration changed one of their tables, because
+  no publish takes back a column or an index.
 - **The save has no limit of its own.** It is one call of the old rules, so the watchdog kills a Host whose
   save hangs, as for every other call.
 - **On a split Realm each Shard does this at its own publish.**

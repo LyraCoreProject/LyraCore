@@ -155,17 +155,18 @@ index e9f818c..16cebde 100644
                      inst.call_idc_reducer(params, msg, on_success)
                  })
                  .await?
-@@ -2982,9 +2990,11 @@ impl ModuleHost {
+@@ -2982,10 +2990,12 @@ impl ModuleHost {
              args,
              async |PreparedReducerCall { name, params }| {
                  if let Some(actor) = self.native_actor() {
 -                    return Ok(actor.run_last(decision, move |writer| {
--                        writer.call_reducer_with_offset(params)
--                    }).await?);
 +                    let info = self.info.clone();
 +                    return actor.run_last(decision, move |writer| {
 +                        let params = writer.rebind(&info, params)?;
-+                        Ok(writer.call_reducer_with_offset(params))
+                         // A timer that waited ahead of this save has a later time than the request.
+-                        writer.call_reducer_with_offset(CallReducerParams { timestamp: Timestamp::now(), ..params })
+-                    }).await?);
++                        Ok(writer.call_reducer_with_offset(CallReducerParams { timestamp: Timestamp::now(), ..params }))
 +                    }).await?;
                  }
                  let ModuleHostInner::Wasm(wasm) = &*self.inner else {

@@ -1,5 +1,5 @@
 diff --git a/crates/core/src/host/host_controller.rs b/crates/core/src/host/host_controller.rs
-index 581ef52..cb215ec 100644
+index 0a62546..aa1ad97 100644
 --- a/crates/core/src/host/host_controller.rs
 +++ b/crates/core/src/host/host_controller.rs
 @@ -1,3 +1,6 @@
@@ -47,13 +47,14 @@ index 581ef52..cb215ec 100644
      pub async fn stop_replica(&self, replica_id: u64) -> anyhow::Result<Option<String>> {
          let Some(cell) = self.hosts.lock().get(&replica_id).cloned() else {
              return Ok(None);
-@@ -1048,27 +1051,10 @@ impl HostController {
+@@ -1048,27 +1051,14 @@ impl HostController {
          let Some(module) = module else {
              return Ok(None);
          };
--        if module.info().module_def.reducer(STOP_REDUCER).is_none() {
--            return Ok(None);
--        }
++        // Nothing to save, so a call that takes long must not delay the stop.
+         if module.info().module_def.reducer(STOP_REDUCER).is_none() {
+             return Ok(None);
+         }
 -        let database_identity = module.info().database_identity;
 -        let args = FunctionArgs::Bsatn(spacetimedb_lib::bsatn::to_vec(&())?.into());
 -        let ReducerCallResultWithTxOffset { result, tx_offset } =
@@ -79,7 +80,7 @@ index 581ef52..cb215ec 100644
      }
 
      /// On-panic callback passed to [`ModuleHost`]s created by this controller.
-@@ -1487,6 +1473,37 @@ async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::
+@@ -1487,6 +1477,37 @@ async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::
      Ok(())
  }
 
@@ -117,7 +118,7 @@ index 581ef52..cb215ec 100644
  /// What this process holds in memory now, and the most that it ever held.
  fn resident_memory() -> String {
      let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-@@ -1501,6 +1518,9 @@ fn resident_memory() -> String {
+@@ -1501,6 +1522,9 @@ fn resident_memory() -> String {
  /// schedules and new connections must not reach a module before this. If any of it fails, the next
  /// module does all of it again.
  async fn start_module(module_host: &ModuleHost) -> anyhow::Result<()> {
@@ -127,7 +128,7 @@ index 581ef52..cb215ec 100644
      call_shard_reducer(module_host, START_REDUCER).await?;
 
      // Disconnect dangling clients.
-@@ -1863,7 +1883,7 @@ impl Host {
+@@ -1863,7 +1887,7 @@ impl Host {
 
      /// Whether [`start_module`] succeeded.
      fn started(&self) -> bool {
@@ -136,7 +137,7 @@ index 581ef52..cb215ec 100644
      }
 
      /// Attempt to replace this [`Host`]'s [`ModuleHost`] with a new one running
-@@ -1913,6 +1933,26 @@ impl Host {
+@@ -1913,6 +1937,26 @@ impl Host {
              return Ok(UpdateDatabaseResult::ErrorExecutingMigration(reason));
          }
 
@@ -163,7 +164,7 @@ index 581ef52..cb215ec 100644
          let update_result = update_module(
              replica_ctx.relational_db(),
              &module,
-@@ -1923,6 +1963,15 @@ impl Host {
+@@ -1923,6 +1967,15 @@ impl Host {
          )
          .await?;
 
@@ -180,7 +181,7 @@ index 581ef52..cb215ec 100644
              if let Err(reason) = start_module(&module).await {
                  drop(scheduler_starter);
 diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
-index 651f1ed..162a568 100644
+index 651f1ed..d64a435 100644
 --- a/crates/core/src/host/module_host.rs
 +++ b/crates/core/src/host/module_host.rs
 @@ -2964,11 +2964,13 @@ impl ModuleHost {
@@ -197,13 +198,14 @@ index 651f1ed..162a568 100644
      ) -> Result<ReducerCallResultWithTxOffset, ReducerCallError> {
          self.with_reducer_call(
              caller_identity,
-@@ -2979,6 +2981,11 @@ impl ModuleHost {
+@@ -2979,6 +2981,12 @@ impl ModuleHost {
              reducer_name,
              args,
              async |PreparedReducerCall { name, params }| {
 +                if let Some(actor) = self.native_actor() {
 +                    return Ok(actor.run_last(decision, move |writer| {
-+                        writer.call_reducer_with_offset(params)
++                        // A timer that waited ahead of this save has a later time than the request.
++                        writer.call_reducer_with_offset(CallReducerParams { timestamp: Timestamp::now(), ..params })
 +                    }).await?);
 +                }
                  let ModuleHostInner::Wasm(wasm) = &*self.inner else {

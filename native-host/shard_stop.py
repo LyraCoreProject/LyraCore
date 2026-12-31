@@ -72,8 +72,12 @@ def check_signal(host, shard, signalled, y):
 
 
 def check_publish(host, shard):
-    """The old rules save as at a stop, and the new ones start from that. A refused publish changes nothing."""
-    saved, after = saved_by(host, shard, 'new', 1200, lambda: host.publish(host.variant(b'new')))
+    """The old rules save as at a stop, and the new ones start from that. Rules that cannot save go on."""
+    def end():
+        host.publish(host.variant(b'new'))
+        # The publish waits for the migration to be on disk, and the start comes later.
+        host.wait_until(lambda: shard.last_stop(host)[1], 'the log holds nothing after the save')
+    saved, after = saved_by(host, shard, 'new', 1200, end)
     assert after[0] == 'native_shard_start', f'the old rules ran on after their save: {after}'
     check_stored(host, saved)
 

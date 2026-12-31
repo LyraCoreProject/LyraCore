@@ -1,4 +1,5 @@
 """Run the native Shard lifecycle against the standalone Host with the bindings sample."""
+from contextlib import contextmanager, suppress
 import hashlib
 import json
 import os
@@ -7,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = Path(__file__).resolve().parent
@@ -39,7 +41,7 @@ def modules(bindings, target, root):
                         + '\n[[example]]\nname = "package"\ncrate-type = ["cdylib"]\n\n[features]\npackage = []\n')
     shutil.copyfile(HERE / 'package.rs', sample / 'examples/package.rs')
     for variant in ['first', 'broken', 'second', 'volatile', 'event', 'rename', 'write', 'live', 'append',
-                    'package', 'no package']:
+                    'broken append', 'package', 'no package']:
         build = ['--example', 'package'] if 'package' in variant else ['--lib']
         if variant == 'package':
             build += ['--features', 'package']
@@ -98,7 +100,7 @@ class Shard(Host):
                             digest.encode(), 'PUT', 'application/octet-stream', timeout=25)
 
     def history(self, database=None):
-        return [x for _, x in sorted(self.rows('SELECT * FROM history', database))]
+        return [x for _, x, _ in sorted(self.rows('SELECT * FROM history', database))]
 
     def await_action(self, action, count=1):
         def committed():
@@ -107,6 +109,20 @@ class Shard(Host):
             except (RuntimeError, OSError):
                 return False
         self.wait_until(committed, f'missing action {action}', timeout=12)
+
+
+@contextmanager
+def blocked(host, reducer):
+    """The call `reducer` keeps the thread of the rules. It can end with the Host."""
+    def call():
+        with suppress(RuntimeError, OSError):
+            host.call(reducer)
+    thread = threading.Thread(target=call)
+    thread.start()
+    time.sleep(0.2)
+    assert thread.is_alive(), f'{reducer} did not block'
+    yield
+    thread.join()
 
 
 def timers(host, saved):
@@ -268,7 +284,10 @@ def removed_tables(host, images):
     host.call('check', [7, 0])
     host.call('clear')
     host.install(without, token=host.plan(without)['token'])
-    host.stop()
+    # These rules save nothing at a stop, so it does not wait for their call.
+    with blocked(host, 'block'):
+        host.stop()
+    assert host.process.returncode == 0 and not (host.data / 'unsaved').exists()
     host.start()
     assert host.rows('SELECT id FROM heard') == [[1]]
     host.install(package)
@@ -286,7 +305,7 @@ def publish_saves(host, images):
     again = stage(copy, root, 'again')
 
     def play(value):
-        """Changes a value that lives in memory, while a timer that lives there too fires 500 times a second."""
+        """Changes a value that lives in memory, while a timer that lives there too is due every 2 ms."""
         host.call('play', [value])
         host.call('schedule', [False, 20, 2_000, True, False])
         goes_on()
@@ -315,6 +334,15 @@ def publish_saves(host, images):
     host.call('verify', [3])
     assert host.history().count(3) == 2 and host.history().count(2) == 2
 
+    # The publish asks for the save while a slow timer runs and another one waits. The save has the latest time.
+    host.call('schedule', [True, 53, 50_000, False, False])
+    host.call('schedule', [False, 54, 100_000, False, False])
+    with blocked(host, 'busy'):
+        refused(lambda: host.install(first, token=token), 'do not declare them: added (1)')
+    history = sorted(host.rows('SELECT * FROM history'))[-3:]
+    times = [at for _, _, at in history]
+    assert [action for _, action, _ in history] == [53, 54, 3] and times == sorted(times), history
+
     play(999)
     refused(lambda: host.install(again), 'the running rules could not save, so they were not replaced: broken stop')
     goes_on()
@@ -329,9 +357,12 @@ def publish_saves(host, images):
     assert 'did not save, so its Characters return to their last save' in host.log_text()
 
     play(4)
-    refused(lambda: host.install(images['broken']), 'broken start')
-    refused(lambda: host.call('verify', [4]))
-    host.install(second)
+    broken = images['broken append']
+    refused(lambda: host.install(broken, token=host.plan(broken)['token']), 'broken start')
+    refused(lambda: host.rows('SELECT * FROM volatile_live'), 'no such module')
+    # The migration added a column, so the rules from before no longer fit.
+    refused(lambda: host.install(second), 'removed column other of added')
+    host.install(images['append'])
     assert saved() == [[4]]
 
     # A save that hangs ends as every call that hangs does.
