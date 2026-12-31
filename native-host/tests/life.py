@@ -56,6 +56,7 @@ def refused(call, reason=''):
         call()
     except RuntimeError as error:
         assert reason in str(error), error
+        return str(error)
     else:
         raise AssertionError(f'expected a refusal containing {reason!r}')
 
