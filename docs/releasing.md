@@ -68,12 +68,15 @@ No other build uses a profile, also not the Release build of a pull request. `de
 [Official Release](../CONTEXT.md#releases) for Linux x86_64. It runs on a `v*` tag, on a
 manual run with a version, and on a pull request that changes the workflow or the update check.
 
-1. `meld` builds the World Editor from the commit in `.lyracore-editor-rev`, on Ubuntu 22.04.
-2. `build` runs `./lyracore build --editor` on a clean checkout on Ubuntu 22.04, so the Release runs
+1. `packages` tests the Official Packages that pair with the branch: those of the branch with the same name in
+   `LyraCoreProject/packages`, else those of its `main`. The archive records the commit that passed, so no
+   later push to that repository changes what a Release installs.
+2. `meld` builds the World Editor from the commit in `.lyracore-editor-rev`, on Ubuntu 22.04.
+3. `build` runs `./lyracore build --editor` on a clean checkout on Ubuntu 22.04, so the Release runs
    on glibc 2.35 and later. For a tag and a manual run it adds [`--tuned`](#native-rules), and the jobs
    below check that same archive.
-3. `editor` checks the World Editor against the Native Host, Module and importer in the archive.
-4. `clean-machine` takes the archive to a runner with Rust and Go removed and no SpacetimeDB or Bun.
+4. `editor` checks the World Editor against the Native Host, Module and importer in the archive.
+5. `clean-machine` takes the archive to a runner with Rust and Go removed and no SpacetimeDB or Bun.
    It checks the digest, makes a project folder, runs `start` and `account create`, checks that the
    world listener sends a 1.12.1 authentication challenge, checks that `dev up` is refused, installs
    WebKitGTK 4.1, starts the bundled World Editor, and stops the Realm.

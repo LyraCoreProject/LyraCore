@@ -106,7 +106,7 @@ crate before `preflight` and `publish`, so that check does not build the Module.
 
 This stage builds the Module with every Official Package installed, so a Core change that breaks one fails
 before the Package's next publish. It needs `LYRACORE_OFFICIAL_PACKAGES`, a checkout of
-`LyraCoreProject/packages`; `scripts/packages-ref` prints the ref that pairs with your branch.
+`LyraCoreProject/packages`; `scripts/packages-ref` prints the commit that pairs with your branch.
 
 A Core change that breaks an Official Package needs a paired change in that repository, on a branch with
 the same name as yours. A new field in a row struct that a Package builds is one example. CI looks for that

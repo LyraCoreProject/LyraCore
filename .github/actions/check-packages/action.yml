@@ -1,0 +1,28 @@
+name: Check the Official Packages
+description: Tests the Official Packages that pair with this branch against Core. Needs a checkout of Core and a Cargo cache.
+outputs:
+  commit:
+    description: The commit of LyraCoreProject/packages that was tested.
+    value: ${{ steps.packages-ref.outputs.commit }}
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-spacetime
+    - id: packages-ref
+      shell: bash
+      env:
+        BRANCH: ${{ github.head_ref || github.ref_name }}
+        BASE_BRANCH: ${{ github.base_ref }}
+      run: |
+        commit=$(timeout 2m scripts/packages-ref)
+        echo "commit=$commit" | tee -a "$GITHUB_OUTPUT"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: LyraCoreProject/packages
+        ref: ${{ steps.packages-ref.outputs.commit }}
+        path: official-packages
+        persist-credentials: false
+    - shell: bash
+      env:
+        LYRACORE_OFFICIAL_PACKAGES: official-packages
+      run: scripts/check packages

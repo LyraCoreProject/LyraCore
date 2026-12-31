@@ -30,6 +30,21 @@ env:
   PLATFORM: linux-x86_64
 
 jobs:
+  # The Release records the commit that this job tests, so `lyracore packages add NAME` installs a collection
+  # that fits. If the check fails, no archive is built.
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - id: check
+        uses: ./.github/actions/check-packages
+
   meld:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
@@ -66,7 +81,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    needs: meld
+    needs: [packages, meld]
     # The oldest supported Ubuntu, so the Release runs on any glibc from 2.35 on.
     runs-on: ubuntu-22.04
     timeout-minutes: 150
@@ -105,21 +120,10 @@ jobs:
           workspaces: |
             . -> target
             .lyracore/native-host/SpacetimeDB -> target
-      # The Release records the Official Packages commit that pairs with this branch, the one the
-      # `packages` check tests, so `lyracore packages add NAME` installs a collection that matches.
-      # Drop the release/0.1 fallback when that branch has merged to main in both repositories.
-      - id: packages-ref
-        timeout-minutes: 2
-        env:
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-          BASE_BRANCH: ${{ github.base_ref || 'release/0.1' }}
-        run: |
-          ref=$(scripts/packages-ref)
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: LyraCoreProject/packages
-          ref: ${{ steps.packages-ref.outputs.ref }}
+          ref: ${{ needs.packages.outputs.commit }}
           path: official-packages
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
