@@ -23,7 +23,10 @@ class Stages(unittest.TestCase):
     def test_one_job_of_the_rust_workflow_runs_each_stage(self):
         workflow = (ROOT / '.github/workflows/rust.yml').read_text()
         matrix = workflow.split('stage: [', 1)[1].split(']', 1)[0].split(', ')
-        runs = [line.split('scripts/check ', 1)[1] for line in workflow.splitlines()
+        # The Release workflow shares this one.
+        self.assertIn('uses: ./.github/actions/check-packages\n', workflow)
+        action = (ROOT / '.github/actions/check-packages/action.yml').read_text()
+        runs = [line.split('scripts/check ', 1)[1] for line in (workflow + action).splitlines()
                 if 'run: scripts/check ' in line]
         named = [stage for run in runs if '$' not in run for stage in run.split()]
         self.assertEqual(sorted(matrix + named), sorted(STAGES))

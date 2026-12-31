@@ -45,9 +45,3 @@ The Native Host includes two modified crates under Apache-2.0 WITH LLVM-exceptio
 (see Apache-2.0-LLVM.txt). LyraCore changed cranelift-codegen 0.126.1 in
 `cranelift-exception-tables.patch`, `dev-reload-bodies.patch` and `dev-reload-speed.patch`.
 The last two also change wasmtime-internal-cranelift 39.0.1.
-
-At build time the [LyraCore CLI](https://github.com/LyraCoreProject/lyracore-cli/blob/@CLI@/src/cmd/build.rs)
-applies `patch_schema_diagnostics` to `crates/cli/src/schema_extract.rs` in
-`spacetime` (see also `src/cmd/build/schema_diagnostics.rs`). It applies
-`patch_release_host_logs` to `crates/core/src/startup.rs` and
-`crates/standalone/src/native_stop.rs` for the Host.

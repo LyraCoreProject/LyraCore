@@ -149,6 +149,13 @@ class PublishReleaseTests(unittest.TestCase):
         self.assert_refused(f"It has: {NAME}", version="0.1.0-alpha.4")
         self.assert_refused("is not a Release version", version="alpha")
 
+    def test_a_version_without_release_notes_is_refused(self):
+        self.assert_refused("docs/release-notes-0.2.md does not exist", version="0.2.0")
+        self.notes.write_text("# Notes\n\n## What is new in 0.1.10\n")
+        self.assert_refused("docs/release-notes-0.1.md does not name 0.1.1", version="0.1.1")
+        self.assertEqual(self.calls, [], "it asked GitHub first")
+        self.assert_refused("has no artifact lyracore-0.1.10-", version="0.1.10")
+
     def test_a_run_that_did_not_succeed_is_refused(self):
         self.run_facts["conclusion"] = "failure"
         self.assert_refused("did not succeed: failure")

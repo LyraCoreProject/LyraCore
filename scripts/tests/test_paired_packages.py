@@ -33,12 +33,10 @@ class PairedPackages(unittest.TestCase):
     def test_slice_uses_its_base_partner(self):
         self.assertEqual(self.select({'base': 'def'}, 'slice', 'base'), (0, 'def\n'))
 
-    def test_unpaired_vmangos_stack_uses_packages_main(self):
-        self.assertEqual(self.select({'feat/vmangos-world-data': 'abc'},
-                                     'vmangos/second', 'vmangos/first'), (0, 'main\n'))
-
-    def test_unpaired_branch_uses_main(self):
-        self.assertEqual(self.select({}, 'unpaired'), (0, 'main\n'))
+    def test_unpaired_branch_uses_the_commit_of_main(self):
+        branches = {'feat/vmangos-world-data': 'abc', 'main': 'def'}
+        self.assertEqual(self.select(branches, 'vmangos/second', 'vmangos/first'), (0, 'def\n'))
+        self.assertEqual(self.select(branches, 'v0.2.0'), (0, 'def\n'))
 
     def test_remote_failure_does_not_select_main(self):
-        self.assertEqual(self.select({}, 'slice', status=128), (128, ''))
+        self.assertEqual(self.select({'main': 'def'}, 'slice', status=128), (128, ''))
