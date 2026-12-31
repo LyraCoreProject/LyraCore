@@ -7,34 +7,11 @@ from headless import creates, packed_guid
 
 
 def rename(host, old, new):
-    """Equal-length names keep every offset. A library holds a name as text too."""
+    """Equal-length names keep every offset."""
     assert len(old) == len(new)
-    wasm = host.module.read_bytes()
-    if host.native:
-        assert old in wasm, f'{old} missing from the library'
-        return wasm.replace(old, new)
-    candidate = bytearray(wasm)
-    offset = 8
-    replacements = 0
-    while offset < len(candidate):
-        section = candidate[offset]
-        offset += 1
-        size = shift = 0
-        while True:
-            value = candidate[offset]
-            offset += 1
-            size |= (value & 0x7f) << shift
-            if value < 0x80:
-                break
-            shift += 7
-        if section == 11:
-            # Equal-length names keep the WASM data section's offsets and lengths intact.
-            body = candidate[offset:offset + size]
-            replacements += body.count(old)
-            candidate[offset:offset + size] = body.replace(old, new)
-        offset += size
-    assert replacements, f'{old} missing from WASM data section'
-    return bytes(candidate)
+    library = host.module.read_bytes()
+    assert old in library, f'{old} missing from the library'
+    return library.replace(old, new)
 
 
 def movement_times(packets, guid):

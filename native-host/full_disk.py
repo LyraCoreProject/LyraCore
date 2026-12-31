@@ -7,10 +7,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 
 import retention
-from host import CACHE_ENV, MODULE, Host
+from host import MODULE, Host
 
 VOLUME_BYTES = 1 << 30
 WARNING = r'is low on disk space: (\d+) MiB free, (\d+) MiB needed'
@@ -18,11 +17,11 @@ INSIDE = 'LYRACORE_FULL_DISK_NAMESPACE'
 
 
 class SmallVolumeHost(Host):
-    """A Host whose data directory is a volume of its own. Its log and compiled Modules are outside."""
+    """A Host whose data directory is a volume of its own. Its log is outside."""
 
-    def share_compile_cache(self):
+    def make_data(self):
+        super().make_data()
         mount(self.data)
-        super().share_compile_cache()
 
     def __exit__(self, *error):
         self.stop()
@@ -45,6 +44,7 @@ def fill(ballast, size):
 
 
 def check(host):
+    assert host.data.is_mount(), 'this would fill the disk of the machine'
     host.account('FULLDISK')
     retention.rotate_log(host, 40)
     snapshots, _ = retention.shortened_history(host)
@@ -94,10 +94,8 @@ def main():
     args = parser.parse_args()
     if INSIDE not in os.environ:
         enter_namespace()
-    with tempfile.TemporaryDirectory(prefix='lyracore-full-disk-cache-') as cache:
-        os.environ.setdefault(CACHE_ENV, cache)
-        with SmallVolumeHost(args.host, args.module, seeded=True, short_log=True) as host:
-            check(host)
+    with SmallVolumeHost(args.host, args.module, seeded=True, short_log=True) as host:
+        check(host)
 
 
 if __name__ == '__main__':

@@ -44,10 +44,9 @@ def check_player_who_comes_early(host, other):
     assert [start[3] for start in starts] == [identity_of(host, other), identity_of(host)], (
         f'one Shard waited for the other: {lines}')
     for start in starts:
-        fuel, budget, _, wasm_before, wasm_after, resident, peak, resident_after, peak_after = start.groups()
-        # Native rules use no fuel and no WASM memory.
-        assert int(budget) == FUEL and (int(fuel) == 0 if host.native else 0 < int(fuel) < FUEL), start[0]
-        assert host.native or 0 < int(wasm_before) <= int(wasm_after), start[0]
+        fuel, budget, _, _, _, resident, peak, resident_after, peak_after = start.groups()
+        # Native rules use no fuel.
+        assert int(budget) == FUEL and int(fuel) == 0, start[0]
         assert 0 < int(resident) <= int(peak) <= int(peak_after) and int(resident_after) <= int(peak_after), start[0]
     assert sorted(port for port in ACCEPTS.findall(lines)) == ['Logon', 'World'], lines
     assert ACCEPTS.search(lines).start() > starts[-1].start(), lines
@@ -103,7 +102,7 @@ def wait_until_refused(host, log, closed):
 
 
 def check_player_during_a_publish(host, shard):
-    """The Host compiles a Module that it has not seen while it holds the Shard, which takes some seconds."""
+    """The Host holds the Shard for a few milliseconds, which a player can miss."""
     module = host.variant(b'shard-start')
     with ThreadPoolExecutor(max_workers=1) as publisher:
         publish = publisher.submit(host.publish, module, shard)
@@ -113,8 +112,6 @@ def check_player_during_a_publish(host, shard):
         publish.result()
     # The Host gives up after 5 seconds, so a slow publish can still turn a player away.
     assert all(greeted or waited > 4 for greeted, waited in players), players
-    # Native rules open in a few milliseconds, which a player can miss.
-    assert host.native or max(waited for _, waited in players) > 0.2, f'no player met the publish: {players}'
     assert lets_in(host)[0], 'the game ports refuse players after the publish'
 
 
