@@ -47,17 +47,15 @@ impl Polygon {
             triangles: stored.triangles().collect(),
         };
         let points = polygon.vertices.iter().chain(&polygon.detail);
-        let corners = polygon.triangles.iter().flat_map(|t| &t[..3]);
         let valid = polygon.climb.is_finite()
             && polygon.climb >= 0.0
-            && points.flatten().all(|c| c.is_finite())
-            && corners.into_iter().all(|&i| usize::from(i) < n + d);
+            && points.flatten().all(|c| c.is_finite());
         valid.then_some(polygon)
     }
 }
 
-/// A polygon where it lies in its cell, for a reader that needs few of them. [`Polygon::read`] has
-/// checked the values when the cell was stored.
+/// A polygon where it lies in its cell, for a reader that needs few of them. That its numbers are
+/// finite, [`Polygon::read`] has checked when the cell was stored.
 #[derive(Clone, Copy)]
 pub struct Stored<'a> {
     pub id: u32,
@@ -78,13 +76,15 @@ impl<'a> Stored<'a> {
         let climb = f32::from_le_bytes(take(bytes, 1)?[0]);
         let [n, d, t] = take(bytes, 1)?[0].map(usize::from);
         (3..=6).contains(&n).then_some(())?;
-        Some(Self {
+        let polygon = Self {
             id,
             climb,
             points: take(bytes, n + d)?,
             neighbours: take(bytes, n)?,
             triangles: take(bytes, t)?,
-        })
+        };
+        let mut corners = polygon.triangles.iter().flat_map(|t| &t[..3]);
+        corners.all(|&i| usize::from(i) < n + d).then_some(polygon)
     }
 
     pub fn sides(&self) -> usize {
@@ -138,6 +138,25 @@ pub fn cell_sections(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
         }
         _ => None,
     }
+}
+
+#[test]
+fn a_triangle_names_only_points_that_exist() {
+    let reads = |corner| {
+        let polygon = Polygon {
+            id: 1,
+            climb: 1.0,
+            vertices: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            neighbours: vec![0; 3],
+            detail: Vec::new(),
+            triangles: vec![[0, 1, corner, 0]],
+        };
+        let mut bytes = Vec::new();
+        polygon.append(&mut bytes);
+        Stored::read(&mut &bytes[..]).is_some()
+    };
+    assert!(reads(2));
+    assert!(!reads(3));
 }
 
 #[test]

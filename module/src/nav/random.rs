@@ -398,12 +398,15 @@ fn portals(mesh: &Mesh, p: &Stored, i: usize) -> Vec<(u32, Point, Point)> {
 pub(crate) fn deck_path(bytes: &[u8], from: Point, to: Point) -> Option<Vec<Point>> {
     use std::collections::VecDeque;
     let bytes = bytes.strip_prefix(&[1])?;
+    // The import stores a deck as it comes.
     let mut unchecked = bytes;
     while !unchecked.is_empty() {
         lyracore_shared::nav::polygon::Polygon::read(&mut unchecked)?;
     }
     let mut polygons = Vec::new();
     add_section(&mut polygons, bytes)?;
+    // The last polygon of an id counts.
+    polygons.reverse();
     let mesh = Mesh::new(polygons);
     let (start, _) = nearest(&mesh, from)?;
     let (end, destination) = nearest(&mesh, to)?;
@@ -623,6 +626,14 @@ mod tests {
             detail: Vec::new(),
             triangles: vec![[0, 1, 2, 5], [0, 2, 3, 20]],
         }
+    }
+
+    #[test]
+    fn the_last_polygon_of_an_id_counts_on_a_deck() {
+        let deck = [&[1][..], &section(&[square(7, 0., 1.), square(7, 20., 1.)])].concat();
+        let across = |x| deck_path(&deck, [x, 0., 2.], [x + 0.5, 0., 2.]);
+        assert!(across(0.25).is_none());
+        assert!(across(20.25).is_some());
     }
 
     #[test]
