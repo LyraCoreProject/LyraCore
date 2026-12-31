@@ -325,7 +325,6 @@ mod tests {
             let (queue, task) = start();
             let calls_late = queue.place("calls", "", || calls.clone());
             let micros_late = queue.place("micros", "", || micros.clone());
-            let reader = std::thread::spawn(|| (0..10_000).for_each(|_| record_now()));
             for call in 0..250 {
                 queue.add(|batch| batch.values.push((calls_late, 0.5)));
                 queue.add(|batch| batch.values.push((micros_late, 3.0)));
@@ -337,7 +336,6 @@ mod tests {
                 task.abort();
             }
             drop(queue);
-            reader.join().unwrap();
             tokio::time::sleep(INTERVAL * 2).await;
             assert_eq!((calls.get_sample_count(), micros.get()), (250, 750));
             assert_eq!(calls.get_sample_sum(), 125.0);
@@ -420,5 +418,25 @@ mod tests {
         assert_eq!(calls.each_ref().map(Histogram::get_sample_count), [1, 1]);
         tokio::time::sleep(INTERVAL * 2).await;
         assert_eq!(calls.each_ref().map(Histogram::get_sample_count), [1, 1]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn readers_count_each_number_of_a_closing_database_once() {
+        let _alone = ALONE.lock().await;
+        let calls = histogram();
+        let (queue, task) = start();
+        let late = queue.place("calls", "", || calls.clone());
+        let read = || std::thread::spawn(|| (0..10_000).for_each(|_| record_now()));
+        let readers = [read(), read()];
+        for _ in 0..10_000 {
+            queue.add(|batch| batch.values.push((late, 0.5)));
+        }
+        task.abort();
+        drop(queue);
+        tokio::time::sleep(INTERVAL).await;
+        for reader in readers {
+            reader.join().unwrap();
+        }
+        assert_eq!(calls.get_sample_count(), 10_000);
     }
 }

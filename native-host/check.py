@@ -44,6 +44,7 @@ import shard_start
 import shard_stop
 import volatile_tables
 from spell_source import check_spell_source_behavior
+from unit_bench import parse_metrics, total
 
 # The guid of the seeded Character Tester, on the TEST Account.
 TESTER = 1
@@ -6540,6 +6541,21 @@ def check_continent_shards(host):
     assert not host.rows('SELECT id FROM game_pending_selection')
 
 
+def check_metrics(host):
+    """The Host counts late, but a reader gets every query that ended before."""
+    database = host.identity()['__identity__'].removeprefix('0x').lower()
+
+    def queries():
+        samples = parse_metrics(host.request('/v1/metrics').decode())
+        return total(samples, 'spacetime_num_txns_total', database, txn_type='Sql')
+
+    counted = queries()
+    for _ in range(3):
+        host.rows('SELECT id FROM game_account')
+        before, counted = counted, queries()
+        assert counted > before, f'{before} queries before this one and {counted} after it'
+
+
 def named(*checks):
     return {check.__name__.removeprefix('check_').replace('_', '-'): check for check in checks}
 
@@ -6554,7 +6570,7 @@ SHARED = named(
     check_auctions, check_pets, check_areatriggers, check_world_objects, check_transports, check_transport_crossings, check_addon, check_chat, check_eventai_speech,
     check_sessionless_movement, check_charge_movement, check_logon_limits, check_decoder_bounds,
     check_session_expiry, check_gm_commands, check_who_bounds, check_session_revocation, check_late_moves, check_combo_points,
-    check_http_door,
+    check_http_door, check_metrics,
 ) | {'admission': admission.run}
 
 # Each of these checks gets its own Host, built from these options.
