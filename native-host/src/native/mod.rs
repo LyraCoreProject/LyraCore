@@ -16,6 +16,7 @@ mod timers;
 mod tx;
 mod unsaved;
 pub mod watchdog;
+mod world_call;
 
 #[cfg(test)]
 mod tests;
@@ -28,3 +29,5 @@ pub use loader::Image;
 pub(crate) use subscription::LiveReader;
 pub use subscription::{EncodedRows, LiveCommit, LiveRows, live_commits};
 pub(crate) use tx::Prepared;
+pub use world_call::WorldReducer;
+pub(in crate::host) use world_call::{WorldReducers, world_reducers};

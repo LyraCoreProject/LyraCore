@@ -6,14 +6,22 @@ diff --git a/src/lib.rs b/src/lib.rs
 +
  use spacetimedb::rt::registry::CallError;
  use spacetimedb::native::{abi, rules, Changes, Context, Module, Row, Scan, Table};
-@@ -19,7 +21,14 @@ const REDUCERS: &[&str] = &[
+@@ -19,7 +21,22 @@ const REDUCERS: &[&str] = &[
      "fail",
      "fire",
 +    "forgot",
 +    "many",
++    "native_logon_open",
++    "native_logon_receive",
 +    "native_shard_publish",
 +    "native_shard_start",
 +    "native_shard_stop",
++    "native_world_adopt",
++    "native_world_motion",
++    "native_world_open",
++    "native_world_peer",
++    "native_world_receive",
++    "native_world_reply",
      "notice",
 +    "notices",
      "panic",
@@ -21,7 +29,7 @@ diff --git a/src/lib.rs b/src/lib.rs
 +    "token",
      "verify",
  ];
-@@ -30,10 +39,11 @@ fn schema() -> RawModuleDef {
+@@ -30,10 +47,11 @@ fn schema() -> RawModuleDef {
      let row = [("id", Ty::U64), ("value", Ty::U32)];
      def.build_table_with_new_type("saved", row.clone(), false)
 +        .with_access(spacetimedb_lib::db::raw_def::v9::TableAccess::Private)
@@ -35,7 +43,7 @@ diff --git a/src/lib.rs b/src/lib.rs
 +        .with_auto_inc_primary_key(0u16)
          .with_index(btree(0u16), "live_key", "id")
          .finish();
-@@ -50,7 +60,9 @@ fn schema() -> RawModuleDef {
+@@ -50,9 +68,12 @@ fn schema() -> RawModuleDef {
          .with_event(true)
          .finish();
 +    query::tables(&mut def);
@@ -45,36 +53,40 @@ diff --git a/src/lib.rs b/src/lib.rs
 +            "native_shard_publish" | "native_shard_start" => ProductType::from([("tables", Ty::array(Ty::String))]),
              "fire" => ProductType::from([("alarm", Ty::Ref(timer))]),
              "put" | "verify" => ProductType::from([("value", Ty::U32)]),
-@@ -64,5 +76,4 @@ fn schema() -> RawModuleDef {
++            name if query::of_a_socket(name) => ProductType::from([("value", Ty::U32)]),
+             _ => ProductType::unit(),
+         };
+@@ -64,5 +85,4 @@ fn schema() -> RawModuleDef {
  #[derive(Clone, Copy, Default)]
  struct Live {
 -    value: Option<u32>,
      alarm: Option<(u64, ScheduleAt)>,
  }
-@@ -75,4 +86,5 @@ struct Sample {
+@@ -75,4 +95,5 @@ struct Sample {
      event: Table,
      rows: Live,
 +    values: query::Values,
      before: Option<Live>,
      events: Vec<u32>,
-@@ -113,5 +125,5 @@ impl Sample {
+@@ -113,5 +134,5 @@ impl Sample {
      fn put(&mut self, ctx: &mut Context<'_>, value: u32) {
          self.begin();
 -        self.rows.value = Some(value);
 +        self.values.set(KEY, Some(value));
          self.events.push(value);
          let op = if self.read(ctx).is_some() {
-@@ -179,4 +191,5 @@ impl Module for Sample {
+@@ -179,4 +200,5 @@ impl Module for Sample {
              event: Table(id(tables, "volatile_notice")?),
              rows: Live::default(),
 +            values: Default::default(),
              before: None,
              events: Vec::new(),
-@@ -188,14 +201,27 @@ impl Module for Sample {
+@@ -188,14 +210,27 @@ impl Module for Sample {
      fn call(&mut self, ctx: &mut Context<'_>, id: u32, args: &[u8]) -> Result<Option<Vec<u8>>, CallError> {
          self.begin();
 +        let forgot = query::forgot();
          match REDUCERS[id as usize] {
+-            "put" => self.put(ctx, bsatn::from_slice(args).unwrap()),
 +            "native_shard_publish" | "native_shard_start" | "native_shard_stop" => (),
 +            "forgot" => assert!(forgot),
 +            "many" => {
@@ -87,10 +99,11 @@ diff --git a/src/lib.rs b/src/lib.rs
 +                let token = std::str::from_utf8(ctx.claims).unwrap();
 +                return Err(CallError::User(token.into()));
 +            }
-             "put" => self.put(ctx, bsatn::from_slice(args).unwrap()),
++            "put" => self.put(ctx, query::decode(args)?),
              "verify" => {
-                 let value = bsatn::from_slice(args).unwrap();
+-                let value = bsatn::from_slice(args).unwrap();
 -                assert_eq!(self.rows.value, Some(value));
++                let value = query::decode(args)?;
 +                assert_eq!(self.values.value(), Some(value));
                  assert_eq!(self.read(ctx), Some(value));
              }
@@ -100,14 +113,21 @@ diff --git a/src/lib.rs b/src/lib.rs
 +                assert!(self.values.value().is_none() && self.rows.alarm.is_none());
              }
              "arm" => self.arm(ctx),
-@@ -208,5 +234,5 @@ impl Module for Sample {
+@@ -207,6 +242,11 @@ impl Module for Sample {
+             "fire" => {
                  assert_eq!(ctx.sender().unwrap(), [0; 32]);
-                 assert_eq!(Some(bsatn::from_slice(args).unwrap()), self.rows.alarm);
+-                assert_eq!(Some(bsatn::from_slice(args).unwrap()), self.rows.alarm);
 -                self.put(ctx, self.rows.value.unwrap_or_default() + 1);
++                assert_eq!(Some(query::decode(args)?), self.rows.alarm);
 +                self.put(ctx, self.values.value().unwrap_or_default() + 1);
++            }
++            name if query::of_a_socket(name) => {
++                let value = query::decode(args)?;
++                self.put(ctx, value);
++                return query::answer(name, value, ctx);
              }
              failure => {
-@@ -234,8 +260,5 @@ impl Module for Sample {
+@@ -234,8 +274,5 @@ impl Module for Sample {
      fn prepare(&mut self, changes: &Changes) -> Result<(), abi::Status> {
          let old = self.before.unwrap_or(self.rows);
 -        if self.rows.value != old.value {
@@ -117,19 +137,19 @@ diff --git a/src/lib.rs b/src/lib.rs
 +        self.values.prepare(changes, self.live)?;
          if self.rows.alarm != old.alarm {
              let row = |row: (u64, ScheduleAt)| bsatn::to_vec(&row).unwrap();
-@@ -263,4 +286,5 @@ impl Module for Sample {
+@@ -263,4 +300,5 @@ impl Module for Sample {
      fn finish(&mut self) {
          assert!(!self.bad_finish, "finish panic");
 +        self.values.finish();
          self.before = None;
          self.events.clear();
-@@ -269,4 +293,5 @@ impl Module for Sample {
-
+@@ -269,4 +307,5 @@ impl Module for Sample {
+ 
      fn undo(&mut self) {
 +        self.values.undo();
          if let Some(old) = self.before.take() {
              self.rows = old;
-@@ -285,9 +310,5 @@ impl Module for Sample {
+@@ -285,9 +324,5 @@ impl Module for Sample {
          };
          match Table(scan.table) {
 -            table if table == self.live => {
@@ -140,8 +160,8 @@ diff --git a/src/lib.rs b/src/lib.rs
 +            table if table == self.live => return self.values.scan(scan, visit),
              table if table == self.alarm => {
                  if let Some(row) = self.rows.alarm.filter(|row| matches(row.0)) {
-@@ -302,4 +323,11 @@ impl Module for Sample {
-
+@@ -302,4 +337,11 @@ impl Module for Sample {
+ 
      fn edit(&mut self, kind: u32, scan: &abi::Scan, row: &[u8]) -> Result<(u64, Vec<u8>), abi::Status> {
 +        if Table(scan.table) == self.live {
 +            return self.values.edit(kind, row);
@@ -152,7 +172,7 @@ diff --git a/src/lib.rs b/src/lib.rs
 +        }
          if Table(scan.table) != self.alarm || kind != abi::DELETE {
              return Err(abi::FAILURE);
-@@ -317,5 +345,5 @@ impl Module for Sample {
+@@ -317,5 +359,5 @@ impl Module for Sample {
              Ok(0)
          } else if table == self.live {
 -            Ok(self.rows.value.is_some().into())

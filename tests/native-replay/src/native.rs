@@ -1,11 +1,12 @@
 use super::*;
+use crate::client::{ClientActorId, ClientName};
 use crate::db::relational_db::tests_utils::{TestDB, with_auto_commit};
 use crate::energy::NullEnergyMonitor;
 use crate::host::{
     FunctionArgs, ModuleHost, Scheduler,
     instance_env::test::instance_env,
     module_host::{CallReducerParams, ModuleWithInstance},
-    native::{Actor, Image, Instance, callbacks, tx},
+    native::{Actor, Image, Instance, WorldReducer, callbacks, tx},
     scheduler::SchedulerStarter,
 };
 use crate::module_host_context::ModuleCreationContext;
@@ -102,6 +103,14 @@ fn observe(tables: &BTreeMap<String, Table>, delta: &TxData, result: &mut Observ
     )
 }
 
+fn identity(words: [u64; 4]) -> Identity {
+    let mut bytes = [0; 32];
+    for (word, bytes) in words.iter().zip(bytes.chunks_exact_mut(8)) {
+        bytes.copy_from_slice(&word.to_le_bytes());
+    }
+    Identity::from_byte_array(bytes)
+}
+
 impl Native {
     pub fn open(source: &Host, schema: &[u8]) -> Result<Self> {
         ensure!(source.schema()? == schema, "different V10 schemas");
@@ -168,14 +177,9 @@ impl Native {
             .context("unknown reducer")?;
         let args =
             FunctionArgs::Bsatn(call.args.clone().into()).into_tuple_for_def(def, reducer)?;
-        let mut sender = [0; 32];
-        for (word, bytes) in call.sender.iter().zip(sender.chunks_exact_mut(8)) {
-            bytes.copy_from_slice(&word.to_le_bytes());
-        }
-        let sender = Identity::from_byte_array(sender);
         let mut params = CallReducerParams::from_system(
             Timestamp::from_micros_since_unix_epoch(call.clock_micros.try_into()?),
-            sender,
+            identity(call.sender),
             id,
             args,
         );
@@ -220,6 +224,31 @@ impl Native {
         self.host_reads = reads;
         self.unsaved = unsaved;
         Ok(result)
+    }
+
+    /// Calls a reducer as the world sockets do, with arguments that it must refuse.
+    pub fn refuse(
+        &mut self,
+        reducer: WorldReducer,
+        sender: [u64; 4],
+        connection: u128,
+        args: Vec<u8>,
+    ) -> Result<()> {
+        let caller = ClientActorId {
+            identity: identity(sender),
+            connection_id: ConnectionId::from_le_byte_array(connection.to_le_bytes()),
+            name: ClientName(0),
+        };
+        let call = self.host.call_world(caller, reducer, args.into());
+        let outcome = self.runtime.block_on(call)?.outcome.into_result();
+        let committed = (self.runtime).block_on(self.actor.run(|_| COMMITTED.take()))?;
+        ensure!(committed.is_none(), "committed");
+        let error = outcome.err().context("succeeded")?.to_string();
+        ensure!(
+            error == "The instance encountered a fatal error.",
+            "ran: {error}"
+        );
+        Ok(())
     }
 
     pub fn table_name(&self, id: u32) -> String {

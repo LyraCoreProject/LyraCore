@@ -20,14 +20,15 @@ Packet codecs live in the WASM-compatible [protocol crate](../crates/lyracore-pr
 The [host extension](../native-host/src/mod.rs) adds logon and world TCP listeners to SpacetimeDB
 standalone. It uses in-process Core connections, with no SDK or WebSocket connection to the Module. One
 private reader per Shard takes the output rows of each commit once the commit is durable, and writes them
-to that Shard's native clients. The Host passes native reducer arguments as BSATN. BSATN has no field names and the reducer call does not check for trailing bytes, so the
-Host's arguments must match the reducer parameters' order and layout. The Host owns secure random
-seeds, header ciphers, framing, socket deadlines and bounded output queues. It applies the grant and
-revoke instructions the Module issues; it does not calculate spatial visibility or gameplay Gates.
+to that Shard's native clients. The sockets call only the reducers that `WorldReducer` names. They pass
+the arguments as BSATN, and only the rules decode them. BSATN has no field names, so the arguments must
+match the reducer parameters' order and layout. The Host owns secure random seeds, header ciphers,
+framing, socket deadlines and bounded output queues. It applies the grant and revoke instructions the
+Module issues; it does not calculate spatial visibility or gameplay Gates.
 
-If a Module replacement closes the selected Module before dispatch, the Host retries that
-unexecuted request once against the current Module. It does not retry failed reducer outcomes or
-requests whose outcome is unknown.
+A publish of native rules ends all World Sessions. A call that still waits then never runs. The Host does not
+retry a call. A development reload keeps the sessions, and a waiting call finds its reducer again by name
+and signature.
 
 A World Session with a Motion Permit has its movement relayed by the Host
 ([ADR 0006](./adr/0006-relay-motion-in-the-native-host.md)). The Module withdraws the permit in the

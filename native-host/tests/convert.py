@@ -6,6 +6,7 @@ from pathlib import Path
 import random
 import resource
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -13,7 +14,7 @@ import tempfile
 import termios
 import time
 
-from life import HERE, SUFFIX, Shard, refused, stage
+from life import HERE, SUFFIX, Shard, free_port, refused, stage
 
 # Each Shard with the values that the old rules saved in it.
 SHARDS = {'north': [1, 2, 3], 'south': [4, 5, 6, 7, 8]}
@@ -136,6 +137,20 @@ def refusals(realm):
     before = realm.files()
     for options in [['--check'], []]:
         refuses(lambda: realm.convert(*options), 'foreign: it is not a Shard of LyraCore\nNothing was changed.')
+
+
+def players(realm):
+    """The game ports close every connection while the Shard has old rules, and the log says why once."""
+    realm.restore()
+    ports = dict(WORLD=free_port(), LOGON=free_port())
+    realm.env = dict(LYRACORE_NATIVE_DATABASE='north',
+                     **{f'LYRACORE_NATIVE_{name}_ADDR': f'127.0.0.1:{port}' for name, port in ports.items()})
+    realm.start()
+    for port in [*ports.values()] * 2:
+        with socket.create_connection(('127.0.0.1', port), timeout=15) as player:
+            assert player.recv(1) == b'', port
+    realm.stop()
+    assert realm.log_text().count('players need native rules') == 1, realm.log_text()[-2000:]
 
 
 def started(realm):
@@ -363,7 +378,7 @@ if __name__ == '__main__':
         found = dict(images(Path(sys.argv[1]).resolve(), target, root))
         realm = Realm(target / 'debug/spacetimedb-standalone', root, found)
         try:
-            checks = [refusals, conversion, unfinished_snapshots, kills, torn_writes, damaged_logs, failed_save]
+            checks = [refusals, players, conversion, unfinished_snapshots, kills, torn_writes, damaged_logs, failed_save]
             if 'LYRACORE_SMALL_DISK' in os.environ:
                 checks.append(small_disk)
             for check in checks:

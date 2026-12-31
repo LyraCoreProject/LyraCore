@@ -31,6 +31,9 @@ forget all that they hold. The next call arms their watchers again. `$rows` chec
 `$pending` calls the one-shot timers that wait. A repeating timer such as `tick_melee` runs only where a step
 calls it.
 
+Only the rules check the arguments that the world sockets pass. So before the first call of each of the eight
+Host entry points, the replay sends it [wrong bytes](src/arguments.rs). These calls must change nothing.
+
 The remaining probes use the registered argument types and the examples in `samples.json`.
 A probe can commit or return an error. Inspect `coverage.tsv` for the counts of calls, commits,
 commits with row changes and refusals per name. An update or an emitted event counts as a change.

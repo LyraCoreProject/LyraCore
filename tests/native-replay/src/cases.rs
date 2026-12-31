@@ -40,6 +40,7 @@ const TRACED: [&str; 15] = [
 #[derive(Default)]
 pub struct Summary {
     pub faults: faults::Faults,
+    refused: arguments::Refused,
     names: BTreeSet<String>,
     counts: BTreeMap<String, [usize; 4]>,
     packets: usize,
@@ -105,6 +106,7 @@ impl Summary {
                 .collect::<Vec<_>>();
             ensure!(weak.is_empty(), "no successful row change for {weak:?}");
             println!("All 100 required gameplay reducers changed rows");
+            self.refused.finish()?;
             self.faults.finish()?;
         }
         Ok(())
@@ -443,6 +445,9 @@ impl Recording<'_> {
                 undo,
             })
         };
+        self.summary
+            .refused
+            .check(self.pair, name, connection, &args)?;
         // What the rules hold between calls must survive the undo of each reducer.
         if name != "init" {
             self.frame(call(self.now, true), Expect::Error)?;
