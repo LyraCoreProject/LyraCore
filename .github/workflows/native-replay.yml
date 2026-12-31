@@ -3,9 +3,20 @@ name: Native replay
 on:
   workflow_dispatch:
   push:
-    branches: [native-rules]
+    branches: [main, native-rules, "release/**"]
   pull_request:
-    branches: [native-rules]
+    paths-ignore:
+      - "conformance/*.py"
+      - "conformance/tests/*.py"
+      - "conformance/run"
+      - "conformance/baseline"
+      - "conformance/scoreboard"
+      - "conformance/audit"
+      - "conformance/reports/**"
+      - "conformance/features/**"
+      - "**/*.md"
+      - "docs/**"
+      - ".claude/**"
 
 permissions:
   contents: read
