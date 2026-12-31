@@ -1,9 +1,11 @@
-"""Converts a Realm that runs a WASM Module to native rules, refuses what does not fit and survives kills."""
+"""Gives new native rules to a Realm that runs a WASM Module, and to one whose native rules fail every save.
+Refuses what does not fit and survives kills."""
 from collections import Counter
 import fcntl
 import os
 from pathlib import Path
 import random
+import re
 import resource
 import shutil
 import socket
@@ -29,14 +31,15 @@ def images(bindings, target, root):
     features = ['old', 'foreign', 'fewer', 'changed', 'picky']
     manifest = sample / 'Cargo.toml'
     manifest.write_text(manifest.read_text().replace('path = "../.."', f'path = "{bindings}"')
-                        + '\n[features]\n' + ''.join(f'{name} = []\n' for name in features))
+                        + '\n[features]\n' + ''.join(f'{name} = []\n' for name in features)
+                        + 'stuck = ["old"]\n')
     shutil.copyfile(HERE / 'convert.rs', sample / 'src/lib.rs')
     build = ['cargo', 'build', '--lib', '--quiet', '--features']
     for name in ['old', 'foreign']:
         subprocess.run([*build, name, '--release', '--target', 'wasm32-unknown-unknown'], cwd=sample, check=True)
         yield name, (target / 'wasm32-unknown-unknown/release/native_module.wasm').read_bytes()
-    for name in ['new', 'fewer', 'changed', 'picky']:
-        subprocess.run([*build, name if name in features else ''], cwd=sample, check=True)
+    for name in ['new', 'fewer', 'changed', 'picky', 'stuck']:
+        subprocess.run([*build, '' if name == 'new' else name], cwd=sample, check=True)
         yield name, stage(target / 'debug' / ('libnative_module' + SUFFIX), root, name)
 
 
@@ -48,10 +51,19 @@ class Realm(Shard):
         self.interrupted = root.parent / 'interrupted-control-db'
         shutil.rmtree(self.interrupted, ignore_errors=True)
         self.native_env = self.env
-        self.env = {}
+
+    def begin(self, old, status):
+        """Makes the Realm that the checks start from. With the rules `old` its Host ends with `status`."""
+        wasm = isinstance(self.images[old], bytes)
+        publish = self.publish if wasm else self.install
+        self.old_env, self.old_status = {} if wasm else self.native_env, status
+        for directory in [self.data, self.saved]:
+            shutil.rmtree(directory, ignore_errors=True)
+        self.data.mkdir()
+        self.env = self.old_env
         self.start()
         for name, values in SHARDS.items():
-            self.publish(images['old'], name)
+            publish(self.images[old], name)
             for value in values:
                 self.call('put', [value], name)
         self.stop()
@@ -85,48 +97,60 @@ class Realm(Shard):
             raise RuntimeError(done.stderr)
         return done.stdout + done.stderr
 
-    def require(self, native):
+    def require(self, new):
         """Both Shards serve all their rows with the old rules, or with the new ones."""
-        self.env = self.native_env if native else {}
+        self.env = self.native_env if new else self.old_env
         self.start()
         for name, values in SHARDS.items():
-            assert self.rows('SELECT program_kind FROM st_module', name) == [[2 if native else 0]]
-            assert sorted(value for _, value in self.rows('SELECT * FROM saved', name)) == values
-            assert len(self.rows('SELECT * FROM note', name)) == len(values)
+            assert self.rows('SELECT program_kind FROM st_module', name) == [[2 if self.env else 0]]
+            assert sorted(self.rows('SELECT * FROM saved', name)) == [[*row] for row in enumerate(values, 1)]
+            # The new rules append a column, and 7 is its default.
+            notes = [[id, 7] if new else [id] for id, _ in enumerate(values, 1)]
+            assert sorted(self.rows('SELECT * FROM note', name)) == notes
             assert not self.rows('SELECT * FROM volatile_unit', name)
             self.call('put', [9], name)
-            if native:
+            if new:
                 assert self.rows('SELECT * FROM added', name) == [[len(values) + 1]]
                 refused(lambda: self.rows('SELECT * FROM retired', name))
+            else:
+                assert not self.rows('SELECT * FROM retired', name)
         self.stop()
-        assert self.process.returncode == 0, self.log_text()[-2000:]
+        assert self.process.returncode == (0 if new else self.old_status), self.log_text()[-2000:]
+
+
+def refuses(realm, call, *reasons):
+    before = realm.files()
+    for reason in reasons:
+        error = refused(call, reason)
+    assert realm.files() == before, reasons
+    return error
 
 
 def refusals(realm):
-    before = realm.files()
-
-    def refuses(call, *reasons):
-        for reason in reasons:
-            refused(call, reason)
-        assert realm.files() == before, reasons
-
     for options in [['--check'], []]:
-        refuses(lambda: realm.convert(*options, rules='0' * 64), 'missing')
-        refuses(lambda: realm.convert(*options, rules='picky'), 'Nothing was changed', 'not for ["volatile_unit"]')
-        refuses(lambda: realm.convert(*options, rules='changed'), 'north: ', 'column value in table saved',
-                'Nothing was changed.')
-        refuses(lambda: realm.convert(*options, rules='fewer'),
+        refuses(realm, lambda: realm.convert(*options, rules='0' * 64), 'missing')
+        refuses(realm, lambda: realm.convert(*options, rules='picky'), 'Nothing was changed',
+                'not for ["volatile_unit"]')
+        refuses(realm, lambda: realm.convert(*options, rules='changed'), 'north: ', 'south: ',
+                'column value in table saved', 'Nothing was changed.')
+        refuses(realm, lambda: realm.convert(*options, rules='fewer'),
                 'north: these tables have rows, and the new rules do not declare them: note (3)',
                 'south: these tables have rows, and the new rules do not declare them: note (5)',
                 'Nothing was changed.')
-    assert realm.convert('--check').count('takes the new rules') == 2
+    before = realm.files()
+    said = realm.convert('--check')
+    assert all(f'{name}: takes the new rules\n' in said for name in SHARDS), said
     assert realm.files() == before
+    realm.require(new=False)
 
+
+def unconverted(realm):
+    """No Host starts a Realm with a WASM Module, and `convert` takes only the Shards of a stopped one."""
+    realm.restore()
     realm.env = realm.native_env
-    refused(lambda: started(realm), 'must be converted first')
+    refuses(realm, lambda: started(realm), 'must be converted first')
     assert realm.process.returncode == REFUSED and 'restart in' not in realm.log_text()
-    assert realm.files() == before
-    realm.require(native=False)
+    realm.require(new=False)
 
     realm.restore()
     realm.start()
@@ -134,9 +158,8 @@ def refusals(realm):
     assert realm.rows('SELECT value FROM saved', 'north')
     realm.publish(realm.images['foreign'], 'foreign')
     realm.stop()
-    before = realm.files()
     for options in [['--check'], []]:
-        refuses(lambda: realm.convert(*options), 'foreign: it is not a Shard of LyraCore\nNothing was changed.')
+        refuses(realm, lambda: realm.convert(*options), 'foreign: it is not a Shard of LyraCore\nNothing was changed.')
 
 
 def players(realm):
@@ -167,7 +190,7 @@ def conversion(realm):
     assert realm.convert('--check').count('already has the new rules') == 2
     assert realm.convert().count(': has the new rules') == 2
     assert realm.files() == done
-    realm.require(native=True)
+    realm.require(new=True)
 
 
 def recovered(realm):
@@ -176,10 +199,10 @@ def recovered(realm):
     shutil.copytree(realm.data / 'control-db', realm.interrupted)
     done = realm.convert('--check').count('already has the new rules')
     if not done:
-        realm.require(native=False)
+        realm.require(new=False)
         realm.restore()
     realm.convert()
-    realm.require(native=True)
+    realm.require(new=True)
     shutil.rmtree(realm.interrupted)
     return done
 
@@ -199,16 +222,21 @@ def kill_after(realm, said, line):
     os.close(writer)
 
 
-def kills(realm):
+def interruptions(realm):
     realm.restore()
-    began = time.monotonic()
     said = realm.convert()
-    seconds = time.monotonic() - began
     last = ['south: trying the new rules\n', 'north: has the new rules\n', 'south: has the new rules\n']
     for shards, line in enumerate(last):
         realm.restore()
         kill_after(realm, said, line)
         assert recovered(realm) == shards, line
+
+
+def kills(realm):
+    realm.restore()
+    began = time.monotonic()
+    realm.convert()
+    seconds = time.monotonic() - began
     outcomes = Counter()
     for number in range(KILLS):
         realm.restore()
@@ -276,7 +304,7 @@ def unfinished_snapshots(realm):
         said = realm.convert('--check')
         assert said.count('takes the new rules') == 2 and said.count(line) == 1, said
         plant(*case)
-        realm.require(native=False)
+        realm.require(new=False)
         assert realm.log_text().count(line) == number
 
 
@@ -359,16 +387,42 @@ def failed_save(realm):
         assert recovered(realm) == 0
 
 
-def small_disk(realm):
-    """The disk must have less than 64 MiB."""
+def stuck(realm):
+    """No publish replaces rules that fail every save, and the stop fails too. `convert` works after it."""
     realm.restore()
+    realm.env = realm.native_env
+    realm.start()
+    new = realm.images['new']
+    for name in SHARDS:
+        token = realm.plan(new, name)['token']
+        refused(lambda: realm.install(new, name, token), 'the running rules could not save, so they were not replaced')
+    realm.stop()
+    unsaved = realm.data / 'unsaved'
+    assert realm.process.returncode == 1 and unsaved.is_file()
+    assert realm.convert().count(': has the new rules') == 2
+    realm.require(new=True)
+    assert not unsaved.exists()
+
+
+def small_disk(realm):
+    """The disk must have less than 64 MiB. The command asks for that and for all that the logs grow by, also for the
+    rows of a table that gets a new column."""
+    realm.restore()
+    realm.env = realm.old_env
+    realm.start()
+    realm.call('fill', [1 << 18], 'north')
+    realm.stop()
     data, realm.data = realm.data, Path(os.environ['LYRACORE_SMALL_DISK']) / 'data'
-    shutil.copytree(realm.saved, realm.data)
-    before = realm.files()
-    refused(realm.convert, 'MiB and run the command again.\nNothing was changed.')
-    assert realm.files() == before
+    shutil.rmtree(realm.data, ignore_errors=True)
+    shutil.copytree(data, realm.data)
+    error = refuses(realm, realm.convert, 'MiB and run the command again.\nNothing was changed.')
     assert realm.convert('--check').count('takes the new rules') == 2
     realm.data = data
+    before = sum(map(len, realm.logs().values()))
+    realm.convert()
+    grown = sum(map(len, realm.logs().values())) - before
+    needed = int(re.search(r'the change needs (\d+) MiB', error)[1])
+    assert grown > 12 << 18 and needed > 64 + (grown >> 20), (grown, needed)
 
 
 if __name__ == '__main__':
@@ -377,13 +431,16 @@ if __name__ == '__main__':
         root = Path(tmp)
         found = dict(images(Path(sys.argv[1]).resolve(), target, root))
         realm = Realm(target / 'debug/spacetimedb-standalone', root, found)
+        module = [refusals, unconverted, players, conversion, unfinished_snapshots, interruptions, kills, torn_writes,
+                  damaged_logs, failed_save]
+        native = [refusals, stuck, conversion, interruptions]
+        small = [small_disk] if 'LYRACORE_SMALL_DISK' in os.environ else []
         try:
-            checks = [refusals, players, conversion, unfinished_snapshots, kills, torn_writes, damaged_logs, failed_save]
-            if 'LYRACORE_SMALL_DISK' in os.environ:
-                checks.append(small_disk)
-            for check in checks:
-                check(realm)
-                print(f'{check.__name__} passed', flush=True)
+            for old, status, checks in [('old', 0, module), ('stuck', 1, native)]:
+                realm.begin(old, status)
+                for check in checks + small:
+                    check(realm)
+                    print(f'{old} rules: {check.__name__} passed', flush=True)
         except BaseException:
             print(realm.log_text()[-5000:], file=sys.stderr)
             raise

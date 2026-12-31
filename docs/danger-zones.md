@@ -132,8 +132,9 @@ runs the repairs the migration notes below name; `debug_repair_after_publish` in
 `module/src/operations.rs` lists them. A skipped call looks like a mid-session hang, not an error.
 On a Shard that has not started it changes nothing and fails with "this Shard has not started"; see
 [Volatile Tables](#volatile-tables).
-`lyracore start`, `lyracore dev up`, `lyracore import` and `lyracore packages apply` call it;
-`./lyracore publish` does not.
+`lyracore start` and `lyracore dev up` call it on the Shard `lyracore`, and `lyracore import` on each
+Shard that it fills. `./lyracore publish` and `lyracore packages apply` call it on each Shard that they
+publish to.
 
 Its chest step stamps a respawn time only on a chest whose template has `respawn_secs` above 0. An
 imported chest has none until the `gameobjects` Import Family is reimported with the current

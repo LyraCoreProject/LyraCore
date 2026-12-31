@@ -23,7 +23,9 @@ Use the Operator's HTTP token. Send just the 64 digest bytes to
 `PUT /v1/database/{name}?host_type=Native`, and the same body to
 `POST /v1/database/{name}/pre_publish?host_type=Native` to plan an update.
 The stored program is a BSATN pair of receipt JSON and V10, hashed together.
-Each cold update closes the old connections. Schedule downtime for the Realm
+Each cold update closes the old connections. The old rules save first. If the save fails,
+the Host refuses the update. If it panics, the update goes on from the save before it.
+Schedule downtime for the Realm
 and run the usual Operator repair after every Shard has started.
 
 The process launched with `start` supervises a child Host on the same arguments,
@@ -56,11 +58,16 @@ one transaction. After a kill or a power cut each Shard has either its old or it
 finishes the rest. The exit status is 0 only when every Shard has the new rules on disk. The command makes
 no backup, and LyraCore 0.1 cannot open a converted Shard.
 
-The log of a Shard grows by about the size of the old WASM Module. If that makes the newest file of the log larger
-than 1 GiB, the Host also writes a new snapshot. If the disk has less space than all Shards need, plus 64 MiB, the
-command refuses before it saves the first one. If the disk still gets full during a save, free some space and run
-the command again. That does not always help: a save that the full disk cuts off, and then a second one, can leave
-a log that no Host opens. Then go back to the copy.
+The command also gives other native rules to a Realm that already has some. That is the way out when the running
+rules fail every save, because the Host then refuses each publish. The stop fails too and ends with status 1, and
+the command works after it. It does not run the old library. If a run is interrupted, finish it before you start
+the Realm: a Host also starts when only some of the Shards have the new rules.
+
+The log of a Shard grows by about the size of the old WASM Module, and by the size of each table that gets a new
+column. If that makes the newest file of the log larger than 1 GiB, the Host also writes a new snapshot. If the
+disk has less space than all Shards need, plus 64 MiB, the command refuses before it saves the first one. If the
+disk still gets full during a save, free some space and run the command again. That does not always help: a save
+that the full disk cuts off, and then a second one, can leave a log that no Host opens. Then go back to the copy.
 
 A disk can also damage what it saved long ago, and a power cut can lose an early part of the last writes and keep
 a later one. If such a place is near the end of the log, no Host reads what follows it. The command then prints a
@@ -93,9 +100,9 @@ python3 native-host/tests/life.py "$bindings"
 The test extends a private copy of the sample with lifecycle reducers, a saved
 schedule, a history table and injected failures. It starts a Host on loopback,
 updates and reopens two Shards, removes the tables of a Package and brings them
-back, and makes a rule hang twice.
+back, makes a rule hang twice, and publishes over rules that hold unsaved values.
 
-`native-host/tests/convert.py "$bindings"` converts a Realm of two Shards in the same way. It needs the target
-`wasm32-unknown-unknown`. It compares the files after each refusal, kills the command at 30 moments and cuts its
-last write at 12 places. If a recovery fails, the control database from before it stays in
-`$CARGO_TARGET_DIR/interrupted-control-db`.
+`native-host/tests/convert.py "$bindings"` converts a Realm of two Shards in the same way, first one with a WASM
+Module and then one whose native rules fail every save. It needs the target `wasm32-unknown-unknown`. It compares
+the files after each refusal, kills the command at 30 moments and cuts its last write at 12 places. If a recovery
+fails, the control database from before it stays in `$CARGO_TARGET_DIR/interrupted-control-db`.

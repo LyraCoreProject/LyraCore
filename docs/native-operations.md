@@ -134,9 +134,9 @@ importer the same file in `LYRACORE_SPACETIME_CONFIG_PATH`. The wrapper accepts 
 Keep the successful publication log and the SHA-256 of the published rules.
 
 Read the change's migration requirements before reopening clients. For the AOI index migration,
-call `debug_backfill_cell_ids` with the same publisher and node. Call `debug_repair_after_publish`
-with that identity; [After every publish](danger-zones.md#after-every-publish) says what it
-repairs. Do not call `claim_operator` to replace an owner on an existing Realm, install another
+call `debug_backfill_cell_ids` with the same publisher and node. The wrapper itself calls
+`debug_repair_after_publish` on each Shard after its publish. If that call fails, the wrapper prints the
+command to repeat it; [After every publish](danger-zones.md#after-every-publish) says what it repairs. Do not call `claim_operator` to replace an owner on an existing Realm, install another
 GUID range, or rerun world imports as an update shortcut.
 
 If Host code changed, install the tested Native Host executable and restart only its identified
@@ -177,8 +177,6 @@ or restore a backup.
 Use these steps only if every publish fails with `the running rules could not save, so they were not replaced`.
 The command [`convert`](../native-host/tests/life.md#convert-a-realm-of-lyracore-01) gives new rules to every Shard
 of a stopped Realm and keeps the rows. It follows the same rules for tables as a publish. It makes no backup.
-Our tests cover the change from the WASM Module of 0.1, but not yet the change from one library to another. So
-try the steps on a restored copy first.
 
 1. Find the SHA-256 of the new rules. The refused publish left them in the rules folder, and the name of their
    folder is the SHA-256. This command prints the newest one:
@@ -188,9 +186,12 @@ try the steps on a restored copy first.
    ```
 
 2. Stop the Realm, with `./lyracore dev down` or with its service manager. The stop tries the same save. If that
-   fails too, the Host ends with status 1, and Characters return to their last save.
+   fails too, the Host ends with status 1, and Characters return to their last save. `./lyracore dev down` then
+   fails with `the Realm stopped, but the Native Host did not confirm that it saved every Character`. You can
+   expect that message here. Go on with the next step.
 3. Make a backup of the data directory and of the rules folder, as
-   [Prove recovery before publication](#prove-recovery-before-publication) says.
+   [Prove recovery before publication](#prove-recovery-before-publication) says. But do not restart the original
+   service after the copy: `convert` refuses a Realm that runs.
 4. Try the new rules. Run the command as the user of the Host. The paths below are those of a Host that
    `./lyracore dev up` started. For another Host, take the executable, the data directory and the rules folder
    from the configuration of its service:
@@ -198,7 +199,7 @@ try the steps on a restored copy first.
    ```bash
    export LYRACORE_RULES_DIR="$PWD/.lyracore/rules"
    host=.lyracore/native-host/SpacetimeDB/target/release/spacetimedb-standalone
-   data=.lyracore/native-data
+   data="$PWD/.lyracore/native-data"
    rules=<SHA-256>
    "$host" convert --data-dir "$data" --rules "$rules" --check
    ```
@@ -211,8 +212,10 @@ try the steps on a restored copy first.
    "$host" convert --data-dir "$data" --rules "$rules"
    ```
 
-   It prints `has the new rules` for each Shard. If something interrupts it, run it again.
-6. Start the Realm, and call `debug_repair_after_publish` on every Shard.
+   It prints `has the new rules` for each Shard. If something interrupts it, run it again before you start the
+   Realm. The Host also starts when only some of the Shards have the new rules.
+6. Start the Realm. `./lyracore dev up` calls `debug_repair_after_publish` on the Shard `lyracore`. Call it
+   yourself on every other Shard. If a service starts the Host, call it on every Shard.
 
 ### Move a deployment from 0.1 to 0.2
 

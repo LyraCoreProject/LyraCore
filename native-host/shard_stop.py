@@ -1,5 +1,5 @@
-"""Checks that a planned stop leaves on disk where each Character stood, with its health and power,
-and that no Shard can keep the Host from ending in time."""
+"""Checks that a planned stop and a publish leave on disk where each Character stood, with its health and
+power, and that no Shard can keep the Host from ending in time."""
 
 from contextlib import contextmanager, suppress
 import os
@@ -48,6 +48,7 @@ def check(host):
     shard = StoredShard(host)
     for number, signalled in enumerate((signal.SIGTERM, signal.SIGINT)):
         check_signal(host, shard, signalled, 300 * number)
+    check_publish(host, shard)
     check_crowd(host, shard)
     check_signals_before_a_shard_is_open(host)
     hung = host.add_database(guid_base=1_000_000_000)
@@ -59,7 +60,45 @@ def check(host):
 
 
 def check_signal(host, shard, signalled, y):
-    name = signalled.name.removeprefix('SIG').lower()
+    def end():
+        elapsed = stop(host, signalled)
+        assert host.process.returncode == 0 and elapsed < LIMIT_SECONDS, (host.process.returncode, elapsed)
+    saved, after = saved_by(host, shard, signalled.name.removeprefix('SIG').lower(), y, end)
+    # The process that supervises native rules passes every signal on as SIGTERM.
+    assert 'SIGTERM: stopping every Shard' in host.log_text()
+    assert not after, after
+    host.restart()
+    check_stored(host, saved)
+
+
+def check_publish(host, shard):
+    """The old rules save as at a stop, and the new ones start from that. Rules that cannot save go on."""
+    def end():
+        host.publish(host.variant(b'new'))
+        # The publish waits for the migration to be on disk, and the start comes later.
+        host.wait_until(lambda: shard.last_stop(host)[1], 'the log holds nothing after the save')
+    saved, after = saved_by(host, shard, 'new', 1200, end)
+    assert after[0] == 'native_shard_start', f'the old rules ran on after their save: {after}'
+    check_stored(host, saved)
+
+    player = host.enter_world('Undisturbed', at=(0, 0, 1500, 0))
+    host.call('debug_break_shard_stop', [False])
+    starts = shard.reducers().count('native_shard_start')
+    try:
+        host.publish(host.variant(b'refused'))
+    except RuntimeError as error:
+        assert 'could not save, so they were not replaced: broken by debug_break_shard_stop' in str(error), error
+    else:
+        raise AssertionError('the Host replaced rules that could not save')
+    player.send(0xb7, struct.pack('<IIffffI', 0, 1000, 0.5, 1500, 0, 0, 0))
+    host.wait_until(lambda: unit(host, player.guid)[0] == 0.5, 'the refused publish ended a World Session')
+    assert shard.reducers().count('native_shard_start') == starts
+    host.restart()
+
+
+def saved_by(host, shard, name, y, end):
+    """Two Characters fight and run until `end` ends their World Sessions. Returns what the last Shard Stop saved,
+    and the reducers that the log holds after it."""
     fighter = host.enter_world(f'Fighter{name}', at=(0, 0, y, 0))
     runner = host.enter_world(f'Runner{name}', at=(0, 0, y + 100, 0))
     guids = (fighter.guid, runner.guid)
@@ -73,17 +112,18 @@ def check_signal(host, shard, signalled, y):
         for guid in guids:
             assert stored(host, guid) != packed(unit(host, guid)), 'the last save already holds this state'
         health, reached = unit(host, fighter.guid)[3], unit(host, runner.guid)[0]
-        elapsed = stop(host, signalled)
-    assert host.process.returncode == 0 and elapsed < LIMIT_SECONDS, (host.process.returncode, elapsed)
-    # The process that supervises native rules passes every signal on as SIGTERM.
-    assert 'SIGTERM: stopping every Shard' in host.log_text()
+        end()
 
     saved, after = shard.last_stop(host)
-    assert set(guids) <= set(saved) and not after, (saved, after)
+    assert set(guids) <= set(saved), saved
     fought, ran = (unpacked(saved[guid]) for guid in guids)
     assert fought[0] == 0.5 and fought[3] <= health and ran[0] > reached - 0.1, (fought, health, ran, reached)
-    host.restart()
-    for guid in guids:
+    return saved, after
+
+
+def check_stored(host, saved):
+    """A new start of the Shard ended the World Sessions and kept what the last Shard Stop saved."""
+    for guid in saved:
         assert stored(host, guid) == saved[guid], guid
         assert host.rows(f'SELECT online FROM game_character WHERE guid = {guid}') == [[False]]
 

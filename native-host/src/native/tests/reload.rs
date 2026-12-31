@@ -13,7 +13,8 @@ fn a_waiting_call_of_a_removed_reducer_fails_and_the_shard_stays_open() -> Resul
         put.unwrap().source_name = "put_again".into();
     })?;
     let answer = shard.runtime.block_on(async {
-        let busy = shard.actor.pause().await?;
+        let (busy, decision) = std::sync::mpsc::channel();
+        shard.actor.run_last(decision, |_| ()).await?;
         let mut reload = std::pin::pin!(shard.actor.run(move |writer| *writer = next));
         assert!(futures::poll!(reload.as_mut()).is_pending());
         let args = FunctionArgs::Bsatn(5u32.to_le_bytes().to_vec().into());

@@ -275,13 +275,15 @@ fn one_off_queries_only_need_the_writer_for_live_rows() -> Result<()> {
         initial(reader.one_off(sql)?, table, 37);
         Ok(())
     };
-    let paused = shard.runtime.block_on(shard.actor.pause())?;
+    let (busy, decision) = std::sync::mpsc::channel();
+    let writer = shard.actor.run_last(decision, |_| ());
+    shard.runtime.block_on(writer)?;
     query("SELECT * FROM saved", "saved")?;
     query(
         "SELECT s.* FROM saved s JOIN ordinary volatile_live ON s.id = volatile_live.id",
         "saved",
     )?;
-    drop(paused);
+    drop(busy);
     query("SELECT * FROM volatile_live", "volatile_live")?;
     query(
         "SELECT s.* FROM saved s JOIN volatile_live l ON s.id = l.id",

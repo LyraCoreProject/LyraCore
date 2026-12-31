@@ -86,7 +86,8 @@ already does for the tables behind views.
 | Commit | Memory, indexes and subscriptions as for any table. The log gets only the durable rows of the transaction. A transaction that changes no durable row writes nothing and takes no log offset |
 | Snapshot | The definition is kept, the rows are not, and neither are large values that only they refer to |
 | Replay or restore | The table exists and is empty |
-| Republish, Development reload | The rows stay, because the Host process keeps running. A changed column migrates them as in any table |
+| Development reload, republish of a WASM Module | The rows stay, because the Host process keeps running. A changed column migrates them as in any table |
+| Republish of native rules | The old rules save, and the new ones start with empty tables, as at a restart (§4) |
 | Rollback | As for any table |
 | A table changes between durable and volatile | One table is removed and another added. The publish aborts if the old one holds rows, and rows from old history cannot return in the new one. The Host refuses to rename a table across the prefix |
 
@@ -111,7 +112,8 @@ Only the Operator may, and it exists only in builds with `debug_reducers`.
 The Host calls the reducer `native_shard_start` as the database itself, each time it opens the
 database: after `init` for a new one, after replay for an existing one, and after a Module panic
 makes it open the database again. A new database is started once more before that, in the temporary
-database of §1. The Host does not call it on a republish, except to open a Shard whose start failed.
+database of §1. On a republish the Host calls it for native rules (§4), and for a WASM Module only to open
+a Shard whose start failed.
 The order is replay, Shard Start, `client_disconnected` for stale connections, schedules, then clients.
 On a split Realm each Shard starts by itself. The reducer refuses every other caller, the Operator too.
 
@@ -243,6 +245,29 @@ The stop does not log anyone out, although vMaNGOS does (`World::Shutdown`). The
 has to do that from durable rows after a crash in any case, so a logout at the stop would be a
 second path with the same purpose, slower, and with a different result for Deserter, downtime and a
 player who lies dead. With one path, every restart tests what a crash needs.
+
+**A publish of native rules is a Shard Stop of the old rules and a Shard Start of the new ones.** Native
+rules keep their Volatile Tables in their own memory, so these rows end with them. The Host builds the new
+rules and calls their `native_shard_publish` while the old ones still play. Then it
+
+1. calls `native_shard_stop` on the old rules as their last work, and waits for the log on disk;
+2. holds their thread, so that no call changes a row between the save and the migration;
+3. migrates, drops the old rules, and starts the new ones.
+
+- **If the save fails, the Host refuses the publish,** and the old rules go on. So they do if the migration
+  refuses, because until step 3 the publish has only saved. Rules whose save always fails cannot be replaced
+  while they run: stop the Realm and give its Shards the new rules with `spacetimedb-standalone convert`.
+- **If the save panics, the publish goes on.** A panic ends the old rules with all that they held, so its
+  Characters return to their last save, as after any panic. The Host logs that. A refusal would keep a repair
+  of that panic out of the Shard.
+- **If the new rules do not start,** the Shard is closed with the save on disk. A publish of rules that fit
+  its tables opens it again. The old rules no longer fit if the migration changed one of their tables, because
+  no publish takes back a column or an index.
+- **The save has no limit of its own.** It is one call of the old rules, so the watchdog kills a Host whose
+  save hangs, as for every other call.
+- **On a split Realm each Shard does this at its own publish.**
+
+A Development reload carries the rows over instead, and saves nothing.
 
 **The periodic save (`native/save.rs`) becomes the bound on what a crash costs**, and it covers only
 position, health and power, because stage 2 makes the rest durable as it changes. Its default is one
