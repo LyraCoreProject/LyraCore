@@ -14,7 +14,8 @@ database and an import. Then use a new database name and keep the old database i
 
 The migration notes below record what each change did, and "this release" in a note means the
 release that carried the change. Most notes are from before 0.1.0, when a new release needed a new
-database. Where a note says to reimport an Import Family, pass [the Realm's
+database. A note that says that a publish disconnects no client is also older than 0.2: with native rules,
+every publish ends all World Sessions. Where a note says to reimport an Import Family, pass [the Realm's
 `--world-profile`](data-ingestion.md#reimport-with-the-realms-profile): without it, most families
 clear their rows for the whole world and load only the area around Northshire.
 
@@ -96,9 +97,9 @@ A review refuses a change that breaks one of these rules.
 - **Schema.** A patch adds tables, and END-appended columns with a default (traps 2 and 6). It
   removes or renames no table or column, moves or retypes no column, and makes no existing table
   volatile. A table that a patch retires stays declared, `debug_repair_after_publish` empties it,
-  and the next line drops it ([Removing a table](#removing-a-table)). A patch adds a
-  [Volatile Table](#volatile-tables) only if the Module works while the table is empty, because an
-  update does not run the Shard Start after the publish.
+  and the next line drops it ([Removing a table](#removing-a-table)). In the 0.1 line, a
+  patch adds a [Volatile Table](#volatile-tables) only if the Module works while the table is empty,
+  because an update to a 0.1 release does not run the Shard Start after the publish.
 - **Data.** Every transform of existing rows is in `debug_repair_after_publish`. `lyracore start`
   and `lyracore dev up` call it at each start, so a second run of a transform must change nothing.
 - **Native Host.** It opens the data directory of every earlier release of the line. With the
@@ -218,7 +219,7 @@ Also check these before release N+1:
   IDC calls for a while. Both rules above must hold in both directions.
 - **A Transfer in flight.** `begin_transfer` stores the blob before the publish and the import can
   run after it, on either release.
-- **Upgrade tests.** A test that publishes an old Wasm, writes rows, and then publishes the current
+- **Upgrade tests.** A test that publishes an old Module, writes rows, and then publishes the current
   Module skips release N. It must empty the dropped tables first, as the repair would.
 
 The outbox removals below follow [ADR 0010 decision
@@ -258,8 +259,8 @@ Run the Module on the Native Host of the same release. A Host without
 repeats "this Shard has not started" once a minute, no creature moves, and `debug_repair_after_publish`
 fails with the same error. Open the Realm with the right Host, whose Shard Start empties the tables.
 
-A publish does not run the Shard Start. After one that adds a Volatile Table that the Shard Start
-fills, restart the Host before you call `debug_repair_after_publish`.
+A publish ends with the Shard Start. A reload of `dev watch` does not run it, so a new Volatile Table that
+the Shard Start fills stays empty until the next publish or restart.
 
 With native rules, a Volatile Table can keep its facts in a type of the rules, its `Home`:
 `#[table(…, home = T)]`. Rules use `home()` and `home_mut()`. `count()` and `clear()` also work. Do not use
@@ -2282,9 +2283,9 @@ waits thirty seconds between restart attempts and allows five starts in five min
 every start `524288` file descriptors and appends stderr to
 `/var/log/lyracore/spacetimedb-standalone.log`. The unit starts the binary at
 `/opt/lyracore/spacetimedb/spacetimedb-standalone` and sets no `LYRACORE_NATIVE_*` variables, so it
-opens no WoW listeners. A Native Host service needs the Native Host executable and those
-variables; use this unit's restart, descriptor and log settings as its base. After you repair a
-start-limit failure, run `systemctl reset-failed` on the unit before you start it again.
+opens no WoW listeners. A Native Host service needs the Native Host executable, those
+variables and `LYRACORE_RULES_DIR`; use this unit's restart, descriptor and log settings as its base.
+After you repair a start-limit failure, run `systemctl reset-failed` on the unit before you start it again.
 
 The service account `lyracore` owns the data and log directories, so the data survives an
 executable upgrade and a crash:

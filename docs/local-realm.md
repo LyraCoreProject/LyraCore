@@ -3,8 +3,9 @@
 This page covers the everyday commands for a Realm in a Source Checkout and the files you need to keep.
 
 In the project folder of a Release, use `lyracore start`, `stop`, `status` and `logs` instead of
-`dev up`, `dev down`, `dev status` and `dev logs`. A Release has no `update`, `publish`, `doctor` or
-`dev smoke`. The files to keep and the Operator identity are the same.
+`dev up`, `dev down`, `dev status` and `dev logs`. A Release has no `publish`, `doctor` or `dev smoke`,
+and its `update` [moves the Realm](./quickstart-release.md#update-the-realm). The files to keep and the
+Operator identity are the same.
 
 ## Everyday commands
 
@@ -52,6 +53,7 @@ them together across restarts:
 | `.lyracore/native-owner-token` | The Operator credential |
 | `.lyracore/native-cli.toml` | The publisher configuration |
 | `.lyracore/native-jwt/` | Local signing keys, reused after a restart |
+| `.lyracore/rules/` | The library with the game rules that the Realm runs, and the one before it |
 
 Only your user can open `.lyracore/` (mode `0700`). `dev up` corrects the mode of an older folder,
 and prints a warning if it cannot. Do not share the folder: whoever has the token controls the Realm.
@@ -156,6 +158,9 @@ To replace rewritten mirror history, run `lyracore update --reset-mirror` from a
 tag or from the tracked `origin/main` commit. It first saves the current commit on a branch named
 `lyracore-backup/<commit>`. It still refuses local commits and branches you made.
 
+**A Realm that this checkout made with 0.1 does not open in 0.2.** Read [A Realm in a Source
+Checkout](./updating.md#a-realm-in-a-source-checkout) before you update from a 0.1 tag.
+
 `update` does not restart anything. Run the restart command that it prints:
 
 ```bash
@@ -170,7 +175,7 @@ its own.
 To update without `lyracore update`:
 
 ```bash
-tag=v0.1.1 # replace with the published Release tag you want
+tag=v0.2.0 # replace with the published Release tag you want
 git fetch origin tag "$tag"
 git checkout --no-overwrite-ignore --detach "refs/tags/$tag"
 ./lyracore dev down && ./lyracore dev up

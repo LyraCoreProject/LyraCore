@@ -163,9 +163,10 @@ the watcher and delete `.lyracore/dev-reload-target/`. The next start compiles e
 
 ### Realm data
 
-The Host records a reference to the installed library in the database. Keep
-`.lyracore/dev-native-rules/` with the Realm data. Every distinct build takes another library's
-worth of disk space. The Host keeps old libraries mapped until it exits.
+The Host records a reference to the installed library in the database. Keep `.lyracore/rules/` with the
+Realm data: without that library, the Realm stays closed until the next publish. The CLI keeps the library
+that the Realm runs and the one before it. A later publish or reload deletes other libraries that are older
+than ten minutes. The Host keeps old libraries mapped until it exits.
 
 As in every Realm, the Native Host keeps the two newest valid snapshots to recover from, and removes
 older history. Accounts, Characters, items and the installed Module stay in what it keeps.

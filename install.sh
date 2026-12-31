@@ -8,7 +8,6 @@ set -eu
 REPO_URL=https://github.com/LyraCoreProject/LyraCore.git
 TARGET_DIR=LyraCore
 SPACETIME_VERSION=2.14.0
-BINARYEN_VERSION=131
 BIN_DIR=$HOME/.local/bin
 LAUNCHER=$BIN_DIR/lyracore
 PROFILE_MARKER='# added by the LyraCore installer'
@@ -257,20 +256,24 @@ Next, for a new Realm:
   lyracore start"
     line=${version#*.}
     line=${version%%.*}.${line%%.*}
+    before=${line%.*}.$((${line#*.} - 1))
+    moves=''
     for other in "$RELEASE_ROOT/releases"/lyracore-*; do
         [ "$other" = "$release" ] && continue
         made_by=${other##*/lyracore-}
-        # `lyracore update` refuses a Realm of another line or of a prerelease such as 0.1.0-rc.1.
+        # `lyracore update` takes a Realm of this line or the one before, but none of a prerelease such as
+        # 0.2.0-rc.1.
         case ${made_by%-"$platform"} in
-            "$line".0-*) continue ;;
-            "$line".*) ;;
-            *) continue ;;
+            "$line".0-* | "$before".0-*) ;;
+            "$line".*) moves=${moves:-same} ;;
+            "$before".*) moves=before ;;
         esac
-        say "
+    done
+    [ -z "$moves" ] || say "
 A Realm that you already have keeps its Release. To move it to $version, run this in its project folder:
   lyracore update"
-        break
-    done
+    [ "$moves" != before ] || say "Before you move a Realm of LyraCore $before, read how:
+  https://github.com/$RELEASE_REPO/blob/v$version/docs/updating.md"
 }
 
 confirm() {
@@ -282,23 +285,6 @@ confirm() {
     if ! (exec </dev/tty) 2>/dev/null; then
         fail "no terminal to prompt on and --yes was not given.
   Re-run as: sh install.sh --source --yes"
-    fi
-    printf '%s [y/N] ' "$1"
-    read -r reply </dev/tty || reply=n
-    case $reply in
-        [yY] | [yY][eE][sS]) return 0 ;;
-        *) return 1 ;;
-    esac
-}
-
-confirm_optional() {
-    if [ "$assume_yes" -eq 1 ]; then
-        printf '%s [y/N] y (--yes)\n' "$1"
-        return 0
-    fi
-    if ! (exec </dev/tty) 2>/dev/null; then
-        printf '%s [y/N] n (no terminal to prompt on — skipping)\n' "$1"
-        return 1
     fi
     printf '%s [y/N] ' "$1"
     read -r reply </dev/tty || reply=n
@@ -424,16 +410,6 @@ want() {
     esac
 }
 
-recommended=''
-recommended_pkgs=''
-want_recommended() {
-    recommended="$recommended $1"
-    case " $recommended_pkgs " in
-        *" $2 "*) ;;
-        *) recommended_pkgs="$recommended_pkgs $2" ;;
-    esac
-}
-
 have git || want git git
 have curl || want curl curl
 have python3 || want python3 python3
@@ -549,71 +525,6 @@ else
     spacetime version install "$SPACETIME_VERSION" || fail "spacetime version install $SPACETIME_VERSION failed"
     spacetime version use "$SPACETIME_VERSION" || fail "spacetime version use $SPACETIME_VERSION failed"
     note "✓ SpacetimeDB $SPACETIME_VERSION"
-fi
-
-# Keep the Binaryen lib/ directory beside wasm-opt for its runtime library lookup.
-if have wasm-opt; then
-    note "✓ wasm-opt ($(wasm-opt --version 2>/dev/null || echo wasm-opt))"
-else
-    binaryen_asset=''
-    case "$os-$arch" in
-        Linux-x86_64) binaryen_asset=x86_64-linux ;;
-        Linux-aarch64 | Linux-arm64) binaryen_asset=aarch64-linux ;;
-        Darwin-x86_64) binaryen_asset=x86_64-macos ;;
-        Darwin-arm64 | Darwin-aarch64) binaryen_asset=arm64-macos ;;
-    esac
-
-    if [ -z "$binaryen_asset" ]; then
-        say ""
-        say "wasm-opt: no prebuilt Binaryen $BINARYEN_VERSION release for $os/$arch — skipping the local install."
-        want_recommended wasm-opt binaryen
-    else
-        binaryen_url="https://github.com/WebAssembly/binaryen/releases/download/version_$BINARYEN_VERSION/binaryen-version_$BINARYEN_VERSION-$binaryen_asset.tar.gz"
-        binaryen_dir="$HOME/.local/share/lyracore/binaryen-version_$BINARYEN_VERSION"
-        say ""
-        say "wasm-opt is not installed. spacetime publish uses it to optimise the module wasm — it still"
-        say "works without it, just unoptimised. This would be downloaded and extracted, user-local:"
-        note "$binaryen_url"
-        note "-> $binaryen_dir  (symlinked as $BIN_DIR/wasm-opt)"
-        if confirm_optional "Install wasm-opt now?"; then
-            binaryen_tmp=$(mktemp -d "${TMPDIR:-/tmp}/lyracore-binaryen.XXXXXX") || binaryen_tmp=''
-            if [ -n "$binaryen_tmp" ] &&
-                curl -sSfL -o "$binaryen_tmp/binaryen.tar.gz" "$binaryen_url" &&
-                tar -xzf "$binaryen_tmp/binaryen.tar.gz" -C "$binaryen_tmp"; then
-                mkdir -p "$HOME/.local/share/lyracore" "$BIN_DIR"
-                rm -rf "$binaryen_dir"
-                mv "$binaryen_tmp/binaryen-version_$BINARYEN_VERSION" "$binaryen_dir"
-                ln -sf "$binaryen_dir/bin/wasm-opt" "$BIN_DIR/wasm-opt"
-                rm -rf "$binaryen_tmp"
-                if have wasm-opt; then
-                    note "✓ wasm-opt ($(wasm-opt --version 2>/dev/null || echo installed))"
-                else
-                    note "wasm-opt was extracted but is not runnable here — continuing without it"
-                    want_recommended wasm-opt binaryen
-                fi
-            else
-                [ -n "$binaryen_tmp" ] && rm -rf "$binaryen_tmp"
-                note "download or extract failed — continuing without wasm-opt"
-                want_recommended wasm-opt binaryen
-            fi
-        else
-            note "skipping — re-run this installer later, or install by hand from $binaryen_url"
-            want_recommended wasm-opt binaryen
-        fi
-    fi
-fi
-
-if [ -n "$recommended" ]; then
-    say ""
-    printf 'install.sh: recommended (optional) prerequisite(s) missing:%s\n' "$recommended"
-    printf 'install.sh: everything still works without them, just slower — install when convenient:\n'
-    if [ "$os" = Darwin ]; then
-        printf '\n  brew install%s\n\n' "$recommended_pkgs"
-    elif have apt-get; then
-        printf '\n  sudo apt-get install -y%s\n\n' "$recommended_pkgs"
-    else
-        printf '\n  (your package manager'\''s equivalent of:%s )\n\n' "$recommended_pkgs"
-    fi
 fi
 
 say ""

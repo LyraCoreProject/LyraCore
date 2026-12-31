@@ -325,7 +325,7 @@ So an item, creature or spell made in the editor stays, but its placed spawns do
 copied from a base with an imported spell list also loses that list.
 
 Until a new import, an edit stays in the Realm, where the Operator Content API saved it. The exception is
-an edit to an imported spell, as the list below says. In 0.1 nothing keeps an edit to a spawn, patrol,
+an edit to an imported spell, as the list below says. Nothing keeps an edit to a spawn, patrol,
 gameobject, imported creature or imported item across a new import, except shop offers, death loot and
 pickpocket loot that name an item made in the editor. Make the other edits again after the import
 ([durability](./operator-content-api.md#spawn-durability)).

@@ -1,7 +1,7 @@
-# Chat commands in 0.1
+# Chat commands
 
-This page lists every chat command that works in 0.1 and who can use it. Each one was sent to a
-Realm running the 0.1.0 Release, and the replies quoted here are the ones it gave.
+This page lists every chat command that works and who can use it. Each one was sent to a Realm running
+the 0.1.0 Release, and the replies quoted here are the ones it gave. 0.2 has the same commands.
 
 - **Where to type:** in **Say**, starting with a single dot. Commands for every player also accept
   `!`, as in `!server info`. Alpha Test Tools and staff commands need the dot.
@@ -12,7 +12,7 @@ Realm running the 0.1.0 Release, and the replies quoted here are the ones it gav
   gives it level 0. [Create an account](./quickstart-release.md#5-create-an-account) says what
   level 3 allows. For any other level, see [Set another GM level](#set-another-gm-level).
 - **Alpha Test Tools:** to turn them off, see the
-  [release notes](./release-notes-0.1.md#what-does-not-work-or-not-yet).
+  [release notes](./release-notes-0.2.md#what-does-not-work-or-not-yet).
 
 ## What `.commands` and `.help` show
 
@@ -23,7 +23,7 @@ table is not the list on this page:
   `.account lock` replies `permission denied` at GM level 0 and `unknown command: .account` at GM
   level 3. `!account lock` replies `There is no such command`.
 - It leaves out some commands that work, including `.speed` and `.tele`.
-- It lists `kick` and `ban`, and 0.1 has no chat command for either. An Operator bans an Account or
+- It lists `kick` and `ban`, and LyraCore has no chat command for either. An Operator bans an Account or
   ends its session with SQL:
   [Ban an Account or end its Session](./native-operations.md#ban-an-account-or-end-its-session).
 

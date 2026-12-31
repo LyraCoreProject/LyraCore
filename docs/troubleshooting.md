@@ -6,7 +6,7 @@ Windows, read the [Windows guide](./windows.md) as well.
 ## The installer cannot list the Releases
 
 `install.sh` says that GitHub could not list LyraCore Releases. If GitHub limits anonymous requests,
-run `sh install.sh --release --version 0.1.1` to skip the Release lookup.
+run `sh install.sh --release --version 0.2.0` to skip the Release lookup.
 
 ## `doctor` says a version is wrong
 
@@ -31,14 +31,6 @@ pinning this version removes nothing:
 ```bash
 spacetime version install 2.14.0
 spacetime version use 2.14.0
-```
-
-### WASM target
-
-A missing WASM target is only a warning. To add it, run:
-
-```bash
-rustup target add wasm32-unknown-unknown
 ```
 
 ## The client says "Unable to connect"
@@ -102,9 +94,12 @@ The rules of a Realm are a library that the Native Host loads. In a Release, tha
   again](#install-the-release-again).
 - **`does not take these rules, and it keeps its old ones`.** The Host read the library and refused it. The
   rest of the message is the reason. The Realm keeps its data and its old rules.
-- **`exited during startup`.** The Host ended. `lyracore logs` shows its log. If the log ends without a
-  reason, the Host crashed. This does not mean that the Realm is damaged. Start it again. If it sometimes
-  works and sometimes crashes, suspect the machine.
+- **`still has the rules of LyraCore 0.1`.** 0.1 made this Realm, and 0.2 does not open it yet. The data does not
+  change. [From 0.1 to 0.2](./updating.md#from-01-to-02) says how to move it.
+- **`exited during startup`, or the command waits for minutes and then fails.** The Host ended.
+  `lyracore logs` shows its log. After a crash the Host starts itself again, and the log has a line such as
+  `Native watchdog: Host 1234 exited (signal: 11 (SIGSEGV)), restart in 1s`. This does not mean that the Realm
+  is damaged. Start it again. If it sometimes works and sometimes crashes, suspect the machine.
 
 ### Look for hardware errors
 
@@ -131,8 +126,6 @@ When you apply this workaround:
 
 - Make sure the Host is stopped before you start it with `taskset`, because a running Host keeps all
   its cores. If the Realm was already running, stop it first.
-- A failed `lyracore start` stops the Host that it launched. A failed `lyracore dev up` leaves the
-  Host running, so run `lyracore dev down`.
 - Run `lyracore import` with the same `taskset` prefix.
 - In a [service](./quickstart-release.md#keep-the-realm-running), add `CPUAffinity=0-7` under
   `[Service]`.

@@ -159,7 +159,7 @@ keeps these settings.
 Use `SetItemWrapper` with `entry` and `wrapped_gift` to choose the gift template for paper
 with the wrapper flag (`0x200`). The gift must exist and differ from the paper. Zero restores
 the imported mapping. The Package Delta format can claim `wrapped_gift` on `game_item_template`, but
-0.1 cannot apply that claim.
+`packages apply` cannot apply that claim.
 
 There is no item delete. Instances, loot, quests and vendors can refer to an item.
 
@@ -365,7 +365,7 @@ data:
 - `packages apply` writes no spawns, so it does not touch these edits. These reducers refuse to edit a
   spawn that belongs to a Package.
 
-In 0.1 nothing keeps a spawn edit across a new import. `packages apply` applies only spell claims and
+Nothing keeps a spawn edit across a new import. `packages apply` applies only spell claims and
 Script Artifacts, so a Package without Rust cannot carry the edit. Make it again after the import.
 
 ## Item Refusals and limits

@@ -1,9 +1,9 @@
 # Operate a native Realm
 
-> Use the update procedure below only within one release line, such as from 0.1.0 to 0.1.1;
+> Use the update procedure below only within one release line, such as from 0.2.0 to 0.2.1;
 > [Changes inside a release line](danger-zones.md#changes-inside-a-release-line) says what a patch
-> may change. From 0.1 to 0.2 the Realm keeps its database, and [the update has steps of its
-> own](./updating.md#from-01-to-02).
+> may change. The move from 0.1 to 0.2 [has steps of its own](./updating.md#from-01-to-02). A deployment
+> that starts the Host from its own service has [others](#move-a-deployment-from-01-to-02).
 
 This runbook updates a deployed Realm. A Realm runs one Native Host and one Shard. The Host owns
 the HTTP, logon and world listeners. The Module owns Accounts, gameplay, AOI and packet
@@ -15,7 +15,7 @@ data migration first; see [Multi-Shard Realms](migrating-to-native-host.md#multi
 `./lyracore dev up` creates an isolated native data directory; it is not a production service
 manager.
 
-LyraCore 0.1 is not safe on the internet. Keep the HTTP port on `127.0.0.1` and reach it through an
+LyraCore is not safe on the internet. Keep the HTTP port on `127.0.0.1` and reach it through an
 SSH tunnel. Bind the logon and world ports to loopback or to a private network of people you trust.
 If you start the Host yourself, always give `--listen-addr`: without it, the HTTP port listens on
 every network. See [Security](./lan-play.md#security).
@@ -29,6 +29,9 @@ Record these facts before a write:
 - Native Host executable, service manager, data directory, key paths and log source.
 - Explicit loopback HTTP URI and the one Shard name.
 - `LYRACORE_NATIVE_DATABASE`, `LYRACORE_NATIVE_LOGON_ADDR` and `LYRACORE_NATIVE_WORLD_ADDR`.
+- `LYRACORE_RULES_DIR`, the absolute path of the folder from which the Host loads the rules. For a Host that
+  this checkout publishes to, that is `.lyracore/rules`. The folder must belong to the Host's user and have
+  mode `0700`. Without the rules that a Shard runs, that Shard stays closed until the next publish.
 - `LYRACORE_NATIVE_OPERATOR_TOKEN`, the path of the file with the Operator's token. The Host writes
   the file at its first start if there is none. Only the owner of that token can use the HTTP port, so
   nobody can publish to a Host without this variable or read from it. For a Realm that exists, the file
@@ -97,8 +100,8 @@ continue an existing build process rather than starting another copy.
 
 Take a consistent backup using the deployment's approved snapshot mechanism. For a filesystem
 copy, stop the exact Native Host service, confirm that its process has exited, then copy its data
-directory. Copy the matching executable, Module artifact, configuration and keys into a private
-backup directory. Record artifact hashes and a bounded census of content and durable test state.
+directory and the folder in `LYRACORE_RULES_DIR`. Copy the matching executable, configuration and keys into a
+private backup directory. Record artifact hashes and a bounded census of content and durable test state.
 Restart the original service after the copy.
 
 Restore into a different data directory and boot it on unused loopback ports. Verify its Shard,
@@ -119,14 +122,16 @@ Deploy through the pinned wrapper with the exact loopback node and Shard:
 ./lyracore publish --server <http-uri> <shard>
 ```
 
-The native wrapper uses `.lyracore/native-cli.toml`. Port 3000 also requires the live Native Host
+The wrapper builds the rules, copies them to `.lyracore/rules/<SHA-256>/` and sends the Host only that
+SHA-256. The Host loads the file from `LYRACORE_RULES_DIR`, so the publish works only if both name the same
+folder. It uses `.lyracore/native-cli.toml`. Port 3000 also requires the live Native Host
 recorded by this checkout. A managed deployment on another port supplies its explicit approved
 URI. `packages apply`, `dev watch` and `editor` always require the recorded Host. `sql`, `account`,
 `character`, `import`, `dev check`, `dev smoke` and `packages config` also accept
 [a Host that a service manager runs](#establish-the-target). For another Host, call SQL and reducers with
 `spacetime --config-path <native-cli.toml> sql|call --server <http-uri> <shard>`, and give the
 importer the same file in `LYRACORE_SPACETIME_CONFIG_PATH`. The wrapper accepts no clear-publish path.
-Keep the successful publication log and the published Module hash.
+Keep the successful publication log and the SHA-256 of the published rules.
 
 Read the change's migration requirements before reopening clients. For the AOI index migration,
 call `debug_backfill_cell_ids` with the same publisher and node. Call `debug_repair_after_publish`
@@ -140,10 +145,11 @@ Host and Module reducer arguments and delivery layouts must match. A change to t
 a maintenance interval: keep native client listeners closed until the matching Module is published.
 Do not run old and new Host binaries against the same data directory.
 
-While a publish runs, a new player waits for up to 5 seconds and is then refused. Players in the world
-stay. A first publish of a Module that the Host rejects in its trial registers nothing. If the publish
-fails later, the database is registered but closed, and the game ports refuse everyone until you
-publish that database again or delete it.
+A publish ends all World Sessions and has the [effects of a restart](#what-a-restart-ends). A Character can
+be back at its last save, up to a minute and a half earlier, so tell your players first. While a publish runs,
+a new player waits for up to 5 seconds and is then refused. A first publish of rules that the Host rejects in
+its trial registers nothing. If the publish fails later, the database is registered but closed, and the game
+ports refuse everyone until you publish that database again or delete it.
 
 The Host opens every Shard when it starts, and its game ports accept players when all of them have
 started. If one does not start, the Host stays up and logs `the game ports refuse every player until
@@ -156,31 +162,43 @@ prints the Shard's log with the Operator's token:
 spacetime --config-path .lyracore/native-cli.toml logs --server http://127.0.0.1:3000 lyracore
 ```
 
-### Going back to 0.1.0
+### Move a deployment from 0.1 to 0.2
+
+`lyracore update` moves the Realm of a project folder. For a Realm whose own service starts the Host, no
+`lyracore` command exists. The Host of 0.2 has the command that does the central step,
+[`convert`](../native-host/tests/life.md#convert-a-realm-of-lyracore-01). It gives every Shard of a stopped Realm
+the new rules and keeps the rows. It makes no backup, and 0.1 cannot open a converted Shard.
+
+We tested `convert` itself, and `lyracore update` around it. We did not test the move of a deployment. So do
+the whole move on a restored copy first, as [Prove recovery before publication](#prove-recovery-before-publication)
+says. Move the Realm to the last 0.1 release before that, and call `debug_repair_after_publish` on every Shard
+after the first start of 0.2. A Host that starts before `convert` changes nothing and ends with status 78.
+
+[Move from 0.1 to 0.2](./updating.md#from-01-to-02) says what stays, and what stops the move.
+
+### Going back to an earlier release
 
 **To go back, restore a copy from before the update.** Everything that players did since then is lost.
-Do not publish the 0.1.0 Module over the data of a later 0.1 Release. That Release has tables that
-0.1.0 does not have, and SpacetimeDB refuses to drop a table that holds rows, so the publish fails.
+Do not publish the rules of an earlier release over the data of a later one. The later release can have tables
+that the earlier one lacks. The Host refuses to drop a table that holds rows, so the publish fails. A Realm
+that moved to 0.2 does not open in 0.1 at all.
 
-- **After a successful `lyracore update` of a project folder,** the copy is in
-  `.lyracore/backups/previous/`. It holds `native-data`, `native-jwt`, `native-owner-token` and
-  `project.json`. It holds no Packages and no other files of the folder. The next successful update
-  replaces it. To go back, stop the Realm, replace these four parts in `.lyracore/` with those of the
-  copy, and start the Realm with the 0.1.0 Release, which must be installed.
-- **If the update fails,** it puts the copy back itself. For an update that stopped halfway, follow
-  [Return to the copy](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#return-to-the-copy).
+- **After a successful `lyracore update` of a project folder,** follow
+  [Go back to the copy](./updating.md#go-back-to-the-copy).
+- **If the update fails,** it puts the copy back itself. For an update that stopped halfway, run
+  `lyracore update --check`, which prints the steps.
 - **With a backup of your own,** follow [Restore a backup](quickstart-release.md#restore-a-backup) for a
   project folder, or [Prove recovery before publication](#prove-recovery-before-publication) for a
   deployment.
 
-An Operator who builds an older Module that accepts the current schema can publish it over the data.
-Then call `debug_repair_after_publish` on every Shard, which arms the creature, melee and Aura timers
+An Operator who builds an older version of the rules that accepts the current schema can publish it over the
+data. Then call `debug_repair_after_publish` on every Shard, which arms the creature, melee and Aura timers
 that a [dozing Shard](schema.md#a-dozing-shard) had slowed or removed. After that, restart the Native
 Host once. Until the restart, sleeping patrols are missing and some creatures do not pulse their Auras.
 
 ### What a restart ends
 
-A Host start, and a restart of the Module after a panic, is a Shard Start
+A Host start, a publish, and a restart of the rules after a panic, are each a Shard Start
 ([ADR 0013](adr/0013-volatile-tables.md)). It ends every World Session and every battleground, and
 each Character that was in the world leaves it as of its last save. Whatever a player gains, spends
 or is owed is saved at once, and so is a death or a change of map. The position inside a map, health

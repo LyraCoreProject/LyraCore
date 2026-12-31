@@ -455,6 +455,17 @@ esac""",
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(f"To move it to {VERSION}" in result.stdout, can_move)
                 self.assertEqual(result.stdout.count("lyracore update"), int(can_move))
+                self.assertNotIn("docs/updating.md", result.stdout)
+
+    def test_a_release_of_the_line_before_names_the_guide(self):
+        for made_by, can_move in (("0.1.2", True), ("0.1.0-rc.1", False), ("0.3.0", False)):
+            with self.subTest(made_by=made_by):
+                result, _, _, _ = self.install("--version", "0.2.0", archive_version="0.2.0",
+                                               other_release=f"lyracore-{made_by}-linux-x86_64")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual("Before you move a Realm of LyraCore 0.1" in result.stdout, can_move)
+                self.assertEqual("blob/v0.2.0/docs/updating.md" in result.stdout, can_move)
+                self.assertEqual(result.stdout.count("lyracore update"), int(can_move))
 
     def test_version_picks_a_release_without_asking_github_for_the_newest(self):
         result, link, _, requested = self.install("--version", f"v{VERSION}", "--prerelease")

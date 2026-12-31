@@ -108,7 +108,7 @@ the problem is in them.
 Do this before you investigate, and again when you know the cause. Read the newest text, on `origin/main`.
 
 1. **Documents.** [Troubleshooting](./troubleshooting.md) has one entry for each known failure of a Realm.
-   The [release notes](./release-notes-0.1.md) list what does not work and what differs from vMaNGOS on
+   The [release notes](./release-notes-0.2.md) list what does not work and what differs from vMaNGOS on
    purpose. On WSL2, read the [Windows guide](./windows.md) too.
 2. **The Feature Ledger**, for the behaviour of the game. It is short enough to read whole. Do not only
    search it: its words are seldom the person's words.

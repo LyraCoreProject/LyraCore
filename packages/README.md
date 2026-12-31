@@ -12,7 +12,8 @@ A Package contains at least one of the following. Any one is enough.
 | `datascripts/` | Datascript sources | See [Building source](#building-source). |
 | `data/.generated/` | Generated artifacts | See [Building source](#building-source). |
 
-Review a Package as you would a Core patch, because its Rust is trusted Module code.
+Review a Package as you would a Core patch. Its Rust runs in the Host with all rights of your user, and it can
+read and change your files.
 
 ## Getting a Package
 
@@ -41,8 +42,11 @@ A Release's project folder also has a `packages/` folder, for Packages without R
 name, or from a folder or Git URL, then run `lyracore packages apply`.
 
 Rust Packages, `packages new` and `client sync` need a Source Checkout. Running `lyracore build` in a
-Source Checkout makes a Custom Release that includes your Rust Packages. Make a new project folder for
-that Custom Release.
+Source Checkout makes a Custom Release that includes your Rust Packages. Give it a version, such as
+`lyracore build --version 0.2.0+myname`. Without one, no later release can take over its Realms.
+
+Make a new project folder for that Custom Release, or [move a Realm to
+it](../docs/updating.md#a-custom-release).
 
 ## Applying packages
 
@@ -59,7 +63,8 @@ folder.
 
 1. Builds missing or stale artifacts.
 2. Shows its plan and asks for `yes`.
-3. Publishes the Module, if Rust Packages or a pending Package Teardown need it.
+3. Publishes the Module, if Rust Packages or a pending Package Teardown need it. Every player must then log
+   in again.
 4. Applies spell Package Deltas and Script Artifacts.
 
 It applies no other game data, and refuses to run while an enabled Package claims another table. So a
@@ -109,8 +114,8 @@ Naming rules:
 - Changing a filename creates a new Script Identity.
 - The full script name must fit the 64-character limit of the Script Artifact format.
 
-In 0.1, `scripts/*.lua` files and the older `@event` and `@id` Script Directives still build. Both
-will be removed in 0.2, so do not use them in new scripts. The builder refuses to build if the
+In 0.1 and 0.2, `scripts/*.lua` files and the older `@event` and `@id` Script Directives still build.
+Both will be removed in 0.3, so do not use them in new scripts. The builder refuses to build if the
 recorded identities, the legacy directives and an existing artifact disagree.
 
 ## Package Config

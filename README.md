@@ -3,8 +3,8 @@
 
 
 LyraCore is a World of Warcraft 1.12.1 server written in Rust on [SpacetimeDB](https://spacetimedb.com/).
-All game state and rules live in the database. You add content with Packages, without editing core
-files, and players connect with an unmodified client.
+The database holds all game state, and the rules run inside the database server. You add content with
+Packages, without editing core files, and players connect with an unmodified client.
 
 We want LyraCore to be the easiest 1.12.1 server to change and the fastest one to run. It is not the
 fastest yet: [#2247](https://github.com/LyraCoreProject/LyraCore/issues/2247) shows where it stands.
@@ -23,7 +23,7 @@ fastest yet: [#2247](https://github.com/LyraCoreProject/LyraCore/issues/2247) sh
 You need a World of Warcraft 1.12.1 client, build 5875. None is distributed here.
 
 ```bash
-curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.1/install.sh
+curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.2.0/install.sh
 ```
 
 This downloads the installer and runs nothing. You can read it first. Then choose one of the two
@@ -53,15 +53,15 @@ lyracore account create admin                                # a login for your 
 - `lyracore start` requires OpenSSL 3 or newer and `ps` (package `procps` on Debian and Ubuntu,
   `procps-ng` on Fedora). `lyracore import` requires Python 3. The installer warns if these are
   missing.
-- A Realm moves to a later 0.1 Release with `lyracore update`. 0.2 is not out yet. A 0.1 Realm will keep
-  its database when it moves there.
+- A Realm moves to a later Release with `lyracore update`. A 0.1 Realm [moves to
+  0.2](./docs/updating.md#from-01-to-02) and keeps its database.
 
 If your shell does not find `lyracore`, run `export PATH="$HOME/.local/bin:$PATH"` and add that line
 to your shell profile.
 
 Point your client's `realmlist.wtf` at `127.0.0.1` and log in.
 [Run the Official Release](./docs/quickstart-release.md) has every step. The
-[0.1 release notes](./docs/release-notes-0.1.md) say what does not work yet, and
+[0.2 release notes](./docs/release-notes-0.2.md) say what does not work yet, and
 [Chat commands](./docs/commands.md) lists the player and GM commands.
 
 The installer selects the newest full Release, or the newest prerelease while there is no full
@@ -79,8 +79,8 @@ lyracore doctor    # is this machine ready?
 lyracore dev up    # build and start the local Realm
 ```
 
-With `--source`, the script checks out the same selected Release tag and offers to install Rust,
-SpacetimeDB 2.14.0 and `wasm-opt`. Nothing needs root. On Windows, use WSL2 with Ubuntu; see
+With `--source`, the script checks out the same selected Release tag and offers to install Rust and
+SpacetimeDB 2.14.0. Nothing needs root. On Windows, use WSL2 with Ubuntu; see
 [`docs/windows.md`](docs/windows.md). [Build from source](./docs/quickstart-source.md) has every
 step, and [importing the world](./docs/importing-the-world.md) says what the import loads and how
 long it takes.

@@ -1,7 +1,7 @@
 # Requirements
 
 `install.sh --source` checks that the tools on this page are present and that OpenSSL and SpacetimeDB
-have the right version. It offers to install Rust, SpacetimeDB and `wasm-opt` for you.
+have the right version. It offers to install Rust and SpacetimeDB for you.
 
 Read this page if the installer or `lyracore doctor` reports something missing, or if you want to set
 up by hand.
@@ -18,16 +18,19 @@ The rest of this page is about a Source Checkout. The Official Release needs onl
 
 | Requirement | Version | Notes |
 | --- | --- | --- |
-| Rust | 1.97.1 | Install through rustup. `rust-toolchain.toml` pins the version. On the first `cargo` command in the checkout, rustup fetches it with the `wasm32-unknown-unknown` target. No lower version builds. |
+| Rust | 1.97.1 | Install through rustup. `rust-toolchain.toml` pins the version. On the first `cargo` command in the checkout, rustup fetches it. It also fetches the target `wasm32-unknown-unknown`, which only some checks of this repository use. No lower version builds. |
 | SpacetimeDB CLI | exactly 2.14.0 | `module/Cargo.toml` pins `spacetimedb = "=2.14.0"`. |
 | git, curl, a C toolchain | any current | Used for cloning, running the SpacetimeDB installer and linking the Native Host. |
 | python3 | 3.11 or newer | `dev up` runs `native-host/prepare-host.py` to build the Host, and `lyracore import` also needs `python3`. Neither checks the version. The repository's own test scripts need 3.11. |
 | openssl | OpenSSL 3 or newer | `dev up` uses this command to create its signing keys. LibreSSL is refused. |
-| wasm-opt | any current (optional) | `spacetime publish` uses it to optimise the Module. Without it, the publish still succeeds and prints `Could not find wasm-opt to optimise the module`. The package is called `binaryen` on Ubuntu, Debian and Homebrew. |
 
 The [World Editor](./world-editor.md#in-a-source-checkout) is optional and needs more tools: make,
 Go and Bun, and on Linux also pkg-config and the GTK 3 and WebKitGTK 4.1 development packages.
 `lyracore editor` checks for them on its first run.
+
+To build the rules, keep about 6 GiB of memory free. The first `dev up` and `lyracore build` compile them. A
+machine with 8 GiB is therefore at its limit in a Source Checkout: stop other programs, and stop a Realm that
+runs.
 
 For a Realm with the full world, 8 GiB of memory is enough, also during the import.
 Keep about 3 GB of RAM free for the Native Host while the Realm runs. If the machine moves Host
@@ -131,7 +134,7 @@ Use the tag of the Release you want. For development, clone without `--branch` a
 [Updating the checkout](./local-realm.md#updating-the-checkout).
 
 ```bash
-git clone --branch v0.1.1 https://github.com/LyraCoreProject/LyraCore.git LyraCore
+git clone --branch v0.2.0 https://github.com/LyraCoreProject/LyraCore.git LyraCore
 cd LyraCore
 ./lyracore doctor
 ```

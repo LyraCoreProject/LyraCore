@@ -49,7 +49,7 @@ body:
     attributes:
       label: Release version or commit
       description: "For a Release, the version in the name of its folder under `~/.local/share/lyracore/releases/`, or of the folder you unpacked. For a Source Checkout, `git rev-parse --short HEAD`."
-      placeholder: "0.1.0, or 0403c73 (main)"
+      placeholder: "0.2.0, or 0403c73 (main)"
     validations:
       required: true
 

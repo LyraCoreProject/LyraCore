@@ -15,7 +15,7 @@ The [native Module](../module/src/native/mod.rs) owns SRP proof verification, lo
 Sessions, world authentication, connection state, request dispatch and response packets. The Host
 supplies fresh cryptographic entropy for each SRP challenge. The [AOI tables](../module/src/aoi.rs)
 keep AOI Grants stable through entity, GameObject, Corpse, DynamicObject and stealth changes.
-Packet codecs live in the WASM-compatible [protocol crate](../crates/lyracore-protocol/src/lib.rs).
+Packet codecs live in the [protocol crate](../crates/lyracore-protocol/src/lib.rs).
 
 The [host extension](../native-host/src/mod.rs) adds logon and world TCP listeners to SpacetimeDB
 standalone. It uses in-process Core connections, with no SDK or WebSocket connection to the Module. One
@@ -190,62 +190,38 @@ provisions Accounts through the Module. Native data lives in `.lyracore/native-d
 ### Development reload
 
 `./lyracore dev watch` runs a local Native Host with `LYRACORE_NATIVE_DEV=1`; see
-[the workflow](./development-reload.md). The `dev-reload` WASM profile keeps development
-assertions and integer overflow checks, which can stop a reducer where a release build would
-continue. It is not the release configuration.
+[the workflow](./development-reload.md). The `dev-reload` profile keeps development assertions and integer
+overflow checks, which can stop a reducer where a release build would continue. It is not the release
+configuration.
 
-The [Host patch](../native-host/dev-reload.patch) holds the Host's contract fixed: a reload may
-not change the arguments of a `native_` reducer or anything about a `game_native_` table. Other
-changes pass through SpacetimeDB's normal migration check, under the policy that refuses a
-change that would disconnect its clients. The prefixes are a naming convention,
-not a derived list, so a reducer the Host calls or a table it reads must carry one. Nothing checks
-contracts encoded in strings or packet bodies, such as the `native_reply:` envelope. A compatible
-update replaces the Module in the running Host; sockets, header ciphers and World Session rows
-remain. The watcher does not pause gameplay, restore durable data or make changed gameplay
-semantics compatible with existing state. An HTTP failure can leave the outcome unknown, and the
-watcher reports it instead of claiming a rollback. Host changes still need a restart.
+A reload replaces the rules library in a running Shard and calls neither Shard Stop nor Shard Start. The
+Host checks the new library and plans the migration while the old rules serve calls. Between two calls it
+stages the migration in one transaction, moves the live rows into the new library and rebuilds their
+indexes. Sockets, header ciphers, World Session rows, subscriptions and timers remain. The reload does not
+restore durable data or make changed gameplay semantics compatible with existing state. If the watcher gets
+no answer, it sends the same request again, and the Host carries it out once. Host changes still need a
+restart. [The reload interface](../native-host/tests/reload.md) lists the requests, the checks and a
+measurement.
 
-A reload costs a Module build, then a publish. One `rustc` run over the whole Module crate takes
-about 18 s on a four-core laptop, and most of it is work rustc repeats for the crate however small
-the edit is. So the watcher builds the Module once as a library and, when an edit changes only
-function bodies, compiles those functions in a second crate and sends them to the Host as a patch:
-a small WASM that imports the memory, the function table and the stack pointer of the installed
-Module. The Host loads it into every instance of that Module
-([`dev-reload-patch.patch`](../native-host/dev-reload-patch.patch)) and writes nothing to the
-database. Each
-function of the Module crate starts by reading a redirect word and calls the function in that
-table slot when a patch has set it. The check costs a load and a branch on each call, in
-development builds only. The watcher lays the patch out itself from the symbol table of the last
-whole build, because the linker reads the whole library again for every link. Such a reload takes
-about half a second. The Host refuses a patch under which the Module would declare anything
-other than the installed Module does: its tables, reducers, types and the rest of its definition.
-A patch is held in memory, and a whole publish ends it. Any other edit builds the library again and publishes it. The
+The Host holds its own contract fixed: a reload may not change the arguments of a `native_` reducer or
+anything about a `game_native_` table. Other changes pass through SpacetimeDB's normal migration check,
+under the policy that refuses a change that would disconnect its clients. The prefixes are a naming
+convention, not a derived list, so a reducer the Host calls or a table it reads must carry one. Nothing
+checks contracts encoded in strings or packet bodies, such as the `native_reply:` envelope.
+
+Most of the time of a whole reload goes to the compiler. So when an edit changes only function bodies, the
+watcher compiles those functions in a second crate and sends them as a patch: a small library that is linked
+to the installed one and uses its statics. Each eligible function of the development copy first checks a
+redirect word and calls the replacement when a patch has set it. Regular builds have no such check. The Host
+switches all redirects between two calls and writes nothing to the database. It holds a patch in memory, and
+a whole install or a restart ends it. Any other edit builds the library again. The
 [command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#patched-functions)
 says which edits patch and what the public copy of the source changes.
 
-A whole publish compiles only the WASM functions that changed, which holds because of these
-choices:
+Old libraries stay mapped until the Host exits, because a thread-local destructor can still need their code.
 
-- The `dev-reload` profile gives the Module more codegen units than it can fill. With fewer, rustc
-  merges units differently on each build, and one edit moves half the functions in the WASM.
-- The Host keys its function cache with BLAKE3
-  ([`dev-reload-speed.patch`](../native-host/dev-reload-speed.patch)). The cache trusts a key match
-  without comparing the function, so the key must resist collisions.
-- The Host finds an unchanged function by its WASM bytes
-  ([`dev-reload-bodies.patch`](../native-host/dev-reload-bodies.patch)). Cranelift's cache is keyed
-  by a function's IR, so every function was translated from WASM on every publish to learn that it
-  had not changed; that was 2 of the publish's 6 seconds. A body is reused only where the program
-  declares the same types, imports, memories and tables around it and the functions it calls have
-  the types they had. `body_cache.rs` in the patch lists what a body depends on and how each is held
-  equal.
-- The watcher links the Module with a function table that has no maximum. A patch adds table
-  entries, and the size of a fixed table is compiled into every indirect call.
-- The Host keeps the last compiled Module in memory and on disk uncompressed
-  ([`dev_modules.rs`](../native-host/src/dev_modules.rs)). A publish loads its program twice, and
-  wasmtime's disk cache compresses and decompresses 200 MB of compiled code for each load.
-
-What is left of a 3 s publish is mostly one thread laying 200,000 compiled functions out in the
-compiled Module, which wasmtime does again for every program.
+The Host can also reload a Module built for WASM, with [`dev_modules.rs`](../native-host/src/dev_modules.rs)
+and the `dev-reload*.patch` files. No command uses that path.
 
 The recovery window and independent snapshots are in [`retention.rs`](../native-host/src/retention.rs),
 [`retention.patch`](../native-host/retention.patch) and

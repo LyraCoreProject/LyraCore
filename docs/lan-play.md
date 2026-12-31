@@ -6,10 +6,10 @@ The logon and world listeners then bind to that address.
 
 Use `--lan` only on a network you trust. It is not a way to host a server. See [Security](#security).
 
-**Friends in other houses:** 0.1 does not support play over the internet. Do not forward ports on
+**Friends in other houses:** LyraCore does not support play over the internet. Do not forward ports on
 your router to let them in. A private network (VPN) between friends is the safer way, but we have
 not tested one. `--lan` accepts only [private addresses](#what---lan-changes). It refuses the
-`100.x.y.z` addresses that some VPNs use, so LyraCore 0.1 cannot listen on such a VPN.
+`100.x.y.z` addresses that some VPNs use, so LyraCore cannot listen on such a VPN.
 
 ## Start the Realm on a LAN address
 
@@ -159,7 +159,7 @@ The HTTP port is for the Operator. Game clients never use it.
   the token it answers only a health check (`/v1/ping`), the name and identity of the Realm's database,
   a browser's question about which requests a page may send, and a call from one Shard to another, which
   must carry a token that this Host signed.
-- Debug commands are still compiled into every 0.1 Release. They can change Characters and the world, and
+- Debug commands are still compiled into every Release. They can change Characters and the world, and
   each one requires the Operator's identity.
 - A Package that contains Rust can add commands of its own. Core does not check those commands, so read
   them before you run a Source Checkout, or build a Custom Release, with such a Package.
@@ -173,7 +173,7 @@ The CLI creates `.lyracore` so that only your user can open it, and `lyracore st
 permissions of an older folder. If it cannot, it prints a warning and starts anyway.
 
 Keep backups of `.lyracore` private too. They hold the Operator's token, the signing keys, and the
-data that protects every player's password. 0.1 has no command that replaces a token. If someone
+data that protects every player's password. LyraCore has no command that replaces a token. If someone
 else may have a copy, keep the HTTP port on `127.0.0.1`, let nobody else use the machine, and start
 a new Realm when you can. Tell your players to choose new passwords.
 
@@ -228,7 +228,7 @@ A new Realm has no Account until you create one. A new Account has these rights:
   not give access to the Operator's credentials. Use `false` to take it back.
 - **Alpha Test Tools.** A new Account can use `.speed` and `.tele` unless you turn that off for new
   Accounts first. Do it before you create Accounts for other people. The [release
-  notes](./release-notes-0.1.md#what-does-not-work-or-not-yet) say how, and how to take the tools
+  notes](./release-notes-0.2.md#what-does-not-work-or-not-yet) say how, and how to take the tools
   from Accounts that exist.
 
 To remove a player,
