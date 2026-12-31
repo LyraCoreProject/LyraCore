@@ -173,20 +173,30 @@ def check_unreadable_snapshots(host, verify):
     """A missing object leaves its snapshot in place, and the Host opens the older one. When no snapshot
     can be read, the Shard stays closed: the log no longer holds its first rows."""
     invalid = invalid_snapshots(host)
-    # The kill can leave a third snapshot, which stays until the next one.
-    snapshots, _ = history(host)
-    lost = [sorted(path for path in (snapshot / 'objects').rglob('*') if path.is_file())[0] for snapshot in snapshots]
-    saved = [path.read_bytes() for path in lost]
+    lost = {}
+
+    def lose_an_object(snapshots):
+        for snapshot in snapshots:
+            path = min(path for path in (snapshot / 'objects').rglob('*') if path.is_file())
+            lost[path] = path.read_bytes()
+            path.unlink()
 
     def put_back():
-        for path, content in zip(lost, saved):
+        for path, content in lost.items():
             path.write_bytes(content)
+        lost.clear()
 
-    host.restart(lost[-1].unlink)
+    def lose_the_newest():
+        # The list is from after the kill, because a Host that runs can finish or delete a snapshot at any time.
+        snapshots, _ = history(host)
+        assert len(snapshots) >= 2, f'the kill left no second snapshot: {snapshots}'
+        lose_an_object(snapshots[-1:])
+
+    host.restart(lose_the_newest)
+    put_back()
     verify()
     host.kill()
-    for path in lost[:-1]:
-        path.unlink()
+    lose_an_object(history(host)[0])
     log_start = len(host.log_text())
     host.start()
     host.wait_until(lambda: 'No connected snapshot found' in host.log_text()[log_start:],
