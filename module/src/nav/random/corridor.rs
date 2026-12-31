@@ -1,6 +1,6 @@
 //! Detour's polygon search and string pulling for a bounded point movement.
 //! Portal endpoints are in world XY, so positive area means left.
-use super::{area, closest, lerp, local_mesh, nearest, portals, squared, Mesh, Point};
+use super::{area, closest, lerp, nearest, portals, squared, with_mesh, Mesh, Point};
 use crate::nav::RouteStatus;
 use spacetimedb::ReducerContext;
 use std::cmp::Reverse;
@@ -39,8 +39,10 @@ pub(in crate::nav) fn corners(
     if radius > lyracore_shared::movement_path::MAX_DISTANCE * 0.5 {
         return None;
     }
-    let mesh = local_mesh(ctx, map, lerp(from, to, 0.5), radius + 8.0, slopes)?;
-    search(&mesh, from, to, 512)
+    let center = lerp(from, to, 0.5);
+    with_mesh(ctx, map, center, radius + 8.0, slopes, |mesh| {
+        search(mesh, from, to, 512)
+    })?
 }
 
 fn distance(a: Point, b: Point) -> f32 {
@@ -84,8 +86,8 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
             remaining = gap;
             best = id;
         }
-        let poly = &mesh[&id];
-        for i in 0..poly.vertices.len() {
+        let poly = &mesh[id];
+        for i in 0..poly.sides() {
             for (next, a, b) in portals(mesh, poly, i) {
                 // DetourNavMeshQuery.cpp:1041–1079 (d9173eca) fixes a
                 // node's position on discovery. A better parent changes
@@ -105,8 +107,7 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
                     _ => {}
                 }
                 // External portals can be clipped in either edge direction.
-                let (left, right) = if squared(poly.vertices[i], a) <= squared(poly.vertices[i], b)
-                {
+                let (left, right) = if squared(poly.vertex(i), a) <= squared(poly.vertex(i), b) {
                     (b, a)
                 } else {
                     (a, b)
@@ -133,7 +134,7 @@ fn search(mesh: &Mesh, from: Point, to: Point, limit: usize) -> Option<Corridor>
     let (status, end) = if best == goal {
         (RouteStatus::Complete, to)
     } else {
-        (RouteStatus::Partial, closest(&mesh[&best], to).0)
+        (RouteStatus::Partial, closest(&mesh[best], to).0)
     };
     let mut path = vec![Portal {
         next: best,
@@ -208,12 +209,12 @@ fn clear_finish(mesh: &Mesh, first: u32, crossed: &[Portal], from: Point, end: &
     // approach polygon, before crossing any of the coincident edges.
     let mut approach = crossed.iter().rev().map(|p| p.next).chain([first]);
     let Some((id, start)) = approach.find_map(|id| {
-        let (point, inside) = closest(&mesh[&id], from);
+        let (point, inside) = closest(&mesh[id], from);
         inside.then_some((id, point))
     }) else {
         return false;
     };
-    let goal = closest(&mesh[&end.next], end.left).0;
+    let goal = closest(&mesh[end.next], end.left).0;
     squared(goal, end.left) == 0.
         && super::trace(mesh, id, start, goal, Some(start), &mut |_| None)
             .is_some_and(|hit| squared(hit, goal) == 0. && (hit[2] - goal[2]).abs() < 0.01)
@@ -238,7 +239,7 @@ fn through_corner(
         if squared(corner, super::project(portal.left, portal.right, corner)) > 0.0001 {
             break;
         }
-        if closest(&mesh[&portal.next], beyond).1 {
+        if closest(&mesh[portal.next], beyond).1 {
             return (beyond, i);
         }
     }
@@ -276,7 +277,7 @@ fn next_corner(apex: Point, path: &[Portal]) -> Option<(Point, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::square;
+    use super::super::tests::{mesh, section, square};
     use super::*;
 
     #[test]
@@ -287,16 +288,12 @@ mod tests {
         let end = square(3, 4., 2.);
         start.neighbours[1] = 2;
         bridge.neighbours[1] = 3;
-        let mut ordinary = Vec::new();
-        let mut steep = Vec::new();
-        start.append(&mut ordinary);
-        end.append(&mut ordinary);
-        bridge.append(&mut steep);
+        let (ordinary, steep) = (section(&[start, end]), section(&[bridge]));
         let bytes = lyracore_shared::nav::polygon::cell_bytes(&ordinary, &steep).unwrap();
         let route = |slopes: Slopes| {
-            let mut mesh = Mesh::new();
-            slopes.add_cell(&mut mesh, &bytes).unwrap();
-            search(&mesh, [1., 0., 2.], [5., 0., 2.], 3).unwrap()
+            let mut polygons = Vec::new();
+            slopes.add_cell(&mut polygons, &bytes).unwrap();
+            search(&Mesh::new(polygons), [1., 0., 2.], [5., 0., 2.], 3).unwrap()
         };
         assert_eq!(route(Slopes::AllowSteep).status, RouteStatus::Complete);
         assert_eq!(route(Slopes::ExcludeSteep).status, RouteStatus::Partial);
@@ -312,10 +309,12 @@ mod tests {
         }
         first.neighbours[1] = 2;
         second.neighbours[2] = 3;
-        let mut mesh = Mesh::from([(1, first), (2, second), (3, third)]);
+        let polygons = [first, second, third];
+        let whole = section(&polygons);
+        let open = mesh(&whole);
         let from = [0.5, 0., 2.];
         let to = [2.5, 2.5, 2.];
-        let turns = search(&mesh, from, to, 512).unwrap().points;
+        let turns = search(&open, from, to, 512).unwrap().points;
         assert_eq!(turns.len(), 2);
         let (x, y) = turns[0];
         assert!(x > 2. && y > 1.);
@@ -323,19 +322,19 @@ mod tests {
         assert_eq!(turns[1], (2.5, 2.5));
         let straight = [3.5, 0., 2.];
         assert_eq!(
-            search(&mesh, from, straight, 512).unwrap().points,
+            search(&open, from, straight, 512).unwrap().points,
             [(3.5, 0.)]
         );
         // A leg beginning exactly at the shared vertex must move past it.
         let vertex = [2., 1., 2.];
-        assert_eq!(search(&mesh, vertex, to, 512).unwrap().points, [(2.5, 2.5)]);
-        mesh.remove(&2);
-        let partial = search(&mesh, from, to, 512).unwrap();
+        assert_eq!(search(&open, vertex, to, 512).unwrap().points, [(2.5, 2.5)]);
+        let gap = section(&[polygons[0].clone(), polygons[2].clone()]);
+        let partial = search(&mesh(&gap), from, to, 512).unwrap();
         assert_eq!(partial.points, [(2., 1.)]);
         assert_eq!(partial.status, RouteStatus::Partial);
         assert_eq!(partial.end, [2., 1., 2.]);
-        mesh.remove(&3);
-        assert!(search(&mesh, from, [20., 0., 2.], 512).is_none());
+        let first = section(&polygons[..1]);
+        assert!(search(&mesh(&first), from, [20., 0., 2.], 512).is_none());
     }
 
     #[test]
@@ -353,24 +352,25 @@ mod tests {
         start.neighbours = vec![0, 2, 3, 0];
         east.neighbours[2] = 4;
         north.neighbours[1] = 4;
-        let mut mesh = Mesh::from([(1, start), (2, east), (3, north), (4, goal)]);
+        let without_north = section(&[start.clone(), east.clone(), goal.clone()]);
+        let polygons = section(&[start, east, north, goal]);
         let from = [0.6, -0.8, 2.];
         let to = [3.3, 2.9, 2.];
-        let path = search(&mesh, from, to, 4).unwrap();
+        let path = search(&mesh(&polygons), from, to, 4).unwrap();
         // One stride leaves 0.28 yd to the corner. The finish can cross
         // the north polygon directly, but cannot cross a missing polygon.
         assert_eq!(path.points.len(), 2);
         let (x, y) = path.points[0];
         assert!((x - 1.828).abs() < 0.001 && (y - 0.779).abs() < 0.001);
         assert_eq!(path.points[1], (3.3, 2.9));
-        mesh.remove(&3);
-        let blocked = search(&mesh, from, to, 4).unwrap();
+        let blocked = search(&mesh(&without_north), from, to, 4).unwrap();
         assert_eq!(blocked.points, [path.points[0], (2., 1.), (3.3, 2.9)]);
     }
 
     #[test]
     fn a_turn_cannot_extend_through_a_wall_to_a_later_polygon() {
-        let mesh = Mesh::from([(1, square(1, 0., 2.)), (2, square(2, 2., 2.))]);
+        let polygons = section(&[square(1, 0., 2.), square(2, 2., 2.)]);
+        let mesh = mesh(&polygons);
         let from = [0.5, 0., 2.];
         let corner = [2., 0., 2.];
         let portal = Portal {
@@ -407,7 +407,8 @@ mod tests {
         for p in &mut upper.vertices {
             p[2] = 8.;
         }
-        let mesh = Mesh::from([(1, lower), (2, upper)]);
+        let polygons = section(&[lower, upper]);
+        let mesh = mesh(&polygons);
         let from = [1., 0., 2.];
         let to = [7., 0., 8.];
         let path = search(&mesh, from, to, 512).unwrap();
@@ -437,7 +438,8 @@ mod tests {
         for p in &mut end.vertices {
             p[1] += 2.;
         }
-        let mesh = Mesh::from([(1, start), (2, end)]);
+        let polygons = section(&[start, end]);
+        let mesh = mesh(&polygons);
         let from = [6., 0., 2.];
         let to = [2.5, 2., 2.];
         let path = search(&mesh, from, to, 2).unwrap();
