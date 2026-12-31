@@ -1621,8 +1621,8 @@ Ground Area exists, follows vmangos `AreaAura::Update`:
 - A source whose caster no Character owns gives out no copies while the creature tick leaves the
   caster asleep, as vmangos updates no unit in an inactive cell. Its copies stay on sleeping units,
   and the pass still checks a copy on an awake one. The first pass after the creature tick wakes the
-  caster brings all copies up to date. When every source is asleep the pass stops, and
-  [Sleeping Auras](#sleeping-auras) starts it again.
+  caster brings all copies up to date. When every source is asleep the pass stops, and the creature
+  tick starts it again: see [Sleeping Auras](#sleeping-auras).
 - A totem's own party Aura holds no amount, as vmangos gives it `SPELL_AURA_NONE`; its copies take
   the effect's base points.
 
@@ -2395,8 +2395,9 @@ of its own.
 - **What is held:** an Aura that a creature without a Character owner cast on itself, if the spell it
   casts at each tick has only effects that strike enemies, or if its ticks do nothing, as on a
   channel at itself. A pulse that changes the creature itself, such as Phasing Stealth, goes on.
-- **Area Auras:** the same pass starts the area Aura pass again when a source's caster, or a unit
-  that holds a copy, is awake.
+- **Area Auras:** if their pass has stopped, each firing of the creature tick starts it again when a
+  source's caster, or a unit that holds a copy, is awake. So a caster that wakes spreads its Aura at
+  most 225 ms later.
 
 An older Module leaves a held tick alone. After a publish back to one without a Host restart, such a
 creature does not pulse until it respawns. A timed Aura that casts a spell at each tick, and was held,

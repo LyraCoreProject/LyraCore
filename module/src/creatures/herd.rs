@@ -446,8 +446,10 @@ pub(crate) fn gather(
 /// cannot in a doze, whose firings run the whole world at once.
 pub(crate) fn knows_cells(now_ms: u64) -> bool {
     const CYCLE_MS: u64 = MOVE_TICK_MICROS as u64 / 1000;
-    let gathered = HERD.with_borrow(|herd| herd.gathered_ms);
-    gathered.is_some_and(|at| (at..=at + CYCLE_MS).contains(&now_ms))
+    HERD.with_borrow(|herd| {
+        let fresh = |at| (at..=at + CYCLE_MS).contains(&now_ms);
+        herd.watched.holds() && herd.gathered_ms.is_some_and(fresh)
+    })
 }
 
 /// Whether the cell was awake at the last firing.
@@ -998,6 +1000,7 @@ mod tests {
         let gathered = || {
             HERD.with_borrow_mut(|herd| {
                 herd.take_boxes(vec![AROUND]);
+                herd.watched.hold();
                 herd.gathered_ms = Some(1_000);
             });
         };
@@ -1011,6 +1014,9 @@ mod tests {
             forgets();
             assert!(!knows_cells(1_000));
         }
+        gathered();
+        HERD.with_borrow_mut(|herd| herd.watched = Watched::default());
+        assert!(!knows_cells(1_000), "a patch dropped the watchers");
     }
 
     #[test]

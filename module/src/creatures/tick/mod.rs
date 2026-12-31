@@ -11,7 +11,6 @@ use crate::{
 
 use super::herd::{self, Awake, CellBox};
 use super::*;
-use crate::aoi::game_aoi_viewer;
 use crate::encounter::dungeons::blackrock_spire;
 use crate::game_creature_template;
 
@@ -393,6 +392,7 @@ pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) -> R
                 crate::doze::advance_objects(ctx);
             }
         });
+        crate::spell::resume_area_auras(ctx);
         crate::doze::settle(ctx, &schedule);
     }
     Ok(())
@@ -572,7 +572,8 @@ fn box_around((map, instance, x, y, radius): WakeCenter) -> CellBox {
 }
 
 /// The cells the creature tick runs, over every tick scope and slice, and those around what a
-/// Character sees through a remote camera.
+/// Character sees through a remote camera. Those of the creature tick can be half a second old: see
+/// [`herd::knows_cells`].
 pub(crate) struct AwakeCells {
     /// `None` while the last firing holds them in [`herd`].
     run: Option<Vec<CellRange>>,
@@ -587,11 +588,6 @@ impl AwakeCells {
 
     pub(crate) fn read(ctx: &ReducerContext) -> Self {
         let radius = active_cell_radius(ctx);
-        let viewers = ctx.db.game_aoi_viewer();
-        let cameras = viewers.iter().filter(|camera| camera.remote).map(|camera| {
-            let (x, y) = spatial::cell_center(camera.cell);
-            (camera.map_id, camera.instance_id, x, y, radius)
-        });
         // The herd lacks an Instance that has a tick of its own.
         let held = herd::knows_cells(crate::time::now_ms(ctx))
             && ctx.db.game_creature_move_schedule().count() == 1;
@@ -601,7 +597,7 @@ impl AwakeCells {
         };
         Self {
             run: (!held).then(|| run_cells(ctx, &everywhere, radius)),
-            seen: cell_ranges(cameras.map(box_around)),
+            seen: cell_ranges(camera_centers(ctx, radius).map(box_around)),
         }
     }
 
@@ -629,6 +625,11 @@ impl AwakeCells {
         };
         runs || in_ranges(&self.seen, cell)
     }
+}
+
+fn camera_centers(ctx: &ReducerContext, radius: f32) -> impl Iterator<Item = WakeCenter> {
+    let eyes = crate::aoi::remote_eyes(ctx).into_iter();
+    eyes.map(move |(map, instance, eye)| (map, instance, eye.x, eye.y, radius))
 }
 
 /// The cells that the creature tick runs in `scope`, over every slice.
@@ -739,9 +740,7 @@ pub(crate) fn active_cell_creatures(
     let mut watched = companions;
     watched.extend(character_centers(ctx, scope, radius, characters(ctx)));
     if scope.runs_global_passes() && scope.covers(0) {
-        let eyes = crate::aoi::remote_eyes(ctx)
-            .into_iter()
-            .map(|(map, instance, eye)| (map, instance, eye.x, eye.y, radius));
+        let eyes = camera_centers(ctx, radius);
         let seen: Vec<WakeCenter> = watched.iter().copied().chain(eyes).collect();
         super::patrol_sleep::pass(ctx, &seen, sense);
     }

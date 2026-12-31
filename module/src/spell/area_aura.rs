@@ -172,11 +172,12 @@ pub(super) fn any_awake(ctx: &ReducerContext, awake: impl Fn(&WorldEntity) -> bo
         return false;
     }
     let auras = ctx.db.game_aura();
+    let any_copies = ctx.db.game_area_aura_copy().count() != 0;
     ctx.db.game_area_aura_source().iter().any(|source| {
         auras
             .id()
             .find_shared(source.aura_id)
-            .is_none_or(|source| awake_part(ctx, &source, &awake, true).is_some())
+            .is_none_or(|source| awake_part(ctx, &source, &awake, any_copies).is_some())
     })
 }
 

@@ -685,6 +685,7 @@ fn a_channelled_party_aura_runs_on_when_a_members_copy_goes() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_sleeping_creature_spreads_its_party_aura_when_it_wakes() {
     let shard = stage("creature-aura-waking");
+    shard.assert_call("debug_rearm_creature_tick", &["125"]);
     pack(&shard);
     teleport_character(&shard, ASLEEP_YD);
     cast(&shard, PACK_LEADER, PARTY_AURA);
@@ -695,9 +696,8 @@ fn a_sleeping_creature_spreads_its_party_aura_when_it_wakes() {
     );
 
     teleport_character(&shard, -ASLEEP_YD);
-    // The Aura pass starts the area Aura pass again.
+    // The creature tick starts the area Aura pass again.
     pass(&shard);
-    shard.assert_call("debug_advance_roll_batch", &[ONE_AREA_AURA_PASS_TICKS]);
     assert_eq!(
         auras(&shard, PACKMATE),
         vec![(PARTY_AURA, PACK_LEADER, PARTY_AURA_POINTS)]

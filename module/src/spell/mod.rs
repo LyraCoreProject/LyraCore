@@ -45,6 +45,7 @@ mod self_resurrect;
 pub(crate) mod send_event;
 mod shaman;
 mod sleep;
+pub(crate) use sleep::resume_area_auras;
 pub(crate) mod source_behavior;
 mod spell_modifier;
 pub(crate) mod spellbook;

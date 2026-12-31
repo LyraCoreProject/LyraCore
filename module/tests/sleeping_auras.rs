@@ -235,6 +235,7 @@ fn a_held_pulse_outlives_a_publish_and_a_restart_forgets_it() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_area_aura_pass_stops_until_a_caster_or_a_holder_wakes() {
     let shard = stage("sleeping-area-pass");
+    shard.assert_call("debug_rearm_creature_tick", &[SLICED_TICK_MS]);
     creature(&shard, CREATURE, 0, 3.0);
     creature(&shard, PACKMATE, 0, 6.0);
     cast(&shard, CREATURE, PARTY_AURA);
@@ -290,27 +291,79 @@ fn a_creature_tick_at_another_pace_leaves_no_old_awake_cells() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_remote_camera_keeps_a_caster_awake_between_creature_ticks() {
+fn only_a_remote_camera_keeps_a_caster_awake_between_creature_ticks() {
     let shard = stage_creature_ticks("sleeping-area-camera");
     teleport(&shard, -ASLEEP_YD);
     let (map_id, x, y, _) = position(&shard, FAR_CREATURE);
-    shard.assert_sql(&format!(
-        "DELETE FROM game_aoi_viewer WHERE guid = {CHARACTER}"
-    ));
-    shard.insert_row(
-        "game_aoi_viewer",
-        &[
-            ("guid", &CHARACTER),
-            ("map_id", &map_id),
-            ("cell", &cell_id_at(x, y)),
-            ("remote", &true),
-        ],
-    );
-    // After SQL the Module holds nothing until the creature ticks of a second call.
-    advance(&shard, SECOND);
-    advance(&shard, SECOND);
-    assert_eq!(area_passes(&shard), 1);
-    assert_eq!(held_auras(&shard, FAR_PACKMATE), 1);
+    // The row of a Character that looks from its own body can lag behind it.
+    for (remote, running) in [(false, 0), (true, 1)] {
+        shard.assert_sql(&format!(
+            "DELETE FROM game_aoi_viewer WHERE guid = {CHARACTER}"
+        ));
+        shard.insert_row(
+            "game_aoi_viewer",
+            &[
+                ("guid", &CHARACTER),
+                ("map_id", &map_id),
+                ("cell", &cell_id_at(x, y)),
+                ("remote", &remote),
+            ],
+        );
+        advance_past_sql(&shard);
+        assert_eq!(area_passes(&shard), running);
+        assert_eq!(held_auras(&shard, FAR_PACKMATE), running);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_caster_in_the_same_cell_of_another_instance_or_map_sleeps() {
+    let shard = stage_creature_ticks("sleeping-area-elsewhere");
+    let (_, x, y, _) = position(&shard, CHARACTER);
+    let cell = cell_id_at(x, y);
+    for place in ["instance_id = 77", "instance_id = 0, map_id = 1"] {
+        for unit in [FAR_CREATURE, FAR_PACKMATE] {
+            shard.assert_sql(&format!(
+                "UPDATE game_world_entity SET x = {x}, y = {y}, cell = {cell}, {place} \
+                 WHERE guid = {unit}"
+            ));
+        }
+        advance_past_sql(&shard);
+        assert_eq!(held_auras(&shard, FAR_PACKMATE), 0, "{place}");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_stopped_area_aura_pass_runs_soon_after_a_character_arrives() {
+    let shard = stage("sleeping-area-arrival");
+    creature(&shard, FAR_CREATURE, 0, ASLEEP_YD);
+    creature(&shard, FAR_PACKMATE, 0, ASLEEP_YD + 3.0);
+    shard.assert_call("debug_rearm_creature_tick", &[SLICED_TICK_MS]);
+    advance_past_sql(&shard);
+    let shed = |unit: u64| {
+        let args = [unit.to_string(), PARTY_AURA.to_string()];
+        shard.assert_call("debug_shed_spell_auras", &[&args[0], &args[1]]);
+    };
+    for phase in 0..SECOND {
+        for cast_on_arrival in [true, false] {
+            advance(&shard, SECOND + phase);
+            assert_eq!(area_passes(&shard), 0);
+            teleport(&shard, ASLEEP_YD);
+            if cast_on_arrival {
+                cast(&shard, FAR_CREATURE, PARTY_AURA);
+            }
+            advance(&shard, TICK_AND_PASS);
+            assert_eq!(
+                held_auras(&shard, FAR_PACKMATE),
+                1,
+                "phase {phase}, new source: {cast_on_arrival}"
+            );
+            teleport(&shard, -ASLEEP_YD);
+            shed(FAR_PACKMATE);
+        }
+        shed(FAR_CREATURE);
+    }
 }
 
 #[test]
@@ -325,8 +378,7 @@ fn an_instance_with_its_own_creature_tick_keeps_its_area_aura_pass() {
         "debug_arm_instance_tick",
         &[&INSTANCE.to_string(), SLICED_TICK_MS],
     );
-    advance(&shard, SECOND);
-    advance(&shard, SECOND);
+    advance_past_sql(&shard);
     assert_eq!(area_passes(&shard), 1);
 }
 
@@ -344,6 +396,12 @@ fn stage_creature_ticks(name: &str) -> Standalone {
     assert_eq!(area_passes(&shard), 1);
     assert_eq!(held_auras(&shard, FAR_PACKMATE), 0, "its caster sleeps");
     shard
+}
+
+/// After SQL the Module holds nothing until the creature ticks of a second call.
+fn advance_past_sql(shard: &Standalone) {
+    advance(shard, SECOND);
+    advance(shard, SECOND);
 }
 
 fn area_passes(shard: &Standalone) -> usize {
