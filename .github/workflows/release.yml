@@ -12,7 +12,7 @@ on:
   push:
     tags: ["v*"]
   # Almost every folder goes into the archive, so all files count except the ones with `!`. The last line that
-  # matches a file decides.
+  # matches a file decides. The build of the rules runs an example, which needs the conformance library.
   pull_request:
     types: [labeled]
     paths:
@@ -22,6 +22,7 @@ on:
       - "!.claude/**"
       - "!conformance/**"
       - "conformance/Cargo.toml"
+      - "conformance/src/**"
       - "docs/package-api.md"
       - "packaging/**"
 
