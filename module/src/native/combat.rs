@@ -561,6 +561,28 @@ mod tests {
         assert_eq!(packet.body, expected);
     }
 
+    /// A second panic here would abort the test run.
+    #[test]
+    fn a_panic_inside_a_hit_sends_no_held_packet() {
+        let ctx = ReducerContext::__dummy();
+        let packet = super::super::NativePacket {
+            id: 0,
+            audience: super::super::NativeAudience::Clear(ConnectionId::ZERO),
+            opcode: None,
+            body: Vec::new(),
+            close_after: false,
+            not_before_micros: 0,
+            authentication_complete: false,
+        };
+        let hit = std::panic::AssertUnwindSafe(|| {
+            let _log = damage_log(&ctx);
+            during_death(|| deliver(&ctx, packet));
+            panic!("stopped");
+        });
+        assert!(std::panic::catch_unwind(hit).is_err());
+        assert!(DELIVERY.with_borrow(Vec::is_empty));
+    }
+
     #[test]
     fn an_attack_on_a_returning_creature_is_silent() {
         let Rollback::Refusal { replies, .. } = attack_rollback(AttackRefusal::Evading, 1, 2)
@@ -619,6 +641,10 @@ pub(super) fn deliver(ctx: &ReducerContext, packet: super::NativePacket) {
 impl Drop for DamageLog<'_> {
     fn drop(&mut self) {
         let frame = DELIVERY.with_borrow_mut(|stack| stack.pop().unwrap());
+        // A write that fails here would be a second panic, which ends the Host.
+        if std::thread::panicking() {
+            return;
+        }
         for packet in frame.packets {
             deliver(self.0, packet);
         }
