@@ -2,19 +2,25 @@ use super::{Image, callbacks, tx::World};
 use crate::energy::FunctionBudget;
 use crate::host::instance_env::{InstanceEnv, TxSlot};
 use crate::host::module_common::{ModuleCommon, build_common_module_from_raw};
-use crate::host::module_host::{CallReducerParams, ModuleInfo, ModuleWithInstance};
+use crate::host::module_host::{
+    CallReducerParams, EventStatus, ModuleEvent, ModuleFunctionCall, ModuleInfo,
+    ModuleWithInstance, ReducerCallError,
+};
 use crate::host::wasm_common::module_host_actor::*;
 use crate::host::{NoSuchModule, ReducerId};
 use crate::module_host_context::ModuleCreationContext;
 use crate::replica_context::ReplicaContext;
+use crate::subscription::module_subscription_actor::commit_and_broadcast_event;
 use crate::subscription::module_subscription_manager::TransactionOffset;
 use crate::util::jobs::{AllocatedJobCore, SingleThreadedExecutor};
 use crate::worker_metrics::WORKER_METRICS;
 use anyhow::{Result, anyhow, ensure};
 use bytes::Bytes;
 use lyracore_rules_abi as abi;
+use spacetimedb_datastore::execution_context::Workload;
 use spacetimedb_datastore::locking_tx_datastore::state_view::StateView;
 use spacetimedb_datastore::system_tables::ST_CONNECTION_CREDENTIALS_ID;
+use spacetimedb_datastore::traits::IsolationLevel;
 use spacetimedb_lib::{ConnectionId, Hash, RawModuleDef};
 use spacetimedb_primitives::TableId;
 use spacetimedb_schema::def::{ModuleDef, ReducerDef};
@@ -220,14 +226,61 @@ impl Writer {
         submitted: &ModuleInfo,
         mut params: CallReducerParams,
     ) -> Result<CallReducerParams, NoSuchModule> {
-        let current = self.native_info();
-        if current.module_hash != submitted.module_hash {
-            let old = submitted.module_def.reducer_by_id(params.reducer_id);
-            params.reducer_id = current
-                .resolve_reducer(submitted, old)
-                .ok_or(NoSuchModule)?;
-        }
+        params.reducer_id = self
+            .current_id(submitted, params.reducer_id)
+            .ok_or(NoSuchModule)?;
         Ok(params)
+    }
+
+    /// The number of a reducer now, or nothing if a reload removed or changed it since `submitted`.
+    fn current_id(&self, submitted: &ModuleInfo, id: ReducerId) -> Option<ReducerId> {
+        let current = self.native_info();
+        if current.module_hash == submitted.module_hash {
+            return Some(id);
+        }
+        current.resolve_reducer(submitted, submitted.module_def.reducer_by_id(id))
+    }
+
+    /// Runs a call that nobody awaits, so its client hears of a failure in a message.
+    pub(in crate::host) fn call_queued(
+        &mut self,
+        submitted: &ModuleInfo,
+        mut params: CallReducerParams,
+    ) {
+        match self.current_id(submitted, params.reducer_id) {
+            Some(id) => {
+                params.reducer_id = id;
+                let _ = self.call_reducer(params);
+            }
+            None => self.refuse(submitted, params),
+        }
+    }
+
+    fn refuse(&self, submitted: &ModuleInfo, params: CallReducerParams) {
+        let reducer = &submitted.module_def.reducer_by_id(params.reducer_id).name;
+        let error = ReducerCallError::NoSuchReducer.to_string();
+        log::warn!("a reload came before a call of {reducer}: {error}");
+        let event = ModuleEvent {
+            timestamp: params.timestamp,
+            caller_identity: params.caller_identity,
+            caller_connection_id: Some(params.caller_connection_id),
+            function_call: ModuleFunctionCall {
+                reducer: Some(reducer.clone()),
+                reducer_id: params.reducer_id,
+                args: params.args,
+            },
+            status: EventStatus::FailedInternal(error),
+            reducer_return_value: None,
+            execution_budget_used: FunctionBudget::ZERO,
+            host_execution_duration: Duration::ZERO,
+            request_id: params.request_id,
+            timer: params.timer,
+        };
+        let info = self.native_info();
+        let db = info.relational_db();
+        let tx = db.begin_mut_tx(IsolationLevel::Serializable, Workload::Internal);
+        // The failed event rolls the empty transaction back.
+        commit_and_broadcast_event(&info.subscriptions, params.client, event, tx);
     }
 }
 
