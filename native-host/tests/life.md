@@ -23,7 +23,8 @@ Use the Operator's HTTP token. Send just the 64 digest bytes to
 `PUT /v1/database/{name}?host_type=Native`, and the same body to
 `POST /v1/database/{name}/pre_publish?host_type=Native` to plan an update.
 The stored program is a BSATN pair of receipt JSON and V10, hashed together.
-Each cold update closes the old connections. Schedule downtime for the Realm
+Each cold update closes the old connections. The old rules save first, and the Host
+refuses the update if they cannot. Schedule downtime for the Realm
 and run the usual Operator repair after every Shard has started.
 
 The process launched with `start` supervises a child Host on the same arguments,

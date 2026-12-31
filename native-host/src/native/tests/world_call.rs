@@ -185,7 +185,8 @@ fn a_waiting_world_call_finds_its_reducer_after_a_reload() -> Result<()> {
         let client = connect(&shard.host);
         let next = renumbered(&shard)?;
         let (ran, _) = shard.runtime.block_on(async {
-            let busy = shard.actor.pause().await?;
+            let (busy, decision) = std::sync::mpsc::channel();
+            shard.actor.run_last(decision, |_| ()).await?;
             let mut reload = std::pin::pin!(shard.actor.run(move |writer| *writer = next));
             let mut waiting = std::pin::pin!(known(&client, Motion, short));
             assert!(futures::poll!(reload.as_mut()).is_pending());

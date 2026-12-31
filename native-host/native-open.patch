@@ -1,5 +1,5 @@
 diff --git a/crates/core/src/host/host_controller.rs b/crates/core/src/host/host_controller.rs
-index 4febb2a..c78e74c 100644
+index 581ef52..cb215ec 100644
 --- a/crates/core/src/host/host_controller.rs
 +++ b/crates/core/src/host/host_controller.rs
 @@ -1,3 +1,6 @@
@@ -9,6 +9,15 @@ index 4febb2a..c78e74c 100644
  use super::idc_actor::{self, IdcActor, IdcActorStarter, IdcConfig};
  use super::module_host::{
      DurableOffset, EventStatus, InitDatabaseResult, ModuleHost, ModuleInfo, NoSuchModule, UpdateEnvironmentResult,
+@@ -56,7 +59,7 @@ use spacetimedb_schema::schema::{Schema, TableSchema};
+ use spacetimedb_table::page_pool::PagePool;
+ use std::future::Future;
+ use std::ops::Deref;
+-use std::sync::Arc;
++use std::sync::{mpsc, Arc};
+ use std::time::Duration;
+ use tokio::sync::{watch, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock as AsyncRwLock};
+ use tokio::time::error::Elapsed;
 @@ -586,6 +589,7 @@ impl HostController {
                  bootstrap_completion,
              } = initialized;
@@ -27,7 +36,88 @@ index 4febb2a..c78e74c 100644
 
              // Rejected publication leaves the existing host usable. Restore it
              // before propagating validation or migration failure to the caller.
-@@ -1501,6 +1506,9 @@ fn resident_memory() -> String {
+@@ -1032,9 +1037,7 @@ impl HostController {
+         Ok(())
+     }
+
+-    /// Calls [`STOP_REDUCER`] as the last work of the module, and returns when the log on disk holds
+-    /// its transaction, if this host has a log. The caller must end the process afterwards.
+-    /// Returns what to log instead of logging it: a log that blocks must not delay another replica.
++    /// Has the module [save](save_last) as its last work. The caller must end the process afterwards.
+     pub async fn stop_replica(&self, replica_id: u64) -> anyhow::Result<Option<String>> {
+         let Some(cell) = self.hosts.lock().get(&replica_id).cloned() else {
+             return Ok(None);
+@@ -1048,27 +1051,10 @@ impl HostController {
+         let Some(module) = module else {
+             return Ok(None);
+         };
+-        if module.info().module_def.reducer(STOP_REDUCER).is_none() {
+-            return Ok(None);
+-        }
+-        let database_identity = module.info().database_identity;
+-        let args = FunctionArgs::Bsatn(spacetimedb_lib::bsatn::to_vec(&())?.into());
+-        let ReducerCallResultWithTxOffset { result, tx_offset } =
+-            module.call_last_reducer(database_identity, STOP_REDUCER, args).await?;
+-        let (duration, budget) = (result.execution_duration, result.execution_budget_used);
+-        result.outcome.into_result()?;
+-        let tx_offset = tx_offset.await?;
+-        let stored = match module.durable_tx_offset() {
+-            Some(mut durable_offset) => {
+-                durable_offset.wait_for(tx_offset).await?;
+-                "is on disk"
+-            }
+-            None => "is lost, because this host keeps everything in memory",
+-        };
+-        Ok(Some(format!(
+-            "`{STOP_REDUCER}` took {duration:?} and {} units of fuel on {database_identity}, and {stored}",
+-            budget.get()
+-        )))
++        // Decided before the save, because this future can end before it.
++        let (retire, decision) = mpsc::channel();
++        retire.send(())?;
++        save_last(&module, decision).await
+     }
+
+     /// On-panic callback passed to [`ModuleHost`]s created by this controller.
+@@ -1487,6 +1473,37 @@ async fn call_shard_reducer(module_host: &ModuleHost, reducer: &str) -> anyhow::
+     Ok(())
+ }
+
++/// Calls [`STOP_REDUCER`] as the last work of the module, and returns when the log on disk holds
++/// its transaction, if this host has a log. [`ModuleHost::call_last_reducer`] tells what `decision` does.
++/// Returns what to log instead of logging it: a log that blocks must not delay another replica.
++async fn save_last(module: &ModuleHost, decision: mpsc::Receiver<()>) -> anyhow::Result<Option<String>> {
++    if module.info().module_def.reducer(STOP_REDUCER).is_none() {
++        if let Some(actor) = module.native_actor() {
++            actor.run_last(decision, |_| ()).await?;
++        }
++        return Ok(None);
++    }
++    let database_identity = module.info().database_identity;
++    let args = FunctionArgs::Bsatn(spacetimedb_lib::bsatn::to_vec(&())?.into());
++    let ReducerCallResultWithTxOffset { result, tx_offset } = module
++        .call_last_reducer(database_identity, STOP_REDUCER, args, decision)
++        .await?;
++    let (duration, budget) = (result.execution_duration, result.execution_budget_used);
++    result.outcome.into_result()?;
++    let tx_offset = tx_offset.await?;
++    let stored = match module.durable_tx_offset() {
++        Some(mut durable_offset) => {
++            durable_offset.wait_for(tx_offset).await?;
++            "is on disk"
++        }
++        None => "is lost, because this host keeps everything in memory",
++    };
++    Ok(Some(format!(
++        "`{STOP_REDUCER}` took {duration:?} and {} units of fuel on {database_identity}, and {stored}",
++        budget.get()
++    )))
++}
++
+ /// What this process holds in memory now, and the most that it ever held.
+ fn resident_memory() -> String {
+     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+@@ -1501,6 +1518,9 @@ fn resident_memory() -> String {
  /// schedules and new connections must not reach a module before this. If any of it fails, the next
  /// module does all of it again.
  async fn start_module(module_host: &ModuleHost) -> anyhow::Result<()> {
@@ -37,7 +127,7 @@ index 4febb2a..c78e74c 100644
      call_shard_reducer(module_host, START_REDUCER).await?;
 
      // Disconnect dangling clients.
-@@ -1863,7 +1871,7 @@ impl Host {
+@@ -1863,7 +1883,7 @@ impl Host {
 
      /// Whether [`start_module`] succeeded.
      fn started(&self) -> bool {
@@ -46,27 +136,40 @@ index 4febb2a..c78e74c 100644
      }
 
      /// Attempt to replace this [`Host`]'s [`ModuleHost`] with a new one running
-@@ -1913,6 +1921,11 @@ impl Host {
+@@ -1913,6 +1933,26 @@ impl Host {
              return Ok(UpdateDatabaseResult::ErrorExecutingMigration(reason));
          }
 
++        // The new rules start from the saved rows, so the old ones save first and then answer no call.
++        // They go on if this publish is refused, because that drops `retire`.
 +        let old = self.module.borrow().clone();
-+        let pause = match old.native_actor() {
-+            Some(actor) if self.started() => Some(actor.pause().await?),
-+            _ => None,
-+        };
++        let (retire, decision) = mpsc::channel();
++        if old.native_actor().is_some() && self.started() {
++            match save_last(&old, decision).await {
++                Ok(None) => {}
++                Ok(Some(saved)) => info!("{saved}"),
++                Err(reason) if self.started() => {
++                    return Ok(UpdateDatabaseResult::ErrorExecutingMigration(anyhow::anyhow!(
++                        "the running rules could not save, so they were not replaced: {reason:#}"
++                    )));
++                }
++                // They panicked. What they held is gone, so this goes on as over a closed Shard.
++                Err(reason) => log::error!(
++                    "the old rules of {} did not save, so its Characters return to their last save: {reason:#}",
++                    replica_ctx.database_identity
++                ),
++            }
++        }
          let update_result = update_module(
              replica_ctx.relational_db(),
              &module,
-@@ -1923,6 +1936,17 @@ impl Host {
+@@ -1923,6 +1963,15 @@ impl Host {
          )
          .await?;
 
 +        if module.native_actor().is_some() {
 +            if update_result.was_successful() {
-+                if let Some(retire) = pause {
-+                    let _ = retire.send(());
-+                }
++                let _ = retire.send(());
 +                old.exit().await;
 +                self.start_native(module, scheduler, scheduler_starter, idc_starter).await?;
 +            }
@@ -77,18 +180,30 @@ index 4febb2a..c78e74c 100644
              if let Err(reason) = start_module(&module).await {
                  drop(scheduler_starter);
 diff --git a/crates/core/src/host/module_host.rs b/crates/core/src/host/module_host.rs
-index 26a5b1d..00ecab4 100644
+index 651f1ed..162a568 100644
 --- a/crates/core/src/host/module_host.rs
 +++ b/crates/core/src/host/module_host.rs
-@@ -2958,6 +2958,13 @@ impl ModuleHost {
+@@ -2964,11 +2964,13 @@ impl ModuleHost {
+
+     /// Like [`Self::call_reducer_with_offset`], but nothing runs on the main thread of a Wasm module
+     /// after this reducer. Calls that are queued behind it, or arrive later, never return.
++    /// Native rules follow `decision` instead, as [`super::native::Actor::run_last`] says.
+     pub(super) async fn call_last_reducer(
+         &self,
+         caller_identity: Identity,
+         reducer_name: &str,
+         args: FunctionArgs,
++        decision: std::sync::mpsc::Receiver<()>,
+     ) -> Result<ReducerCallResultWithTxOffset, ReducerCallError> {
+         self.with_reducer_call(
+             caller_identity,
+@@ -2979,6 +2981,11 @@ impl ModuleHost {
              reducer_name,
              args,
              async |PreparedReducerCall { name, params }| {
 +                if let Some(actor) = self.native_actor() {
-+                    return Ok(actor.run(move |writer| {
-+                        let result = writer.call_reducer_with_offset(params);
-+                        writer.native_instance().fenced = true;
-+                        result
++                    return Ok(actor.run_last(decision, move |writer| {
++                        writer.call_reducer_with_offset(params)
 +                    }).await?);
 +                }
                  let ModuleHostInner::Wasm(wasm) = &*self.inner else {

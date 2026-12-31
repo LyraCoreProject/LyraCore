@@ -240,8 +240,8 @@ Module does not run it.
 _Avoid_: bootstrap, recovery phase, boot
 
 **Shard Stop**:
-The last transaction the Native Host runs on each open Shard before a planned stop. It saves every
-Character in the world and logs nobody out. A crash has none.
+The last transaction the Native Host runs on each open Shard before a planned stop, and on native rules
+before a publish replaces them. It saves every Character in the world and logs nobody out. A crash has none.
 _Avoid_: shutdown, drain
 
 **Standalone Supervisor**:
