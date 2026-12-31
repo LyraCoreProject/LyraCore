@@ -50,8 +50,8 @@ What the numbers do not say:
   vMaNGOS make, for both continents. Your client has none, so `lyracore import` loads none unless you
   [add them](./data-ingestion.md#geometry-generations). Without them, a creature that wanders goes to a point at a
   random angle.
-- **LyraCore uses more memory:** about 4.1 GB with the full world and path data, where vMaNGOS and its database use
-  about 1.2 GB. Without the path data, as after a normal import, LyraCore used about 2.5 GB.
+- **LyraCore uses more memory:** about 4.2 GB with the full world and path data, where vMaNGOS and its database use
+  about 1.3 GB. Without the path data, as after a normal import, LyraCore used about 2.7 GB.
 - **If a player turns right after a step**, LyraCore passes on only the newer of the two messages. It has the same
   position.
 - **It was a development build of 0.2**, on 31 December 2026, with vMaNGOS commit `d9173eca3` and two cores of a
