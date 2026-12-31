@@ -33,13 +33,12 @@ pub(crate) use ctx::instance_target::created as instance_creature_created;
 #[cfg(test)]
 pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
 pub(in crate::creatures) use ctx::instance_target::{lookup as instance_target, shield_member};
-pub(crate) use ctx::sensing::start_over;
 pub(in crate::creatures) use ctx::wake_list;
 pub(crate) use ctx::{
     character_arrived, charge_projection, direct_attack, home_of, initialize_chase, leg_position,
     pet_killed_unit, pet_lost_victim, recheck_chases, refresh_follow, reselect_victim, run,
-    start_follow, start_pet_chase, stealth_relocated, stop_on_stored_leg, unforced_cast_refused,
-    visit_autocaster,
+    start_follow, start_over, start_pet_chase, stealth_relocated, stop_on_stored_leg,
+    unforced_cast_refused, visit_autocaster,
 };
 pub(in crate::creatures) use ctx::{
     runs_when_idle, selectable_for_attack, set_chase_mode, temporary_arrived,
@@ -610,6 +609,16 @@ pub(crate) trait IdleSink {
         gait: Gait,
         held: bool,
     );
+    /// `points` come from `ground_wander_path`, which found the way through them clear.
+    fn commit_ground_wander(
+        &mut self,
+        c: &IdleCreature,
+        points: Vec<(f32, f32, f32)>,
+        dur_ms: u32,
+        gait: Gait,
+    ) {
+        self.commit_path(c.guid, &points, dur_ms, gait, true);
+    }
     fn commit_leg(&mut self, guid: u64, leg: Leg) {
         self.commit_oriented_leg(guid, leg, None);
     }
@@ -3279,7 +3288,7 @@ fn loiter<W: IdleSink>(w: &mut W, tick: &TickContext, c: &IdleCreature, home: Ho
         let Some(duration) = wander_duration(c.at, &points, speed) else {
             return;
         };
-        w.commit_path(c.guid, &points, duration, gait, true);
+        w.commit_ground_wander(c, points, duration, gait);
         duration
     } else {
         let to = wander_point(home.at.x, home.at.y, w.roll(), w.roll(), home.wander_yd);
@@ -3501,7 +3510,7 @@ fn fear<W: FearSink + IdleSink>(w: &mut W, tick: &TickContext) -> usize {
 mod drawn_heading_tests {
     use super::*;
 
-    fn path_leg(waypoints: Vec<(f32, f32, f32)>) -> LegInFlight {
+    pub(super) fn path_leg(waypoints: Vec<(f32, f32, f32)>) -> LegInFlight {
         LegInFlight {
             guid: 1,
             start: Point {

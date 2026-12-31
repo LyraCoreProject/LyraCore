@@ -1,5 +1,6 @@
 pub(super) mod instance_target;
 pub(super) mod sensing;
+mod tested_walks;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -46,6 +47,12 @@ use crate::{
     game_spell, game_spell_effect, game_threat, game_world_entity, CreatureSpellListSlot,
     MeleeAttack, WorldEntity,
 };
+
+/// For [`crate::outside_writes::lyracore_forget`].
+pub(crate) fn start_over() {
+    sensing::start_over();
+    tested_walks::start_over();
+}
 
 // Path-search nodes for one chase or follow search and for all of one tick's chase searches.
 const CHASE_SEARCH_EXPANSIONS: u32 = 4_096;
@@ -1209,8 +1216,13 @@ impl MotionSink for CtxWorld<'_> {
         if navigation != crate::nav::inputs(self.ctx, leg.map_id) {
             return Some(self.stale_route_halt(leg, sample.at));
         }
+        let clear = tested_walks::question::<fn(_, _, _, _, _) -> bool>(
+            leg,
+            crate::nav::free_of_objects,
+            crate::nav::route_segment_clear,
+        );
         leg.first_blocked(now_micros, sample, |from, to| {
-            crate::nav::route_segment_clear(self.ctx, leg.map_id, leg.instance_id, from, to)
+            clear(self.ctx, leg.map_id, leg.instance_id, from, to)
         })
     }
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight> {
@@ -2157,6 +2169,16 @@ impl IdleSink for CtxWorld<'_> {
             .held_until_landed(held);
             leg::start(self.ctx, (*e).clone(), course);
         }
+    }
+    fn commit_ground_wander(
+        &mut self,
+        c: &IdleCreature,
+        points: Vec<(f32, f32, f32)>,
+        dur_ms: u32,
+        gait: Gait,
+    ) {
+        self.commit_path(c.guid, &points, dur_ms, gait, true);
+        tested_walks::began(c.guid, crate::time::now_micros(self.ctx), c.at, points);
     }
     fn commit_oriented_leg(&mut self, guid: u64, planned: Leg, final_facing: Option<f32>) {
         let _timer = super::profile::span("idle.leg_write");

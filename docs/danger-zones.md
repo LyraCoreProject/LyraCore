@@ -2212,7 +2212,9 @@ table changes, so World Sessions stay connected.
   Character with `debug_teleport`.
 - **Update the Native Host first, or together with the Module.** An older Host does not call
   `lyracore_forget`. Sight then stays correct but costs more CPU, and each Shard Start logs a warning.
-  A SQL edit of a waypoint or of a quest's `reward_spell_cast` can wait for the next restart. This also happens when only the Host goes back to an older version. An older Module
+  A SQL edit of a waypoint or of a quest's `reward_spell_cast` can wait for the next restart. A random
+  walk under way does not see a SQL edit of the walk grid or of a building until it ends. This also
+  happens when only the Host goes back to an older version. An older Module
   runs unchanged on a newer Host.
 - **`spacetime sql` prints whole floats without a decimal point.** A regex that reads a coordinate
   back needs `-?[0-9]+(\.[0-9]+)?`, or a Character parked at exactly `x=-8890.0` fails every

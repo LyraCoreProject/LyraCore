@@ -94,7 +94,7 @@ thread_local! {
 }
 
 /// After a write that names no row, and for [`crate::outside_writes::lyracore_forget`].
-pub(crate) fn start_over() {
+pub(super) fn start_over() {
     PREYS.with_borrow_mut(|preys| preys.factions.clear());
 }
 

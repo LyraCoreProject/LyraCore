@@ -70,7 +70,11 @@ fn rays(ctx: &ReducerContext, instance: u64, expected_x: Option<f32>) -> Result<
             &format!("instance {instance}: expected {expected_x:?}, got {hit:?}"),
         )?;
     }
-    Ok(())
+    let foot = |p: [f32; 3]| (p[0], p[1], p[2] - lyracore_shared::nav::WALK_STEP_UP);
+    require(
+        crate::nav::free_of_objects(ctx, MAP, instance, foot(A), foot(B)) == expected_x.is_none(),
+        &format!("instance {instance}: a tested walk does not agree with {expected_x:?}"),
+    )
 }
 
 fn door(ctx: &ReducerContext, instance: u64) -> Result<crate::gameobject::GameObject, String> {

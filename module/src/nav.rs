@@ -1499,6 +1499,20 @@ pub(crate) fn route_segment_clear(
     )
 }
 
+/// [`route_segment_clear`] on a route that passed it under the same [`inputs`].
+pub(crate) fn free_of_objects(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    from: (f32, f32, f32),
+    to: (f32, f32, f32),
+) -> bool {
+    let object = |from, to| {
+        crate::go_collider::ray(ctx, map_id, instance_id, from, to).map(|p| (p[0], p[1]))
+    };
+    !crate::vmap::rays_enabled(ctx) || gate_step(from, to, object).1.is_none()
+}
+
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(
     not(has_packages),
