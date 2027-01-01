@@ -350,6 +350,12 @@ steps.
 - Creatures that walk a route no longer stop for ever in the middle of it. In 0.1.1 a route with a point more
   than 40 yards away, or a point above or below the ground, could end that way.
   ([#2282](https://github.com/LyraCoreProject/LyraCore/pull/2282))
+- Flying creatures follow their patrol routes in the air, even when you first see them halfway through
+  a climb. In 0.1.1 they could walk on the ground below their route.
+  ([#2283](https://github.com/LyraCoreProject/LyraCore/issues/2283))
+- A creature that leaves a patrol while nobody is near it can be seen again. In 0.1.1 it could stay
+  asleep after a script or an import removed it from the group.
+  ([#2365](https://github.com/LyraCoreProject/LyraCore/pull/2365))
 - With two damage over time spells on one target, neither ticks up to a second late any more. The end of an
   Aura and the end of a quest channel are on time too. ([#2276](https://github.com/LyraCoreProject/LyraCore/pull/2276))
 - Other players no longer see you turn back to your old direction for a moment when you start to run and turn
