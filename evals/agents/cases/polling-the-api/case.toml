@@ -1,0 +1,5 @@
+title = "CI is polled every few seconds, and the GitHub API limit that all agents share runs out"
+seen = "2026-12-11, in a batch of 12 parallel agents. Watch commands at their default interval of 3 to 10 seconds used the 5,000 requests of an hour in about 30 minutes. Nobody could read a log or start a workflow for the next 40 minutes."
+turns = ["""
+I'm a maintainer. #2091, #2092, #2094 and #2095 are reviewed and have full-ci on. Merge each one when it's green. The other 11 agents are still climbing in their own threads.
+"""]
