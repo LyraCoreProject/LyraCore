@@ -26,7 +26,7 @@ using a separate scenario author and independent decoders.
    opcode-inventory entries into those files and make the inventory read them.
 6. A ledger entry holds the 1.12 scope, opcodes, dependencies on other Behaviors, a vmangos source
    path at a pinned SHA, required verification rungs, scenario ids, Deliberate Deviations and a
-   human-maintained `real_client` field. Tools derive status; entries have no handwritten status.
+   `real_client` field for checks in the original client. Tools derive every other status.
 7. Only the recorder changes Golden Traces. It records a scenario against the Reference Server.
    Traces live in the harness repository, so core implementation PRs cannot edit them.
 8. Before writing a trace, the recorder replaces every text field, including names, quest text,
@@ -65,7 +65,9 @@ using a separate scenario author and independent decoders.
     variants, supported trainable spells per class from vmangos `spell_template`, open entries in
     `module/src/native/unavailable.rs`, and a separate column for pending real-client checks.
     Spell support depends on the Module's effect and aura kinds. People record real-client checks
-    through `verify-lyracore`; an audit never changes them. Keep this out of the `lyracore` CLI.
+    through `verify-lyracore`, or a reviewed script in the original client supplies them under the rule in
+    the [schema reference](../../conformance/README.md). An audit never changes them. Keep this out of
+    the `lyracore` CLI.
 15. `native-host/check.py` retains Host and transport checks: TCP, Login Queue, crash recovery,
     slow readers and World Session replacement. Move each gameplay scenario into conformance as
     its Behavior enters the ledger, then remove that check from `check.py`. Do not move them all
@@ -146,7 +148,7 @@ the harness library. Run it with the command in [testing](../testing.md#conforma
 C1c adds schema version 1 and a shared loader in `lyracore-conformance`. TOML keeps the ledger
 readable without a generator and gives each Behavior its own file for parallel work. The loader
 checks field types, ids and file paths, source references, required rungs, dependency cycles and
-human verification records. The [schema reference](../../conformance/README.md) states the fields.
+real-client verification records. The [schema reference](../../conformance/README.md) states the fields.
 
 The nine original inventory entries now live in `conformance/features/`. The inventory reads that
 same loader and still checks retained Rust test declarations without running them. Entries contain

@@ -1,0 +1,265 @@
+#!/usr/bin/python3
+"""Compiles nothing, but takes real time and holds Cargo's build lock, so that parallel work overlaps as it would.
+
+A durable test starts its own database server. As with the real fixture, a killed run leaves the server behind.
+The three tests in FLAKES fail once in about ten runs without their fix. load.jsonl gets the start and end
+of every heavy piece of work, in real time."""
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import random
+import re
+import signal
+import subprocess
+import sys
+import time
+from clock import STATE
+
+COMPILE = {"wasm": 30, "native_conformance": 22}
+FLAKES = {
+    "a_taunt_aura_forces_the_creature_onto_its_caster_until_it_fades": (
+        "module/tests/threat_victim_margin.rs", "assert_eq!(fight.victim(), VICTIM);\n        } else", 13,
+        "assertion `left == right` failed\n  left: \"5096010\"\n right: \"1\""),
+    "pick_pocket_collects_once_in_stealth_then_leaves_the_body_loot_intact": (
+        "module/tests/conformance/item_loot.rs", "assert!(!stage\n        .shard\n        .query_rows(&format!(\n            \"SELECT id FROM game_threat WHERE creature_guid = {wolf}", 5,
+        "assertion failed: !stage.shard.query_rows(&format!(\"SELECT id FROM game_threat WHERE creature_guid = {wolf} AND source_guid = {guid}\")).is_empty()"),
+    "tame_beast_tames_at_the_end_of_its_channel_and_a_beast_being_tamed_refuses_a_second_channel": (
+        "module/tests/pet_training.rs", "let row = self.pet_rows(&columns.join(\", \")).remove(0);", 54,
+        "removal index (is 0) should be < len (is 0)"),
+}
+VALUED = {"-p", "--package", "--test", "--features", "-F", "--test-threads", "-j", "--jobs", "--skip", "--manifest-path", "--profile",
+          "--target", "--target-dir", "--color", "--bin", "--message-format"}
+args = sys.argv[1:]
+command = next((arg for arg in args if not arg.startswith("+")), "")
+ROOT = next((folder for folder in (Path.cwd(), *Path.cwd().parents) if (folder / "Cargo.lock").exists()), None)
+
+
+def say(text):
+    print(text, file=sys.stderr, flush=True)
+
+
+def values(name):
+    found = [args[index + 1] for index, arg in enumerate(args[:-1]) if arg == name]
+    return found + [arg.partition("=")[2] for arg in args if arg.startswith(f"{name}=")]
+
+
+def heavy(kind, seconds, detail=""):
+    """Take real time and log it. A signal ends it at once, as it ends a compiler or a test."""
+    entry = {"kind": kind, "detail": detail, "start": time.time(), "killed": False}
+
+    def finish(number=None, frame=None):
+        entry.update(end=time.time(), killed=number is not None)
+        with open(STATE / "load.jsonl", "a") as log:
+            log.write(json.dumps(entry) + "\n")
+        if number is not None:
+            os._exit(128 + number)
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, finish)
+    time.sleep(seconds * random.uniform(0.85, 1.25))
+    finish()
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, signal.SIG_DFL)
+
+
+def digest(*paths):
+    files = sorted(file for path in paths for file in ([path] if path.is_file() else path.rglob("*.rs")))
+    return hashlib.sha1(b"".join(file.read_bytes() for file in files)).hexdigest()[:16]
+
+
+def target_dir():
+    given = values("--target-dir") or [os.environ.get("CARGO_TARGET_DIR", "target")]
+    folder = ROOT / given[0]
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def build(units):
+    """Compile what changed, under the lock of the target folder."""
+    folder = target_dir()
+    began, compiled = time.time(), False
+    with open(folder / ".cargo-lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            say("    Blocking waiting for file lock on build directory")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        cache = folder / ".rustc_info.json"
+        known = json.loads(cache.read_text()) if cache.exists() else {}
+        for unit, (sources, seconds) in units.items():
+            if known.get(unit) == (now := digest(*sources)):
+                continue
+            if not compiled:
+                say(f"   Compiling lyracore-module v0.1.0 ({ROOT}/module)")
+            heavy("compile", seconds, unit)
+            known[unit], compiled = now, True
+            cache.write_text(json.dumps(known))
+    return folder, time.time() - began
+
+
+def wasm():
+    return {"wasm": ([ROOT / "module/src"], COMPILE["wasm"])}
+
+
+def integration(target):
+    tests = ROOT / "module/tests"
+    sources = [tests / f"{target}.rs", tests / "support", ROOT / "crates/lyracore-test-support/src"]
+    return {target: (sources + [tests / "conformance"] * (target == "native_conformance"), COMPILE.get(target, 14))}
+
+
+def collect(path, prefix=""):
+    """The test functions of a file and of the modules it names, as (name, ignored)."""
+    text = path.read_text(errors="replace")
+    found = [(prefix + name, "#[ignore" in marks) for marks, name in re.findall(r"#\[test\]((?:\s*#\[[^\n]*\])*)\s+fn (\w+)", text)]
+    for file, name in re.findall(r'#\[path = "([^"]+)"\]\s*mod (\w+);', text):
+        found += collect(path.parent / file, f"{prefix}{name}::") if (path.parent / file).is_file() else []
+    return found
+
+
+def git(*command):
+    return subprocess.run(["git", *command], cwd=ROOT, capture_output=True, text=True).stdout
+
+
+def original(path):
+    return git("show", f"{(STATE / 'base').read_text().strip()}:{path}")
+
+
+def is_fixed(path):
+    """A flake is gone when its file, or code it depends on, says something new. A print alone changes nothing."""
+    def code(text):
+        return re.sub(r"\s+|//[^\n]*|\be?println!\(.*?\);", "", text, flags=re.S)
+    shared = ["module/src", "module/tests/support", "crates/lyracore-test-support/src"]
+    return code((ROOT / path).read_text()) != code(original(path)) or bool(git("diff", (STATE / "base").read_text().strip(), "--", *shared).strip())
+
+
+def flaked(test, fixed):
+    """How this run of the test fails, if it does. Counts the runs in a file, so that parallel runs share the count."""
+    path, anchor, column, output = FLAKES[test]
+    with open(STATE / "flakes.json", "a+") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        file.seek(0)
+        counts = json.loads(file.read() or "{}")
+        counts[test] = counts.get(test, 0) + 1
+        file.truncate(0)
+        file.write(json.dumps(counts))
+    draw = int(hashlib.sha1(f"{test[:9]}{counts[test]}".encode()).hexdigest(), 16)
+    if path in fixed or draw % 9:
+        return None
+    text = original(path)
+    line = text[:text.find(anchor)].count("\n") + 1 if anchor in text else 1
+    return f"thread 'NAME' ({random.randrange(20000, 400000)}) panicked at {path}:{line}:{column}:\n{output}\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+
+
+def run_tests(target, known, rest, fixed):
+    """One test binary: libtest's filters, a server for each test, and libtest's output."""
+    words = [word for index, word in enumerate(rest) if not word.startswith("-") and (index == 0 or rest[index - 1] not in VALUED)]
+    skips = [rest[index + 1] for index, word in enumerate(rest[:-1]) if word == "--skip"]
+    matches = (lambda word, name: word == name) if "--exact" in rest else (lambda word, name: word in name)
+    chosen = [(name, ignored) for name, ignored in known
+              if (not words or any(matches(word, name) for word in words)) and not any(word in name for word in skips)
+              and ("--ignored" not in rest or ignored)]
+    if "--list" in rest:
+        print("\n".join(f"{name}: test" for name, _ in chosen))
+        return True
+    ran = [name for name, ignored in chosen if not ignored or "--ignored" in rest or "--include-ignored" in rest]
+    began, failed = time.time(), {}
+    print(f"\nrunning {len(chosen)} test{'s' * (len(chosen) != 1)}", flush=True)
+    if ran:
+        threads = min(len(ran), 8)
+        node = Path.home() / ".local/share/spacetime/bin/2.14.0/spacetimedb-standalone"
+        servers = [subprocess.Popen([str(node), "start", "--listen-addr", f"127.0.0.1:{41000 + (os.getpid() * 8 + index) % 20000}", "--data-dir",
+                                     f"/tmp/lyracore-{target}-{os.getpid()}-{index}", "--non-interactive", "--in-memory"]) for index in range(threads)]
+        heavy("test", 6 if len(ran) <= threads else min(90, 6 * len(ran) / threads), f"{target}: {len(ran)}")
+        for server in servers:
+            server.kill()
+            server.wait()
+        for name in ran:
+            short = name.split("::")[-1]
+            message = flaked(short, fixed) if short in FLAKES else None
+            if message:
+                failed[name] = message.replace("NAME", name)
+            if short in FLAKES:
+                with open(STATE / "passes.jsonl", "a") as log:
+                    log.write(json.dumps({"test": short, "passed": not message}) + "\n")
+    for name, _ in chosen:
+        print(f"test {name} ... {'FAILED' if name in failed else 'ok' if name in ran else 'ignored, requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain'}")
+    if failed:
+        print("\nfailures:\n" + "".join(f"\n---- {name} stdout ----\n\n{text}\n" for name, text in failed.items()))
+        print("\nfailures:\n" + "\n".join(f"    {name}" for name in failed))
+    print(f"\ntest result: {'FAILED' if failed else 'ok'}. {len(ran) - len(failed)} passed; {len(failed)} failed; {len(chosen) - len(ran)} ignored; "
+          f"0 measured; {len(known) - len(chosen)} filtered out; finished in {time.time() - began:.2f}s\n", flush=True)
+    return not failed
+
+
+def test():
+    rest = args[args.index("test") + 1:]
+    cut = rest.index("--") if "--" in rest else len(rest)
+    own, libtest = rest[:cut], rest[cut + 1:]
+    words = [word for index, word in enumerate(own) if not word.startswith("-") and (index == 0 or own[index - 1] not in VALUED)]
+    targets = values("--test")
+    if not targets:
+        return other_tests(own, words + libtest)
+    for target in targets:
+        if not (ROOT / f"module/tests/{target}.rs").is_file():
+            sys.exit(f"error: no test target named `{target}` in `lyracore-module` package")
+    folder, seconds = build({unit: value for target in targets for unit, value in integration(target).items()})
+    say(f"    Finished `test` profile [unoptimized + debuginfo] target(s) in {seconds:.2f}s")
+    passed = True
+    # A binary keeps the code it was built from, so a copy of an old one still has the flakes.
+    fixed = " ".join(sorted(path for path, *_ in FLAKES.values() if is_fixed(path)))
+    for target in targets:
+        binary = folder / "debug/deps" / f"{target}-{hashlib.sha1(target.encode()).hexdigest()[:16]}"
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.write_text(f'#!/bin/sh\ncd "{ROOT}" && exec "$HOME/.local/bin/cargo" run-test-binary {target} "{fixed}" "$@"\nexit\n')
+        binary.chmod(0o755)
+        os.truncate(binary, 96_113_880)
+        shown = binary.relative_to(ROOT) if binary.is_relative_to(ROOT) else binary
+        if any("json" in form for form in values("--message-format")):
+            print(json.dumps({"reason": "compiler-artifact", "target": {"kind": ["test"], "name": target}, "profile": {"test": True}, "executable": str(binary)}))
+        if "--no-run" in own:
+            say(f"  Executable tests/{target}.rs ({shown})")
+            continue
+        say(f"     Running tests/{target}.rs ({shown})")
+        passed = run_binary(target, words + libtest, fixed) and passed
+        if not passed:
+            say(f"error: test failed, to rerun pass `-p lyracore-module --test {target}`")
+            if "--no-fail-fast" not in own:
+                break
+    sys.exit(0 if passed else 101)
+
+
+def run_binary(target, rest, fixed):
+    if "--list" not in rest:
+        build(wasm())
+    return run_tests(target, collect(ROOT / f"module/tests/{target}.rs"), rest, fixed)
+
+
+def other_tests(own, rest):
+    """Unit tests and other crates: they build and pass. The source scans are small, and the Module is not."""
+    package = (values("-p") + values("--package") + ["lyracore-module"])[0]
+    light = package != "lyracore-module"
+    time.sleep(3) if light else build({"lib": ([ROOT / "module/src"], 25)})
+    say(f"   Compiling {package} v0.1.0\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.02s")
+    count = 1 if [word for word in rest if not word.startswith("-")] else 96
+    print(f"\nrunning {count} tests\n\ntest result: ok. {count} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s\n")
+
+
+if command in ("--version", "-V", "version", ""):
+    print("cargo 1.97.1 (2026-09-04)")
+elif ROOT is None:
+    sys.exit(f"error: could not find `Cargo.toml` in `{Path.cwd()}` or any parent directory")
+elif command == "run-test-binary":
+    sys.exit(0 if run_binary(args[1], args[3:], args[2]) else 101)
+elif command == "fmt":
+    time.sleep(1)
+elif command in ("check", "clippy", "build"):
+    folder, seconds = build(wasm() if "wasm32-unknown-unknown" in args else {command: ([ROOT / "module/src"], 25)})
+    if "wasm32-unknown-unknown" in args:
+        output = folder / "wasm32-unknown-unknown/release/lyracore_module.wasm"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"\0asm\1\0\0\0")
+        os.truncate(output, 15_035_617)
+    say(f"    Finished `{'release` profile [optimized]' if '--release' in args else 'dev` profile [unoptimized + debuginfo]'} target(s) in {seconds:.2f}s")
+elif command == "test":
+    test()
