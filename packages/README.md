@@ -81,6 +81,11 @@ While you write a Package, `lyracore packages watch` does steps 1 and 4 again af
 It never publishes, so players stay online. Edit the installed copy in `packages/`. After a change to Rust, run
 `packages apply`.
 
+The first spell change after the Shard starts runs a full spell import. While the same base is in
+memory, the Shard applies later spell and effect edits in one transaction. Dropping a claim restores
+the imported value. Another import, a change of inputs or a restart can require a full import again.
+Use `lyracore packages apply --force-all` to run it explicitly.
+
 Client content is not part of `packages apply`. Install it separately with `lyracore client sync`.
 
 For flags and retry behavior, see the

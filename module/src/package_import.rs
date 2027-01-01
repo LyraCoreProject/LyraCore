@@ -14,6 +14,8 @@ mod spell;
 mod spellmeta;
 mod trainers;
 
+pub(crate) use spell::spell_base_stamped;
+
 use spacetimedb::{reducer, table, AlgebraicValue, ReducerContext, Table, Timestamp};
 
 use lyracore_package_delta::{
@@ -416,6 +418,7 @@ fn check_update_targets(
 }
 
 pub(crate) fn invalidate_spell_provenance(ctx: &ReducerContext) {
+    spell::forget_base();
     let imports = ctx.db.game_package_import();
     let stale: Vec<_> = imports
         .iter()

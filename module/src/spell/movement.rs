@@ -18,7 +18,7 @@ pub(crate) struct MovementSpell {
 }
 
 impl MovementSpell {
-    fn of(spell: &Spell) -> Self {
+    pub(crate) fn of(spell: &Spell) -> Self {
         Self {
             outdoors_only: spell.attributes & SPELL_ATTR_ONLY_OUTDOORS != 0,
             outdoor_passive: spell.outdoor_passive(),
@@ -59,7 +59,7 @@ thread_local! {
     static HELD: RefCell<Remembered<FxHashMap<u32, MovementSpell>>> = RefCell::default();
 }
 
-/// Every update or delete of a `game_spell` row in the Module calls this.
+/// Drop both memories whenever a spell edit can change a movement decision.
 pub(crate) fn forget(ctx: &ReducerContext) {
     HELD.with_borrow_mut(|held| held.forget(ctx.timestamp));
     crate::compact::special::start_over();

@@ -1258,3 +1258,198 @@ fn a_package_follow_up_on_an_imported_spell_casts_its_package_spell() {
         "Renew follows up with the Package spell on the unit it hit"
     );
 }
+
+fn import_spell_base(shard: &Standalone, cost: u32) {
+    for table in ["game_spell", "game_spell_effect", "game_spell_form"] {
+        shard.assert_load_rows("spell", table, "clear", &[0; 4]);
+    }
+    shard.insert_row(
+        "game_spell",
+        &[("spell_id", &42), ("name", &"base"), ("cost", &cost)],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[("id", &168), ("spell_id", &42), ("base_points", &11)],
+    );
+    shard.assert_call(
+        "stamp_import_meta",
+        &[&arg("spell"), &arg("source"), &arg("file"), "1"],
+    );
+}
+
+fn tune(field: &str, value: u32) -> String {
+    format!(
+        r#"{{"table":"game_spell","key":{{"spell_id":42}},"operation":"update","fields":{{"{field}":{{"type":"u32","value":{value}}}}}}}"#
+    )
+}
+
+fn watched_plans() -> [(u32, String, String); 9] {
+    let effect = r#"{"table":"game_spell_effect","key":{"spell_id":42,"effect_index":0},"operation":"update","fields":{"base_points":{"type":"i32","value":44}}}"#;
+    let script = |priority: i32| {
+        format!(
+            r#"{{"kind":"script","version":1,"package":"example.a","source_hash":"{HASH}","scripts":[{{"script_id":100001,"name":"example.greet","event":"on_login","priority":{priority},"enabled":true,"source":"grant_xp(event.actor, 1)"}}]}}"#
+        )
+    };
+    let first = artifact("example.a", &format!("{},{}", tune("cost", 7), effect));
+    let changed = artifact("example.a", &tune("cost", 9));
+    let second = artifact(
+        "example.b",
+        &format!(
+            "{},{}",
+            tune("form_mask", 1),
+            follow_up_spell_insert(PACKAGE_SPELL)
+        ),
+    );
+    [
+        (3, first.clone(), script(1)),
+        (3, changed.clone(), script(2)),
+        (3, format!("{changed}\n{second}"), script(2)),
+        (3, second.clone(), String::new()),
+        (3, String::new(), String::new()),
+        (3, first.clone(), script(3)),
+        (15, first, script(4)),
+        (15, second, String::new()),
+        (15, String::new(), String::new()),
+    ]
+}
+
+#[test]
+#[ignore = "requires the native durable fixture"]
+fn watched_edits_leave_the_same_tables_as_full_imports() {
+    let mut shard = Standalone::start("watched-spell-plans");
+    if !shard.uses_native_rules() {
+        return;
+    }
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+
+    let tables = || {
+        [
+            "game_spell",
+            "game_spell_effect",
+            "game_spell_reagent",
+            "game_spell_tool",
+            "game_creature_ai_spell_metadata",
+            "game_spell_follow_up",
+            "game_spell_area_mode",
+            "game_spell_form",
+            "game_operator_spell_source",
+            "game_form",
+            "game_form_spell",
+            "game_spell_group",
+            "game_spell_group_rule",
+            "game_script",
+            "game_import_meta",
+            "game_package_import",
+        ]
+        .map(|table| {
+            let mut rows = shard.query_rows(&format!("SELECT * FROM {table}"));
+            rows.sort();
+            (table, rows)
+        })
+    };
+    let plans = watched_plans();
+    let expected: Vec<_> = plans
+        .iter()
+        .map(|(cost, spells, scripts)| {
+            import_spell_base(&shard, *cost);
+            shard.assert_call("apply_package_deltas", &[&arg("spell"), &arg(spells)]);
+            shard.assert_call("apply_package_deltas", &[&arg("script"), &arg(scripts)]);
+            tables()
+        })
+        .collect();
+
+    let watched = |spells: &str, imported: bool| {
+        shard.call(
+            "apply_watched_spells",
+            &[&arg("inputs"), &arg(spells), &imported.to_string()],
+        )
+    };
+    let mut base = None;
+    for ((cost, spells, scripts), full) in plans.iter().zip(expected) {
+        let replacing = base != Some(*cost);
+        if replacing {
+            shard.assert_load_rows("spell", "game_spell_effect", "clear", &[0; 4]);
+            let interrupted = tables();
+            assert!(refusal_text(&watched(spells, false)).contains("needs a full import"));
+            assert_eq!(tables(), interrupted);
+            import_spell_base(&shard, *cost);
+            base = Some(*cost);
+        }
+        let result = watched(spells, replacing);
+        assert!(result.status.success(), "{}", refusal_text(&result));
+        shard.assert_call("apply_package_deltas", &[&arg("script"), &arg(scripts)]);
+        assert_eq!(tables(), full);
+    }
+    shard.assert_load_rows("spell", "game_spell_tool", "clear", &[0; 4]);
+    assert!(refusal_text(&watched("", false)).contains("needs a full import"));
+    import_spell_base(&shard, 15);
+    assert!(watched("", true).status.success());
+    let before = tables();
+    let invalid = artifact(
+        "example.b",
+        &format!("{},{}", tune("cost", 8), shift_insert(PACKAGE_FORM)),
+    );
+    let failed = watched(&invalid, false);
+    assert!(
+        refusal_text(&failed).contains("shapeshifts into Form"),
+        "{}",
+        refusal_text(&failed)
+    );
+    assert_eq!(tables(), before);
+    assert!(refusal_text(&watched("", false)).contains("needs a full import"));
+    check_casts_during_spell_edits(&shard);
+}
+
+fn check_casts_during_spell_edits(shard: &Standalone) {
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    import_spell_base(shard, 15);
+    let spell = |duration: u32| {
+        let claims = follow_up_spell_insert(PACKAGE_SPELL)
+            .replace(
+                r#""cast_time_ms":{"type":"u32","value":0}"#,
+                r#""cast_time_ms":{"type":"u32","value":100}"#,
+            )
+            .replace("4294967295", &duration.to_string());
+        artifact("example.cast", &claims)
+    };
+    let apply = |claims: &str, imported: bool| {
+        shard.assert_call(
+            "apply_watched_spells",
+            &[&arg("inputs"), &arg(claims), &imported.to_string()],
+        );
+    };
+    let begin = || shard.assert_call("debug_begin_cast", &["1", &PACKAGE_SPELL.to_string(), "1"]);
+    let advance = || {
+        for _ in 0..2 {
+            shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+        }
+    };
+    let pending =
+        || shard.query_rows("SELECT scheduled_id FROM game_pending_cast WHERE caster_guid = 1");
+    let auras = || {
+        shard.query_rows(&format!(
+            "SELECT * FROM game_aura WHERE spell_id = {PACKAGE_SPELL}"
+        ))
+    };
+    apply(&spell(1000), true);
+    begin();
+    assert_eq!(pending().len(), 1);
+    apply(&spell(200), false);
+    advance();
+    assert!(pending().is_empty());
+    let active = auras();
+    assert_eq!(active.len(), 1);
+    begin();
+    apply("", false);
+    assert_eq!(auras(), active);
+    assert_eq!(pending().len(), 1);
+    advance();
+    assert!(pending().is_empty());
+    assert_eq!(auras(), active);
+    advance();
+    assert!(auras().is_empty());
+}
