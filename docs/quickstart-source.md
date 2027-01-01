@@ -178,7 +178,7 @@ creatures, objects or quests. To fill the world, see
 - [Playing from another machine](./lan-play.md)
 - [Running a local Realm](./local-realm.md): everyday commands and updates.
 - [Troubleshooting](./troubleshooting.md)
-- [Making a Release](./releasing.md): `lyracore build` turns your checkout into a Release.
+- [Making a Release](./releasing.md) with `lyracore build --version 0.2.0+myname`.
 - [CLI command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md)
 
 ## Contributing and support

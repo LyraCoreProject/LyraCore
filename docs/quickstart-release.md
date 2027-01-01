@@ -430,7 +430,8 @@ A Release has these limits:
   [Source Checkout](./quickstart-source.md). `lyracore packages apply` and the World Editor still
   change spells, scripts, spawns, items and creatures in the running Realm.
 - It refuses a Package with Rust code. Such a Package changes the game rules themselves, and a Release
-  cannot compile it. Use [Build from source](./quickstart-source.md) and `lyracore build` for that.
+  cannot compile it. [Build your own Release from source](./quickstart-source.md) for that, with
+  `lyracore build --version 0.2.0+myname`.
 - `lyracore packages new` and `lyracore client sync` need a Source Checkout. With a Release, make the
   Package folder yourself.
 - It does not install a Package's client files.

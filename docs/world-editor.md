@@ -27,9 +27,9 @@ On Linux the editor needs WebKitGTK 4.1. If it is missing, the command names the
 | Arch | `webkit2gtk-4.1` |
 | Fedora | `webkit2gtk4.1` |
 
-A Custom Release contains the editor only if it was built with [`lyracore build --editor
-DIR`](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#build). Without it,
-`lyracore editor` says that the Release was built without the World Editor.
+To include the editor in a Custom Release, run `lyracore build --version 0.2.0+myname --editor DIR`.
+The [build command](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#build)
+lists the files that `DIR` must contain. Without `--editor`, the Release has no World Editor.
 
 ### In a Source Checkout
 

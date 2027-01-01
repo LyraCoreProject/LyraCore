@@ -9,11 +9,19 @@ describes the archive's contents and the commands a project folder runs.
 In a Source Checkout with the toolchains [requirements.md](./requirements.md) lists:
 
 ```sh
-./lyracore build --version 0.2.0
+./lyracore build --version 0.2.0+myname
 ```
 
-It builds for the machine it runs on: the Native Host, the Module with `debug_reducers` and the
-enabled Packages' Rust, the importer, a private `spacetime` CLI, the Bun that
+`--version` is required. Use the version of your checkout and add `+` and a name of your own.
+`lyracore update` ignores the part after `+` when it compares versions. For example, it can move a Realm
+from `0.2.0+myname` to `0.2.1+myname`. If your Release includes Rust Packages, [include them in the
+next Release too](./updating.md#a-custom-release).
+
+You can still choose a name such as `custom-local`, but it has no Release Line. No later Release can
+update its Realm. The same limit applies to `0.2.0-custom.1`, a test build that comes before the 0.2 line.
+
+The command builds a Release for the machine it runs on. It includes the Native Host, the Module with
+`debug_reducers` and the enabled Packages' Rust, the importer, a private `spacetime` CLI, the Bun that
 [`datascripts/bun-downloads.json`](../datascripts/bun-downloads.json) pins, and the licences. It
 contains the [World Editor](./world-editor.md) only with `--editor DIR`, where `DIR` holds a built
 `Meld`, its `LICENSE` and its `THIRD_PARTY_NOTICES.md`. The archive and its `.sha256` go to
@@ -30,7 +38,7 @@ The compiler makes faster rules when it knows which code runs often. `--tuned` m
 
 ```sh
 rustup component add llvm-tools
-./lyracore build --version 0.2.0 --tuned
+./lyracore build --version 0.2.0+myname --tuned
 ```
 
 The CLI builds the Native Host first. Then it runs
@@ -72,9 +80,9 @@ manual run with a version, and when a pull request that can change the archive g
    `LyraCoreProject/packages`, else those of its `main`. The archive records the commit that passed, so no
    later push to that repository changes what a Release installs.
 2. `meld` builds the World Editor from the commit in `.lyracore-editor-rev`, on Ubuntu 22.04.
-3. `build` runs `./lyracore build --editor` on a clean checkout on Ubuntu 22.04, so the Release runs
-   on glibc 2.35 and later. For a tag and a manual run it adds [`--tuned`](#native-rules), and the jobs
-   below check that same archive.
+3. `build` runs `./lyracore build --version "$VERSION" --editor "$RUNNER_TEMP/editor"` on a clean
+   checkout on Ubuntu 22.04, so the Release runs on glibc 2.35 and later. For a tag and a manual run
+   it adds [`--tuned`](#native-rules). The jobs below check that same archive.
 4. `editor` checks the World Editor against the Native Host, Module and importer in the archive.
 5. `clean-machine` takes the archive to a runner with Rust and Go removed and no SpacetimeDB or Bun.
    It checks the digest, makes a project folder, runs `start` and `account create`, checks that the
