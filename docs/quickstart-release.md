@@ -434,7 +434,9 @@ lyracore packages add <folder, git URL or name>
 lyracore packages apply
 ```
 
-[Packages](../packages/README.md) explains how to write one.
+[Packages](../packages/README.md) explains how to write one. While you write one, run
+`lyracore packages watch`. It applies the spells and scripts in `packages/` again after each save, and
+players stay online. Edit the copy in `packages/`, not the folder that you added it from.
 
 A Release has these limits:
 

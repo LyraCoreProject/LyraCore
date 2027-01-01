@@ -77,6 +77,10 @@ on the server.
 | `--yes` | Answers the confirmation in advance. |
 | `--check` | Validates the plan without writing to the Realm. |
 
+While you write a Package, `lyracore packages watch` does steps 1 and 4 again after each save, and asks only once.
+It never publishes, so players stay online. Edit the installed copy in `packages/`. After a change to Rust, run
+`packages apply`.
+
 Client content is not part of `packages apply`. Install it separately with `lyracore client sync`.
 
 For flags and retry behavior, see the

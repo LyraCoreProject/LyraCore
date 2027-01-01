@@ -150,6 +150,9 @@ It writes one row through the running Module. A Rust constant still needs a code
 - builds and publishes the Module when an installed Package has Rust source or a Package Teardown is
   pending
 
+`lyracore packages watch` applies spell Package Deltas and Runtime Scripts again after each save. It never
+publishes, so players stay online. It also works with a Release.
+
 ## Disk use
 
 ### Build caches
