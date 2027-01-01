@@ -22,6 +22,8 @@ REPO = "LyraCoreProject/LyraCore"
 WORKFLOW = ".github/workflows/release.yml"
 PLATFORM = "linux-x86_64"
 NOTES = "docs/release-notes-0.1.md"
+NEW_REALM = """To start a new Realm, follow [Run the Official Release](./quickstart-release.md). The
+[release notes](./release-notes-0.1.md) say what works and what does not."""
 
 
 class Refused(Exception):
@@ -85,11 +87,17 @@ def check_archive(archive, checksum, name, version, commit):
     return digest
 
 
-def release_page_text(text, tag):
-    """Notes for a Release page, where relative links are dead and each line break shows."""
+def release_page_text(text, version):
+    """The news of one version, for a page where relative links are dead and each line break shows."""
+    tag = f"v{version}"
+    heading = f"What is new in {version}"
+    news = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    if not news:
+        raise Refused(f"{NOTES} has no section '{heading}'")
+    text = f"## What is new\n{news[1].rstrip()}\n\n{NEW_REALM}"
 
     def absolute(match):
-        path = posixpath.normpath(posixpath.join(posixpath.dirname(NOTES), match[1]))
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(NOTES), match[1] or posixpath.basename(NOTES)))
         return f"](https://github.com/{REPO}/blob/{tag}/{path}{match[2] or ''})"
 
     lines = []
@@ -105,7 +113,7 @@ def release_page_text(text, tag):
             lines.append(line)
         fenced ^= fence
         joinable = bool(content) and not (fenced or fence or content.startswith(("#", "|")))
-    return re.sub(r"\]\((\.\.?/[^)#]*)(#[^)]*)?\)", absolute, "\n".join(lines) + "\n")
+    return re.sub(r"\]\((?!\))(\.\.?/[^)#]*)?(#[^)]*)?\)", absolute, "\n".join(lines) + "\n")
 
 
 def publish(version, run_id, yes):
@@ -126,7 +134,7 @@ def publish(version, run_id, yes):
     checksum = folder / f"{name}.tar.gz.sha256"
     digest = check_archive(archive, checksum, name, version, commit)
     notes = folder / "release-notes.md"
-    notes.write_text(release_page_text((ROOT / NOTES).read_text(encoding="utf-8"), tag), encoding="utf-8")
+    notes.write_text(release_page_text((ROOT / NOTES).read_text(encoding="utf-8"), version), encoding="utf-8")
 
     print(f"Commit   {commit} ({branch})")
     print(f"SHA-256  {digest}")
