@@ -79,7 +79,8 @@ What the numbers do not say:
 - **A save that a power cut stopped no longer keeps a Realm closed.** In 0.1, a power cut or a full disk during
   the first save into a new log file could make every later start fail. The Realm now opens with everything up to
   its last complete save. If that first save was perhaps complete, the Realm stays closed, and
-  [its log says why](./troubleshooting.md#a-shard-stays-closed-because-of-a-damaged-save).
+  [its log says why](./troubleshooting.md#a-shard-stays-closed-because-of-a-damaged-save)
+  ([#2382](https://github.com/LyraCoreProject/LyraCore/pull/2382)).
 
 ## If you play
 
