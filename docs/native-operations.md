@@ -2,8 +2,8 @@
 
 > Use the update procedure below only within one release line, such as from 0.1.0 to 0.1.1;
 > [Changes inside a release line](danger-zones.md#changes-inside-a-release-line) says what a patch
-> may change. A new line may need a fresh database and a World import. Then keep the previous
-> database intact.
+> may change. 0.2 keeps the database of a 0.1 Realm, but the move has steps of its own. They come with 0.2,
+> so do not use this procedure for it.
 
 This runbook updates a deployed Realm. A Realm runs one Native Host and one Shard. The Host owns
 the HTTP, logon and world listeners. The Module owns Accounts, gameplay, AOI and packet

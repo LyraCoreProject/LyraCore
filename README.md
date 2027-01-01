@@ -23,7 +23,7 @@ fastest yet: [#2247](https://github.com/LyraCoreProject/LyraCore/issues/2247) sh
 You need a World of Warcraft 1.12.1 client, build 5875. None is distributed here.
 
 ```bash
-curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.1/install.sh
+curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/v0.1.2/install.sh
 ```
 
 This downloads the installer and runs nothing. You can read it first. Then choose one of the two
