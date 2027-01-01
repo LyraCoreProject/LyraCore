@@ -61,7 +61,8 @@ Players cannot log in during the update. It does these steps:
 5. It applies your Packages again and checks the imported world.
 
 If a step after the copy fails, the update puts the copy back and starts 0.1 again. If the update is
-interrupted, for example by a power cut, run `lyracore update` again.
+interrupted, for example by a power cut, run `lyracore update` again. If the Realm is stopped afterwards, start
+it with `lyracore start`.
 
 ### Get the Packages ready
 
@@ -76,6 +77,9 @@ one of them fails there, the whole update goes back to 0.1. So bring the Package
    lyracore packages update
    lyracore packages apply
    ```
+
+   0.1 refuses to update a Package after its first `packages apply`, and says that the folder no longer matches
+   what was installed. If you did not edit it, leave it as it is. 0.2 can update it in step 4.
 
    `packages update` does not fetch a Package that you added from a folder. To replace it, run
    `lyracore packages disable NAME`, `lyracore packages remove NAME` and `lyracore packages add FOLDER`.
@@ -161,7 +165,8 @@ Keep the 0.1 checkout for that Realm. For 0.2, clone LyraCore into another folde
   df -h .
   ```
 
-- **Free memory:** about as much as 0.1 takes for a start with the same data. A large Realm needs 2 GB.
+- **Free memory:** about as much as 0.1 takes for a start with the same data. With the full world, the update
+  needs up to 2.5 GB. If it goes back, the start of 0.1 needs up to 3.5 GB.
 
 We measured a Realm with 2.1 GiB of data and 3.5 million rows on a server with four processors. It was down
 for 23 seconds, half of that for the copy. The update took 2.3 GiB of disk and 2 GiB of memory.
