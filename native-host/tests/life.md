@@ -33,7 +33,22 @@ ports and storage. Send SIGTERM or SIGINT to the supervisor for a planned stop.
 The watchdog sends a writer job every half second. Set `LYRACORE_WATCHDOG_SECONDS`
 to allow for the longest legitimate startup or import call. The default is 120.
 On timeout the Host is killed, so the usual crash recovery limits apply.
-Repeated restarts wait 1, 2, 4 and up to 60 seconds, resetting after five minutes.
+The supervisor waits 1, 2, 4, 8, 16, 32 and 60 seconds between starts. After eight crashes in a row,
+it reports the last exit and ends with status 78. A full disk has the same limit. If a Host ran for more
+than five minutes, its crash starts a new count and the wait is one second again. SIGTERM or SIGINT
+during a wait ends the supervisor at once with status 0. A Host that exits with status 78 ends it
+at once with the same status.
+
+In a Release, look above the last `(crash 1 of 8)` in `.lyracore/logs/spacetime.log` for the first error.
+The next start of the supervisor moves that log to `spacetime.log.1`. See
+[Crashes](../../docs/quickstart-release.md#crashes) for the other logs and the restart commands.
+
+A systemd service of type `notify` sets `NOTIFY_SOCKET`. For the service from 0.1, the supervisor then
+runs one Host and leaves restarts to systemd. The [service for 0.2](../../docs/quickstart-release.md#keep-the-realm-running)
+sets `LYRACORE_RESTART=watchdog` to let the supervisor restart the Host. It also sets
+`Restart=on-abnormal` because `lyracore start --foreground` reports a failed Host as status 1, even when
+the supervisor returned 78. If your service runs the Host directly, use `RestartPreventExitStatus=78`
+with `Restart=on-failure` to stop on a refusal or after eight crashes.
 
 ## Convert a Realm of LyraCore 0.1
 
@@ -93,11 +108,15 @@ to an absolute scratch directory, then run
 
 ```sh
 python3 native-host/prepare-host.py --checkout "$host"
+(cd "$host" && cargo test --locked -p spacetimedb-core --lib host::native::watchdog:: -- --test-threads=1)
 cargo build --locked --manifest-path "$host/Cargo.toml" -p spacetimedb-standalone
 python3 native-host/tests/life.py "$bindings"
 ```
 
-The test extends a private copy of the sample with lifecycle reducers, a saved
+The watchdog tests run the test program itself as a Host that fails. They shorten the waits and
+the five minutes to test the limit and its reset in seconds.
+
+`life.py` extends a private copy of the sample with lifecycle reducers, a saved
 schedule, a history table and injected failures. It starts a Host on loopback,
 updates and reopens two Shards, removes the tables of a Package and brings them
 back, makes a rule hang twice, and publishes over rules that hold unsaved values.

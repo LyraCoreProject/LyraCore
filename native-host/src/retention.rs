@@ -106,6 +106,12 @@ pub(crate) async fn watch_disk(
     }
 }
 
+pub fn data_disk_full(data_dir: &Path) -> bool {
+    [data_dir, &data_dir.join("replicas")]
+        .into_iter()
+        .any(|path| matches!(available_space(path), Ok(0)))
+}
+
 /// `lyracore status` reads this line. Do not change its form.
 fn warn_of_low_disk_space(
     repo: &SnapshotRepository,

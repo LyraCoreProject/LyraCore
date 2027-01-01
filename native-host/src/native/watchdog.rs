@@ -3,14 +3,16 @@ use crate::host::module_host::ModuleInfo;
 use crate::{host::ReducerId, util::jobs::SingleThreadedExecutor};
 use anyhow::{Context, Result, bail, ensure};
 use parking_lot::Mutex;
+use spacetimedb_engine::retention::data_disk_full;
 use std::{
     collections::HashMap,
     env,
-    io::{Read, Write},
+    io::{Read, Write, stderr},
     os::{
         fd::{AsFd, OwnedFd},
         unix::{net::UnixStream, process::ExitStatusExt},
     },
+    path::PathBuf,
     process::Stdio,
     sync::{
         Arc, Weak,
@@ -27,7 +29,8 @@ use tokio::{
 
 const CHILD: &str = "LYRACORE_WATCHDOG_CHILD";
 const TICK: Duration = Duration::from_millis(500);
-/// The exit status of a Host that would refuse again after a restart.
+const MAX_CRASHES: u32 = 8;
+/// A restart needs an Operator to correct the cause first.
 pub const REFUSED: i32 = 78;
 static WRITERS: Mutex<Vec<Weak<Probe>>> = Mutex::new(Vec::new());
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -123,13 +126,33 @@ async fn monitor(socket: UnixStream, limit: Duration) -> Result<()> {
     }
 }
 
-async fn supervise() -> Result<()> {
+fn data_dir() -> Option<PathBuf> {
+    let mut args = env::args_os();
+    while let Some(arg) = args.next() {
+        if arg == "--data-dir" {
+            return args.next().map(PathBuf::from);
+        }
+        if let Some(dir) = arg.to_str().and_then(|s| s.strip_prefix("--data-dir=")) {
+            return Some(dir.into());
+        }
+    }
+    None
+}
+
+async fn supervise(second: Duration) -> Result<()> {
     let limit = env::var("LYRACORE_WATCHDOG_SECONDS").map_or(Ok(120), |v| v.parse::<u64>())?;
     ensure!(limit > 0, "watchdog deadline must be positive");
     let limit = Duration::from_secs(limit);
     let mut stop = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
+    // The 0.1 service restarts the foreground command on every failure.
+    let service_restarts = env::var_os("NOTIFY_SOCKET").is_some()
+        && env::var("LYRACORE_RESTART").as_deref() != Ok("watchdog");
+    let data_dir = data_dir();
+    // A full disk can make eprintln! panic before the supervisor counts the crash.
+    let mut log = stderr();
     let mut pause = 1;
+    let mut crashes = 0;
     loop {
         let (parent, child) = UnixStream::pair()?;
         let mut process = Command::new(env::current_exe()?)
@@ -145,7 +168,7 @@ async fn supervise() -> Result<()> {
         let status = tokio::select! {
             result = process.wait() => result?,
             error = &mut monitoring => {
-                eprintln!("Native watchdog: Host {pid}: {:#}", error.unwrap_err());
+                let _ = writeln!(log, "Native watchdog: Host {pid}: {:#}", error.unwrap_err());
                 process.start_kill()?;
                 process.wait().await?
             }
@@ -168,14 +191,38 @@ async fn supervise() -> Result<()> {
         if status.code() == Some(REFUSED) {
             std::process::exit(REFUSED);
         }
-        if started.elapsed() > Duration::from_secs(300) {
+        if started.elapsed() > second * 300 {
             pause = 1;
+            crashes = 0;
         }
-        eprintln!("Native watchdog: Host {pid} exited ({status}), restart in {pause}s");
+        crashes += 1;
+        if data_dir.as_deref().is_some_and(data_disk_full) {
+            let _ = writeln!(log, "Native watchdog: The disk is full. Free some space.");
+        }
+        if service_restarts {
+            let _ = writeln!(
+                log,
+                "Native watchdog: Host {pid} exited ({status}). The service controls restarts."
+            );
+            std::process::exit(1);
+        }
+        if crashes == MAX_CRASHES {
+            let _ = writeln!(
+                log,
+                "Native watchdog: The Realm stopped after {crashes} crashes in a row. Host {pid} exited ({status}).\n\
+                 Look above crash 1 of {crashes} in .lyracore/logs/spacetime.log. After another start, see spacetime.log.1 to spacetime.log.5.\n\
+                 Run `lyracore logs --all` for the Host logs. Correct the cause, then run `lyracore start` or `systemctl --user start lyracore`."
+            );
+            std::process::exit(REFUSED);
+        }
+        let _ = writeln!(
+            log,
+            "Native watchdog: Host {pid} exited ({status}), restart in {pause}s (crash {crashes} of {MAX_CRASHES})"
+        );
         tokio::select! {
             _ = stop.recv() => return Ok(()),
             _ = interrupt.recv() => return Ok(()),
-            _ = sleep(Duration::from_secs(pause)) => {}
+            _ = sleep(second * pause) => {}
         }
         pause = (pause * 2).min(60);
     }
@@ -202,6 +249,9 @@ pub fn start() -> Result<bool> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(supervise())?;
+        .block_on(supervise(Duration::from_secs(1)))?;
     Ok(true)
 }
+
+#[cfg(test)]
+mod tests;

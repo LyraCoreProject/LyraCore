@@ -98,8 +98,9 @@ The rules of a Realm are a library that the Native Host loads. In a Release, tha
   change. [From 0.1 to 0.2](./updating.md#from-01-to-02) says how to move it.
 - **`exited during startup`, or the command waits for minutes and then fails.** The Host ended.
   `lyracore logs` shows its log. After a crash the Host starts itself again, and the log has a line such as
-  `Native watchdog: Host 1234 exited (signal: 11 (SIGSEGV)), restart in 1s`. This does not mean that the Realm
-  is damaged. Start it again. If it sometimes works and sometimes crashes, suspect the machine.
+  `Native watchdog: Host 1234 exited (signal: 11 (SIGSEGV)), restart in 1s`. After eight crashes the Realm
+  stays down. [Find the first error](./quickstart-release.md#crashes) before you start it again.
+  If it sometimes works and sometimes crashes, suspect the machine.
 
 ### Look for hardware errors
 
