@@ -53,9 +53,6 @@ fn set_template_traits(shard: &Standalone, traits: u32) {
 fn wolf_with(shard: &Standalone, traits: u32) -> u64 {
     set_template_traits(shard, traits);
     let wolf = support::spawn_at_feet(shard, 1, TEST_WOLF_ENTRY, "1.0");
-    shard.assert_sql(&format!(
-        "DELETE FROM game_creature_ai_state WHERE creature_guid = {wolf}"
-    ));
     shard.insert_row(
         "game_creature_ai_state",
         &[

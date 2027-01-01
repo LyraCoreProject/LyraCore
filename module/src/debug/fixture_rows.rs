@@ -21,8 +21,11 @@ pub fn debug_insert_fixture_rows(ctx: &ReducerContext, rows: FixtureRows) -> Res
     crate::helpers::require_operator(ctx)?;
     match rows {
         FixtureRows::CreatureAiState(rows) => {
+            let states = ctx.db.game_creature_ai_state();
             for row in rows {
-                ctx.db.game_creature_ai_state().insert(row);
+                // A creature round can add the state between two calls of a test.
+                states.creature_guid().delete(row.creature_guid);
+                states.insert(row);
             }
         }
         FixtureRows::EventCreatureData(rows) => {

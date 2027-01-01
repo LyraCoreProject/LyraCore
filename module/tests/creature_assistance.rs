@@ -132,9 +132,6 @@ fn group_assistance_is_immediate_and_only_helpers_that_join_share_the_leash() {
             ],
         );
     }
-    shard.assert_sql(&format!(
-        "DELETE FROM game_creature_ai_state WHERE creature_guid = {passive}"
-    ));
     shard.insert_row(
         "game_creature_ai_state",
         &[
@@ -251,9 +248,6 @@ fn only_a_responding_idle_non_passive_neighbour_whose_template_does_not_flee_ans
         groups[4].2,
     ));
     let passive = &groups[2].2;
-    shard.assert_sql(&format!(
-        "DELETE FROM game_creature_ai_state WHERE creature_guid = {passive}"
-    ));
     shard.insert_row(
         "game_creature_ai_state",
         &[
