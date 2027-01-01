@@ -68,9 +68,11 @@ impl Conversion {
     }
 
     /// What the log of a Shard has lost.
-    pub async fn damage(&self, replica_id: u64) -> Result<Option<String>> {
-        let log = self.data_dir.replica(replica_id).commit_log();
-        damage::find(log).await.context(CLOSED)
+    pub async fn damage(&self, database: &Database, replica_id: u64) -> Result<Vec<String>> {
+        let directory = self.data_dir.replica(replica_id);
+        damage::find(directory, database.database_identity, replica_id)
+            .await
+            .context(CLOSED)
     }
 
     /// Makes the whole change in memory and saves nothing. Returns how many bytes a save writes, or nothing

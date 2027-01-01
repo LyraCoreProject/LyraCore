@@ -280,6 +280,118 @@ def torn_writes(realm):
     saved.write_bytes(old)
 
 
+def new_log_file(realm, full):
+    """Makes the Realm whose log of `north` has a new file with a few saves. The Host begins one after a save that has
+    no end, or when the last file is full. Returns the last two files."""
+    realm.restore()
+    before = realm.logs()
+    realm.env = realm.old_env
+    realm.start()
+    realm.call('put', [9], 'north')
+    realm.stop()
+    [last] = [path for path, content in realm.logs().items() if content != before[path]]
+    realm.restore()
+    if full:
+        config = realm.data / 'config.toml'
+        ordinary = config.read_text()
+        config.write_text(ordinary.replace('# max-segment-size = 1073741824', 'max-segment-size = 65536'))
+        assert config.read_text() != ordinary
+    else:
+        number = list(commits(before[last]))[-1][0] + 1
+        (realm.data / last).write_bytes(before[last] + struct.pack('<QQHI', number, 0, 1, 1000) + b'cut')
+    realm.start()
+    for _ in range(3):
+        realm.call('put', [9], 'north')
+    realm.stop()
+    [newest] = realm.logs().keys() - before.keys()
+    # The Host takes a snapshot when a file is full. A cut in the first save of the next file stops that snapshot too.
+    for snapshot in realm.data.glob('replicas/*/snapshots/*.snapshot_dir'):
+        if snapshot.name >= newest.name:
+            snapshot.with_suffix('.lock').touch()
+    realm.saved = realm.saved.with_name('full' if full else 'torn')
+    shutil.copytree(realm.data, realm.saved)
+    return last, newest
+
+
+def left_out(realm, newest, aside='.cut-1'):
+    """The Shard opens without the file, with every earlier save, and keeps the file under another name."""
+    realm.restore()
+    files = realm.files()
+    said = realm.convert('--check')
+    assert f'north: the log file {newest.name} has only the start of its first save' in said, said
+    assert realm.files() == files
+    assert recovered(realm) == 0
+    assert realm.files()[newest.with_suffix(aside)] == files[newest]
+    realm.start()
+    for name, values in SHARDS.items():
+        assert sorted(realm.rows('SELECT value FROM saved', name)) == sorted([value] for value in values + [9])
+    realm.stop()
+
+
+def stays_closed(realm, reason):
+    realm.restore()
+    for options in [['--check'], []]:
+        refuses(realm, lambda: realm.convert(*options), 'north: it does not open', reason)
+    logs, said = realm.logs(), len(realm.log_text())
+    realm.env = realm.old_env
+    realm.start()
+    refused(lambda: realm.rows('SELECT * FROM saved', 'north'))
+    realm.stop()
+    said = realm.log_text()[said:]
+    assert reason in said and 'panicked' not in said, said[-2000:]
+    assert realm.logs() == logs
+
+
+def cut_first_saves(realm):
+    """A crash can stop the first save into a new file of a log. The Shard stays closed if that save, or a later one,
+    was perhaps complete."""
+    plain = realm.saved
+    for full in [False, True]:
+        last, newest = new_log_file(realm, full)
+        last, file = realm.saved / last, realm.saved / newest
+        whole = file.read_bytes()
+        end = list(commits(whole))[1][1]
+        cut = whole[:34]
+        if not full:
+            for content in [whole[:18], whole[:10] + bytes(end - 10), cut + bytes(end - 34), whole[:end - 1]]:
+                file.write_bytes(content)
+                left_out(realm, newest)
+        file.write_bytes(cut)
+        left_out(realm, newest)
+
+        for reason, content in {'a complete save follows it': cut + bytes(end - 34) + whole[end:],
+                                'its end is in the file': whole[:end - 1] + bytes([whole[end - 1] ^ 1])}.items():
+            file.write_bytes(content)
+            stays_closed(realm, reason)
+        file.write_bytes(cut)
+        content = last.read_bytes()
+        last.unlink()
+        stays_closed(realm, 'it is the only file')
+        last.write_bytes(content)
+
+        # A second power cut can stop the Host at each step when it sets the file aside.
+        index, aside = file.with_suffix('.ofs'), file.with_suffix('.cut-1')
+        index.unlink()
+        left_out(realm, newest)
+        file.rename(aside)
+        realm.restore()
+        assert recovered(realm) == 0
+        file.write_bytes(whole[:10])
+        realm.restore()
+        assert recovered(realm) == 0
+        file.write_bytes(cut)
+        left_out(realm, newest, '.cut-2')
+
+        snapshots = file.parent.parent / 'snapshots'
+        newer = snapshots / file.name.replace('.stdb.log', '.snapshot_dir')
+        shutil.rmtree(newer, ignore_errors=True)
+        newer.with_suffix('.lock').unlink(missing_ok=True)
+        next(snapshots.glob('*01.snapshot_dir')).rename(newer)
+        next(newer.glob('*.snapshot_bsatn')).rename(newer / f'{newer.stem}.snapshot_bsatn')
+        stays_closed(realm, 'a snapshot is newer than it')
+        realm.saved = plain
+
+
 def unfinished_snapshots(realm):
     """A kill or a power cut can leave a snapshot of the control database empty, half written or full of zeros."""
     # The first start of a Realm writes no snapshot, so the unfinished one can be the only one.
@@ -379,12 +491,22 @@ def failed_save(realm):
     after = min(map(len, realm.logs().values()))
     # The engine ends the process if it cannot write the change. But it keeps the last 128 KiB in a buffer, and
     # goes on if it cannot write those.
-    for limit, message in [(before + 1000, 'not every Shard was saved'), (after - 1, 'north was not saved')]:
-        realm.restore()
+    def convert(limit, message):
         done = subprocess.run(**realm.command(), stderr=subprocess.PIPE, timeout=60, restore_signals=False,
                               preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit)))
         assert done.returncode and message in done.stderr, done
+
+    for limit, message in [(before + 1000, 'not every Shard was saved'), (after - 1, 'north was not saved')]:
+        realm.restore()
+        convert(limit, message)
         assert recovered(realm) == 0
+
+    # The second run begins a new file of the log, and the first save into it does not fit either.
+    realm.restore()
+    convert(before + 1000, 'not every Shard was saved')
+    convert(after - before - 100, 'north was not saved')
+    assert 'has only the start of its first save' in realm.convert()
+    realm.require(new=True)
 
 
 def stuck(realm):
@@ -432,7 +554,7 @@ if __name__ == '__main__':
         found = dict(images(Path(sys.argv[1]).resolve(), target, root))
         realm = Realm(target / 'debug/spacetimedb-standalone', root, found)
         module = [refusals, unconverted, players, conversion, unfinished_snapshots, interruptions, kills, torn_writes,
-                  damaged_logs, failed_save]
+                  cut_first_saves, damaged_logs, failed_save]
         native = [refusals, stuck, conversion, interruptions]
         small = [small_disk] if 'LYRACORE_SMALL_DISK' in os.environ else []
         try:

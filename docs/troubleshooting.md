@@ -193,6 +193,22 @@ world stay. [Update to 0.1.1](./updating.md#from-010-to-011) to prevent this.
 
 If you see this on 0.1.1 or later, restart the Realm too, and [report it](../SUPPORT.md).
 
+## A Shard stays closed because of a damaged save
+
+The game ports refuse every player, and `lyracore logs` has a line like this:
+
+```text
+the first save in the log file 00000000000000000021.stdb.log is damaged, and it was perhaps complete: a complete save follows it
+```
+
+The Realm could open without this save, but then it would lose changes that it had saved. So it stays closed and
+changes no file of the log. Each start gives the same error.
+
+1. Stop the Realm with `lyracore stop`, or with `systemctl --user stop lyracore` for a service.
+2. Copy `.lyracore/native-data` to another place. Delete no file in it.
+3. [Restore a backup](./quickstart-release.md#restore-a-backup).
+4. [Report it](#still-stuck) with the line from the log. Keep the copy, because it can still hold the lost changes.
+
 ## The Realm stalls for a moment at each snapshot
 
 Check whether the machine has moved Native Host memory to swap. Free enough RAM to keep the

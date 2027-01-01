@@ -1,0 +1,230 @@
+diff --git a/crates/commitlog/src/commitlog.rs b/crates/commitlog/src/commitlog.rs
+--- a/crates/commitlog/src/commitlog.rs
++++ b/crates/commitlog/src/commitlog.rs
+@@ -12,6 +12,7 @@ use log::{debug, error, info, trace, warn};
+
+ use crate::{
+     commit::StoredCommit,
++    cut_save,
+     error::{self, source_chain},
+     index::IndexError,
+     payload::Decoder,
+@@ -91,6 +92,7 @@ impl<R: Repo, T> Generic<R, T> {
+                         tail.push(meta.tx_range.start);
+                         break repo::create_segment_writer(&repo, opts, meta.max_epoch, meta.tx_range.end)?;
+                     }
++                    repo::ResumedSegment::Cut => repo.set_aside(last)?,
+                 }
+             } else {
+                 info!("repo {}: starting fresh log", repo);
+@@ -406,8 +408,12 @@ struct MostRecentNonEmptySegment<R> {
+ /// however, want to be lenient on this read-only path, so the number of
+ /// empty segments is tracked in the returned type rather than returning an
+ /// error.
+-fn open_newest_non_empty_segment<R: Repo>(repo: R) -> io::Result<Option<MostRecentNonEmptySegment<R::SegmentReader>>> {
++fn open_newest_non_empty_segment<R: Repo>(
++    repo: R,
++    before: u64,
++) -> io::Result<Option<MostRecentNonEmptySegment<R::SegmentReader>>> {
+     let mut segments = repo.existing_offsets()?;
++    segments.retain(|offset| *offset < before);
+
+     let mut empty_segments = 0;
+     let mut segment_offset;
+@@ -467,25 +473,28 @@ impl CommittedMeta {
+         metadata
+     }
+
+-    fn extract(repo: impl Repo) -> io::Result<Option<Self>> {
++    fn extract(repo: &impl Repo, before: u64) -> io::Result<Option<Self>> {
+         let Some(MostRecentNonEmptySegment {
+             empty_segments,
+             segment_offset,
+             mut segment_reader,
+-        }) = open_newest_non_empty_segment(&repo)?
++        }) = open_newest_non_empty_segment(repo, before)?
+         else {
+             return Ok(None);
+         };
+         let offset_index = repo.get_offset_index(segment_offset).ok();
+         match segment::Metadata::extract(segment_offset, &mut segment_reader, offset_index.as_ref()) {
+-            // Segment is intact.
+-            Ok(metadata) if empty_segments <= 1 => {
+-                assert!(
+-                    !metadata.tx_range.is_empty(),
+-                    "segment was promised to be non-empty but contains zero transactions"
+-                );
+-                Ok(Some(CommittedMeta::Complete { metadata }))
++            // Segment is non-empty, but has no whole commit.
++            Ok(segment::Metadata { tx_range, .. })
++            | Err(error::SegmentMetadata::InvalidCommit {
++                sofar: segment::Metadata { tx_range, .. },
++                ..
++            }) if tx_range.is_empty() => {
++                cut_save::ensure_cut(repo, segment_offset)?;
++                Self::extract(repo, segment_offset)
+             }
++            // Segment is intact.
++            Ok(metadata) if empty_segments <= 1 => Ok(Some(CommittedMeta::Complete { metadata })),
+             // Segment is good, but there are too many empty segments.
+             Ok(metadata) => Ok(Some(CommittedMeta::Prefix {
+                 metadata,
+@@ -494,16 +503,6 @@ impl CommittedMeta {
+                     format!("repo {}: too many empty segments: {}", repo, empty_segments),
+                 ),
+             })),
+-            // Segment is non-empty, but first commit is corrupt.
+-            Err(error::SegmentMetadata::InvalidCommit { sofar, source }) if sofar.tx_range.is_empty() => {
+-                Err(io::Error::new(
+-                    io::ErrorKind::InvalidData,
+-                    format!(
+-                        "repo {}: first commit in the most recent segment is corrupt: {}",
+-                        repo, source
+-                    ),
+-                ))
+-            }
+             // Some prefix of the segment is good.
+             Err(error::SegmentMetadata::InvalidCommit { sofar, source }) => Ok(Some(CommittedMeta::Prefix {
+                 metadata: sofar,
+@@ -545,7 +544,7 @@ impl From<CommittedMeta> for segment::Metadata {
+ ///
+ /// Unlike `open`, no segment will be created in an empty `repo`.
+ pub fn committed_meta(repo: impl Repo) -> io::Result<Option<CommittedMeta>> {
+-    CommittedMeta::extract(repo)
++    CommittedMeta::extract(&repo, u64::MAX)
+ }
+
+ pub fn commits_from<R: Repo>(repo: R, max_log_format_version: u8, offset: u64) -> io::Result<Commits<R>> {
+diff --git a/crates/commitlog/src/lib.rs b/crates/commitlog/src/lib.rs
+--- a/crates/commitlog/src/lib.rs
++++ b/crates/commitlog/src/lib.rs
+@@ -13,6 +13,7 @@ pub use spacetimedb_fs_utils::compression::CompressionStats;
+
+ pub mod commit;
+ pub mod commitlog;
++pub mod cut_save;
+ mod index;
+ pub mod repo;
+ pub mod segment;
+diff --git a/crates/commitlog/src/repo/fs.rs b/crates/commitlog/src/repo/fs.rs
+--- a/crates/commitlog/src/repo/fs.rs
++++ b/crates/commitlog/src/repo/fs.rs
+@@ -377,6 +377,27 @@ impl Repo for Fs {
+         fs::remove_file(self.segment_path(offset))
+     }
+
++    fn set_aside(&self, offset: u64) -> io::Result<()> {
++        match self.remove_offset_index(offset) {
++            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
++            _ => {}
++        }
++        let segment = self.segment_path(offset).0;
++        let mut number = 1;
++        // A later save has the same offset and can be cut too.
++        let aside = loop {
++            let path = segment.with_extension(format!("cut-{number}"));
++            if !path.try_exists()? {
++                break path;
++            }
++            number += 1;
++        };
++        fs::rename(&segment, &aside)?;
++        sync_dir(&self.root.0)?;
++        warn!("renamed {} to {}", segment.display(), aside.display());
++        Ok(())
++    }
++
+     fn compress_segment_with(&self, offset: u64, f: impl CompressOnce) -> io::Result<CompressionStats> {
+         let src = self.open_segment_reader(offset)?;
+         // if it's already compressed, leave it be
+diff --git a/crates/commitlog/src/repo/mod.rs b/crates/commitlog/src/repo/mod.rs
+--- a/crates/commitlog/src/repo/mod.rs
++++ b/crates/commitlog/src/repo/mod.rs
+@@ -9,7 +9,7 @@ pub use spacetimedb_fs_utils::compression::{CompressOnce, CompressionStats};
+
+ use crate::{
+     commit::{self, Commit},
+-    error,
++    cut_save, error,
+     index::{IndexFile, IndexFileMut},
+     segment::{self, FileLike, Header, Metadata, OffsetIndexWriter, Reader, Writer},
+     Options,
+@@ -139,6 +139,14 @@ pub trait Repo: Clone + fmt::Display {
+     /// Return [`io::ErrorKind::NotFound`] if no such segment exists.
+     fn remove_segment(&self, offset: u64) -> io::Result<()>;
+
++    /// Keep the segment at `offset` under a name that is not part of the log.
++    fn set_aside(&self, _offset: u64) -> io::Result<()> {
++        Err(io::Error::new(
++            io::ErrorKind::InvalidData,
++            "no valid commits in segment",
++        ))
++    }
++
+     /// Compress a segment in storage, marking it as immutable.
+     fn compress_segment(&self, offset: u64) -> io::Result<CompressionStats> {
+         self.compress_segment_with(offset, segment_compressor())
+@@ -201,6 +209,10 @@ impl<T: Repo> Repo for &T {
+         T::remove_segment(self, offset)
+     }
+
++    fn set_aside(&self, offset: u64) -> io::Result<()> {
++        T::set_aside(self, offset)
++    }
++
+     fn compress_segment_with(&self, offset: u64, f: impl CompressOnce) -> io::Result<CompressionStats> {
+         T::compress_segment_with(self, offset, f)
+     }
+@@ -296,6 +308,11 @@ pub enum ResumedSegment<W: io::Write> {
+     /// The [Metadata] is guaranteed to contain at least one valid commit.
+     /// A new segment should be created at `Metadata::tx_range.end()`.
+     Corrupted(Metadata),
++    /// The segment holds only the start of its first commit, and the commits
++    /// before it are whole.
++    ///
++    /// The segment should be set aside.
++    Cut,
+ }
+
+ /// Open the existing segment at `offset` for writing.
+@@ -332,16 +349,6 @@ pub fn resume_segment_writer<R: Repo>(
+         return Ok(ResumedSegment::Empty);
+     }
+
+-    let guard_non_empty = |meta: &Metadata| match meta.tx_range.is_empty() {
+-        true => Err(with_segment_context(
+-            "checking metadata",
+-            repo,
+-            offset,
+-            io::Error::new(io::ErrorKind::InvalidData, "no valid commits in segment"),
+-        )),
+-        false => Ok(()),
+-    };
+-
+     // The segment is now guaranteed to be non-empty, i.e. contain more bytes
+     // than the segment header.
+     //
+@@ -358,7 +365,10 @@ pub fn resume_segment_writer<R: Repo>(
+         Err(error::SegmentMetadata::InvalidCommit { sofar, source }) => {
+             warn!("{repo}: invalid commit in segment {offset}: {source}");
+             debug!("sofar={sofar:?}");
+-            guard_non_empty(&sofar)?;
++            if sofar.tx_range.is_empty() {
++                cut_save::ensure_cut(repo, offset)?;
++                return Ok(ResumedSegment::Cut);
++            }
+             return Ok(ResumedSegment::Corrupted(sofar));
+         }
+         Err(error::SegmentMetadata::Io(e)) => {
+@@ -387,7 +397,10 @@ pub fn resume_segment_writer<R: Repo>(
+             ),
+         ));
+     }
+-    guard_non_empty(&meta)?;
++    if meta.tx_range.is_empty() {
++        cut_save::ensure_cut(repo, offset)?;
++        return Ok(ResumedSegment::Cut);
++    }
+
+     if reader.sealed() {
+         Ok(ResumedSegment::Sealed(meta))
