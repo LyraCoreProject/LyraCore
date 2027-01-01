@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, open, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { createDiagnosticReporter, transpileProject } from "typescript-to-lua";
+import * as ts from "typescript";
 import { bindInvocation, readBinding, type SourceBinding } from "./bindings.ts";
 import { readDirectives } from "./directives.ts";
 import { allocateScriptId, renderScriptIds, scriptIds, SCRIPT_IDS_FILE } from "./script-ids.ts";
@@ -68,7 +70,7 @@ function checkEvent(file: string, event: string, packageName: string, catalogue:
 }
 
 function toolchainDir(): string {
-  return dirname(new URL(import.meta.url).pathname);
+  return import.meta.dir;
 }
 
 function repoRoot(): string {
@@ -100,14 +102,14 @@ async function compile(scriptsDir: string, source: string, outDir: string, bound
   const configPath = join(outDir, "tsconfig.json");
   await writeFile(configPath, JSON.stringify(config, null, 2));
 
-  const tstl = join(toolchain, "node_modules", "typescript-to-lua", "dist", "tstl.js");
-  const result = Bun.spawnSync({
-    cmd: ["bun", tstl, "-p", configPath],
-    stdout: "inherit",
-    stderr: "inherit",
-    cwd: repoRoot(),
+  const result = transpileProject(configPath);
+  const report = createDiagnosticReporter(process.stderr.isTTY, {
+    ...ts.sys,
+    getCurrentDirectory: repoRoot,
+    write: (message) => process.stderr.write(message),
   });
-  if (result.exitCode !== 0) {
+  result.diagnostics.forEach(report);
+  if (result.emitSkipped || result.diagnostics.some((d) => d.category === ts.DiagnosticCategory.Error)) {
     throw new ScriptRefusal(
       `typescript-to-lua refused ${source}. Its own diagnostics are above.`,
     );

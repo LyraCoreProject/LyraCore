@@ -227,3 +227,9 @@ test("a snapshot written before an appended column existed reads its declared de
     value: -1,
   });
 });
+
+test("the snapshot rejects malformed effects even when no spell is read", () => {
+  const input = JSON.parse(readFileSync(SNAPSHOT_PATH, "utf8"));
+  input.game_spell_effect[1].base_points = "invalid";
+  expect(() => BaseSnapshot.parse(JSON.stringify(input), "bad effect")).toThrow(/effect 1.*base_points/);
+});
