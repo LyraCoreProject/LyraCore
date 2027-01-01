@@ -35,14 +35,14 @@ pub(in crate::creatures) use ctx::instance_target::resolve as instance_creature;
 pub(in crate::creatures) use ctx::instance_target::{lookup as instance_target, shield_member};
 pub(crate) use ctx::sensing::start_over;
 pub(in crate::creatures) use ctx::wake_list;
+pub(in crate::creatures) use ctx::{
+    can_fly, runs_when_idle, selectable_for_attack, set_chase_mode, temporary_arrived,
+};
 pub(crate) use ctx::{
     character_arrived, charge_projection, direct_attack, home_of, initialize_chase, leg_position,
     pet_killed_unit, pet_lost_victim, recheck_chases, refresh_follow, reselect_victim, run,
     start_follow, start_pet_chase, stealth_relocated, stop_on_stored_leg, unforced_cast_refused,
     visit_autocaster,
-};
-pub(in crate::creatures) use ctx::{
-    runs_when_idle, selectable_for_attack, set_chase_mode, temporary_arrived,
 };
 pub(crate) use pet_autocast::PetAutocastSink;
 pub(crate) use spell_list::{ListCaster, ListSlot, ListTimers, ListUnit, SpellListSink, Stance};
@@ -610,6 +610,7 @@ pub(crate) trait IdleSink {
         gait: Gait,
         held: bool,
     );
+    fn commit_flight(&mut self, guid: u64, leg: Leg, facing: Option<f32>);
     fn commit_leg(&mut self, guid: u64, leg: Leg) {
         self.commit_oriented_leg(guid, leg, None);
     }
@@ -1352,10 +1353,10 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Awak
 const WANDER_START_MS: u32 = 1000;
 const WANDER_ENDS_MS: u32 = 1000;
 
-/// Whether a patrol at `at` is `yards` from a waypoint. A leg lands on the floor, and imported points
-/// can be high above it.
-fn is_within(yards: f32, waypoint: Point, at: Point) -> bool {
-    (waypoint.x - at.x).hypot(waypoint.y - at.y) < yards
+// Walkers can land on a floor far below the route point.
+fn at_waypoint(w: &impl IdleSink, c: &IdleCreature, waypoint: Point, yards: f32) -> bool {
+    (waypoint.x - c.at.x).hypot(waypoint.y - c.at.y) < yards
+        && (dist_sq(waypoint, c.at) < yards * yards || !w.can_fly(c.guid))
 }
 
 /// Where the patroller walks this firing; `None` while it stays where it stands. Arriving at its
@@ -1382,7 +1383,7 @@ fn patrol_destination<W: IdleSink + MotionSink>(
     let terminal = at + 1 == route.len() && w.script_repeat(c.guid) == Some(false);
     let next = route[next_waypoint_idx(at, route.len())];
     let cursor = if terminal { 0 } else { next.id };
-    let reached = is_within(WAYPOINT_ARRIVE_YD, here.at, c.at);
+    let reached = at_waypoint(w, c, here.at, WAYPOINT_ARRIVE_YD);
     // Only a point with a wander keeps state between firings, so only it reads the progress row.
     if here.wander_yd > 0.0 {
         let progress = w.patrol_progress(c.guid);
@@ -1442,8 +1443,12 @@ fn wander_at_waypoint<W: IdleSink>(
     mut progress: PatrolProgress,
     ends_ms: u32,
 ) -> Option<Point> {
+    let flying = w.can_fly(c.guid);
     if !leg_in_flight(tick.now_ms, ends_ms) {
-        if (here.at.x, here.at.y) != (c.at.x, c.at.y) {
+        if flying && !at_waypoint(w, c, here.at, WAYPOINT_ARRIVE_YD) {
+            return Some(here.at);
+        }
+        if !flying && (here.at.x, here.at.y) != (c.at.x, c.at.y) {
             w.commit_leg(
                 c.guid,
                 Leg {
@@ -1471,25 +1476,41 @@ fn wander_at_waypoint<W: IdleSink>(
         );
         return None;
     }
-    if !is_within(here.wander_yd + WAYPOINT_ARRIVE_YD, here.at, c.at) {
+    if !at_waypoint(w, c, here.at, here.wander_yd + WAYPOINT_ARRIVE_YD) {
         return Some(here.at);
     }
     let to = wander_point(here.at.x, here.at.y, w.roll(), w.roll(), here.wander_yd);
-    let step = w.navigate(c.guid, to, 2.0 * here.wander_yd, 0.0);
     let gait = w.idle_gait(c.guid, Gait::Walk);
     let speed = w.speed_of(c.guid, gait);
-    let (x, y, dur_ms) = leg_toward((c.at.x, c.at.y), step, speed)?;
+    let dur_ms = if flying {
+        let at = Point {
+            x: to.0,
+            y: to.1,
+            z: here.at.z,
+        };
+        let mut leg = flight_leg(c.at, at, speed, gait);
+        if leg.dur_ms == 0 {
+            return None;
+        }
+        leg.hold_until_landed = false;
+        w.commit_flight(c.guid, leg, None);
+        leg.dur_ms
+    } else {
+        let step = w.navigate(c.guid, to, 2.0 * here.wander_yd, 0.0);
+        let (x, y, dur_ms) = leg_toward((c.at.x, c.at.y), step, speed)?;
+        w.commit_leg(
+            c.guid,
+            Leg {
+                to: (x, y),
+                z_fallback: here.at.z,
+                dur_ms,
+                gait,
+                hold_until_landed: false,
+            },
+        );
+        dur_ms
+    };
     let pause_ms = wander_pause_ms(w, &mut progress, here.wander_yd);
-    w.commit_leg(
-        c.guid,
-        Leg {
-            to: (x, y),
-            z_fallback: here.at.z,
-            dur_ms,
-            gait,
-            hold_until_landed: false,
-        },
-    );
     // Expiry can interrupt a step as well as its pause.
     w.patrol_step(
         c.guid,
@@ -1509,12 +1530,16 @@ fn wander_at_waypoint<W: IdleSink>(
 /// One held leg to a waypoint in reach, else one held walk toward it. A patrol that finds no way
 /// goes straight on, so it never stops for good.
 fn walk_toward_waypoint<W: IdleSink>(w: &mut W, c: &IdleCreature, to: Point) {
-    if is_within(WAYPOINT_ARRIVE_YD, to, c.at) {
+    if at_waypoint(w, c, to, WAYPOINT_ARRIVE_YD) {
+        return;
+    }
+    let gait = w.idle_gait(c.guid, Gait::Walk);
+    let speed = w.speed_of(c.guid, gait);
+    if w.can_fly(c.guid) {
+        w.commit_flight(c.guid, flight_leg(c.at, to, speed, gait), None);
         return;
     }
     let dist_sq = dist_sq(to, c.at);
-    let gait = w.idle_gait(c.guid, Gait::Walk);
-    let speed = w.speed_of(c.guid, gait);
     if dist_sq > PATROL_REACH_YD * PATROL_REACH_YD {
         if let Some(points) = w.patrol_walk(c.guid, to) {
             let ms = chase_math::duration(c.at, &points, speed);
@@ -1532,6 +1557,28 @@ fn walk_toward_waypoint<W: IdleSink>(w: &mut W, c: &IdleCreature, to: Point) {
             hold_until_landed: true,
         },
     );
+}
+
+fn flight_leg(from: Point, to: Point, speed: f32, gait: Gait) -> Leg {
+    use lyracore_shared::movement_path::{distance, sample, MAX_DISTANCE};
+
+    let from = (from.x, from.y, from.z);
+    let to = (to.x, to.y, to.z);
+    let length = distance(from, to);
+    let (x, y, z) = if length > MAX_DISTANCE {
+        // Leave enough of the climb for a final leg outside the arrival radius.
+        let step = MAX_DISTANCE.min(length - 2.0 * WAYPOINT_ARRIVE_YD);
+        sample(from, &[to], step / length).0
+    } else {
+        to
+    };
+    Leg {
+        to: (x, y),
+        z_fallback: z,
+        dur_ms: (distance(from, (x, y, z)) / speed * 1000.0).ceil() as u32,
+        gait,
+        hold_until_landed: true,
+    }
 }
 
 /// Returns the sensors visited and the creatures pulled.
@@ -3044,18 +3091,30 @@ fn follow_formation<W: IdleSink + MotionSink>(
         w.teleport_facing(c.guid, at, leader.drawn_heading(tick.now_micros));
         return;
     }
-    let Some(heading) = leader.travel_heading(end) else {
-        return;
+    let flying = w.can_fly(c.guid);
+    let heading = match leader.travel_heading(end) {
+        Some(heading) => heading,
+        None if flying && leader.start.z != leader.dest.z => 0.0,
+        None => return,
     };
     let dest = formation_slot(leader.dest, heading, slot.distance, slot.angle);
-    let dest = w.ground_slot(&leader, dest);
-    let target = (dest.x, dest.y);
-    let distance = (target.0 - c.at.x).hypot(target.1 - c.at.y);
+    let (dest, distance) = if flying {
+        (dest, dist_sq(c.at, dest).sqrt())
+    } else {
+        let dest = w.ground_slot(&leader, dest);
+        (dest, (dest.x - c.at.x).hypot(dest.y - c.at.y))
+    };
     if distance < 0.2 {
         return;
     }
     let remaining = (end - tick.now_micros) as f32 / 1_000_000.0;
     let speed = (distance / remaining).min(1.3 * w.speed_of(c.guid, Gait::Run));
+    let gait = w.idle_gait(c.guid, if leader.run { Gait::Run } else { Gait::Walk });
+    if flying {
+        w.commit_flight(c.guid, flight_leg(c.at, dest, speed, gait), Some(heading));
+        return;
+    }
+    let target = (dest.x, dest.y);
     let step = w.navigate(c.guid, target, distance, 0.0);
     let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
         // The next leg moves the slot, so wait no longer than this leg was planned to last.
@@ -3069,7 +3128,7 @@ fn follow_formation<W: IdleSink + MotionSink>(
             to: (x, y),
             z_fallback: dest.z,
             dur_ms,
-            gait: w.idle_gait(c.guid, if leader.run { Gait::Run } else { Gait::Walk }),
+            gait,
             hold_until_landed: true,
         },
         Some(heading),

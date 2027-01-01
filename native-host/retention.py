@@ -161,12 +161,44 @@ def check_cleanup(host, obsolete=()):
 
     host.restart()
     verify()
+    if not host.dev:
+        check_unfinished_control_snapshots(host, verify)
     check_unreadable_snapshots(host, verify)
 
     damaged = []
     host.restart(lambda: damaged.append(damage_latest_snapshot(host)))
     verify()
     assert damaged[0].read_bytes().startswith(DAMAGE), 'the damaged snapshot is not the invalid one'
+
+
+def check_unfinished_control_snapshots(host, verify):
+    control = host.data / 'control-db'
+    whole = max(control.glob('snap.*')).read_bytes()
+    unfinished = None
+
+    def plant():
+        nonlocal unfinished
+        # sled reads the last name in sorted order, including files that end in .generating.
+        latest = max(control.glob('snap.*'))
+        unfinished = control / f'snap.{int(latest.suffix[1:], 16) + 1:016X}.generating'
+        assert unfinished > latest
+        unfinished.write_bytes(content)
+
+    def plant_alone():
+        """A kill during the second start of a Realm leaves no complete snapshot beside the unfinished one."""
+        plant()
+        for path in control.glob('snap.*'):
+            if path != unfinished:
+                path.unlink()
+
+    contents = (b'', whole[:len(whole) // 2], bytes(len(whole)))
+    for content, change in [*((content, plant) for content in contents), (contents[1], plant_alone)]:
+        log_start = len(host.log_text())
+        host.restart(change)
+        line = f'removed {unfinished.name}, an unfinished snapshot of the control database'
+        assert host.log_text()[log_start:].count(line) == 1, line
+        assert not unfinished.exists(), unfinished
+        verify()
 
 
 def check_unreadable_snapshots(host, verify):

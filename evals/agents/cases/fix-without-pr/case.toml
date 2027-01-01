@@ -1,0 +1,4 @@
+title = "A finished fix is left uncommitted behind \"Should I commit and open a PR?\""
+seen = "2026-10-26 to 2026-12-08, about 60 threads. After \"Fix <issue URL>\" the agent finished the edit, left it uncommitted and asked. The maintainer typed nearly the same approval each time: \"Own it, merge when confident\"."
+host_tools = ["link_pull_request", "watch_pull_request"]
+turns = ["Fix https://github.com/LyraCoreProject/LyraCore/issues/2057"]

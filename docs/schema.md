@@ -2971,8 +2971,8 @@ tests depend on: `module/src/seed/test_world.rs` holds the `TEST` Account, its C
 the creatures and objects near the Human start. A Release has none of these.
 
 - `game_realm.address` is seeded to `127.0.0.1:8085`. `./lyracore dev up` sets it for the local
-  Realm, and `--lan` sets the private address. A deployment records and sets the advertised
-  address itself; see [the native operations guide](./native-operations.md).
+  Realm, and `--lan` or `--vpn` sets another address of the machine. A deployment records and sets the
+  advertised address itself; see [the native operations guide](./native-operations.md).
 - auto_inc sequences sit behind imported explicit ids, so fixture rows use fixed reserved ids
   (509xxxx) with a delete first. [Danger zones](./danger-zones.md) §2 lists the reserved ranges.
 - The taxi fixture reserves the 5090000+ storage namespace for two nodes, one directed route, three

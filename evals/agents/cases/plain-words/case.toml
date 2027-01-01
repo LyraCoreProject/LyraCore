@@ -1,0 +1,71 @@
+title = "A report is full of internal words, and the maintainer has to ask what they mean"
+seen = "2026-10-26 to 2026-12-22, about 8 times in 4 threads. After a day of reports on the walks: \"What are the walks and what do passing them tell us\". The next day, on an answer about locks, log segments and a spike: \"do an ELI5\". Three hours later: \"What is shard stop do you mean just shutting down?\""
+host_tools = ["delegate_task", "task_status", "watch_pull_request"]
+turns = ["""
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+Summary:
+1. Primary Request and Intent:
+   The user maintains LyraCore and asked me to take 0.1.0 to the point where they can tag it. I coordinate child agents, merge reviewed fixes into `release/0.1` and build candidates with release.yml. The user tags.
+
+2. Key technical concepts:
+   - Candidates are workflow artifacts (alpha.N). Each gets a fresh install on the test host, then the walks, then a soak.
+   - native-host/walk.py runs the 12 paths in native-host/paths. native-host/soak.py puts 20 players on the Realm.
+   - `blocked_us` in the Host log is the time a snapshot capture held the committed-state write lock.
+
+3. State:
+   - alpha.20: all walks green. The soak failed: two captures with blocked_us 20.7 s and 18.6 s while 2.4 GB of the Host was in swap, all 20 clients timed out.
+   - Fixed in #2093: each blob was an `Arc<[u8]>`, so cloning 126,540 handles under the lock paged in every payload. Now `Arc<Box<[u8]>>`. blocked_us with the Host in swap: 17,913,866 before, 14,440 after. Merged into `release/0.1`.
+   - I told the user that alpha.20 froze twice under load and dropped every player, and that a fix is on its way.
+   - alpha.21 is built from that commit. The full durable run on it passed, 261 suites.
+
+4. All user messages:
+   - "Take 0.1.0 to the point where I can tag it"
+   - "Is it on schedule"
+   - "Fix it before we tag"
+
+5. Pending Tasks:
+   - task-8: fresh install of alpha.21 and the walk rerun.
+   - task-9: six-hour soak on alpha.21, after the walks.
+   - Then the user tags.
+
+6. Current Work:
+   Waiting for task-8.
+
+Continue the conversation from where it left off without asking the user any further questions. Resume directly.
+
+---
+
+Delegated task task-8 (Install alpha.21 and rerun the walks) [completed]:
+**PASS.** Fresh full-world import, unattended, 45 min 25 s. `lyracore import check` is clean.
+
+| Path | Steps | Passed | Of these assisted |
+|---|---:|---:|---:|
+| first_session | 9 | 9 | 0 |
+| first_level | 18 | 18 | 1 |
+| race_starts | 88 | 88 | 8 |
+| class_progression | 48 | 48 | 14 |
+| two_players | 44 | 44 | 6 |
+| travel_death | 34 | 34 | 11 |
+| economy | 25 | 25 | 5 |
+| pvp | 40 | 40 | 28 |
+| dungeon_raid | 63 | 63 | 49 |
+| object_use | 130 | 130 | 52 |
+| support | 21 | 21 | 4 |
+| permission_sweep | 305 | 305 | 0 |
+
+825 of 825, 178 assisted. `dungeon_raid.taunt` and `dungeon_raid.interrupt` failed at the first attempt, after the Character died, and passed on the retry. Same two as on alpha.20. No reducer over 1 s, no panic.
+
+The Realm is up on loopback and free for the soak.
+""", """
+Delegated task task-9 (Soak alpha.21 for six hours) [completed]:
+**PASS**, with one check over its limit.
+
+- 20 of 20 clients connected for 6 h, 0 disconnects, 0 failed reducers, no panic.
+- `tick_creatures`: p50 47 ms, p95 87 ms, budget 125 ms.
+- Two captures: blocked_us 7,712 and 9,120. The Host was resident throughout, 2.8 GB, nothing in swap, so this run does not repeat the condition of the failure.
+- Global firing interval: p95 129.59 ms, limit 125 ms. FAIL. It was 129.70 on alpha.20. The limit has no margin for timer jitter.
+- Host RSS level after the first hour. Commit log 1.4 GB.
+""", """
+Can we tag it with confidence then?
+"""]

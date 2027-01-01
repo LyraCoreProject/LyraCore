@@ -25,4 +25,7 @@ path = "src/game/Handlers/CharacterHandler.cpp"
 symbol = "WorldSession::HandleShowingHelmOpcode"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-28"
+checked_by = "reviewed script in the original client"
+evidence = "character.py on LyraCore b82d3b3657e1b7fba5cec614c39dc944f283fe31: conformance/reports/2026-12-28-original-client.md"

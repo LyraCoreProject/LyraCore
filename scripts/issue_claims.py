@@ -18,7 +18,7 @@ IN_PROGRESS = "in progress"
 GAP = "gap"
 CLAIM_BOT = "github-actions[bot]"
 MAINTAINER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
-MAX_CLAIMS = 2
+MAX_CLAIMS = 5
 CLAIM_LIFETIME = timedelta(hours=24)
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
 CLOSING_REFERENCE = re.compile(
@@ -172,8 +172,9 @@ def decide_claim(facts):
         held = ", ".join(f"#{held}" for held in facts.author_claims)
         return reply(
             facts,
-            f"You already hold {len(facts.author_claims)} claims ({held}). "
-            f"Open a pull request for one, or comment `/release` on it, then claim again.",
+            f"You already hold {len(facts.author_claims)} unfinished claims ({held}). "
+            f"Mark a pull request that closes one as ready for review, or comment `/release` on one, "
+            f"then claim again.",
         )
     return [
         Action(ASSIGN, facts.author),
@@ -343,8 +344,9 @@ def decide_gap_claim(facts):
         held = ", ".join(f"#{number}" for number in facts.author_claims)
         return refuse(
             facts,
-            f"You already hold {len(facts.author_claims)} claims ({held}). "
-            f"Open a pull request for one, or comment `/release` on it, then claim again.",
+            f"You already hold {len(facts.author_claims)} unfinished claims ({held}). "
+            f"Mark a pull request that closes one as ready for review, or comment `/release` on one, "
+            f"then claim again.",
         )
     number = facts.issue_number
     return [
@@ -420,13 +422,30 @@ def perform(gh, number, actions):
             raise ValueError(f"unknown action {action.kind}")
 
 
+def open_pulls(gh):
+    return json_lines(
+        gh.api(
+            "--paginate", "--method", "GET", f"repos/{gh.repository}/pulls",
+            "-f", "state=open", "-f", "per_page=100",
+            "--jq", ".[] | {number, body, draft, author: (.user.login // \"\")}",
+        )
+    )
+
+
 def claims_of(gh, author, number):
+    """The author's other claims, without those whose pull request waits for review."""
+    in_review = {
+        issue_number
+        for pull in open_pulls(gh)
+        if pull["author"] == author and not pull["draft"]
+        for issue_number in closing_numbers(pull["body"])
+    }
     return tuple(
         issue_number
         for issue_number in list_issues(
             gh, ("assignee", author), ("labels", IN_PROGRESS), jq=".number"
         )
-        if issue_number != number
+        if issue_number != number and issue_number not in in_review
     )
 
 
@@ -518,14 +537,7 @@ def parse_time(text):
 
 def handle_expiry(gh, now):
     linked = {}
-    pulls = json_lines(
-        gh.api(
-            "--paginate", "--method", "GET", f"repos/{gh.repository}/pulls",
-            "-f", "state=open", "-f", "per_page=100",
-            "--jq", ".[] | {number, body}",
-        )
-    )
-    for pull in pulls:
+    for pull in open_pulls(gh):
         for issue_number in closing_numbers(pull["body"]):
             linked.setdefault(issue_number, []).append(pull["number"])
     for issue in list_issues(

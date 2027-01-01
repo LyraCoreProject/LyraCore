@@ -1,0 +1,28 @@
+diff --git a/crates/lyracore-shared/src/battleground.rs b/crates/lyracore-shared/src/battleground.rs
+index e8fc376a3..f76b409bb 100644
+--- a/crates/lyracore-shared/src/battleground.rs
++++ b/crates/lyracore-shared/src/battleground.rs
+@@ -16,7 +16,7 @@ pub const IMPORT_FAMILY: &str = "battlegrounds";
+ pub const fn alterac_beacon(entry: u32) -> Option<(u32, u32)> {
+     match entry {
+         178724..=178726 => Some((83, 13161)),
+-        178545 | 178547 | 178549 => Some((84, 13178)),
++        178545 | 178547 | 178549 | 178605 => Some((84, 13178)),
+         _ => None,
+     }
+ }
+diff --git a/module/src/gameobject/lifecycle.rs b/module/src/gameobject/lifecycle.rs
+index 98b52ed39..3529b28e0 100644
+--- a/module/src/gameobject/lifecycle.rs
++++ b/module/src/gameobject/lifecycle.rs
+@@ -581,6 +581,10 @@ mod tests {
+                 assert_eq!(beacon_timer(entry), Some((AlteracFlyer(flyer), 60_000_001)));
+             }
+         }
++        assert_eq!(
++            beacon_timer(178605),
++            Some((AlteracFlyer(13178), 60_000_001))
++        );
+         assert_eq!(beacon_timer(178546), None);
+     }
+ 
