@@ -17,6 +17,37 @@ LyraCore is not affiliated with, endorsed by or sponsored by Blizzard Entertainm
 Warcraft is a trademark of Blizzard Entertainment, Inc. LyraCore ships no game client and no game
 files: you need your own 1.12.1 client.
 
+## What is new in 0.2.0
+
+### Less CPU
+
+0.2 uses about a quarter of the CPU of 0.1.2 with 301 players spread over a continent, and about a third with all
+of them in one place. The game rules are native code now, and the live world stays in memory. In the same test,
+0.2 also needs less CPU than vMaNGOS, a mature 1.12 server written in C++.
+
+These are simulated players who walk, turn and emote. We have not compared fights, spells or dungeons yet. Our
+server still takes about three times the memory of vMaNGOS. [Speed](#speed) has all numbers and how we measured
+them.
+
+### Running a Realm
+
+- After a crash, the Realm starts again by itself. If it crashes eight times in a row, it stays down and the log
+  says where to look.
+- A power cut during a save, or a damaged snapshot, no longer keeps a Realm closed in the cases that we know.
+- The game rules now run with all rights of your user. Install only Releases and Packages from people you trust.
+- From 0.2 on, an older version refuses a Realm whose data only a newer one can read, and changes nothing.
+
+If you write rules in Rust, a changed function is in the running game about half a second after you save. That
+number is for Linux.
+
+### Update
+
+From 0.1.2, run `lyracore update` in the project folder. Your Accounts, Characters and imported world stay. 0.1
+cannot open the Realm afterwards, so read [the guide](./updating.md#from-01-to-02) first.
+
+From 0.1.1, the same command moves you to 0.1.2. Run it again for 0.2.0. If you still run 0.1.0, [install the
+newest Release](./quickstart-release.md#1-install) before that.
+
 ## Speed
 
 With 301 players who move, 0.2 needs less CPU than vMaNGOS. We measured both servers on one machine, with the
@@ -34,8 +65,21 @@ is better.
 Each number is the mean of two or three starts. In every row, the highest start of LyraCore was below the lowest
 start of vMaNGOS.
 
-Moves also arrive sooner. 99 of 100 reached the other players within 23 ms when the players were spread out, and
-within 38 ms in one place. vMaNGOS needed about 250 ms.
+We also compared 0.2 with 0.1.2 on the same machine, with three starts of each version in turn. This table has the
+middle value of the three, in the same unit:
+
+| 301 players | LyraCore 0.1.2 | LyraCore 0.2 |
+| --- | ---: | ---: |
+| Spread over one continent | 851 | 197 |
+| Spread over one continent, with path data | 922 | 211 |
+| All in one place | 809 | 247 |
+| All in one place, with path data | 805 | 257 |
+
+With the players spread out, 99 of 100 moves arrive within 23 ms, and 0.1.2 needed about 50. In one place 0.2 is a
+little slower than 0.1.2, with 38 ms in place of 30. We want to [change
+that](https://github.com/LyraCoreProject/LyraCore/issues/2379).
+
+vMaNGOS needed about 250 ms in both cases.
 
 In a second test with up to 1,000 players, LyraCore needed 687 ms per second spread out and 594 in one place. We
 made one start for each. Every creature round ran on time, nobody was disconnected, and 99 of 100 moves arrived
