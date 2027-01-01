@@ -26,6 +26,12 @@ path = "module/src/nav.rs"
 symbol = "pursuit_path"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/PathFinder.cpp#L128-L155"
 
+[[known_gaps]]
+description = "A creature on a route stands still for a moment at each corner. In Stormwind and Goldshire, in the original client, its next walk began 0.28 seconds after the last one ended (median of 109 corners), and 0.08 seconds on the Reference Server (44 corners). The stop is at most about half a second, because the server looks at each creature every 500 milliseconds and sends the next walk only after the last one has ended."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "patrol"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/WaypointMovementGenerator.cpp#L283-L287"
+
 [[deliberate_deviations]]
 id = "spell_list_injured_friend"
 result = "A Spell List slot aimed at an injured friend (target types 17 and 18) casts on the friend that lacks the largest share of its health, the lowest guid first among equals. The Reference Server casts on the first qualifying unit in its victim's hostile reference list, which is the qualifying friend that took the victim most recently, whatever health it lacks."
