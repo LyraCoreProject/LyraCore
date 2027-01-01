@@ -15,6 +15,27 @@ LyraCore is not affiliated with, endorsed by or sponsored by Blizzard Entertainm
 Warcraft is a trademark of Blizzard Entertainment, Inc. LyraCore ships no game client and no game
 files: you need your own 1.12.1 client.
 
+## What is new in 0.1.2
+
+To move a Realm from 0.1.1, run `lyracore update` in the project folder. [Updating a
+Realm](./updating.md#from-011-to-012) has the details. Accounts, Characters and the imported world stay.
+If your Realm still runs 0.1.0, update before 10 January 2027. On that day its creatures [can stop
+walking](./troubleshooting.md#patrols-and-wandering-creatures-stand-still).
+
+- Many players in one place cost much less server time, so creatures decide at full speed beside 301
+  moving players.
+- Warriors can Charge targets beside a wall or on a low ledge, and Charge starts the attack.
+- Pets keep up with their owners in Stormwind. For most of this you need a new import, which is optional.
+- Creatures no longer stop for ever in the middle of a route.
+- Raids reset on time after a restart of the Realm.
+- Entering the world on a slow line takes less than half the time.
+- A Realm starts again after a crash at a bad moment of a start, and after damage to its newest snapshot.
+- The HTTP port answers only the Operator. If a program of your own uses it, or your own service starts the
+  Host, [read this first](./updating.md#from-011-to-012).
+- `lyracore start --vpn ADDRESS` lets you play over a VPN such as Tailscale.
+
+[All changes in 0.1.2](#all-changes-in-012) has the full list.
+
 ## What is new in 0.1.1
 
 To move a Realm from 0.1.0, follow [Updating a Realm](./updating.md#from-010-to-011). Accounts,
@@ -168,9 +189,9 @@ those edits.
   an NVIDIA card and WebKitGTK 2.54.1. The window opens and shows nothing. The Realm is not affected,
   and we have not yet confirmed the cause. The same build draws correctly in our tests on Linux
   without an NVIDIA card, with WebKitGTK 2.54.1 and 2.54.5, on X11 and on Wayland.
-- **The player limit is not measured.** Creature updates are scheduled every 125 ms. With 20 players
-  moving and fighting on a full world they ran on schedule, and one update took 39 ms at the median
-  and 64 ms at the 95th percentile. We have not tested more players than that.
+- **The player limit is not known.** In our largest test, 301 players moved in one place on a server with
+  two cores. Creatures decided at full speed, and the slowest 5% of replies took 46 to 92 ms. We have not
+  tested as many people who fight, trade and group.
 - In Orgrimmar, a pet can lose its owner where a walkway crosses a street
   ([#2211](https://github.com/LyraCoreProject/LyraCore/issues/2211)).
 - A creature that stands in a niche of a wall, or has to run a long way round, may not reach a player who
@@ -378,7 +399,7 @@ steps.
 ### Running a Realm
 
 - We changed the plan for 0.2: a 0.1 Realm can move to it and keeps its database. The notes of 0.1.1 said
-  that such a Realm cannot move. The move is not built yet. Until 0.2 is out, there is nothing for you to do.
+  that such a Realm cannot move. Until 0.2 is out, there is nothing for you to do.
 - 0.2 will make the server faster. Dungeons and raids as Packages, and Packages that add items, creatures and
   quests, come in 0.3. Lua script files go away in 0.3, one version later than the notes of 0.1.0 said.
 - When 0.2 is out, `lyracore update` offers it after the last 0.1 release, and downloads it only if you type

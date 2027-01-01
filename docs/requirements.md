@@ -131,7 +131,7 @@ Use the tag of the Release you want. For development, clone without `--branch` a
 [Updating the checkout](./local-realm.md#updating-the-checkout).
 
 ```bash
-git clone --branch v0.1.1 https://github.com/LyraCoreProject/LyraCore.git LyraCore
+git clone --branch v0.1.2 https://github.com/LyraCoreProject/LyraCore.git LyraCore
 cd LyraCore
 ./lyracore doctor
 ```

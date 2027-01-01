@@ -165,7 +165,7 @@ its own.
 To update without `lyracore update`:
 
 ```bash
-tag=v0.1.1 # replace with the published Release tag you want
+tag=v0.1.2 # replace with the published Release tag you want
 git fetch origin tag "$tag"
 git checkout --no-overwrite-ignore --detach "refs/tags/$tag"
 ./lyracore dev down && ./lyracore dev up
