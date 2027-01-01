@@ -17,6 +17,8 @@ import stored_tables
 import transfer_recovery
 
 STOP = 'native_shard_stop'
+# What the Host logs after each start of a Shard.
+STARTED = '`native_shard_start` took'
 LIMIT_SECONDS = 10
 SHARD_LIMIT_SECONDS = 9.5
 # How late a slow machine may see the end of the process. `lyracore stop` waits 15 seconds in all.
@@ -83,7 +85,8 @@ def check_publish(host, shard):
 
     player = host.enter_world('Undisturbed', at=(0, 0, 1500, 0))
     host.call('debug_break_shard_stop', [False])
-    starts = shard.reducers().count('native_shard_start')
+    # The commit log loses its old starts when the cleanup after a snapshot runs, so count in the Host's log.
+    starts = host.log_text().count(STARTED)
     try:
         host.publish(host.variant(b'refused'))
     except RuntimeError as error:
@@ -92,7 +95,8 @@ def check_publish(host, shard):
         raise AssertionError('the Host replaced rules that could not save')
     player.send(0xb7, struct.pack('<IIffffI', 0, 1000, 0.5, 1500, 0, 0, 0))
     host.wait_until(lambda: unit(host, player.guid)[0] == 0.5, 'the refused publish ended a World Session')
-    assert shard.reducers().count('native_shard_start') == starts
+    after = host.log_text().count(STARTED)
+    assert after == starts, f'{starts} starts before the refused publish and {after} after it'
     host.restart()
 
 
@@ -214,7 +218,7 @@ def check_stop_while_a_shard_opens(host, shard, hung):
     host.wait_until(lambda: host.answers(hung), 'the hung Shard did not open')
     host.call('debug_break_shard_stop', [True], database=hung)
     logged = len(shard.reducers())
-    assert '`native_shard_start` took' in log(), log()
+    assert STARTED in log(), log()
     assert identity not in ''.join(re.findall('`native_shard_start` took.*', log())), 'the start was not slow'
     # The start ends in the middle of the stop.
     stop(host, signal.SIGTERM)
