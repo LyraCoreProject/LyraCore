@@ -66,7 +66,8 @@ the Realm: a Host also starts when only some of the Shards have the new rules.
 The log of a Shard grows by about the size of the old WASM Module, and by the size of each table that gets a new
 column. If that makes the newest file of the log larger than 1 GiB, the Host also writes a new snapshot. If the
 disk has less space than all Shards need, plus 64 MiB, the command refuses before it saves the first one. If the
-disk still gets full during a save, free some space and run the command again.
+disk still gets full during a save, free some space and run the command again. That also works if the disk gets full
+twice, unless the second cut save left [more than 256 MiB](#a-log-file-with-only-the-start-of-a-save).
 
 A disk can also damage what it saved long ago, and a power cut can lose an early part of the last writes and keep
 a later one. If such a place is near the end of the log, no Host reads what follows it. The command then prints a
@@ -101,11 +102,16 @@ The Host does this only if all of this is true:
 - The file is the newest one of the log, and its header is that of a new file.
 - It begins as the save with its number does, and the end of that save is missing. The file is too short, or it has
   only zeros from a place before the checksum on.
-- The save is not whole with another length. A damaged length can make a complete save look cut.
-- No whole save follows. The Host searches for one only in a file of at most 256 MiB, and refuses a larger one.
+- The save is not whole with another length. A damaged length can make a complete save look cut, also if only zeros
+  follow it.
+- No whole save follows.
 - The index of the file is empty. It gets an entry only after the disk has the save.
 - All files before it have whole saves without a gap, up to the number where this file begins.
 - No complete snapshot has this number or a later one.
+
+The Host reads the whole file to look for complete saves. It refuses a file of more than 256 MiB, and one with more
+than 10 million places that look like a save. At that limit, one search takes about 3 seconds, and a start needs three
+of them. The largest WASM Module measured so far has 198 MB and 791,000 such places.
 
 `convert --check` only prints a line, and `convert` renames the file when it saves the Shard:
 

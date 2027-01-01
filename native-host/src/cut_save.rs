@@ -1,41 +1,127 @@
 //! Tells the start of a save that never finished from damage to a complete one.
 
 use crate::{
-    commit::{Commit, Header, StoredCommit},
+    commit::{Commit, Header},
     commitlog, error,
     repo::{Repo, SegmentReader as _, TxOffset},
     segment, DEFAULT_LOG_FORMAT_VERSION,
 };
-use std::io::{self, Cursor, Read as _};
+use crc32c::{crc32c, crc32c_append, crc32c_combine};
+use std::{
+    array,
+    io::{self, Read as _},
+    ops::Range,
+};
 
-/// How many bytes after a damaged place a search reads, and how many it takes checksums of. The largest commit
-/// measured so far, a conversion, has 34 MB, so the next one begins much earlier.
+/// How many bytes after a damaged place a search reads. A publish saves the old and the new WASM Module, and the
+/// two of a Release have 69 MB.
 pub const SEARCHED: u64 = 256 << 20;
 
-/// Whether a whole commit that belongs after transaction `next` - 1 begins anywhere in `rest`. Returns nothing
-/// if the search took too many checksums to go on.
-pub fn goes_on(rest: &[u8], next: TxOffset, epoch: u64) -> Option<bool> {
-    let mut checked = 0;
-    for at in 0..rest.len() {
-        let rest = &rest[at..];
-        let Ok(Some(header)) = Header::decode(rest) else {
-            continue;
-        };
-        let possible = (next..=next + at as TxOffset).contains(&header.min_tx_offset)
-            && header.epoch == epoch
-            && header.len as usize <= rest.len();
-        if !possible {
-            continue;
+/// How many checksums a search takes, in about 3 s. In the largest WASM Module measured so far, which has 198 MB
+/// with its debug information, 791,000 places look like the start of a save.
+const CHECKSUMS: u32 = 10_000_000;
+
+/// How many bytes are between two sums.
+const STEP: usize = 4096;
+
+/// Searches bytes of a log for whole commits. The sums make each checksum take the same time, however long the
+/// commit is. A search returns nothing if it needed too many checksums.
+pub struct Search<'a> {
+    bytes: &'a [u8],
+    /// The checksums of all bytes before each step.
+    sums: Vec<u32>,
+    /// What each bit of a checksum becomes after 1 zero, after 2, after 4 and so on.
+    zeros: Vec<[u32; 32]>,
+    left: u32,
+}
+
+impl<'a> Search<'a> {
+    pub fn new(bytes: &'a [u8]) -> Self {
+        let mut sum = 0;
+        let steps = bytes.chunks(STEP).map(|step| {
+            sum = crc32c_append(sum, step);
+            sum
+        });
+        let mut zeros = vec![array::from_fn(|bit| crc32c_combine(1 << bit, 0, 1))];
+        while bytes.len() >> zeros.len() > 0 {
+            let last = zeros[zeros.len() - 1];
+            zeros.push(last.map(|sum| times(&last, sum)));
         }
-        checked += u64::from(header.len);
-        if checked > SEARCHED {
-            return None;
-        }
-        if is_whole(rest) {
-            return Some(true);
+        Self {
+            bytes,
+            sums: [0].into_iter().chain(steps).collect(),
+            zeros,
+            left: CHECKSUMS,
         }
     }
-    Some(false)
+
+    /// Whether a whole commit that belongs after transaction `next` - 1 begins anywhere.
+    pub fn goes_on(&mut self, next: TxOffset, epoch: u64) -> Option<bool> {
+        for at in 0..self.bytes.len() {
+            let bytes = &self.bytes[at..];
+            let Ok(Some(header)) = Header::decode(bytes) else {
+                continue;
+            };
+            let payload = at + Header::LEN..at + Header::LEN + header.len as usize;
+            if (next..=next + at as TxOffset).contains(&header.min_tx_offset)
+                && header.epoch == epoch
+                && self.is_whole(&bytes[..Header::LEN], payload)?
+            {
+                return Some(true);
+            }
+        }
+        Some(false)
+    }
+
+    /// Whether the first commit is whole with another length, and ends where commit `next` or nothing follows.
+    fn has_other_length(&mut self, next: TxOffset, epoch: u64) -> Option<bool> {
+        let written = written(self.bytes);
+        // The checksum at the end can have zeros too.
+        let longest = self.bytes.len().min(written.len() + Commit::CHECKSUM_LEN);
+        for end in Commit::FRAMING_LEN..=longest {
+            if !begins(written.get(end..).unwrap_or_default(), next, epoch) {
+                continue;
+            }
+            let payload = Header::LEN..end - Commit::CHECKSUM_LEN;
+            let mut header = self.bytes[..Header::LEN].to_vec();
+            header[Header::LEN - size_of::<u32>()..]
+                .copy_from_slice(&(payload.len() as u32).to_le_bytes());
+            if self.is_whole(&header, payload)? {
+                return Some(true);
+            }
+        }
+        Some(false)
+    }
+
+    /// Whether the checksum of this header and payload follows the payload.
+    fn is_whole(&mut self, header: &[u8], payload: Range<usize>) -> Option<bool> {
+        let checksum = payload.end..payload.end + Commit::CHECKSUM_LEN;
+        let Some(checksum) = self.bytes.get(checksum) else {
+            return Some(false);
+        };
+        self.left = self.left.checked_sub(1)?;
+        let before = crc32c(header) ^ self.sum(payload.start);
+        let sum = self.after_zeros(before, payload.len()) ^ self.sum(payload.end);
+        Some(sum.to_le_bytes() == *checksum)
+    }
+
+    /// As `crc32c_combine(sum, 0, len)`, but that takes up to 12 µs.
+    fn after_zeros(&self, sum: u32, len: usize) -> u32 {
+        let powers = (0..self.zeros.len()).filter(|power| len >> power & 1 == 1);
+        powers.fold(sum, |sum, power| times(&self.zeros[power], sum))
+    }
+
+    /// The checksum of all bytes before `end`.
+    fn sum(&self, end: usize) -> u32 {
+        let step = end / STEP;
+        crc32c_append(self.sums[step], &self.bytes[step * STEP..end])
+    }
+}
+
+/// What a checksum becomes, if `bits` has that for each of its bits.
+fn times(bits: &[u32; 32], sum: u32) -> u32 {
+    let set = (0..32).filter(|bit| sum >> bit & 1 == 1);
+    set.fold(0, |all, bit| all ^ bits[bit])
 }
 
 /// Fails unless the log file `file` is the newest one and holds only the start of its first save, which a power
@@ -80,20 +166,16 @@ fn doubt(repo: &impl Repo, file: TxOffset) -> io::Result<Option<&'static str>> {
     if end != file {
         return Ok(Some("the files before it do not end where it begins"));
     }
-    match goes_on(&rest, file, epoch) {
+    let too_long = "the search for a complete save took too long";
+    let mut search = Search::new(&rest);
+    match search.goes_on(file, epoch) {
         Some(false) => {}
         Some(true) => return Ok(Some("a complete save follows it")),
-        None => return Ok(Some("the search for a later save took too long")),
+        None => return Ok(Some(too_long)),
     }
 
-    let begins = |bytes: &[u8], save: TxOffset| {
-        let start = [save.to_le_bytes(), epoch.to_le_bytes()].concat();
-        bytes.iter().zip(&start).all(|(found, due)| found == due)
-    };
-    // A file system can also leave zeros in place of the missing end.
-    let written = rest.iter().rposition(|byte| *byte != 0);
-    let written = &rest[..written.map_or(0, |last| last + 1)];
-    if !begins(written, file) {
+    let written = written(&rest);
+    if !begins(written, file, epoch) {
         return Ok(Some("it does not begin as that save would"));
     }
     let Some(header) = Header::decode(rest.as_slice())? else {
@@ -104,16 +186,25 @@ fn doubt(repo: &impl Repo, file: TxOffset) -> io::Result<Option<&'static str>> {
         return Ok(Some("its end is in the file"));
     }
     // A damaged length can make a complete save look longer than the file.
-    let next = file + TxOffset::from(header.n);
-    let whole = (Commit::FRAMING_LEN..=rest.len()).any(|end| {
-        begins(&rest[end..], next) && {
-            let len = (end - Commit::FRAMING_LEN) as u32;
-            let mut save = rest[..end].to_vec();
-            save[Header::LEN - size_of::<u32>()..Header::LEN].copy_from_slice(&len.to_le_bytes());
-            is_whole(&save)
-        }
-    });
-    Ok(whole.then_some("only its length is wrong"))
+    Ok(
+        match search.has_other_length(file + TxOffset::from(header.n), epoch) {
+            Some(false) => None,
+            Some(true) => Some("only its length is wrong"),
+            None => Some(too_long),
+        },
+    )
+}
+
+/// The bytes without the zeros that a file system can leave in place of a missing end.
+fn written(bytes: &[u8]) -> &[u8] {
+    let last = bytes.iter().rposition(|byte| *byte != 0);
+    &bytes[..last.map_or(0, |last| last + 1)]
+}
+
+/// Whether these bytes are the start of this save, or of a part of it.
+fn begins(bytes: &[u8], save: TxOffset, epoch: u64) -> bool {
+    let start = [save.to_le_bytes(), epoch.to_le_bytes()].concat();
+    bytes.iter().zip(&start).all(|(found, due)| found == due)
 }
 
 /// Where the whole saves end that follow each other from the log file `first` on, and the epoch of the last one.
@@ -138,10 +229,6 @@ fn is_damage(error: &io::Error) -> bool {
     )
 }
 
-fn is_whole(bytes: &[u8]) -> bool {
-    matches!(StoredCommit::decode(&mut Cursor::new(bytes)), Ok(Some(_)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,6 +248,25 @@ mod tests {
     }
 
     const NEWEST: TxOffset = 4;
+
+    fn whole(save: TxOffset, records: &[u8]) -> Vec<u8> {
+        let commit = Commit {
+            min_tx_offset: save,
+            epoch: Commit::DEFAULT_EPOCH,
+            n: 1,
+            records: records.to_vec(),
+        };
+        let mut bytes = Vec::new();
+        commit.write(&mut bytes).unwrap();
+        bytes
+    }
+
+    fn header(save: TxOffset, len: usize) -> Vec<u8> {
+        let mut bytes = whole(save, &[]);
+        bytes.truncate(Header::LEN);
+        bytes[Header::LEN - 4..].copy_from_slice(&(len as u32).to_le_bytes());
+        bytes
+    }
 
     impl Log {
         fn new() -> Self {
@@ -290,16 +396,77 @@ mod tests {
     }
 
     #[test]
+    fn a_large_first_save_that_was_cut_is_left_out_too() {
+        let log = Log::new();
+        // Each part looks like the header of a later save, and claims as many bytes as fit.
+        let size = 1 << 20;
+        let mut large = log.newest[..segment::Header::LEN].to_vec();
+        large.extend(header(NEWEST, size));
+        for left in (0..size).step_by(Header::LEN).map(|at| size - at) {
+            large.extend(header(NEWEST + 1, left / 2));
+        }
+        for cut in [size / 2, segment::Header::LEN + Header::LEN + size] {
+            log.reset(&log.earlier(), &large[..cut]);
+            assert_eq!(log.last().unwrap(), NEWEST - 1);
+        }
+    }
+
+    #[test]
+    fn a_search_finds_whole_saves_and_ends_at_its_limit() {
+        for size in [0, 1, STEP - 48, STEP - 22, 3 * STEP + 7] {
+            let mut bytes = header(NEWEST + 1, 30).repeat(3);
+            bytes.extend(whole(NEWEST + 1, &vec![7; size]));
+            bytes.extend([1; 30]);
+            let mut search = Search::new(&bytes);
+            assert_eq!(search.goes_on(NEWEST + 1, 0), Some(true), "{size}");
+            assert_eq!(search.goes_on(NEWEST + 2, 0), Some(false));
+            search.left = 3;
+            assert_eq!(search.goes_on(NEWEST + 1, 0), None);
+
+            let mut longer = whole(NEWEST, &vec![7; size]);
+            longer[Header::LEN - 2] ^= 1;
+            let other = Search::new(&longer).has_other_length(NEWEST + 1, 0);
+            assert_eq!(other, Some(true), "{size}");
+        }
+
+        let save = [header(NEWEST, 9000), header(NEWEST + 1, 1).repeat(9)].concat();
+        let mut search = Search::new(&save);
+        assert_eq!(search.has_other_length(NEWEST + 1, 0), Some(false));
+        search.left = 5;
+        assert_eq!(search.has_other_length(NEWEST + 1, 0), None);
+    }
+
+    #[test]
     fn a_log_stays_closed_if_any_bit_of_a_complete_first_save_is_wrong() {
         let log = Log::new();
         let earlier = log.earlier();
         for size in [log.end, log.end + 1, log.end + 30, log.newest.len()] {
-            for bit in segment::Header::LEN * 8..log.end * 8 {
-                let mut damaged = log.newest[..size].to_vec();
-                damaged[bit / 8] ^= 1 << (bit % 8);
-                log.reset(&earlier, &damaged);
-                log.refuses("it was perhaps complete");
+            for zeros in [0, 1, 5000] {
+                for bit in segment::Header::LEN * 8..log.end * 8 {
+                    let mut damaged = [&log.newest[..size], &vec![0; zeros]].concat();
+                    damaged[bit / 8] ^= 1 << (bit % 8);
+                    log.reset(&earlier, &damaged);
+                    log.refuses("it was perhaps complete");
+                }
             }
+        }
+    }
+
+    #[test]
+    fn a_log_stays_closed_if_zeros_follow_a_complete_first_save_with_a_damaged_length() {
+        let log = Log::new();
+        let earlier = log.earlier();
+        // The checksum of one of these saves ends with a zero.
+        for record in 0..2000u16 {
+            let mut damaged = log.newest[..segment::Header::LEN].to_vec();
+            damaged.extend(whole(NEWEST, &record.to_le_bytes()));
+            if record % 200 != 0 && damaged.last() != Some(&0) {
+                continue;
+            }
+            damaged[segment::Header::LEN + Header::LEN - 2] ^= 1;
+            damaged.extend([0; 5000]);
+            log.reset(&earlier, &damaged);
+            log.refuses("only its length is wrong");
         }
     }
 

@@ -163,6 +163,8 @@ def unconverted(realm):
     refused(realm.convert, f'owned by pid Some({realm.process.pid})')
     assert realm.rows('SELECT value FROM saved', 'north')
     realm.publish(realm.images['foreign'], 'foreign')
+    # A read waits until the publish is on disk. The stop does not, because this Shard has no Shard Stop.
+    assert realm.rows('SELECT program_kind FROM st_module', 'foreign') == [[0]]
     realm.stop()
     for options in [['--check'], []]:
         refuses(realm, lambda: realm.convert(*options), 'foreign: it is not a Shard of LyraCore\nNothing was changed.')
@@ -403,7 +405,8 @@ def cut_first_saves(realm):
         left_out(realm, newest)
 
         for reason, content in {'a complete save follows it': cut + bytes(end - 34) + whole[end:],
-                                'its end is in the file': whole[:end - 1] + bytes([whole[end - 1] ^ 1])}.items():
+                                'its end is in the file': whole[:end - 1] + bytes([whole[end - 1] ^ 1]),
+                                'only its length is wrong': whole[:30] + b'\1' + whole[31:end] + bytes(5000)}.items():
             file.write_bytes(content)
             stays_closed(realm, reason)
         file.write_bytes(cut)

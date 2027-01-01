@@ -3,7 +3,8 @@
 use crate::{db::relational_db, util::asyncify};
 use anyhow::Result;
 use spacetimedb_commitlog::{
-    self as commitlog, CommittedMeta, cut_save,
+    self as commitlog, CommittedMeta,
+    cut_save::{self, Search},
     repo::{Fs, Repo},
     segment::Header,
 };
@@ -53,7 +54,7 @@ pub async fn find(
         let mut rest = Vec::new();
         segment.take(cut_save::SEARCHED).read_to_end(&mut rest)?;
         let next = metadata.tx_range.end;
-        if cut_save::goes_on(&rest, next, metadata.max_epoch) == Some(true) {
+        if Search::new(&rest).goes_on(next, metadata.max_epoch) == Some(true) {
             // The CLI looks for the first half of the first sentence.
             found.push(format!(
                 "the log is damaged after transaction {}. It goes on after that, but the rest cannot be \
