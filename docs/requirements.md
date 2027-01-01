@@ -28,9 +28,8 @@ The [World Editor](./world-editor.md#in-a-source-checkout) is optional and needs
 Go and Bun, and on Linux also pkg-config and the GTK 3 and WebKitGTK 4.1 development packages.
 `lyracore editor` checks for them on its first run.
 
-To build the rules, keep about 6 GiB of memory free. The first `dev up` and `lyracore build` compile them. A
-machine with 8 GiB is therefore at its limit in a Source Checkout: stop other programs, and stop a Realm that
-runs.
+Keep about 6 GiB of memory free when you first run `dev up` or [build a Release](./releasing.md#build-one).
+Both compile the rules. On a machine with 8 GiB, stop other programs and any running Realm first.
 
 For a Realm with the full world, 8 GiB of memory is enough, also during the import.
 Keep about 3 GB of RAM free for the Native Host while the Realm runs. With 301 players it used about 2.7 GB.

@@ -485,6 +485,7 @@ esac""",
         self.assertEqual(result.returncode, 1)
         self.assertIn("no Official Release for Darwin", result.stderr)
         self.assertIn("sh install.sh --source", result.stderr)
+        self.assertIn("lyracore build --version 0.2.0+myname", result.stderr)
         self.assertEqual(requested, [])
         self.assertFalse(link.exists())
 

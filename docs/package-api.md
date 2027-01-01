@@ -9,8 +9,8 @@ See [Packages](../packages/README.md) for installation instructions and
 [the Reference Packages](https://github.com/LyraCoreProject/packages#packages) for working examples.
 
 A Package with Rust needs a Source Checkout. A Release cannot compile Rust, so it refuses the Package.
-To run such a Package on a Release, add it to a Source Checkout and run `lyracore build`. This makes a
-Custom Release that carries the Package.
+To include the Package in a [Custom Release](./releasing.md#build-one), add it to a Source Checkout.
+For a checkout of 0.2.0, run `lyracore build --version 0.2.0+myname`.
 
 ## Version 5 changes
 
