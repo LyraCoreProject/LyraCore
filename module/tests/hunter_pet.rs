@@ -837,35 +837,24 @@ fn a_pet_left_on_stay_more_than_120_yards_from_its_hunter_is_dismissed() {
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
     shard.assert_call("debug_pet_command", &[HUNTER, STAY, "0"]);
     let at = shard
-        .query_rows("SELECT map_id, x, y, z FROM game_world_entity WHERE guid = 1")
+        .query_rows("SELECT x FROM game_world_entity WHERE guid = 1")
         .remove(0);
-    let (map_id, x, y, z) = (
-        at["map_id"].clone(),
-        number::<f32>(&at, "x"),
-        number::<f32>(&at, "y"),
-        at["z"].clone(),
-    );
-    let step_away = |yards: f32| {
-        shard.assert_call(
-            "debug_teleport",
-            &[
-                HUNTER,
-                &map_id,
-                &(x + yards).to_string(),
-                &y.to_string(),
-                &z,
-                "0",
-            ],
-        );
+    let x = number::<f32>(&at, "x");
+    // A teleport this far would bring the pet along, so the Hunter's place is written.
+    let stand_away = |yards: f32| {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET x = {} WHERE guid = 1",
+            x + yards
+        ));
     };
 
     // The boar stood 5 yd from the Hunter, so 100 yd keeps it inside the 120 yd leash.
-    step_away(100.0);
+    stand_away(100.0);
     std::thread::sleep(Duration::from_secs(9));
     assert!(live_pet(&shard).is_some(), "a pet within 120 yd stays");
     assert_eq!(presence(&shard), OUT);
 
-    step_away(150.0);
+    stand_away(150.0);
     assert!(
         poll_until(POLL_TIMEOUT, || live_pet(&shard).is_none()),
         "vmangos Pet::Update unsummons a pet more than 120 yd from its owner"
@@ -1421,6 +1410,56 @@ fn a_map_change_rebuilds_the_pet_and_its_auras_beside_the_owner() {
         ))[0]["map_id"],
         "1"
     );
+    assert!(pet_buff_expiry(&shard).is_some());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_teleport_on_the_same_map_brings_a_pet_that_would_be_out_of_range() {
+    let shard = hunter("summon-near-teleport");
+    seed_pet_spells(&shard);
+    cast_until_resolved(&shard, SUMMON_WOLF);
+    cast_until_resolved(&shard, PET_BUFF);
+    let at = shard
+        .query_rows("SELECT map_id, x, y, z FROM game_world_entity WHERE guid = 1")
+        .remove(0);
+    let x = number::<f32>(&at, "x");
+    let teleport_to = |x: f32| {
+        shard.assert_call(
+            "debug_teleport",
+            &[
+                HUNTER,
+                &at["map_id"],
+                &x.to_string(),
+                &at["y"],
+                &at["z"],
+                "0",
+            ],
+        );
+    };
+    let old = support::live_pet_guid(&shard, 1).unwrap();
+    teleport_to(x + 50.0);
+    assert_eq!(
+        support::live_pet_guid(&shard, 1),
+        Some(old),
+        "a pet in range walks after its owner"
+    );
+
+    teleport_to(x + 1_500.0);
+    let new = support::live_pet_guid(&shard, 1).expect("the pet arrives with its owner");
+    assert_ne!(old, new);
+    let pet_x = number::<f32>(
+        &shard.query_rows(&format!(
+            "SELECT x FROM game_world_entity WHERE guid = {new}"
+        ))[0],
+        "x",
+    );
+    assert!((pet_x - (x + 1_500.0)).abs() < 10.0);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE guid = {old}"
+        ))
+        .is_empty());
     assert!(pet_buff_expiry(&shard).is_some());
 }
 

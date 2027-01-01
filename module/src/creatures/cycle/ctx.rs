@@ -5006,8 +5006,7 @@ impl PetSink for CtxWorld<'_> {
                             }
                             // Pet::Update unsummons a pet more than 120 yd from its owner on the
                             // same map; a possessed pet is suppressed before this matters. A
-                            // following pet gets that far only when its owner teleports, which
-                            // vmangos answers by summoning it again; here it follows instead.
+                            // following pet keeps following; a teleport brings it along.
                             let leashed = guardian
                                 || command != PetOrder::Follow
                                 || victim.is_some()

@@ -1151,6 +1151,18 @@ pub(crate) fn dismiss_with_reagent_refund(ctx: &ReducerContext, owner_guid: u64)
     despawn_pets(ctx, owner_guid);
 }
 
+/// Whether the Character has a pet out that stands beyond sight of `place` on the same map. A
+/// creature it charmed is no pet.
+pub(crate) fn out_of_range(ctx: &ReducerContext, owner_guid: u64, place: [f32; 3]) -> bool {
+    pet_of(ctx, owner_guid).is_some_and(|pet| {
+        let at = crate::world::position(ctx, &pet);
+        let range = lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS
+            + crate::combat::reach::bounding_radius(ctx, &pet);
+        let [dx, dy, dz] = [at.x - place[0], at.y - place[1], at.z - place[2]];
+        dx * dx + dy * dy + dz * dz > range * range
+    })
+}
+
 /// Removes the live pet without dismissing it: it returns at world entry.
 pub(crate) fn despawn_pets_on_departure(ctx: &ReducerContext, owner_guid: u64) {
     if let Some(pet) = summoned_pet(ctx, owner_guid).filter(|p| p.owner_guid != owner_guid) {

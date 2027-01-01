@@ -979,8 +979,12 @@ fn relocate(
 
     let destination_area = crate::terrain::area_at_height(ctx, map_id, x, y, z);
 
-    // Player::TeleportTo temporarily unsummons the current pet on every far port.
-    let port_pet = cross_map || changes_partition;
+    // Player::TeleportTo temporarily unsummons the current pet on every far port, and on a near one
+    // that ends out of the pet's range.
+    let port_pet = cross_map
+        || changes_partition
+        || (matches!(mode, Relocation::Teleport)
+            && crate::creatures::pet_out_of_range(ctx, player_guid, [x, y, z]));
     if port_pet {
         crate::creatures::despawn_pets_on_departure(ctx, player_guid);
     }
