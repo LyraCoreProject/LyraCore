@@ -22,7 +22,7 @@ on:
       - "docs/**"
       - ".claude/**"
   push:
-    branches: [main]
+    branches: [main, ci/native-durable]
 
 concurrency:
   # Each label gets its own group, so a later push does not cancel a full-ci run.
