@@ -99,10 +99,15 @@ the repository, and a checkout of that branch.
    scripts/publish-release <version> <run id>
    ```
 
+   Before you publish, compare `official_packages_commit` in the archive's `release.json` with `main` of
+   `LyraCoreProject/packages`, or with the packages branch that pairs with the release. Step 6 says what
+   may differ. An archive cannot be changed after it is published.
+
    The script downloads the archive to `target/publish-release/` and checks it against its
    `.sha256`, the version and the commit of the run. It writes the text of the Release page from the
-   release notes in your checkout, then prints the commands that publish. Read the text and the
-   commands. The script refuses a run that did not succeed and a tag that exists.
+   section "What is new in <version>" of the release notes in your checkout, then prints the commands
+   that publish. Read the text and the commands. The script refuses a run that did not succeed and a tag
+   that exists.
 5. **Publish.** Run the same command with `--yes`. It tags the commit that the run built, pushes the
    tag and creates the GitHub Release with the archive and its `.sha256`. A version with a suffix,
    such as `0.2.0-rc.1`, is published as a prerelease.
