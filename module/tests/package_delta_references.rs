@@ -1297,9 +1297,13 @@ fn watched_plans() -> [(u32, String, String); 9] {
         &format!(
             "{},{}",
             tune("form_mask", 1),
-            follow_up_spell_insert(PACKAGE_SPELL)
+            follow_up_spell_insert(PACKAGE_SPELL).replace(
+                r#""cost":{"type":"u32","value":0}"#,
+                r#""cost":{"type":"u32","value":0},"form_mask":{"type":"u32","value":2}"#,
+            )
         ),
     );
+    assert!(second.contains(r#""form_mask":{"type":"u32","value":2}"#));
     [
         (3, first.clone(), script(1)),
         (3, changed.clone(), script(2)),
@@ -1399,7 +1403,68 @@ fn watched_edits_leave_the_same_tables_as_full_imports() {
     );
     assert_eq!(tables(), before);
     assert!(refusal_text(&watched("", false)).contains("needs a full import"));
+    check_other_writers(&shard);
     check_casts_during_spell_edits(&shard);
+}
+
+/// Another write makes the next round import. Inside an import, it leaves the Package values in place.
+fn check_other_writers(shard: &Standalone) {
+    let plan = artifact("example.a", &tune("cost", 7));
+    let round = |base: &str, imported: bool| {
+        shard.call(
+            "apply_watched_spells",
+            &[&arg(base), &arg(&plan), &imported.to_string()],
+        )
+    };
+    let cost = || {
+        let rows = shard.query_rows("SELECT cost FROM game_spell WHERE spell_id = 42");
+        rows[0]["cost"].clone()
+    };
+    let refused = |result: &std::process::Output| {
+        let text = refusal_text(result);
+        assert!(text.contains("needs a full import"), "{text}");
+    };
+
+    import_spell_base(shard, 15);
+    assert!(round("inputs", true).status.success());
+    refused(&round("other inputs", false));
+    assert!(round("inputs", false).status.success());
+    shard.assert_sql("UPDATE game_spell SET cost = 99 WHERE spell_id = 42");
+    refused(&round("inputs", false));
+
+    // A second watcher, the stamp of another family and an operator's write, each inside an import.
+    for write in [
+        &|| refused(&round("inputs", false)) as (),
+        &|| {
+            shard.assert_call(
+                "stamp_import_meta",
+                &[&arg("quest"), &arg("source"), &arg("file"), "1"],
+            )
+        },
+        &|| shard.assert_sql("UPDATE game_spell SET cost = 99 WHERE spell_id = 42"),
+    ] as [&dyn Fn(); 3]
+    {
+        import_spell_base(shard, 15);
+        write();
+        let result = round("inputs", true);
+        assert!(result.status.success(), "{}", refusal_text(&result));
+        assert_eq!(cost(), "7");
+    }
+
+    // An import also removes the Package spells that the last plan left.
+    import_spell_base(shard, 15);
+    shard.insert_row(
+        "game_spell",
+        &[("spell_id", &PACKAGE_SPELL), ("name", &"left over")],
+    );
+    shard.assert_call(
+        "stamp_import_meta",
+        &[&arg("spell"), &arg("source"), &arg("file"), "1"],
+    );
+    assert!(round("inputs", true).status.success());
+    assert_eq!(cost(), "7");
+    let left = format!("SELECT spell_id FROM game_spell WHERE spell_id = {PACKAGE_SPELL}");
+    assert!(shard.query_rows(&left).is_empty());
 }
 
 fn check_casts_during_spell_edits(shard: &Standalone) {
@@ -1452,4 +1517,16 @@ fn check_casts_during_spell_edits(shard: &Standalone) {
     assert_eq!(auras(), active);
     advance();
     assert!(auras().is_empty());
+
+    // The fixture Module checks the flags that it holds in memory against the table at each use.
+    for flags in [1, 2, 0] {
+        let claims = spell(200).replace(
+            r#""cast_flags":"#,
+            &format!(r#""custom_flags":{{"type":"u32","value":{flags}}},"cast_flags":"#),
+        );
+        apply(&claims, false);
+        begin();
+        advance();
+        advance();
+    }
 }

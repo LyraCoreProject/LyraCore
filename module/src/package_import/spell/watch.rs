@@ -14,7 +14,6 @@ use crate::outside_writes::Watched;
 use crate::package_import::{
     check_claims_belong_to, check_update_targets, stamp_provenance, ApplyPlan, ClaimFamily, Family,
 };
-use crate::spell::movement::MovementSpell;
 use crate::spell::stacking::{game_spell_group, game_spell_group_rule};
 use crate::spell::tables::{
     game_spell_area_mode, game_spell_form, game_spell_reagent, game_spell_tool,
@@ -72,27 +71,6 @@ pub(crate) fn spell_base_stamped(ctx: &ReducerContext) {
     }));
 }
 
-fn edit<T>(ctx: &ReducerContext, key: PrimaryKey, write: impl FnOnce() -> T) -> T {
-    let PrimaryKey::Spell { spell_id } = key else {
-        return write();
-    };
-    let flags = || {
-        ctx.db
-            .game_spell()
-            .spell_id()
-            .find(spell_id)
-            .as_ref()
-            .map(MovementSpell::of)
-            .unwrap_or_default()
-    };
-    let before = flags();
-    let result = write();
-    if before != flags() {
-        crate::spell::movement::forget(ctx);
-    }
-    result
-}
-
 impl Original {
     fn read(ctx: &ReducerContext, row: &TracedRow) -> Result<Self, String> {
         match row.key() {
@@ -142,7 +120,17 @@ pub fn apply_watched_spells(
     require_operator(ctx)?;
     let plan = ApplyPlan::read(&packed)?;
     check_claims_belong_to(ClaimFamily::Spell, &plan.rows)?;
-    if !WATCHED.with(Watched::holds)
+    let known = APPLIED.with_borrow(|applied| {
+        applied.as_ref().is_some_and(|old| {
+            if imported {
+                old.base.is_none()
+            } else {
+                old.base.as_ref() == Some(&base)
+            }
+        })
+    });
+    if !known
+        || !WATCHED.with(Watched::holds)
         || !plan.rows.iter().all(|row| {
             matches!(row.key(),
                 PrimaryKey::Spell { spell_id } | PrimaryKey::SpellEffect { spell_id, .. }
@@ -161,18 +149,9 @@ pub fn apply_watched_spells(
         .family()
         .find(SPELL_FAMILY.to_owned())
         .ok_or(IMPORT_REQUIRED)?;
-    let mut applied = APPLIED
-        .take()
-        .filter(|old| {
-            if imported {
-                old.base.is_none()
-            } else {
-                old.base.as_ref() == Some(&base)
-            }
-        })
-        .ok_or(IMPORT_REQUIRED)?;
-
     check_update_targets(ctx, &super::OPS, &plan)?;
+    let mut applied = APPLIED.take().ok_or(IMPORT_REQUIRED)?;
+    crate::spell::movement::forget(ctx);
     if imported {
         super::clear_package_range(ctx);
     }
@@ -185,18 +164,15 @@ pub fn apply_watched_spells(
             }
             other => other,
         };
-        let original = edit(ctx, row.key(), || {
-            if let Some((_, original)) = previous {
-                original.restore(ctx);
-            }
-            let original = Original::read(ctx, row)?;
-            super::write_row(ctx, row)?;
-            Ok::<_, String>(original)
-        })?;
+        if let Some((_, original)) = previous {
+            original.restore(ctx);
+        }
+        let original = Original::read(ctx, row)?;
+        super::write_row(ctx, row)?;
         rows.insert(row.key(), (row.clone(), original));
     }
-    for (old, original) in applied.rows.into_values() {
-        edit(ctx, old.key(), || original.restore(ctx));
+    for (_, original) in applied.rows.into_values() {
+        original.restore(ctx);
     }
     super::check_written_rows(ctx, &plan.rows)?;
     if !imported {

@@ -18,7 +18,7 @@ pub(crate) struct MovementSpell {
 }
 
 impl MovementSpell {
-    pub(crate) fn of(spell: &Spell) -> Self {
+    fn of(spell: &Spell) -> Self {
         Self {
             outdoors_only: spell.attributes & SPELL_ATTR_ONLY_OUTDOORS != 0,
             outdoor_passive: spell.outdoor_passive(),
