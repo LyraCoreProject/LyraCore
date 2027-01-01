@@ -105,9 +105,8 @@ fn creature_speed_rate(
 }
 
 pub(crate) fn creature_walk_speed(ctx: &ReducerContext, unit: &crate::WorldEntity) -> f32 {
-    use crate::game_creature_template;
-    let template = ctx.db.game_creature_template().entry().find(unit.entry);
-    walk_speed(ctx, unit, template.as_ref())
+    let template = crate::combat::reads::creature(ctx, unit.entry);
+    walk_speed(ctx, unit, template.as_deref())
 }
 
 fn walk_speed(
@@ -148,18 +147,16 @@ fn walk_speed(
 }
 
 pub(crate) fn creature_speeds(ctx: &ReducerContext, unit: &crate::WorldEntity) -> (f32, f32) {
-    use crate::game_creature_template;
-    let template = ctx.db.game_creature_template().entry().find(unit.entry);
+    let template = crate::combat::reads::creature(ctx, unit.entry);
     (
-        walk_speed(ctx, unit, template.as_ref()),
-        base_creature_run_speed(ctx, unit, template.as_ref()),
+        walk_speed(ctx, unit, template.as_deref()),
+        base_creature_run_speed(ctx, unit, template.as_deref()),
     )
 }
 
 pub(crate) fn creature_run_speed(ctx: &ReducerContext, unit: &crate::WorldEntity) -> f32 {
-    use crate::game_creature_template;
-    let template = ctx.db.game_creature_template().entry().find(unit.entry);
-    base_creature_run_speed(ctx, unit, template.as_ref())
+    let template = crate::combat::reads::creature(ctx, unit.entry);
+    base_creature_run_speed(ctx, unit, template.as_deref())
 }
 
 fn base_creature_run_speed(

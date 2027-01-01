@@ -189,6 +189,100 @@ fn assert_waits_at_last_point(shard: &Standalone) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_flying_patrol_wakes_on_its_climb_and_flies_on_in_formation() {
+    use lyracore_shared::{constants::creature_traits, terrain::cell_index};
+
+    let shard = world("patrol-sleep-flight");
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET traits = {} WHERE entry = {TEST_WOLF_ENTRY}",
+        creature_traits::CAN_FLY
+    ));
+    let cell = |x| cell_index(x).unwrap();
+    let ground: Vec<_> = (cell(LAST_X)..=cell(START_X))
+        .map(|x| support::flat_terrain_cell(x, cell(0.0), 0.0, 0))
+        .collect();
+    support::put_terrain_cells(&shard, 0, &ground);
+    spawn_group(&shard, 0, &[]);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_waypoint SET z = 10 WHERE id = {LAST_POINT}"
+    ));
+    fall_asleep(&shard);
+    advance(&shard, 4);
+    stand(&shard, 2060.0);
+    assert_eq!(group_sleeps(&shard), [false, false]);
+    let (x, _, z) = drawn(&shard, LEADER);
+    assert!(x > FIRST_X && x < LAST_X - 40.0, "woke at {x}");
+    assert!((z - (x - FIRST_X) / 10.0).abs() < 0.01, "woke at {x}, {z}");
+    let follower = drawn(&shard, FOLLOWER);
+    assert!(distance(follower, (x - 5.0, 0.0, z)) < 0.1, "{follower:?}");
+
+    advance(&shard, 2);
+    for guid in [LEADER, FOLLOWER] {
+        let legs = shard.query_rows(&format!(
+            "SELECT flying, sz, dz FROM game_creature_spline WHERE guid = {guid}"
+        ));
+        assert_eq!(legs[0]["flying"], "true");
+        assert!((number::<f32>(&legs[0], "sz") - z).abs() < 0.01);
+        assert_eq!(number::<f32>(&legs[0], "dz"), 10.0);
+    }
+}
+
+fn sleeping_group(name: &str) -> Standalone {
+    let shard = world(name);
+    spawn_group(&shard, 0, &[]);
+    fall_asleep(&shard);
+    advance(&shard, WALK_SECS);
+    shard
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_follower_wakes_when_an_import_removes_its_formation() {
+    let shard = sleeping_group("patrol-sleep-formation");
+    shard.assert_load_rows(
+        "creatures",
+        "game_creature_formation",
+        "clear",
+        &0u32.to_le_bytes(),
+    );
+    stand(&shard, 2060.0);
+    advance(&shard, 2);
+    assert_eq!(group_sleeps(&shard), [false, false]);
+    assert!(unit(&shard, FOLLOWER).is_some());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_follower_wakes_when_an_edit_deletes_its_slot_without_an_import() {
+    let shard = sleeping_group("patrol-sleep-slot");
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_formation WHERE source_guid = {FOLLOWER}"
+    ));
+    stand(&shard, 2060.0);
+    advance(&shard, 2);
+    assert_eq!(group_sleeps(&shard), [false, false]);
+    assert!(unit(&shard, FOLLOWER).is_some());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_follower_wakes_when_a_script_tells_it_to_leave() {
+    let shard = sleeping_group("patrol-sleep-leave");
+    shard.assert_call(
+        "debug_run_script_step",
+        &[
+            "\"selected>source\"",
+            "\"leave-group\"",
+            &CHARACTER.to_string(),
+            &FOLLOWER.to_string(),
+        ],
+    );
+    assert_eq!(group_sleeps(&shard), [false, false]);
+    assert!(distance(drawn(&shard, FOLLOWER), (LAST_X - 5.0, 0.0, 0.0)) < 0.1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_sleeping_patrol_wakes_where_an_awake_one_walks() {
     let shard = world("patrol-sleep-walk");
     load_routes(

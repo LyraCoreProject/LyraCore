@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use spacetimedb::ReducerContext;
 
-use super::cycle::{formation_slot, Point, PATROL_REACH_YD};
+use super::cycle::{can_fly, formation_slot, Point, PATROL_REACH_YD};
 use super::eventai::mobility::change_state;
 use super::eventai::movement;
 use super::patrol::{
@@ -42,13 +42,14 @@ struct Sleeper {
     map_id: u32,
     timetable: Timetable,
     cursor: Cursor,
+    // A slot can be gone by the time the leader wakes.
+    followers: Vec<(u64, CreatureFormation)>,
     /// The distance of the furthest follower.
     reach: f32,
 }
 
 thread_local! {
-    /// The sleeping leaders. A rolled back call leaves them, so the unit row decides, and only the
-    /// creature pass, which never fails, removes one.
+    /// Only the creature pass removes entries. Other calls can roll back after a wake.
     static SLEEPERS: RefCell<Option<BTreeMap<u64, Option<Sleeper>>>> = const { RefCell::new(None) };
 }
 
@@ -59,7 +60,11 @@ pub(crate) fn forget_imported() {
 }
 
 impl Sleeper {
-    fn of(ctx: &ReducerContext, leader: &WorldEntity, cursor: Cursor) -> Option<Self> {
+    fn of(
+        ctx: &ReducerContext,
+        leader: &WorldEntity,
+        followers: Vec<(u64, CreatureFormation)>,
+    ) -> Option<Self> {
         let route = quiet::route(ctx, leader.guid);
         let gaits: Vec<_> = route.iter().map(|at| quiet::gait_at(ctx, at)).collect();
         let pace = Pace {
@@ -71,14 +76,15 @@ impl Sleeper {
             ),
         };
         let runs = super::cycle::runs_when_idle(ctx, leader);
-        let reach = followers(ctx, leader.guid)
+        let reach = followers
             .iter()
             .map(|(_, slot)| slot.distance)
             .fold(0.0, f32::max);
         Some(Sleeper {
             map_id: leader.map_id,
             timetable: Timetable::build(&route, &gaits, runs, pace)?,
-            cursor,
+            cursor: stored_cursor(leader),
+            followers,
             reach,
         })
     }
@@ -114,17 +120,17 @@ fn stored_cursor(leader: &WorldEntity) -> Cursor {
     }
 }
 
-fn sleeping_leaders(ctx: &ReducerContext) -> Vec<WorldEntity> {
+fn sleeping_units(ctx: &ReducerContext, through: i64) -> Vec<WorldEntity> {
     let of_map = |map: u32| {
-        let cell = (map, 0u64, SLEEPING_LEADER);
-        ctx.db.game_world_entity().by_cell().filter(cell)
+        let cells = (map, 0u64, SLEEPING_LEADER..=through);
+        ctx.db.game_world_entity().by_cell().filter(cells)
     };
     [0u32, 1].into_iter().flat_map(of_map).collect()
 }
 
 /// Whether the memory holds each sleeping leader with the cursor of its row.
 fn memory_matches(ctx: &ReducerContext) -> bool {
-    let rows = sleeping_leaders(ctx);
+    let rows = sleeping_units(ctx, SLEEPING_LEADER);
     with_sleepers(ctx, |held| {
         rows.iter().all(|row| {
             held.get(&row.guid).is_some_and(|sleeper| {
@@ -142,10 +148,20 @@ fn with_sleepers<T>(
     read: impl FnOnce(&mut BTreeMap<u64, Option<Sleeper>>) -> T,
 ) -> T {
     if SLEEPERS.with_borrow(Option::is_none) {
-        let sleepers = sleeping_leaders(ctx)
-            .into_iter()
-            .map(|row| (row.guid, Sleeper::of(ctx, &row, stored_cursor(&row))))
-            .collect();
+        let rows = sleeping_units(ctx, SLEEPING_FOLLOWER);
+        let mut sleepers = BTreeMap::new();
+        let mut linked = BTreeSet::new();
+        for head in rows.iter().filter(|row| row.cell == SLEEPING_LEADER) {
+            let group = followers(ctx, head.guid);
+            linked.extend(group.iter().map(|(guid, _)| *guid));
+            sleepers.insert(head.guid, Sleeper::of(ctx, head, group));
+        }
+        // An import can remove a slot while the group sleeps. No leader will wake that follower.
+        for unit in rows {
+            if unit.cell == SLEEPING_FOLLOWER && !linked.contains(&unit.guid) {
+                sleepers.insert(unit.guid, None);
+            }
+        }
         SLEEPERS.set(Some(sleepers));
     }
     SLEEPERS.with_borrow_mut(|held| read(held.get_or_insert_default()))
@@ -166,12 +182,14 @@ fn leader_of(ctx: &ReducerContext, guid: u64) -> u64 {
 
 /// The followers that are in the world, with their slots. A formation names authored spawns.
 fn followers(ctx: &ReducerContext, leader: u64) -> Vec<(u64, CreatureFormation)> {
-    let Some(own) = slot(ctx, leader).filter(|slot| slot.moves_in_formation()) else {
+    let Some(own) = slot(ctx, leader)
+        .filter(|slot| slot.source_guid == slot.leader_guid && slot.moves_in_formation())
+    else {
         return Vec::new();
     };
     members(ctx, 0, own.leader_guid)
         .into_iter()
-        .filter(|slot| slot.source_guid != own.leader_guid)
+        .filter(|slot| slot.source_guid != own.leader_guid && slot.moves_in_formation())
         .filter_map(|slot| Some((unit_of(ctx, slot.source_guid)?, slot)))
         .collect()
 }
@@ -302,8 +320,8 @@ fn fall_asleep(ctx: &ReducerContext, leader: u64, watched: &[WakeCenter]) {
         })
     };
     let mut group = Vec::new();
-    let followers = followers(ctx, leader).into_iter().map(|(guid, _)| guid);
-    for guid in std::iter::once(leader).chain(followers) {
+    let slots = followers(ctx, leader);
+    for guid in std::iter::once(leader).chain(slots.iter().map(|(guid, _)| *guid)) {
         // A pool or a game event can hold the leader back.
         let Some(unit) = crate::pass::unit(ctx, guid) else {
             continue;
@@ -323,7 +341,7 @@ fn fall_asleep(ctx: &ReducerContext, leader: u64, watched: &[WakeCenter]) {
         };
         let leg = ctx.db.game_creature_spline().guid().find(leader);
         let walks = crate::world::leg_in_flight(head, leg.as_ref(), crate::time::now_micros(ctx));
-        let Some(mut sleeper) = Sleeper::of(ctx, head, stored_cursor(head)) else {
+        let Some(mut sleeper) = Sleeper::of(ctx, head, slots) else {
             return;
         };
         let cursor = sleeper
@@ -399,6 +417,10 @@ fn wake_group(ctx: &ReducerContext, leader: u64) {
     let find = |guid: u64| units.guid().find(guid).filter(WorldEntity::sleeps);
     let mut heading = None;
     if let Some(head) = find(leader) {
+        if head.cell == SLEEPING_FOLLOWER {
+            stand_up(ctx, head, None);
+            return;
+        }
         let place = place_of(ctx, leader);
         heading = place.map(|place| place.heading);
         match place {
@@ -406,7 +428,10 @@ fn wake_group(ctx: &ReducerContext, leader: u64) {
             None => stand_up(ctx, head, None),
         }
     }
-    for (guid, slot) in followers(ctx, leader) {
+    let slots = with_sleepers(ctx, |held| {
+        Some(held.get(&leader)?.as_ref()?.followers.clone())
+    });
+    for (guid, slot) in slots.unwrap_or_else(|| followers(ctx, leader)) {
         let Some(unit) = find(guid) else {
             continue;
         };
@@ -414,6 +439,9 @@ fn wake_group(ctx: &ReducerContext, leader: u64) {
             let (from, facing) = stored(&head);
             let heading = heading.unwrap_or(facing);
             let at = formation_slot(from, heading, slot.distance, slot.angle);
+            if can_fly(ctx, &unit) {
+                return (at, heading);
+            }
             let to = ground_slot(ctx, unit.map_id, 0, from, at);
             let same_floor = (to.z - from.z).abs() < FLOOR_YD + slot.distance;
             (if same_floor { to } else { from }, heading)
@@ -448,12 +476,11 @@ fn wake_leader(ctx: &ReducerContext, mut head: WorldEntity, place: Place) {
     }
 }
 
-/// Awake, a leader goes straight to a point in reach. To a further one it first goes round what
-/// stands between, on the ground.
+/// Only a walker far from the next point needs a route across the ground.
 fn footing(ctx: &ReducerContext, leader: &WorldEntity, place: &Place) -> Point {
     let ((_, from), at) = (place.reached, place.at);
     let left_yd = (place.to.x - at.x).hypot(place.to.y - at.y);
-    if place.walked_yd == 0.0 || left_yd <= PATROL_REACH_YD {
+    if place.walked_yd == 0.0 || left_yd <= PATROL_REACH_YD || can_fly(ctx, leader) {
         return at;
     }
     let step = crate::nav::nav_step(
@@ -478,12 +505,23 @@ fn footing(ctx: &ReducerContext, leader: &WorldEntity, place: &Place) -> Point {
 
 fn stand_up(ctx: &ReducerContext, mut unit: WorldEntity, place: Option<(Point, f32)>) {
     let guid = unit.guid;
+    // A follower that lost its group may no longer need to run without a player near.
+    let active = place.is_some()
+        || unit.cell == SLEEPING_LEADER
+        || ctx
+            .db
+            .game_creature_spawn()
+            .guid()
+            .find(guid)
+            .is_some_and(|spawn| quiet::is_active_spawn(ctx, &spawn));
     let (at, facing) = place.unwrap_or_else(|| stored(&unit));
     unit.place(at.x, at.y, at.z, MoveClock::Unchanged)
         .unexplored();
     unit.turn(facing);
     unit.wake(ctx);
-    change_state(ctx, guid, |state| state.active_object = true);
+    if active {
+        change_state(ctx, guid, |state| state.active_object = true);
+    }
 }
 
 impl WorldEntity {
@@ -505,11 +543,7 @@ fn audit(ctx: &ReducerContext) {
         memory_matches(ctx),
         "a sleeping leader is not in memory as its row says"
     );
-    let sleeping = [0u32, 1].into_iter().flat_map(|map| {
-        let cells = (map, 0u64, SLEEPING_LEADER..=SLEEPING_FOLLOWER);
-        ctx.db.game_world_entity().by_cell().filter(cells)
-    });
-    for unit in sleeping {
+    for unit in sleeping_units(ctx, SLEEPING_FOLLOWER) {
         let states = ctx.db.game_creature_ai_state();
         let active = states
             .creature_guid()

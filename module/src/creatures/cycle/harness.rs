@@ -3894,6 +3894,11 @@ impl IdleSink for Scenario {
             .unwrap()
             .waypoints = points.to_vec();
     }
+    fn commit_flight(&mut self, guid: u64, leg: Leg, facing: Option<f32>) {
+        let ground = self.ground.take();
+        self.commit_oriented_leg(guid, leg, facing);
+        self.ground.set(ground);
+    }
     fn commit_oriented_leg(&mut self, guid: u64, leg: Leg, final_facing: Option<f32>) {
         if !self.creatures.borrow().contains_key(&guid) {
             return;
@@ -5519,6 +5524,66 @@ fn a_patroller_reaches_a_point_above_the_ground_and_goes_on() {
     fire(&mut w, 500_000);
     let dests: Vec<_> = w.effects().iter().map(|leg| leg.dest).collect();
     assert_eq!(dests, [p(20.0, 0.0, 10.0), p(0.0, 0.0, 10.0)]);
+}
+
+#[test]
+fn a_patroller_that_flies_reaches_a_point_forty_yards_above_ground_and_goes_on() {
+    let high = p(20.0, 0.0, 50.0);
+    let next = p(20.0, 0.0, 30.0);
+    let mut w = Scenario::new(HALF_WAY)
+        .creature(WOLF, p(0.0, 0.0, 20.0))
+        .awake([WOLF])
+        .route(WOLF, &[(1, high), (2, next)])
+        .walking_to(WOLF, 1)
+        .ground(10.0);
+    w.flyers.insert(WOLF);
+    fire(&mut w, 0);
+    let first = w.effects()[0];
+    assert_eq!(first.dest, high);
+    fire(&mut w, u64::from(first.dur_ms) * 1000);
+    fire(&mut w, 500_000);
+    assert_eq!((w.effects()[1].start, w.effects()[1].dest), (high, next));
+}
+
+#[test]
+fn a_patroller_that_flies_splits_a_long_climb_on_the_line() {
+    let high = p(120.0, 0.0, 170.0);
+    let start = p(0.0, 0.0, 10.0);
+    let mut w = Scenario::new(HALF_WAY)
+        .creature(WOLF, start)
+        .awake([WOLF])
+        .route(WOLF, &[(1, high), (2, start)])
+        .walking_to(WOLF, 1)
+        .ground(10.0);
+    w.flyers.insert(WOLF);
+    fire(&mut w, 0);
+    let first = w.effects()[0];
+    assert!(dist_sq(first.dest, p(67.2, 0.0, 99.6)) < 0.0001);
+    fire(&mut w, u64::from(first.dur_ms) * 1000);
+    fire(&mut w, 500_000);
+    assert_eq!(
+        (w.effects()[1].start, w.effects()[1].dest),
+        (first.dest, high)
+    );
+    assert!(w.searches.borrow().is_empty());
+}
+
+#[test]
+fn a_patroller_that_flies_stays_aloft_while_it_waits_at_a_point() {
+    let mut w = patroller_at_its_first_point(Waypoint {
+        wait_ms: 5_000,
+        wander_yd: 3.0,
+        ..Waypoint::passing(1, p(0.0, 0.0, 10.0))
+    })
+    .ground(0.0)
+    .rolls([0, u32::MAX, 6, 8]);
+    w.flyers.insert(WOLF);
+    fire(&mut w, 0);
+    fire(&mut w, 1_000_000);
+    assert_eq!(w.effects()[0].dest, p(3.0, 0.0, 10.0));
+    fire(&mut w, 4_000_000);
+    assert_eq!(w.effects()[1].dest, p(0.0, 0.0, 10.0));
+    assert!(w.searches.borrow().is_empty());
 }
 
 #[test]
