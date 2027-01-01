@@ -9,6 +9,7 @@ from unittest.mock import patch
 import reload
 
 CONFIG = '[commitlog]\nmax-segment-size = 33554432\n'
+DAMAGE = b'damaged snapshot object'
 
 
 def check(host):
@@ -163,37 +164,82 @@ def check_cleanup(host, obsolete=()):
 
     host.restart()
     verify()
+    if not host.dev:
+        check_unfinished_control_snapshots(host, verify)
     check_unreadable_snapshots(host, verify)
 
-    invalid = invalid_snapshots(host)
-    host.restart(lambda: damage_latest_snapshot(host))
+    damaged = []
+    host.restart(lambda: damaged.append(damage_latest_snapshot(host)))
     verify()
-    assert invalid_snapshots(host) - invalid
+    assert damaged[0].read_bytes().startswith(DAMAGE), 'the damaged snapshot is not the invalid one'
+
+
+def check_unfinished_control_snapshots(host, verify):
+    control = host.data / 'control-db'
+    whole = max(control.glob('snap.*')).read_bytes()
+    unfinished = None
+
+    def plant():
+        nonlocal unfinished
+        # sled reads the last name in sorted order, including files that end in .generating.
+        latest = max(control.glob('snap.*'))
+        unfinished = control / f'snap.{int(latest.suffix[1:], 16) + 1:016X}.generating'
+        assert unfinished > latest
+        unfinished.write_bytes(content)
+
+    def plant_alone():
+        """A kill during the second start of a Realm leaves no complete snapshot beside the unfinished one."""
+        plant()
+        for path in control.glob('snap.*'):
+            if path != unfinished:
+                path.unlink()
+
+    contents = (b'', whole[:len(whole) // 2], bytes(len(whole)))
+    for content, change in [*((content, plant) for content in contents), (contents[1], plant_alone)]:
+        log_start = len(host.log_text())
+        host.restart(change)
+        line = f'removed {unfinished.name}, an unfinished snapshot of the control database'
+        assert host.log_text()[log_start:].count(line) == 1, line
+        assert not unfinished.exists(), unfinished
+        verify()
 
 
 def check_unreadable_snapshots(host, verify):
     """A missing object leaves its snapshot in place, and the Host opens the older one. When no snapshot
     can be read, the Shard stays closed: the log no longer holds its first rows."""
     invalid = invalid_snapshots(host)
-    snapshots, _ = shortened_history(host)
-    lost = [sorted(path for path in (snapshot / 'objects').rglob('*') if path.is_file())[0] for snapshot in snapshots]
-    saved = [path.read_bytes() for path in lost]
+    lost = {}
+
+    def lose_an_object(snapshots):
+        for snapshot in snapshots:
+            path = min(path for path in (snapshot / 'objects').rglob('*') if path.is_file())
+            lost[path] = path.read_bytes()
+            path.unlink()
 
     def put_back():
-        for path, content in zip(lost, saved):
+        for path, content in lost.items():
             path.write_bytes(content)
+        lost.clear()
 
-    host.restart(lost[-1].unlink)
+    def lose_the_newest():
+        # The list is from after the kill, because a Host that runs can finish or delete a snapshot at any time.
+        snapshots, _ = history(host)
+        assert len(snapshots) >= 2, f'the kill left no second snapshot: {snapshots}'
+        lose_an_object(snapshots[-1:])
+
+    host.restart(lose_the_newest)
+    put_back()
     verify()
     host.process.kill()
     host.process.wait(timeout=10)
-    lost[0].unlink()
+    lose_an_object(history(host)[0])
     log_start = len(host.log_text())
     host.start()
     host.wait_until(lambda: 'No connected snapshot found' in host.log_text()[log_start:],
         'the Host did not report that no snapshot is readable', timeout=60)
     assert not host.answers(), 'a Shard without a readable snapshot answered'
-    host.restart(put_back)
+    put_back()
+    host.wait_until(host.answers, 'the start that failed kept the database locked', timeout=60)
     verify()
     assert invalid_snapshots(host) == invalid, 'a read error marked a snapshot invalid'
 
@@ -203,6 +249,8 @@ def invalid_snapshots(host):
 
 
 def damage_latest_snapshot(host):
+    """Damages one object of the newest snapshot. An older invalid snapshot has the same offset. Returns the
+    path of the object after the Host has set the snapshot aside."""
     current, _ = history(host)
     assert len(current) >= 2
     newest = current[-1] / 'objects'
@@ -214,10 +262,14 @@ def damage_latest_snapshot(host):
     object_file, fallback_file = common[0]
     expected = fallback_file.read_bytes()
     with object_file.open('r+b') as damaged:
-        damaged.write(b'damaged snapshot object')
+        damaged.write(DAMAGE)
         damaged.flush()
         os.fsync(damaged.fileno())
     assert fallback_file.read_bytes() == expected
+    invalid = current[-1].with_suffix('.invalid_snapshot')
+    (invalid / 'objects').mkdir(parents=True, exist_ok=True)
+    (invalid / 'objects/older').write_bytes(b'older')
+    return invalid / object_file.relative_to(current[-1])
 
 
 def check_full_history(host):

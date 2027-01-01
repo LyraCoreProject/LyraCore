@@ -1,7 +1,16 @@
 diff --git a/crates/datastore/src/locking_tx_datastore/committed_state.rs b/crates/datastore/src/locking_tx_datastore/committed_state.rs
-index 4858c70..edf3fe7 100644
+index 4858c70..8cc8320 100644
 --- a/crates/datastore/src/locking_tx_datastore/committed_state.rs
 +++ b/crates/datastore/src/locking_tx_datastore/committed_state.rs
+@@ -70,7 +70,7 @@ use thin_vec::ThinVec;
+ /// We should split `CommittedState` into two types
+ /// where one, e.g., `ReplayCommittedState`, has this field.
+ pub struct CommittedState {
+-    pub(crate) next_tx_offset: u64,
++    pub next_tx_offset: u64,
+     pub(crate) tables: IntMap<TableId, Table>,
+     pub(crate) blob_store: HashMapBlobStore,
+     /// Provides fast lookup for index id -> an index.
 @@ -1029,10 +1029,10 @@ impl CommittedState {
 
      /// Returns an iterator over all persistent tables (i.e., non-ephemeral tables)
@@ -86,10 +95,64 @@ index 0745d56..ba60f2a 100644
 
      /// Returns a list over all the currently connected clients,
 diff --git a/crates/engine/src/snapshot.rs b/crates/engine/src/snapshot.rs
-index 2ea20b6..8af7fb0 100644
+index 2ea20b6..07e1e92 100644
 --- a/crates/engine/src/snapshot.rs
 +++ b/crates/engine/src/snapshot.rs
-@@ -247,15 +247,21 @@ impl SnapshotWorkerActor {
+@@ -80,6 +80,7 @@ impl SnapshotWorker {
+             snapshot_requests: request_rx,
+             snapshot_repo: snapshot_repository.clone(),
+             snapshot_created: snapshot_created.clone(),
++            finished: None,
+             metrics: SnapshotMetrics::new(database),
+             rt: rt.clone(),
+             compression: compression.is_enabled().then(|| Compressor {
+@@ -176,6 +177,8 @@ struct SnapshotWorkerActor {
+     snapshot_requests: mpsc::UnboundedReceiver<Request>,
+     snapshot_repo: Arc<DynSnapshotRepo>,
+     snapshot_created: watch::Sender<Option<TxOffset>>,
++    /// The last snapshot that this worker wrote of its current state.
++    finished: Option<TxOffset>,
+     metrics: SnapshotMetrics,
+     rt: Handle,
+     compression: Option<Compressor>,
+@@ -208,12 +211,14 @@ impl SnapshotWorkerActor {
+                         // TODO: Review log level after lifecycle errors can be distinguished from snapshot creation failures.
+                         .inspect_err(|e| warn!("database={database_identity} SnapshotWorker: {e:#}"));
+                     if let Ok(snapshot_offset) = res {
++                        self.finished = Some(snapshot_offset);
+                         self.maybe_compress_snapshots(snapshot_offset).await;
+                         self.snapshot_created.send_replace(Some(snapshot_offset));
+                     }
+                 }
+                 Request::ReplaceState(new_state) => {
+                     database_state = Some(Arc::downgrade(&new_state));
++                    self.finished = None;
+                 }
+             }
+         }
+@@ -225,7 +230,21 @@ impl SnapshotWorkerActor {
+         self.take_snapshot(state).await
+     }
+
++    /// The finished snapshot, if no transaction came after it and all its objects are readable.
++    async fn reusable_snapshot(&self, state: &SnapshotDatabaseState) -> Option<TxOffset> {
++        let (offset, state, repo) = (self.finished?, state.clone(), self.snapshot_repo.clone());
++        let reusable = self.rt.spawn_blocking(move || {
++            let next = state.read().next_tx_offset;
++            next == offset + 1 && repo.verify(offset).is_ok()
++        });
++        reusable.await.then_some(offset)
++    }
++
+     async fn take_snapshot(&self, state: SnapshotDatabaseState) -> anyhow::Result<TxOffset> {
++        // A second one would first set the finished one aside, and a kill would then leave only an older snapshot.
++        if let Some(offset) = self.reusable_snapshot(&state).await {
++            return Ok(offset);
++        }
+         let timer = self.metrics.snapshot_timing_total.start_timer();
+         let inner_timer = self.metrics.snapshot_timing_inner.clone();
+
+@@ -247,15 +266,21 @@ impl SnapshotWorkerActor {
                      database_identity
                  )
              })?;
@@ -118,7 +181,7 @@ index 2ea20b6..8af7fb0 100644
 
          Ok(snapshot_offset)
 diff --git a/crates/snapshot/src/lib.rs b/crates/snapshot/src/lib.rs
-index 7584ea6..fd256b1 100644
+index 7584ea6..00a5906 100644
 --- a/crates/snapshot/src/lib.rs
 +++ b/crates/snapshot/src/lib.rs
 @@ -42,7 +42,7 @@ use spacetimedb_table::{
@@ -273,7 +336,7 @@ index 7584ea6..fd256b1 100644
      /// because doing so requires knowledge of the system tables' schemas
      /// to compute the schemas of the user-defined tables.
      ///
-@@ -1560,10 +1565,10 @@ pub trait SnapshotRepo: Send + Sync {
+@@ -1560,16 +1565,19 @@ pub trait SnapshotRepo: Send + Sync {
      fn database_identity(&self) -> Identity;
 
      /// Start creating a snapshot at `tx_offset` from the provided tables and blob store.
@@ -287,7 +350,16 @@ index 7584ea6..fd256b1 100644
          tx_offset: TxOffset,
      ) -> Result<Self::Pending, SnapshotError>;
 
-@@ -1601,10 +1606,10 @@ impl SnapshotRepo for SnapshotRepository {
+     /// Reconstruct the snapshot at `tx_offset` using the supplied page pool.
+     fn read_snapshot(&self, tx_offset: TxOffset, page_pool: &PagePool) -> Result<ReconstructedSnapshot, SnapshotError>;
+
++    /// Check every object of the snapshot at `tx_offset`.
++    fn verify(&self, tx_offset: TxOffset) -> Result<(), SnapshotError>;
++
+     /// Return the latest snapshot at or before `upper_bound`, if one exists.
+     fn latest_snapshot_older_than(&self, upper_bound: TxOffset) -> Result<Option<TxOffset>, SnapshotError>;
+
+@@ -1601,10 +1609,10 @@ impl SnapshotRepo for SnapshotRepository {
          SnapshotRepository::database_identity(self)
      }
 
@@ -301,6 +373,17 @@ index 7584ea6..fd256b1 100644
          tx_offset: TxOffset,
      ) -> Result<Self::Pending, SnapshotError> {
          Ok(Box::new(SnapshotRepository::create_snapshot(
+@@ -1616,6 +1624,10 @@ impl SnapshotRepo for SnapshotRepository {
+         SnapshotRepository::read_snapshot(self, tx_offset, page_pool)
+     }
+
++    fn verify(&self, tx_offset: TxOffset) -> Result<(), SnapshotError> {
++        self.verify_for_retention(tx_offset).map(drop)
++    }
++
+     fn latest_snapshot_older_than(&self, upper_bound: TxOffset) -> Result<Option<TxOffset>, SnapshotError> {
+         SnapshotRepository::latest_snapshot_older_than(self, upper_bound)
+     }
 diff --git a/crates/table/src/blob_store.rs b/crates/table/src/blob_store.rs
 index ba0665b..349f169 100644
 --- a/crates/table/src/blob_store.rs
