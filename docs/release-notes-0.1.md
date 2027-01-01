@@ -26,7 +26,7 @@ walking](./troubleshooting.md#patrols-and-wandering-creatures-stand-still).
   moving players.
 - Warriors can Charge targets beside a wall or on a low ledge, and Charge starts the attack.
 - Pets keep up with their owners in Stormwind. For most of this you need a new import, which is optional.
-- Creatures no longer stop for ever in the middle of a route.
+- Creatures no longer stop for ever in the middle of a route, and creatures that fly patrol in the air.
 - Raids reset on time after a restart of the Realm.
 - Entering the world on a slow line takes less than half the time.
 - A Realm starts again after a crash at a bad moment of a start, and after damage to its newest snapshot.
