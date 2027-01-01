@@ -87,8 +87,13 @@ manual run with a version, and when a pull request that can change the archive g
    the check also finds the last 0.1 release on GitHub and moves two Realms from there: one that this release
    made, and one that 0.1.0 made. There it also compares `module/tests/schema-0.1.json` with the schema of the
    last 0.1 release, because the tests of the rules trust that file. A Realm moves to 0.2 only from 0.1.2 on.
-   Until 0.1.2 is published, a candidate such as `0.2.0-rc.1` passes with a warning, and `0.2.0` fails. The
-   check needs ports 3724 and 8085. To run it by hand on two archives, each with its `.sha256` beside it:
+   Until 0.1.2 is published, a candidate such as `0.2.0-rc.1` passes with a warning, and `0.2.0` fails.
+
+   In every move, a Character learns the spell of a Package, and casts it before and after the update. From 0.2
+   on, the check also reads the [Realm Record](./danger-zones.md#the-realm-record), and this release must refuse
+   the data of a later one.
+
+   The check needs ports 3724 and 8085. To run it by hand on two archives, each with its `.sha256` beside it:
    `python3 native-host/release_update.py NEW.tar.gz --from OLD.tar.gz`. The check has no imported
    world. So before you publish a release, also update a copy of a project folder that has a full world and a
    played Character, then run `lyracore import check` in it. Take a folder of the first Release of the line, and
@@ -190,6 +195,22 @@ replace an archive. A Realm moves to a later release with the same first two ver
 of these, it moves to the next line, such as from 0.1 to 0.2, and the command asks first. A
 version with a suffix is a prerelease, and only `lyracore update --prerelease` or `--version` selects
 it.
+
+### Keep played Realms
+
+0.3 takes over a Realm of [any 0.2 release](./danger-zones.md#from-02-to-03). The update check makes only a small
+Realm without a world, so keep two Realms that somebody played as test input for 0.3:
+
+- **One that 0.2.0 made.** Make it when 0.2.0 ships, and never start it with a later release.
+- **One that the last 0.2 release made.** Make it before the work on the update to 0.3 ends.
+
+In each Realm, import the world and enable an Official Package with a spell. Play two Characters until the Realm
+has Items, a Character's quests and talents, a hunter's pet, mail with an attachment, an auction, a guild and a
+saved raid. One Character knows the spell of the Package. Then stop the Realm and pack the whole project folder
+together with the archive of its Release. Put the version into the name.
+
+Keep both with the maintainers and out of the repository. They contain the keys of the Realm, password verifiers
+and world data.
 
 ## Lock a newer world snapshot
 

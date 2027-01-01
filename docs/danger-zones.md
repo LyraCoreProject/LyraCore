@@ -9,7 +9,8 @@ so each change to it follows [Changes inside a release line](#changes-inside-a-r
 keeps the database of a 0.1 Realm too. Its update gives the Shards native rules in place
 ([how](../native-host/tests/life.md#convert-a-realm-of-lyracore-01)), and that refuses the same changes as a
 publish. So 0.2 may only add to the tables of 0.1, or remove a table that has no rows
-([#2233](https://github.com/LyraCoreProject/LyraCore/issues/2233)). A Realm from before 0.1.0 needs a new
+([#2233](https://github.com/LyraCoreProject/LyraCore/issues/2233)). 0.3 takes over a Realm of any 0.2
+release in one step ([From 0.2 to 0.3](#from-02-to-03)). A Realm from before 0.1.0 needs a new
 database and an import. Then use a new database name and keep the old database intact.
 
 The migration notes below record what each change did, and "this release" in a note means the
@@ -100,6 +101,10 @@ A review refuses a change that breaks one of these rules.
   and the next line drops it ([Removing a table](#removing-a-table)). In the 0.1 line, a
   patch adds a [Volatile Table](#volatile-tables) only if the Module works while the table is empty,
   because an update to a 0.1 release does not run the Shard Start after the publish.
+- **Encoded values.** Some columns hold bytes that the rules encode from a Rust type, such as
+  `game_item_aura.definition`. No publish and no schema test sees a change of that type. A patch that changes
+  it must still read the bytes that every earlier release of the line wrote, or write the new ones to a new
+  column.
 - **Data.** Every transform of existing rows is in `debug_repair_after_publish`. `lyracore start`
   and `lyracore dev up` call it at each start, so a second run of a transform must change nothing.
 - **Native Host.** It opens the data directory of every earlier release of the line. With the
@@ -114,6 +119,59 @@ A review refuses a change that breaks one of these rules.
 
 Any change that breaks a rule above goes to the next line, with a line for the migration guide of
 that line.
+
+### From 0.2 to 0.3
+
+0.3 takes over a Realm of any 0.2 release in one step. The Operator does not have to run the last 0.2 release
+first. So 0.3 reads everything that any 0.2 release stored, and the rules above decide what that can be. The
+two Realms that [the release steps](releasing.md#keep-played-realms) keep are its test input.
+
+0.3 may change what 0.2 stored. Its update does that while the Realm is stopped, and it raises the [Format
+Number](#the-realm-record) before the first change.
+
+### The Realm Record
+
+`realm.json` in the data directory of the Host says which Releases made the data. In a project folder that is
+`.lyracore/native-data/realm.json`:
+
+```json
+{
+  "format": 1,
+  "created_by": "0.2.0",
+  "updated_by": "0.2.1"
+}
+```
+
+- `created_by` is the Release that created the Realm, and it never changes. `0.1` is a Realm that came from
+  0.1, whose releases did not record their version.
+- `updated_by` is the last Release that started the Realm or gave it new rules.
+- `format` is the Format Number, the version of everything in the data directory.
+
+A Custom Release has its full version there, such as `0.2.0+myname`. The Host reads the version from the
+`release.json` of its Release. A Host from a Source Checkout, or one copied out of its Release, has none and
+writes `source`.
+
+The Host writes the file (`native-host/src/realm_record.rs`). It does so at a start, before a Shard opens, and
+in `convert`, before the first Shard changes. A start of the same Release writes nothing, and neither does a
+live reload. There is one file for all Shards. Every copy of the data directory includes it, so a failed
+update also puts the old record back.
+
+**An earlier Release refuses later data.** The Host reads the record before it opens anything else. If the
+Format Number is higher than its own, `start` and `convert` change no file and name both versions. `start`
+ends with status 78, so the watchdog does not try again. The later Release still opens the Realm.
+
+**Raise `FORMAT` in the Release that first stores something that an earlier Release would misread.** Examples
+are another disk format and a new meaning of a stored value. A new table or column needs no higher number,
+because the publish of the earlier rules refuses to drop a column, or a [table that has
+rows](#removing-a-table).
+
+A published Host cannot change, and 0.2.0 already looks for this file. So these rules hold for every later
+Release:
+
+- The file keeps its name and its three fields. More fields are allowed.
+- The Release writes the higher number before it changes anything else in the data. Then an earlier Release also
+  refuses what an interrupted update leaves.
+- The number never goes down. To go back, restore a copy of the data from before the update.
 
 ### Changing the World Source
 

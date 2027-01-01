@@ -28,6 +28,8 @@ mod http_door_tests;
 mod limits;
 #[path = "native_motion.rs"]
 mod motion;
+#[path = "native_realm_record.rs"]
+pub mod realm_record;
 #[path = "native_sockets.rs"]
 mod sockets;
 #[path = "native_stop.rs"]
