@@ -185,10 +185,6 @@ those edits.
   Character `NAME` to GM level 3, and `false` sets it to 0. Some commands need level 6, which you
   [set with SQL](./commands.md#set-another-gm-level). [Chat commands](./commands.md) lists the level
   that each command needs.
-- **The World Editor window can stay blank.** We saw this on one Linux desktop: KDE on Wayland with
-  an NVIDIA card and WebKitGTK 2.54.1. The window opens and shows nothing. The Realm is not affected,
-  and we have not yet confirmed the cause. The same build draws correctly in our tests on Linux
-  without an NVIDIA card, with WebKitGTK 2.54.1 and 2.54.5, on X11 and on Wayland.
 - **The player limit is not known.** In our largest test, 301 players moved in one place on a server with
   two cores. Creatures decided at full speed, and the slowest 5% of replies took 46 to 92 ms. We have not
   tested as many people who fight, trade and group.
