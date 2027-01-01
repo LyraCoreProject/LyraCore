@@ -1431,6 +1431,11 @@ fn check_other_writers(shard: &Standalone) {
     assert!(round("inputs", false).status.success());
     shard.assert_sql("UPDATE game_spell SET cost = 99 WHERE spell_id = 42");
     refused(&round("inputs", false));
+    // This reducer writes spells, as a save in the World Editor does.
+    import_spell_base(shard, 15);
+    assert!(round("inputs", true).status.success());
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    refused(&round("inputs", false));
 
     // A second watcher, the stamp of another family and an operator's write, each inside an import.
     for write in [
