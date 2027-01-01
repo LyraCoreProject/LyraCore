@@ -1,0 +1,59 @@
+diff --git a/crates/standalone/src/control_db.rs b/crates/standalone/src/control_db.rs
+--- a/crates/standalone/src/control_db.rs
++++ b/crates/standalone/src/control_db.rs
+@@ -67,8 +67,28 @@
+     }
+ }
+
++/// A kill or a power cut can leave such a file, and sled then refuses to open. Without it sled uses the older snapshot,
++/// which it deletes only after the rename of the new one. If there is none, sled reads its whole log.
++fn remove_unfinished_snapshots(dir: &std::path::Path) -> anyhow::Result<()> {
++    if !dir.exists() {
++        return Ok(());
++    }
++    for entry in std::fs::read_dir(dir)? {
++        let entry = entry?;
++        let name = entry.file_name();
++        let name = name.to_string_lossy();
++        if name.starts_with("snap.") && name.ends_with(".generating") {
++            std::fs::remove_file(entry.path())?;
++            log::warn!("removed {name}, an unfinished snapshot of the control database");
++        }
++    }
++    Ok(())
++}
++
+ impl ControlDb {
++    /// The caller holds the lock of the data directory.
+     pub fn new(path: &ControlDbDir) -> Result<Self> {
++        remove_unfinished_snapshots(path.as_ref())?;
+         let config = sled::Config::default()
+             .path(path)
+             // Each write below flushes itself.
+diff --git a/crates/standalone/src/control_db/tests.rs b/crates/standalone/src/control_db/tests.rs
+--- a/crates/standalone/src/control_db/tests.rs
++++ b/crates/standalone/src/control_db/tests.rs
+@@ -13,7 +13,23 @@
+ static BOB: Lazy<Identity> = Lazy::new(|| Identity::from_claims(LOCALHOST, "bob"));
+
+ #[test]
++fn only_an_unfinished_snapshot_is_removed() -> anyhow::Result<()> {
++    let tmp = TempDir::with_prefix("unfinished-snapshot")?;
++    let kept = ["db", "db.generating", "snap.0A", "snap.0C"];
++    for name in kept.into_iter().chain(["snap.0B.generating"]) {
++        std::fs::write(tmp.path().join(name), "content")?;
++    }
++    remove_unfinished_snapshots(tmp.path())?;
++    let mut left: Vec<_> = std::fs::read_dir(tmp.path())?
++        .map(|entry| Ok(entry?.file_name().into_string().unwrap()))
++        .collect::<std::io::Result<_>>()?;
++    left.sort();
++    assert_eq!(left, kept);
++    remove_unfinished_snapshots(&tmp.path().join("no such folder"))
++}
++
++#[test]
+ fn test_register_tld() -> anyhow::Result<()> {
+     let tmp = TempDir::with_prefix("register-tld")?;
+
+     let domain: DomainName = "amaze".parse()?;
