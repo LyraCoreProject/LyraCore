@@ -71,6 +71,10 @@ What the numbers do not say:
   only Releases and Packages from people you trust. [Security](../SECURITY.md) has more about this.
 - **The Realm starts again by itself after a crash**, also without a systemd service. It does the same if one
   call hangs for two minutes. A Character can then be back at its last save, up to a minute and a half earlier.
+  After eight crashes in a row the Realm stays down, even on a full disk. Read
+  [Crashes](./quickstart-release.md#crashes) to find the first error and start the Realm again.
+  If you use the systemd service from 0.1.1 or 0.1.2,
+  [add one line](./quickstart-release.md#change-the-service-from-011-or-012) to keep it from trying again.
 - **A damaged snapshot no longer keeps a Realm closed.** In 0.1, a damaged snapshot or a kill during a
   snapshot could in rare cases make every later start fail, until somebody repaired the data by hand.
   ([#2330](https://github.com/LyraCoreProject/LyraCore/pull/2330),

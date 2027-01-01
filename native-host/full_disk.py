@@ -59,6 +59,7 @@ def check(host):
     assert int(free) < int(needed)
     assert host.answers(), 'the Host stopped before the disk was full'
     print(f'The Host warned at {free} MiB free, with {needed} MiB needed')
+    log_start = len(host.log_text())
 
     def write_until_stopped():
         try:
@@ -67,13 +68,15 @@ def check(host):
             host.call('native_set_world_settings', ['Full disk', True, 1, False])
         except (OSError, RuntimeError):
             pass
-        # With native rules, a supervisor starts the Host again until there is space.
-        return host.process.poll() is not None or 'Native watchdog: Host' in host.log_text()
+        return host.process.poll() is not None or 'restart in ' in host.log_text()[log_start:]
 
     host.wait_until(write_until_stopped, 'the Host still ran on a full disk', timeout=120)
     print('The full disk stopped the Host:\n' + '\n'.join(host.log_text().splitlines()[-5:]))
+    assert 'disk is full' in host.log_text()[log_start:], 'the supervisor did not report the full disk'
+    assert host.process.poll() is None, 'the supervisor gave up after one crash'
 
-    host.restart(ballast.unlink)
+    ballast.unlink()
+    host.wait_until(host.answers, 'the supervisor did not bring the Host back when there was space')
     assert host.rows("SELECT id FROM game_account WHERE username = 'FULLDISK'"), 'the restart lost an Account'
     print('PASS full-disk')
 

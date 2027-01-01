@@ -48,7 +48,8 @@ Two kinds of Realm need another way:
 5. Get the 0.2 versions of your Official Packages, as [the next section](#get-the-packages-ready) says.
 
 If a [service](./quickstart-release.md#keep-the-realm-running) runs the Realm, the update prints three commands
-and stops. Run those. The service file stays as it is.
+and stops. Run those. The update leaves the service file as it is. To use the new restart limit,
+[change the service from 0.1.1 or 0.1.2](./quickstart-release.md#change-the-service-from-011-or-012).
 
 Players cannot log in during the update. It does these steps:
 

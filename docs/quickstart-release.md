@@ -295,6 +295,7 @@ and starts again after a reboot or a crash.
    ExecStart=%h/.local/bin/lyracore start --foreground
    ExecStop=%h/.local/bin/lyracore stop
    Restart=on-failure
+   RestartPreventExitStatus=78
    RestartSec=10
 
    [Install]
@@ -318,28 +319,39 @@ From now on, use `systemctl --user stop lyracore` and `systemctl --user start ly
 
 ### Crashes
 
-If the Host crashes, or if it hangs for two minutes, it starts again by itself after a second. After each
-further crash it waits longer, up to a minute. This also works without a service. If the whole program ends,
-for example because the system killed it, the service starts it again after 10 seconds. A Character can then be
-back at its last save, up to a minute and a half earlier.
+If the Host crashes or hangs for two minutes, the watchdog starts it again. This also works without a
+service. A Character can be back at its last save, up to a minute and a half earlier.
+
+**After eight crashes in a row, the Realm stays down.** This also applies to a full disk. The watchdog
+waits 1, 2, 4, 8, 16, 32 and 60 seconds between starts. If the Host fails at once each time, it takes
+about two minutes to reach the limit. When a Host runs for more than five minutes, its next crash counts
+as the first one again.
+
+1. Run `lyracore logs --all`. Look just above the last `(crash 1 of 8)` in `.lyracore/logs/spacetime.log`.
+   That is where the first Host failed. All eight starts use the same file. After another `lyracore start`,
+   look in `spacetime.log.1`. LyraCore keeps five previous files, through `spacetime.log.5`.
+2. Correct the cause. If the disk is full, [free space first](./operations/disk-policy.md#recover-from-a-full-disk).
+3. Without a service, run `lyracore start`. With the service, run `systemctl --user start lyracore`.
+
+The watchdog returns status 78 after eight crashes or as soon as the Host returns 78. The service stays
+down and `systemctl --user status lyracore` shows it as failed. Read `journalctl --user -u lyracore` for details.
+
+For other failures, systemd tries again after 10 seconds. For example, the VPN address can be missing
+at boot, or the system can kill the watchdog. You get five service starts in an hour, including your
+own. If you reach that limit, run `systemctl --user reset-failed lyracore` before you start it again.
 
 `systemctl --user stop lyracore` saves every Character and causes no restart. `lyracore stop` does the
-same after the Realm has started. Do not use it while the service is still starting, because the service
-can then start the Realm again.
+same after the Realm has started. Use the service command while it is still starting.
 
-The service starts the Realm at most five times in an hour. Your own starts count too. After that, it
-stops trying, and `systemctl --user status lyracore` shows it as failed. This prevents endless restarts
-of a Realm that cannot start, for example because of a full disk or damaged data.
+### Change the service from 0.1.1 or 0.1.2
 
-1. Read `journalctl --user -u lyracore` and `lyracore logs`, and correct the cause. The console output of
-   the five runs before the last one is in `.lyracore/logs/spacetime.log.1` to `spacetime.log.5`.
-2. Run `systemctl --user reset-failed lyracore`.
-3. Run `systemctl --user start lyracore`.
+The old service can start the watchdog five times in an hour, with eight Host starts each time.
+Add `RestartPreventExitStatus=78` under `[Service]` and run `systemctl --user daemon-reload`.
 
 ### Replace the service from 0.1.0
 
-The service that this page described for 0.1.0 has `Type=oneshot`. It still works, but it does not
-restart a Realm that crashes. To replace it:
+The service that this page described for 0.1.0 has `Type=oneshot`. It starts the Realm and leaves all
+restarts to the watchdog. To replace it:
 
 1. Install the newest Release with the commands in [step 1](#1-install).
 2. In the project folder, stop the service and update the Realm. A folder that still runs 0.1.0 refuses
