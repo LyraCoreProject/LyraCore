@@ -69,7 +69,7 @@ Then find:
 - **The world**, when the Realm runs: `lyracore sql "SELECT * FROM game_world_import"` lists the imported
   maps, and `lyracore sql "SELECT family, source_sha, row_count FROM game_import_meta"` the source commit. No
   rows in the first means that no import finished. Ask which World Profile they imported.
-- **The connection:** loopback, or a LAN address with `--lan`.
+- **The connection:** loopback, a LAN address with `--lan`, or a VPN address with `--vpn`.
 - **The client build**, if a client was involved. The login screen shows it.
 
 ## 3. Check scope and security

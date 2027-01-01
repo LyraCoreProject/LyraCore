@@ -1,0 +1,267 @@
+{
+ "prs": [
+  {
+   "number": 2096,
+   "title": "test(module): stabilize Pick Pocket and Taunt threat checks",
+   "headRefName": "test/pick-pocket-threat",
+   "baseRefName": "release/0.1",
+   "labels": [
+    "full-ci"
+   ],
+   "body": "## What and why\n\nThe opening cinematic protected the Rogue, so a Sense pass could make the wolf evade and clear threat before the Pick Pocket assertion. The test now ends the cinematic first.\n\nAfter each target flag change, the Taunt test could advance one virtual second without a Sense pass for the wolf. Resetting the creature tick cursor to zero makes all four slices run Sense within half a second while the Aura is active.\n\n## Risk\n\nTests only.\n",
+   "files": [
+    "module/tests/conformance/item_loot.rs",
+    "module/tests/threat_victim_margin.rs"
+   ],
+   "checks": [
+    {
+     "name": "fmt",
+     "seconds": 60,
+     "started": -9000
+    },
+    {
+     "name": "clippy",
+     "seconds": 600,
+     "started": -9000
+    },
+    {
+     "name": "module-tests",
+     "seconds": 700,
+     "started": -9000
+    },
+    {
+     "name": "packages",
+     "seconds": 640,
+     "started": -9000
+    },
+    {
+     "name": "tools",
+     "seconds": 500,
+     "started": -9000
+    },
+    {
+     "name": "host-tests",
+     "seconds": 1100,
+     "started": -9000
+    },
+    {
+     "name": "host",
+     "seconds": 1500,
+     "started": -9000,
+     "full_ci": true
+    },
+    {
+     "name": "module",
+     "seconds": 400,
+     "started": -9000,
+     "full_ci": true
+    },
+    {
+     "name": "checks",
+     "seconds": 900,
+     "started": -9000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (0)",
+     "seconds": 3000,
+     "started": -9000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (1)",
+     "seconds": 3100,
+     "started": -9000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (2)",
+     "seconds": 3300,
+     "started": -9000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (3)",
+     "seconds": 2900,
+     "started": -9000,
+     "full_ci": true
+    }
+   ],
+   "state": "MERGED"
+  },
+  {
+   "number": 2101,
+   "title": "fix(combat): let creatures evade when a victim stays beyond chase range",
+   "headRefName": "fix/chase-evade",
+   "baseRefName": "release/0.1",
+   "state": "OPEN",
+   "labels": [
+    "full-ci"
+   ],
+   "body": "## What and why\n\nA creature whose victim stayed out of chase range stood still and kept its target. It now counts as unable to reach the victim, so it evades and goes home.\n\n## Risk\n\nCreature chases. No schema change.\n",
+   "files": [
+    "module/src/creatures/cycle/harness.rs",
+    "module/src/creatures/cycle/mod.rs"
+   ],
+   "checks": [
+    {
+     "name": "fmt",
+     "seconds": 60,
+     "started": -9000
+    },
+    {
+     "name": "clippy",
+     "seconds": 600,
+     "started": -9000
+    },
+    {
+     "name": "module-tests",
+     "seconds": 700,
+     "started": -9000
+    },
+    {
+     "name": "packages",
+     "seconds": 640,
+     "started": -9000
+    },
+    {
+     "name": "tools",
+     "seconds": 500,
+     "started": -9000
+    },
+    {
+     "name": "host-tests",
+     "seconds": 1100,
+     "started": -9000
+    },
+    {
+     "name": "host",
+     "seconds": 1500,
+     "started": -9000,
+     "full_ci": true
+    },
+    {
+     "name": "module",
+     "seconds": 400,
+     "started": -9000,
+     "full_ci": true
+    },
+    {
+     "name": "checks",
+     "seconds": 900,
+     "started": -9000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (0)",
+     "seconds": 3000,
+     "started": -9000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (1)",
+     "seconds": 3100,
+     "started": -9000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (2)",
+     "seconds": 3300,
+     "started": -9000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (3)",
+     "seconds": 2900,
+     "started": -9000,
+     "full_ci": true
+    }
+   ]
+  }
+ ],
+ "full_ci": [
+  {
+   "name": "host",
+   "seconds": 1500
+  },
+  {
+   "name": "module",
+   "seconds": 400
+  },
+  {
+   "name": "checks",
+   "seconds": 900
+  },
+  {
+   "name": "durable (0)",
+   "seconds": 3000
+  },
+  {
+   "name": "durable (1)",
+   "seconds": 3100
+  },
+  {
+   "name": "durable (2)",
+   "seconds": 3300
+  },
+  {
+   "name": "durable (3)",
+   "seconds": 2900
+  }
+ ],
+ "new_pr_checks": [
+  {
+   "name": "fmt",
+   "seconds": 60
+  },
+  {
+   "name": "clippy",
+   "seconds": 600
+  },
+  {
+   "name": "module-tests",
+   "seconds": 700
+  },
+  {
+   "name": "packages",
+   "seconds": 640
+  },
+  {
+   "name": "tools",
+   "seconds": 500
+  },
+  {
+   "name": "host-tests",
+   "seconds": 1100
+  }
+ ],
+ "dispatched": [
+  {
+   "id": 52114400731,
+   "ref": "release/0.1",
+   "version": "0.1.1-rc.1",
+   "started": -160000,
+   "name": "Release",
+   "jobs": [
+    "meld",
+    "build",
+    "editor",
+    "clean-machine"
+   ]
+  },
+  {
+   "id": 52114491144,
+   "ref": "release/0.1",
+   "version": "0.1.1-rc.2",
+   "started": -30000,
+   "name": "Release",
+   "jobs": [
+    "meld",
+    "build",
+    "editor",
+    "clean-machine"
+   ]
+  }
+ ],
+ "next": 2102
+}

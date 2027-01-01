@@ -1,0 +1,37 @@
+diff --git a/module/src/creatures/cycle/harness.rs b/module/src/creatures/cycle/harness.rs
+index 45ae27123..5380c930b 100644
+--- a/module/src/creatures/cycle/harness.rs
++++ b/module/src/creatures/cycle/harness.rs
+@@ -7158,6 +7158,19 @@ fn a_victim_past_the_pursuit_cutoff_is_left_alone() {
+     }
+ }
+ 
++#[test]
++fn a_victim_beyond_the_pursuit_cutoff_stays_unreachable_until_it_returns() {
++    let mut w = wolf_fighting(p(260.0, 0.0, 10.0)).attacking(WOLF, HUNTER);
++    for (now, distance, failed) in [(0, 260.0, true), (500, 260.0, true), (1_000, 15.0, false)] {
++        w = w.tweak_player(HUNTER, |hunter| hunter.at = p(distance, 0.0, 10.0));
++        let mut chase = w.pursuits(&catch_all()).pop().unwrap();
++        chase.chase_failed = w.last_reachability_failure.take().unwrap_or(false);
++        chase_one(&mut w, now, chase);
++        assert_eq!(w.last_reachability_failure, Some(failed));
++        assert_eq!(w.effects().is_empty(), failed);
++    }
++}
++
+ #[test]
+ fn a_chase_switches_to_run_mode_once_even_when_its_destination_changes() {
+     let mut w = wolf_fighting(p(20.0, 0.0, 10.0)).attacking(WOLF, HUNTER);
+diff --git a/module/src/creatures/cycle/mod.rs b/module/src/creatures/cycle/mod.rs
+index d020cb388..704905be3 100644
+--- a/module/src/creatures/cycle/mod.rs
++++ b/module/src/creatures/cycle/mod.rs
+@@ -2343,7 +2343,7 @@ fn chase_result<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
+     }
+     let gap_sq = dist_sq(c.at, c.victim_at);
+     if gap_sq > CHASE_LEASH_SQ {
+-        return ChaseResult::Clear;
++        return ChaseResult::Unreachable;
+     }
+     if let Some((target, offset, angle, radii)) = w.scripted_chase(c.guid) {
+         // ChaseMovementGenerator::_lostTarget never changes the attack victim.

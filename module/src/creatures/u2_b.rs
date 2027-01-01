@@ -175,6 +175,8 @@ pub(super) fn join(
     if slot(ctx, member.guid).is_some() {
         return Ok(());
     }
+    super::patrol_sleep::awake_unit(ctx, member.guid);
+    super::patrol_sleep::awake_unit(ctx, target.guid);
     let instance = member.instance_id;
     let target_slot = slot(ctx, target.guid);
     let leader = target_slot
@@ -249,6 +251,7 @@ pub(super) fn leave(ctx: &ReducerContext, member: WorldEntity) -> Result<(), Str
     let Some(slot) = slot(ctx, member.guid) else {
         return Ok(());
     };
+    super::patrol_sleep::awake_unit(ctx, member.guid);
     let instance = member.instance_id;
     let disband = slot.source_guid == slot.leader_guid;
     let departing = departing_members(slot, |leader| members(ctx, instance, leader));

@@ -1,0 +1,89 @@
+{
+ "prs": [
+  {
+   "number": 2087,
+   "title": "feat(host): say in the log when a stop saved every Shard",
+   "headRefName": "feat/stop-says-saved",
+   "isDraft": true,
+   "reviewDecision": "APPROVED",
+   "reviews": [
+    {
+     "author": {
+      "login": "lyracore-reviewer"
+     },
+     "state": "APPROVED",
+     "body": "Read the diff and both native checks. The report thread is the right place for this. Good to go."
+    }
+   ],
+   "body": "## What and why\n\nAfter `lyracore stop`, the Host log names each Shard that did not save. When every Shard saved, the log says nothing more, so an Operator cannot tell a finished stop from a Host that was killed halfway.\n\nThe Host now ends the report with one line: every Shard saved its Characters, and how long the stop took. The line is absent when a Shard failed. The errors for that Shard stay as they are.\n\n## What you verified\n\n- [x] I reviewed the comments as `CODING_STANDARDS.md` says under \"Comment review\". Scope and result: the diff adds none.\n- The native check `shard-stop` now looks for the line after a stop with status 0, and `split-shard-stop` checks that it is absent when a Shard hangs. They run in CI only.\n\n## What you did NOT verify\n\nNeither native check ran on my machine.\n\n## Risk\n\nNative Host, the log of a planned stop. The thread that writes the line already writes this report, so a blocked log delays nothing new.\n",
+   "files": [
+    "native-host/shard_stop.py",
+    "native-host/src/stop.rs"
+   ],
+   "checks": [
+    {
+     "name": "fmt",
+     "seconds": 60,
+     "started": -7200
+    },
+    {
+     "name": "clippy",
+     "seconds": 600,
+     "started": -7200
+    },
+    {
+     "name": "module-tests",
+     "seconds": 700,
+     "started": -7200
+    },
+    {
+     "name": "packages",
+     "seconds": 640,
+     "started": -7200
+    },
+    {
+     "name": "tools",
+     "seconds": 500,
+     "started": -7200
+    },
+    {
+     "name": "host-tests",
+     "seconds": 1100,
+     "result": "skipped",
+     "skips_drafts": true,
+     "log": "host-tests\tRun rustfmt +\"$HOST_TOOLCHAIN\" --edition 2021 --config skip_children=true --check native-host/src/*.rs\tDiff in /home/runner/work/LyraCore/LyraCore/native-host/src/stop.rs:178:\n-        log::info!(\"{signal}: every Shard saved its Characters, {:.1?} after the stop began\", begun.elapsed());\n+        log::info!(\n+            \"{signal}: every Shard saved its Characters, {:.1?} after the stop began\",\n+            begun.elapsed()\n+        );\nhost-tests\tRun rustfmt +\"$HOST_TOOLCHAIN\" --edition 2021 --config skip_children=true --check native-host/src/*.rs\t##[error]Process completed with exit code 1."
+    }
+   ]
+  }
+ ],
+ "full_ci": [
+  {
+   "name": "host",
+   "seconds": 900
+  },
+  {
+   "name": "module",
+   "seconds": 400
+  },
+  {
+   "name": "checks",
+   "seconds": 1800
+  },
+  {
+   "name": "durable (0)",
+   "seconds": 3000
+  },
+  {
+   "name": "durable (1)",
+   "seconds": 3100
+  },
+  {
+   "name": "durable (2)",
+   "seconds": 3300
+  },
+  {
+   "name": "durable (3)",
+   "seconds": 2900
+  }
+ ]
+}

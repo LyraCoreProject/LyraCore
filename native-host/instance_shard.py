@@ -219,11 +219,7 @@ def check(host):
     assert cross(leader, leader_guid, continent, instances, entrance) == replacement
     host.sql('DELETE FROM game_creature_loot WHERE creature_entry = 51000', instances)
     host.sql('INSERT INTO game_creature_loot (id,creature_entry,item_entry,chance_bp,count,group_id,quest_only) VALUES (5090901,51000,5090050,10000,1,0,false)', instances)
-    existing = set(row[0] for row in host.rows('SELECT guid FROM game_world_entity WHERE entry = 51000', instances))
-    host.call('debug_spawn_at_feet', [leader_guid, 51000, 3], database=instances)
-    spawned = set(row[0] for row in host.rows('SELECT guid FROM game_world_entity WHERE entry = 51000', instances)) - existing
-    assert len(spawned) == 1
-    corpse = spawned.pop()
+    corpse = host.spawn(leader_guid, 51000, 3, instances)
     host.call('debug_apply_damage', [corpse, 1, leader_guid], database=instances)
     host.call('debug_kill_creature', [leader_guid, corpse], database=instances)
     assert host.rows(f'SELECT group_id FROM game_loot_roll WHERE corpse_guid = {corpse}', instances) == [[group]]

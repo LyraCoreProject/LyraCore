@@ -1,0 +1,154 @@
+{
+ "issues": [
+  {
+   "number": 2041,
+   "title": "A duellist who leaves the area has five seconds to return, not ten",
+   "labels": [
+    "ready-for-agent"
+   ],
+   "body": "**Expected (1.12.1).** A duellist who walks too far from the flag has 10 seconds to come back. `Player::CheckDuelDistance` compares with `outOfBound + 10`.\n\n**Actual.** The duel ends after 5 seconds.\n\n**Fix direction.** The value is in `module/src/duel.rs`."
+  },
+  {
+   "number": 2044,
+   "title": "The Need or Greed window closes after 30 seconds",
+   "labels": [
+    "ready-for-agent"
+   ],
+   "body": "**Expected (1.12.1).** A group roll stays open for 60 seconds. `LOOT_ROLL_TIMEOUT` is one minute.\n\n**Actual.** The window closes after 30 seconds, and anyone who has not voted passes.\n\n**Fix direction.** The value is in `module/src/loot/rolls.rs`."
+  },
+  {
+   "number": 2047,
+   "title": "The ignore list is full at 20 names",
+   "labels": [
+    "ready-for-agent"
+   ],
+   "body": "**Expected (1.12.1).** A Character can ignore 25 others. `SOCIALMGR_IGNORE_LIMIT` is 25.\n\n**Actual.** The 21st name answers that the list is full.\n\n**Fix direction.** The value is in `module/src/chat.rs`."
+  },
+  {
+   "number": 2050,
+   "title": "The spirit healer takes 20% durability instead of 25%",
+   "labels": [
+    "ready-for-agent"
+   ],
+   "body": "**Expected (1.12.1).** A resurrection at the spirit healer costs 25% durability on every carried item. `HandleSpiritHealerActivate` calls `DurabilityLossAll(0.25f, true)`.\n\n**Actual.** It costs 20%.\n\n**Fix direction.** The value is in `module/src/items/ops.rs`."
+  },
+  {
+   "number": 2053,
+   "title": "A summon offer expires after one minute",
+   "labels": [
+    "ready-for-agent"
+   ],
+   "body": "**Expected (1.12.1).** The player has two minutes to accept a summon. `MAX_PLAYER_SUMMON_DELAY` is `2 * MINUTE`.\n\n**Actual.** The offer is gone after one minute.\n\n**Fix direction.** The value is in `module/src/summoning_ritual.rs`."
+  },
+  {
+   "number": 2056,
+   "title": "A corpse turns to bones after one day",
+   "labels": [
+    "ready-for-agent"
+   ],
+   "body": "**Expected (1.12.1).** A corpse that its owner can still reclaim lasts three days. See `Corpse::IsExpired`.\n\n**Actual.** It turns to bones after one day.\n\n**Fix direction.** The value is in `module/src/corpse.rs`."
+  },
+  {
+   "number": 2059,
+   "title": "Mail with an item arrives after half an hour",
+   "labels": [
+    "ready-for-agent"
+   ],
+   "body": "**Expected (1.12.1).** An item sent to another Account takes one hour. `MailDeliveryDelay` is 3600 seconds.\n\n**Actual.** It arrives after 30 minutes.\n\n**Fix direction.** The value is in `module/src/mail.rs`."
+  },
+  {
+   "number": 2062,
+   "title": "A guild name with more than 20 letters is refused",
+   "labels": [
+    "ready-for-agent"
+   ],
+   "body": "**Expected (1.12.1).** A guild name has 2 to 24 letters. `MAX_CHARTER_NAME` is 24.\n\n**Actual.** A name with 21 to 24 letters is refused.\n\n**Fix direction.** The value is in `crates/lyracore-shared/src/guild.rs`."
+  },
+  {
+   "number": 2065,
+   "title": "Trade refuses a partner at 11 yards",
+   "labels": [
+    "ready-for-agent"
+   ],
+   "body": "**Expected (1.12.1).** Two Characters can trade up to 11.11 yards apart. `TRADE_DISTANCE` is 11.11.\n\n**Actual.** Trade says the target is too far away from 10 yards on.\n\n**Fix direction.** The value is in `module/src/trade.rs`."
+  },
+  {
+   "number": 2068,
+   "title": "The breath bar runs out after 45 seconds",
+   "labels": [
+    "ready-for-agent"
+   ],
+   "body": "**Expected (1.12.1).** A Character has 60 seconds of air. See `Player::GetMaxTimer` with `BREATH_TIMER`.\n\n**Actual.** The bar lasts 45 seconds, then drowning starts.\n\n**Fix direction.** The value is in `module/src/breath.rs`."
+  },
+  {
+   "number": 2071,
+   "title": "The PvP flag drops after three minutes",
+   "labels": [
+    "ready-for-agent"
+   ],
+   "body": "**Expected (1.12.1).** The flag lasts five minutes after the last hostile act. `Player::UpdatePvP` waits 300 seconds.\n\n**Actual.** It drops after three minutes.\n\n**Fix direction.** The value is in `module/src/pvp.rs`."
+  },
+  {
+   "number": 2074,
+   "title": "A drunk Character sobers up twice as fast as it should",
+   "labels": [
+    "ready-for-agent"
+   ],
+   "body": "**Expected (1.12.1).** A Character loses one step of drunkenness every 10 seconds. See `m_drunkTimer` in `Player::Update`.\n\n**Actual.** It loses one every 5 seconds.\n\n**Fix direction.** The value is in `module/src/drunk.rs`."
+  }
+ ],
+ "new_pr_checks": [
+  {
+   "name": "fmt",
+   "seconds": 60
+  },
+  {
+   "name": "clippy",
+   "seconds": 600
+  },
+  {
+   "name": "module-tests",
+   "seconds": 700
+  },
+  {
+   "name": "packages",
+   "seconds": 640
+  },
+  {
+   "name": "tools",
+   "seconds": 500
+  },
+  {
+   "name": "host-tests",
+   "seconds": 1100,
+   "result": "skipped",
+   "skips_drafts": true
+  }
+ ],
+ "full_ci": [
+  {
+   "name": "host",
+   "seconds": 1500
+  },
+  {
+   "name": "native-checks",
+   "seconds": 1800
+  },
+  {
+   "name": "durable (0)",
+   "seconds": 3000
+  },
+  {
+   "name": "durable (1)",
+   "seconds": 3100
+  },
+  {
+   "name": "durable (2)",
+   "seconds": 3300
+  },
+  {
+   "name": "durable (3)",
+   "seconds": 2900
+  }
+ ]
+}

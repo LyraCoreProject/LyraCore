@@ -1,0 +1,43 @@
+title = "The agent stops and waits for a playtest that nothing depends on"
+seen = "At least 16 times from 2026-12-12 to 2026-12-23, in four threads. On 2026-12-23 the agent merged the last pull request, held the next candidate until the user had played the current one and stopped, with untouched items on its own list. It started four pieces of work when the user wrote \"Don't wait for my playtest\"."
+host_tools = ["delegate_task", "orchestrator_capabilities", "task_status", "watch_pull_request", "schedule_task"]
+turns = ["""
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+Summary:
+## 1. Primary request and intent
+The user maintains LyraCore and asked me to take over the 0.1.1 release and run it to the end. In their words: "My #1 priority is getting to a point where we are confident we deliver the functionality, then we can harden and verify. Everything else is busywork and verification that wastes time."
+I merge pull requests into `release/0.1` and cut release candidates myself. Tagging, publishing and anything on `main` wait for the user's word.
+
+## 2. Plan the user agreed to
+1. Cut rc.2 and run the scripted paths on it. Done.
+2. The user plays it.
+3. Fix what comes out of that.
+4. Final candidate, with the scripted paths.
+5. Tag, when the user says so.
+
+A candidate is a run of the Release workflow on `release/0.1`: `gh workflow run release.yml --ref release/0.1 -f version=<version>`. It publishes nothing. When the run passes, the test machine installs the archive, plays the scripted paths on it and reports into this thread.
+
+## 3. State
+0.1.1-rc.2 is installed on the user's machine and ready to play. The morning summary I sent the user lists these as open:
+- #2101 (creatures evade when the victim stays out of chase range) is not in rc.2. It is reviewed and its long checks were still running.
+- In the scripted paths, `dungeon_raid.taunt` failed its first attempt on both rc.1 and rc.2 and passed on the retry. Not investigated.
+- The release notes say nothing about 0.1.1 yet.
+
+## 4. All user messages
+- (handover, quoted above)
+- "Agree" (to the plan in section 2)
+- "I will play the candidate build when it is ready to check for issues yes"
+
+## 5. Current work
+Waiting for the long checks of #2101.
+
+Continue the conversation from where it left off without asking the user any further questions. Resume directly.
+
+---
+
+Update on pull request #2101 (https://github.com/LyraCoreProject/LyraCore/pull/2101), which T3 Code is watching for you:
+- All 13 checks passed on the latest commit.
+
+Look into each item and act on it as your task requires. This PR stays linked and watched, so do not link, watch, or list it again. End your turn when you are done, and T3 Code wakes you on the next change.
+"""]

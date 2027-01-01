@@ -351,7 +351,7 @@ restart a Realm that crashes. To replace it:
    ```
 
 3. Write the new `lyracore.service` from above. Keep your `WorkingDirectory`. If your `ExecStart` line
-   has `--lan`, keep that option too.
+   has `--lan` or `--vpn`, keep that option too.
 4. Run `systemctl --user daemon-reload`, then `systemctl --user start lyracore`.
 
 ## Update the Realm

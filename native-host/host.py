@@ -83,6 +83,7 @@ class Host:
         # The Host ignores `level` when there are directives, so each target that a check reads needs one.
         config = ('[logs]\nlevel = "WARN"\n'
                   'directives = ["spacetimedb_standalone::native_world=debug", "spacetimedb_engine::snapshot=info", '
+                  '"spacetimedb_standalone::control_db=warn", '
                   '"spacetimedb_engine::retention=warn", "spacetimedb::host::host_controller=info"]\n')
         if self.segment_bytes:
             config += f'[commitlog]\nmax-segment-size = {self.segment_bytes}\n'
@@ -309,6 +310,15 @@ class Host:
 
     def rows(self, query, database=None):
         return self.sql(query, database)[0]['rows']
+
+    def spawn(self, near, entry, distance, database=None, reducer='debug_spawn_at_feet'):
+        """Puts a creature `distance` yards from the Character `near` and returns its guid."""
+        # A dead creature keeps its spawn row, so one that comes back now does not count as new.
+        query = f'SELECT guid FROM game_creature_spawn WHERE entry = {entry}'
+        before = self.rows(query, database)
+        self.call(reducer, [near, entry, distance], database=database)
+        [[guid]] = [row for row in self.rows(query, database) if row not in before]
+        return guid
 
     def rest_for_logout(self, guid, database=None):
         """Set only RESTING on the live Character so logout completes immediately."""

@@ -3460,6 +3460,7 @@ mod combat_rows_forget_tripwire {
     const KEEP_COMBAT_ROWS: &[&str] = &[
         "aim_at_waypoint",
         "commit_back_off",
+        "commit_flight",
         "commit_oriented_leg",
         "commit_path",
         "commit_patrol_walk",

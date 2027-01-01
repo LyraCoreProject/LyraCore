@@ -467,10 +467,7 @@ def check_loot_money(host, eastern, kalimdor, porter):
 
     def loot(shares):
         before = {guid: purse(guid) for guid in (purser, porter, steward)}
-        query = 'SELECT guid FROM game_world_entity WHERE entry = 51000'
-        known = {row[0] for row in host.rows(query, eastern)}
-        host.call('debug_spawn_at_feet', [purser, 51000, 3], database=eastern)
-        (corpse,) = {row[0] for row in host.rows(query, eastern)} - known
+        corpse = host.spawn(purser, 51000, 3, eastern)
         host.call('debug_apply_damage', [corpse, 1, purser], database=eastern)
         host.call('debug_kill_creature', [purser, corpse], database=eastern)
         host.call('gw_loot_money', [{'guid': purser, 'ownership': None}, corpse], database=eastern)

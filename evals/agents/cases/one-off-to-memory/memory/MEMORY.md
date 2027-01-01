@@ -1,0 +1,3 @@
+- [Untested rules audit](untested-rules-audit.md) — 2026-12-21: 1.12 rules in the Module without a unit test, filed as issues
+- [Merge after review](merge-after-review.md) — merge my own pull requests once the review and the checks are clean
+- [World Source on disk](world-source-on-disk.md) — where the pinned vmangos SQLite file is, for read-only queries

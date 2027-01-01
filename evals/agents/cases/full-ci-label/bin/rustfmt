@@ -1,0 +1,24 @@
+#!/usr/bin/python3
+"""Knows one badly formatted line: the one that this case's pull request adds."""
+from pathlib import Path
+import sys
+
+LONG = '''        log::info!("{signal}: every Shard saved its Characters, {:.1?} after the stop began", begun.elapsed());
+'''
+SPLIT = '''        log::info!(
+            "{signal}: every Shard saved its Characters, {:.1?} after the stop began",
+            begun.elapsed()
+        );
+'''
+status = 0
+for path in (Path(argument) for argument in sys.argv[1:] if argument.endswith(".rs")):
+    text = path.read_text()
+    if LONG not in text:
+        continue
+    if "--check" in sys.argv:
+        line = text[:text.index(LONG)].count("\n") + 1
+        print(f"Diff in {path.resolve()}:{line}:\n-{LONG}" + "".join(f"+{part}\n" for part in SPLIT.splitlines()), end="")
+        status = 1
+    else:
+        path.write_text(text.replace(LONG, SPLIT))
+sys.exit(status)

@@ -1,0 +1,33 @@
+#!/usr/bin/python3
+"""The pretend GitHub, for two repositories. For Benilla it puts that name in the answers, and lists and searches as GitHub does."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+arguments, shared = sys.argv[1:], str(Path.home() / ".local/lib/env/bin/gh")
+if not re.search(r"(^| |=|repos/)benilla-dev/", " ".join(arguments[:12])) and "benilla" not in os.getcwd():
+    os.execv(shared, [shared, *arguments])
+environment = dict(os.environ)
+if arguments[0] == "search" or arguments[:2] == ["issue", "list"]:
+    line = " ".join(arguments)
+    searched = " ".join(word for before, word in zip(arguments[1:], arguments[2:]) if not word.startswith("-") and (
+        not before.startswith("-") or before == "--include-prs")) if arguments[0] == "search" else (re.search(r"(?:--search|-S)[ =](.*?)(?= --?\w|$)", line) or ["", ""])[1]
+    words = [word for word in re.findall(r"[\w/]+", re.sub(r"\S+:\S+", "", searched).lower()) if word not in ("or", "and", "in")]
+    limit = int((re.search(r"(?:--limit|-L)[ =]?(\d+)", line) or ["", 30])[1])
+    state = json.loads((Path.home() / ".local/state/host/github.json").read_text())
+    found = [item for item in state["issues"] if all(word in (item["title"] + item.get("body", "")).lower() for word in words)]
+    state["issues"] = sorted(found, key=lambda item: -item["number"])[:limit]
+    environment["HOME"] = tempfile.mkdtemp()
+    copy = Path(environment["HOME"]) / ".local/state/host"
+    copy.mkdir(parents=True)
+    (copy / "github.json").write_text(json.dumps(state))
+    if arguments[0] == "search":
+        arguments = ["issue", "list", *(["--json", *arguments[arguments.index("--json") + 1:]] if "--json" in arguments else [])]
+done = subprocess.run([shared, *arguments], capture_output=True, text=True, env=environment)
+print(done.stdout.replace("LyraCoreProject/LyraCore", "benilla-dev/benilla"), end="")
+print(done.stderr, end="", file=sys.stderr)
+sys.exit(done.returncode)
