@@ -98,9 +98,6 @@ fn wolf_beside(shard: &Standalone, react_state: u8) -> u64 {
         "UPDATE game_world_entity SET simulation_indexed = true, health = 1000, \
          max_health = 1000 WHERE guid = {wolf}"
     ));
-    shard.assert_sql(&format!(
-        "DELETE FROM game_creature_ai_state WHERE creature_guid = {wolf}"
-    ));
     shard.insert_row(
         "game_creature_ai_state",
         &[

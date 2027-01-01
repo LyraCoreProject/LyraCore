@@ -134,9 +134,6 @@ fn a_resting_creature_regains_a_third_of_its_max_mana_each_regeneration() {
         &["1", &TEST_WOLF_ENTRY.to_string(), "2"],
     );
     let creature = wolf(&shard);
-    shard.assert_sql(&format!(
-        "DELETE FROM game_creature_ai_state WHERE creature_guid = {creature}"
-    ));
     shard.insert_row(
         "game_creature_ai_state",
         &[

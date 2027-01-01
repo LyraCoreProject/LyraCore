@@ -19,9 +19,6 @@ fn creature(shard: &Standalone, reaction: u8) -> String {
         "UPDATE game_world_entity SET simulation_indexed = true, health = 1000, \
          max_health = 1000 WHERE guid = {target}"
     ));
-    shard.assert_sql(&format!(
-        "DELETE FROM game_creature_ai_state WHERE creature_guid = {target}"
-    ));
     shard.insert_row(
         "game_creature_ai_state",
         &[

@@ -70,9 +70,6 @@ impl Fight {
                 "UPDATE game_world_entity SET simulation_indexed = true, health = {FULL_HEALTH}, \
                  max_health = {FULL_HEALTH}, faction_template = {faction} WHERE guid = {guid}"
             ));
-            shard.assert_sql(&format!(
-                "DELETE FROM game_creature_ai_state WHERE creature_guid = {guid}"
-            ));
             shard.insert_row(
                 "game_creature_ai_state",
                 &[

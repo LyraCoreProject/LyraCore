@@ -15,9 +15,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use spacetimedb_commitlog::{
-    self as commitlog, DEFAULT_LOG_FORMAT_VERSION, Decoder, Options, Transaction,
-    error::Traversal,
-    repo::{Fs, Repo},
+    self as commitlog, DEFAULT_LOG_FORMAT_VERSION, Decoder, Options, Transaction, error::Traversal,
 };
 use spacetimedb_datastore::{
     execution_context::Workload,
@@ -35,7 +33,7 @@ use spacetimedb_schema::{
     def::ModuleDef,
 };
 use spacetimedb_table::page_pool::PagePool;
-use std::{collections::HashMap, fs, io, sync::Arc};
+use std::{collections::HashMap, io, sync::Arc};
 
 const CLOSED: &str =
     "it does not open. If its files are damaged, go back to your copy of the data directory";
@@ -68,9 +66,11 @@ impl Conversion {
     }
 
     /// What the log of a Shard has lost.
-    pub async fn damage(&self, replica_id: u64) -> Result<Option<String>> {
-        let log = self.data_dir.replica(replica_id).commit_log();
-        damage::find(log).await.context(CLOSED)
+    pub async fn damage(&self, database: &Database, replica_id: u64) -> Result<Vec<String>> {
+        let directory = self.data_dir.replica(replica_id);
+        damage::find(directory, database.database_identity, replica_id)
+            .await
+            .context(CLOSED)
     }
 
     /// Makes the whole change in memory and saves nothing. Returns how many bytes a save writes, or nothing
@@ -86,7 +86,7 @@ impl Conversion {
         let mut size = (old.bytes.len() + self.program.bytes.len()) as u64 + rows;
         // The engine starts a new file of the log then, and takes a snapshot.
         let directory = self.data_dir.replica(replica_id);
-        if newest_file_size(directory.commit_log())? + size >= Options::DEFAULT_MAX_SEGMENT_SIZE {
+        if current_file_size(directory.commit_log())? + size >= Options::DEFAULT_MAX_SEGMENT_SIZE {
             let snapshots = relational_db::open_snapshot_repo(
                 directory.snapshots(),
                 database.database_identity,
@@ -203,9 +203,10 @@ fn widened(plan: &MigratePlan<'_>) -> Vec<String> {
         .collect()
 }
 
-fn newest_file_size(log: CommitLogDir) -> io::Result<u64> {
-    let newest = Fs::new(log.clone(), None)?.existing_offsets()?.pop();
-    newest.map_or(Ok(0), |offset| Ok(fs::metadata(log.segment(offset))?.len()))
+/// The size of the log file with the last whole save. The Host goes on there, or in a new file.
+fn current_file_size(log: CommitLogDir) -> io::Result<u64> {
+    let meta = commitlog::committed_meta(log)?;
+    Ok(meta.map_or(0, |meta| meta.metadata().size_in_bytes))
 }
 
 async fn open(
@@ -309,4 +310,29 @@ struct Quiet;
 
 impl UpdateLogger for Quiet {
     fn info(&self, _: &str) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spacetimedb_commitlog::Commitlog;
+    use spacetimedb_paths::FromPathUnchecked;
+    use std::fs;
+
+    #[test]
+    fn a_file_that_was_cut_is_not_the_current_one() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let log = CommitLogDir::from_path_unchecked(directory.path());
+        let writer = Commitlog::<[u8; 1000]>::open(log.clone(), Options::default(), None)?;
+        writer.commit([(0, [1; 1000])])?;
+        writer.flush_and_sync()?;
+        drop(writer);
+        let whole = fs::read(log.segment(0))?;
+
+        // The file header, and the number of the save with a part of the epoch.
+        let cut = [&whole[..10], &1u64.to_le_bytes(), &[0; 4]].concat();
+        fs::write(log.segment(1), cut)?;
+        assert_eq!(current_file_size(log)?, whole.len() as u64);
+        Ok(())
+    }
 }

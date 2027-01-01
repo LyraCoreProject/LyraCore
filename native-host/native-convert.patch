@@ -14,7 +14,7 @@ diff --git a/crates/core/src/host/host_controller.rs b/crates/core/src/host/host
              )?,
              db::Storage::Disk => {
                  // Replay from the local state.
-+                if let Some(damage) = super::native::damage::find(replica_dir.commit_log()).await? {
++                for damage in super::native::damage::find(replica_dir.clone(), database_identity, replica_id).await? {
 +                    log::warn!("{database_identity}: {damage}");
 +                }
                  let history = relational_db::local_history(&replica_dir, &runtime).await?;

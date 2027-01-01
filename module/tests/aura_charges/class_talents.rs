@@ -8,9 +8,6 @@ const CRITICAL: u32 = 2;
 // The proc pass runs on the next update. Keep melee retaliation out of that update.
 fn passive_target(s: &mut Standalone) -> u64 {
     let wolf = stage(s);
-    s.assert_sql(&format!(
-        "DELETE FROM game_creature_ai_state WHERE creature_guid = {wolf}"
-    ));
     s.insert_row(
         "game_creature_ai_state",
         &[

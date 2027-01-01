@@ -31,7 +31,7 @@ PATCHES += tuple(name for name in ('native-timers.patch', 'native-query.patch', 
     'native-subscription.patch', 'native-program.patch', 'native-open.patch', 'native-reload.patch',
     'direct-calls.patch', 'rules-allocator.patch', 'live-reader.patch', 'transaction-counters.patch', 'sequence-cursor.patch',
     'index-key-order.patch', 'native-convert.patch', 'writer-sockets.patch', 'late-metrics.patch', 'unsaved-calls.patch',
-    'control-snapshots.patch', 'world-call.patch', 'release-logs.patch')
+    'control-snapshots.patch', 'world-call.patch', 'release-logs.patch', 'cut-save.patch')
     if (ROOT / name).is_file())
 # Registry crates the patches change. Each is copied to `.lyracore-patched/` at its locked version.
 PATCHED_CRATES = {'cranelift-codegen': '0.126.1', 'wasmtime-internal-cranelift': '39.0.1'}
@@ -94,6 +94,7 @@ def main():
             subprocess.run(['git', 'apply', str(ROOT / name)], cwd=checkout, check=True)
         applied.write_text(patches)
     sources = {
+        'cut_save': 'crates/commitlog/src/cut_save.rs',
         'retention': 'crates/engine/src/retention.rs',
         'writers': 'crates/engine/src/writers.rs',
         'recorder': 'crates/engine/src/recorder.rs',

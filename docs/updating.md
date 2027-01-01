@@ -196,7 +196,8 @@ the damaged data. The `--yes` that you give to 0.1 does not answer this question
    `lyracore start`.
 
 After a crash or a power cut, the last write often lacks its end. That is no damage, and the update does not
-ask.
+ask. It can then say that a log file has only the start of its first save. The Host renames that file, and nothing
+else is lost.
 
 ### What cannot move
 

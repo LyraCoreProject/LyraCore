@@ -55,9 +55,6 @@ fn spawn_defensive_wolf(shard: &Standalone) -> String {
         "UPDATE game_world_entity SET simulation_indexed = true, health = 100000, \
          max_health = 100000 WHERE guid = {wolf}"
     ));
-    shard.assert_sql(&format!(
-        "DELETE FROM game_creature_ai_state WHERE creature_guid = {wolf}"
-    ));
     shard.insert_row(
         "game_creature_ai_state",
         &[

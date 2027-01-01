@@ -89,7 +89,7 @@ pub async fn exec(args: &ArgMatches) -> Result<()> {
     for (name, database, replica_id) in leaders(&control_db)? {
         println!("{name}: trying the new rules");
         let trial = async {
-            if let Some(damage) = conversion.damage(replica_id).await? {
+            for damage in conversion.damage(&database, replica_id).await? {
                 eprintln!("{name}: {damage}");
             }
             conversion.check(&database, replica_id).await
