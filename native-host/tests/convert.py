@@ -2,6 +2,7 @@
 Refuses what does not fit and survives kills."""
 from collections import Counter
 import fcntl
+import json
 import os
 from pathlib import Path
 import random
@@ -81,6 +82,11 @@ class Realm(Shard):
         """The files of the Shards. Every start rewrites those of the control database."""
         return {path.relative_to(self.data): path.read_bytes()
                 for path in (self.data / 'replicas').rglob('*') if path.is_file()}
+
+    def record(self):
+        """The Realm Record, or `None` before the Realm has one."""
+        path = self.data / 'realm.json'
+        return json.loads(path.read_text()) if path.exists() else None
 
     def logs(self):
         return {path: content for path, content in self.files().items()
@@ -193,11 +199,48 @@ def conversion(realm):
     realm.require(new=True)
 
 
+def realm_record(realm):
+    """The record keeps the creator. A Host and its `convert` refuse the data of a later Release and change no file."""
+    def everything():
+        return {path: path.is_file() and path.read_bytes() for path in realm.data.rglob('*')}
+
+    def same(reason):
+        before = everything()
+        for call in [realm.convert, lambda: realm.convert('--check'), lambda: started(realm)]:
+            refused(call, reason)
+            assert everything() == before, reason
+        assert realm.process.returncode == REFUSED and 'restart in' not in realm.log_text()
+
+    realm.restore()
+    # The Host in this test is no part of a Release. Only native rules can have written a record before.
+    created = 'source' if realm.old_env else '0.1'
+    before = realm.record()
+    assert before == (dict(format=1, created_by=created, updated_by='source') if realm.old_env else None)
+    realm.convert('--check')
+    assert realm.record() == before
+    realm.convert()
+    record = dict(format=1, created_by=created, updated_by='source')
+    assert realm.record() == record
+    path = realm.data / 'realm.json'
+    later = dict(record, format=2, updated_by='0.3.0')
+    path.write_text(json.dumps(later))
+    realm.env = realm.native_env
+    same('format 2, from LyraCore 0.3.0. This is a Source Checkout of LyraCore, which reads only up to format 1. '
+         'Nothing was changed.')
+    path.write_text('{')
+    same('realm.json is damaged. Nothing was changed.')
+    path.write_text(json.dumps(dict(record, updated_by='0.2.0')))
+    realm.require(new=True)
+    assert realm.record() == record
+
+
 def recovered(realm):
     """How many Shards have the new rules after an interruption. The next run converts the others."""
     # CI uploads this copy if the recovery fails.
     shutil.copytree(realm.data / 'control-db', realm.interrupted)
     done = realm.convert('--check').count('already has the new rules')
+    # An earlier Release must refuse also a Realm with only some new Shards.
+    assert realm.record() or not done
     if not done:
         realm.require(new=False)
         realm.restore()
@@ -431,9 +474,9 @@ if __name__ == '__main__':
         root = Path(tmp)
         found = dict(images(Path(sys.argv[1]).resolve(), target, root))
         realm = Realm(target / 'debug/spacetimedb-standalone', root, found)
-        module = [refusals, unconverted, players, conversion, unfinished_snapshots, interruptions, kills, torn_writes,
-                  damaged_logs, failed_save]
-        native = [refusals, stuck, conversion, interruptions]
+        module = [refusals, unconverted, players, conversion, realm_record, unfinished_snapshots, interruptions, kills,
+                  torn_writes, damaged_logs, failed_save]
+        native = [refusals, stuck, conversion, realm_record, interruptions]
         small = [small_disk] if 'LYRACORE_SMALL_DISK' in os.environ else []
         try:
             for old, status, checks in [('old', 0, module), ('stuck', 1, native)]:

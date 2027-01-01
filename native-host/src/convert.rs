@@ -1,5 +1,6 @@
 //! `convert` gives the Shards of a stopped Realm new rules, and `start` refuses a Realm that needs it.
 
+use super::realm_record;
 use crate::{control_db::ControlDb, StandaloneEnv};
 use anyhow::{ensure, Context, Result};
 use clap::{ArgMatches, CommandFactory, FromArgMatches};
@@ -53,6 +54,7 @@ pub async fn exec(args: &ArgMatches) -> Result<()> {
         "{} holds no Realm",
         data_dir.display()
     );
+    realm_record::check(&data_dir)?;
     configure_tracing(TracingOptions {
         config: LogConfig {
             directives: vec!["warn".into()],
@@ -114,6 +116,11 @@ pub async fn exec(args: &ArgMatches) -> Result<()> {
         enough_space(available_space(&*data_dir)?, size + RESERVE)?;
     }
     SAVING.store(true, Relaxed);
+    let wasm = shards
+        .iter()
+        .any(|(_, database, ..)| database.host_type != HostType::Native);
+    // Before the first Shard, so that an earlier Release also refuses what an interruption leaves.
+    realm_record::write(&data_dir, wasm.then_some(realm_record::LINE_0_1))?;
     for (name, database, replica_id, size) in shards {
         if size.is_some() {
             println!("{name}: saving");
@@ -162,7 +169,7 @@ fn leaders(control_db: &ControlDb) -> Result<Vec<(String, Database, u64)>> {
     Ok(shards)
 }
 
-/// Ends a Host with native rules, and its watchdog, before any Shard of a LyraCore 0.1 Realm opens.
+/// Writes the Realm Record, or ends the Host and its watchdog before a Shard of a LyraCore 0.1 Realm opens.
 pub fn require_native(ctx: &StandaloneEnv) -> Result<()> {
     if std::env::var_os("LYRACORE_RULES_DIR").is_none() {
         return Ok(());
@@ -173,7 +180,7 @@ pub fn require_native(ctx: &StandaloneEnv) -> Result<()> {
         .map(|(name, ..)| name)
         .collect();
     if old.is_empty() {
-        return Ok(());
+        return realm_record::write(ctx.data_dir(), None);
     }
     // The CLI looks for the first sentence.
     eprintln!(
