@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -63,6 +64,29 @@ test("the committed fuel workload Lua is what the pinned toolchain emits today",
   const built = await build({ "fuel-workload.ts": source });
 
   expect(built.scripts[0]?.source).toBe(committed);
+});
+
+test("the open compiler answers each request and goes on after a refusal", async () => {
+  const root = mkdtempSync(join(tmpdir(), "lyracore-runtime-scripts-"));
+  try {
+    for (const [name, id, body] of [["good", 100_200, "return 7;"], ["bad", 100_201, "return 'text';"]] as const) {
+      mkdirSync(join(root, name, "scripts"), { recursive: true });
+      writeFileSync(
+        join(root, name, "scripts", "greet.ts"),
+        `${directives(EVENT, id)}function script(): number { ${body} }\n`,
+      );
+    }
+    const compiler = Bun.spawn(["bun", "run", join(TOOLCHAIN, "watch.ts")], {
+      env: { ...process.env, LYRACORE_PACKAGES_ROOT: root, LYRACORE_HOOK_EVENTS: EVENT },
+      stdin: new TextEncoder().encode('"good"\n"bad"\n"good"\n'),
+      stderr: "ignore",
+    });
+    expect(await new Response(compiler.stdout).text()).toBe("built\nrefused\nbuilt\n");
+    expect(existsSync(join(root, "good/data/.generated/good.script.json"))).toBe(true);
+    expect(existsSync(join(root, "bad/data/.generated/bad.script.json"))).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("two builds of one source tree write the same bytes", async () => {
