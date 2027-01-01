@@ -380,8 +380,8 @@ steps.
 - If the Host stops while it writes a snapshot of the control database, the next start removes the
   unfinished file. In 0.1.1 that file could stop every later start. A failed start now releases the
   Shard's lock. The Host can set a damaged snapshot aside even if it has done so before for the same
-  transaction. It also keeps a finished snapshot when asked twice, so a stop during a second write
-  can no longer leave the Shard with only one readable copy.
+  transaction. It also keeps a finished snapshot when it is asked for a second one of the same
+  transaction. In 0.1.1 it wrote that snapshot again, and a crash at that moment left only the older one.
   ([#2334](https://github.com/LyraCoreProject/LyraCore/issues/2334),
   [#2335](https://github.com/LyraCoreProject/LyraCore/issues/2335),
   [#2346](https://github.com/LyraCoreProject/LyraCore/pull/2346))

@@ -187,9 +187,17 @@ def check_unfinished_control_snapshots(host, verify):
         assert unfinished > latest
         unfinished.write_bytes(content)
 
-    for content in (b'', whole[:len(whole) // 2], bytes(len(whole))):
+    def plant_alone():
+        """A kill during the second start of a Realm leaves no complete snapshot beside the unfinished one."""
+        plant()
+        for path in control.glob('snap.*'):
+            if path != unfinished:
+                path.unlink()
+
+    contents = (b'', whole[:len(whole) // 2], bytes(len(whole)))
+    for content, change in [*((content, plant) for content in contents), (contents[1], plant_alone)]:
         log_start = len(host.log_text())
-        host.restart(plant)
+        host.restart(change)
         line = f'removed {unfinished.name}, an unfinished snapshot of the control database'
         assert host.log_text()[log_start:].count(line) == 1, line
         assert not unfinished.exists(), unfinished
