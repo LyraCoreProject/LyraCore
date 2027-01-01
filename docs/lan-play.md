@@ -7,9 +7,8 @@ The logon and world listeners then bind to that address.
 Use `--lan` only on a network you trust. It is not a way to host a server. See [Security](#security).
 
 **Friends in other houses:** LyraCore does not support play over the internet. Do not forward ports on
-your router to let them in. A private network (VPN) between friends is the safer way, but we have
-not tested one. `--lan` accepts only [private addresses](#what---lan-changes). It refuses the
-`100.x.y.z` addresses that some VPNs use, so LyraCore cannot listen on such a VPN.
+your router to let them in. A private network (VPN) between friends is the safer way. See
+[Play over a VPN](#play-over-a-vpn).
 
 ## Start the Realm on a LAN address
 
@@ -47,6 +46,56 @@ If a [systemd service](./quickstart-release.md#keep-the-realm-running) starts yo
 2. Run `systemctl --user daemon-reload`.
 3. Restart the service.
 
+## Play over a VPN
+
+A VPN such as Tailscale connects machines in different houses. It also encrypts chat and mail on the
+way, which the client does not do. We tested `--vpn` with a login over Tailscale between two Linux
+machines, with our test client. We have not tested other VPNs, or a longer session.
+
+**Everybody in the VPN can reach the Realm.** Invite only people you trust, or limit who can reach
+ports `3724` and `8085` in the VPN's own settings. [Security](#security) applies to a VPN too.
+
+1. Connect the VPN on the Realm's machine and on every client machine.
+2. Find the VPN address of the Realm's machine. With Tailscale, run `tailscale ip -4`.
+3. Stop the Realm, then start it on that address. The option depends on the address:
+
+   | VPN address | Option |
+   | --- | --- |
+   | `100.64.0.0` to `100.127.255.255`, as in Tailscale | `--vpn` |
+   | A [private address](#what---lan-changes) | `--lan` |
+
+   ```bash
+   lyracore stop
+   lyracore start --vpn 100.101.102.103
+   ```
+
+   In a Source Checkout, use `lyracore dev down` and `lyracore dev up --vpn 100.101.102.103`.
+4. Set `realmlist.wtf` on every client machine to the same address.
+
+`--vpn` needs 0.1.2 or later. A Realm listens on one address, so with a VPN address every player must be
+in the VPN, also a player in your own house.
+
+Some internet providers use the `100.64.0.0/10` range between your router and the internet. Use
+`--vpn` only with the address that your VPN gave this machine. The command cannot tell the two apart.
+
+### Start the service after the VPN
+
+At boot, the [systemd service](./quickstart-release.md#keep-the-realm-running) can start before the
+VPN has its address. The start then fails, and after five failures in an hour systemd stops trying.
+A user service cannot name a system service such as `tailscaled` in `After=`, so let it wait for the
+address:
+
+1. In the `[Service]` section, add the `ExecStartPre` line and put the option on the `ExecStart` line:
+
+   ```ini
+   ExecStartPre=/bin/sh -c 'until ip -4 addr show | grep -qwF "inet 100.101.102.103"; do sleep 1; done'
+   ExecStart=%h/.local/bin/lyracore start --foreground --vpn 100.101.102.103
+   ```
+
+2. Run `systemctl --user daemon-reload`, then `systemctl --user restart lyracore`.
+
+`TimeoutStartSec` in that service limits the wait to 30 minutes.
+
 ## Create an Account for each player
 
 Players cannot register themselves. The Operator runs this in the project folder, once for each
@@ -69,12 +118,12 @@ On every client machine, set `realmlist.wtf` to:
 set realmlist "192.168.1.50"
 ```
 
-This includes a client on the Realm's own machine: with `--lan`, the game ports do not answer on
+This includes a client on the Realm's own machine: with `--lan` or `--vpn`, the game ports do not answer on
 `127.0.0.1`.
 
 ## What `--lan` changes
 
-`--lan` does two things:
+`--lan` does two things, and `--vpn` does the same:
 
 1. It binds the logon port (`3724`) and the world port (`8085`) to the address.
 2. It makes the realm list advertise that address. Without this, a client on another machine would log
@@ -83,7 +132,8 @@ This includes a client on the Realm's own machine: with `--lan`, the game ports 
 Requirements and limits:
 
 - **Private addresses only.** `--lan` accepts addresses in `10.0.0.0/8`, `172.16.0.0/12` and
-  `192.168.0.0/16`. It refuses a public address or `0.0.0.0`:
+  `192.168.0.0/16`, and `--vpn` accepts only `100.64.0.0/10`. Both refuse a public address and
+  `0.0.0.0`:
 
   ```text
   lyracore: --lan refuses 0.0.0.0: it is not a private-LAN address. ...
@@ -92,12 +142,15 @@ Requirements and limits:
   The check looks only at the address. A rented server can have a private address and still be
   reachable from the internet, and so can a machine behind a router that forwards ports. Do not use
   `--lan` on either.
+- **An address of this machine.** If the machine does not have the address, the command says so
+  and does not start the Realm. If it is a VPN address, connect the VPN first.
 - **Open ports.** Ports `3724` and `8085` must be open between the two machines.
 - **The HTTP endpoint does not move.** It stays on `127.0.0.1` in every mode, on port 3000 unless you
   chose another port with `lyracore init --http-port`.
 - **WSL2.** `--lan` needs mirrored networking, so that Ubuntu has the PC's own LAN address. The
-  [Windows guide](./windows.md#the-client-says-unable-to-connect) shows the setting. We have not
-  tested this.
+  [Windows guide](./windows.md#the-client-says-unable-to-connect) shows the setting. A VPN address must
+  also exist inside Ubuntu: run the VPN in Ubuntu, or use mirrored networking. Check it with `ip addr` in
+  Ubuntu. We have not tested any of this.
 
 ## Battlegrounds with a small group
 
@@ -151,7 +204,7 @@ The World Editor opens one more port, 34180, while you host a
 
 The HTTP port is for the Operator. Game clients never use it.
 
-- It listens on `127.0.0.1` only, even with `--lan`.
+- It listens on `127.0.0.1` only, even with `--lan` or `--vpn`.
 - It refuses a request that the browser marks as coming from a web page on another site.
 - It refuses a request that is not addressed to `localhost`, a loopback address or the address it
   listens on.

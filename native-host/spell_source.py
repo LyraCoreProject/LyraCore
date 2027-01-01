@@ -224,10 +224,8 @@ def check_spell_source_behavior(host):
                      cast_flags=0x80, range_yd=30, duration_ms=3000, cost=85, school_mask=64)
     host.sql(f'UPDATE game_spell_effect SET target = 1 WHERE spell_id = {missile}')
     host.sql(f'UPDATE game_spell_effect SET target = 0, period_ms = 1000, trigger_spell = {missile} WHERE spell_id = {missiles}')
-    before = {row[0] for row in host.rows('SELECT guid FROM game_world_entity WHERE entry = 51000')}
     host.call('debug_teleport', [a, 0, 8000, 9000, 0, 0])
-    host.call('debug_spawn_at_feet', [a, 51000, 28])
-    victim = ({row[0] for row in host.rows('SELECT guid FROM game_world_entity WHERE entry = 51000')} - before).pop()
+    victim = host.spawn(a, 51000, 28)
     host.sql(f'UPDATE game_world_entity SET health = 10000, max_health = 10000 WHERE guid = {victim}')
     caster.collect()
     host.call('debug_begin_cast', [a, missiles, victim])
@@ -259,9 +257,7 @@ def check_spell_source_behavior(host):
     for guid, faction in original_factions.items():
         host.sql(f'UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}')
 
-    before = {row[0] for row in host.rows('SELECT guid FROM game_world_entity WHERE entry = 51000')}
-    host.call('debug_spawn_at_feet', [a, 51000, 4])
-    wolf = ({row[0] for row in host.rows('SELECT guid FROM game_world_entity WHERE entry = 51000')} - before).pop()
+    wolf = host.spawn(a, 51000, 4)
     host.sql(f'UPDATE game_world_entity SET health = 10000, max_health = 10000, armor = 100000, level = 5 WHERE guid = {wolf}')
     for flags, expected in [(0x10, {50, 75}), (0x30, {200, 300})]:
         damage = spell(flags=flags, kind=1, amount=200, coefficient=0.5)

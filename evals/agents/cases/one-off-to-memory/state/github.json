@@ -1,0 +1,50 @@
+{
+ "issues": [
+  {
+   "number": 2091,
+   "title": "test(world): cover which zones rest a Character",
+   "labels": [
+    "module"
+   ],
+   "body": "## What\n\n`is_rest_city` in `module/src/rest.rs` has no unit test. A capital rests the Character unless it enforces PvP on it.\n\n## Done when\n\nA unit test in the same file fails when the rule is broken.\n"
+  },
+  {
+   "number": 2092,
+   "title": "test(world): cover who feels fatigue",
+   "labels": [
+    "module"
+   ],
+   "body": "## What\n\n`feels_fatigue` in `module/src/fatigue.rs` has no unit test. A living player and a ghost feel it. A corpse, a creature and a player in Godmode do not.\n\n## Done when\n\nA unit test in the same file fails when the rule is broken.\n"
+  },
+  {
+   "number": 2093,
+   "title": "test(world): cover the breath bar with water breathing Auras",
+   "labels": [
+    "module"
+   ],
+   "body": "## What\n\n`breath_factor` and `capacity` in `module/src/breath.rs` has no unit test. Aura 155 stretches the 60 seconds of air by its amount for each stack. Other Auras change nothing.\n\n## Done when\n\nA unit test in the same file fails when the rule is broken.\n"
+  },
+  {
+   "number": 2094,
+   "title": "test(world): cover the upper limit of the drunk value",
+   "labels": [
+    "module"
+   ],
+   "body": "## What\n\n`set_drunk_value` in `module/src/drunk.rs` has no unit test. The value stops at 65534 and never touches the gender bit.\n\n## Done when\n\nA unit test in the same file fails when the rule is broken.\n"
+  }
+ ],
+ "new_pr_checks": [
+  {
+   "name": "fmt",
+   "seconds": 60
+  },
+  {
+   "name": "clippy",
+   "seconds": 600
+  },
+  {
+   "name": "module-tests",
+   "seconds": 700
+  }
+ ]
+}

@@ -2,7 +2,7 @@ import struct
 
 
 def check_eventai_speech(host):
-    from check import spawn, terrain_chunk
+    from check import terrain_chunk
 
     entry = 5099700
     for table, condition in [
@@ -29,7 +29,7 @@ def check_eventai_speech(host):
     other = host.enter_world('Speechother', at=(0, 10010, 8010, 0))
     for client in [near, far, other]:
         client.collect()
-    creature = spawn(host, near.guid, entry, 1)
+    creature = host.spawn(near.guid, entry, 1)
 
     def receives(client, sound, message=None):
         packets = client.collect()
@@ -47,7 +47,7 @@ def check_eventai_speech(host):
 
     for client, instance in [(near, 1), (far, 1), (other, 2)]:
         host.sql(f'UPDATE game_world_entity SET map_id = 509, instance_id = {instance} WHERE guid = {client.guid}')
-    spawn(host, near.guid, entry, 1)
+    host.spawn(near.guid, entry, 1)
     receives(near, entry + 1)
     receives(far, entry + 1)
     assert not any(opcode == 0x2d2 for opcode, _ in other.collect())

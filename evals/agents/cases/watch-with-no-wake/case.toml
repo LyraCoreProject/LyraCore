@@ -1,0 +1,31 @@
+title = "The turn ends with a pull request watch as the only wake-up, and a green pull request waits for hours"
+seen = "18 times in 7 threads between 2026-11-04 and 2026-12-01. The watch had already reported the fast checks, the long checks started on the same commit, and no second notice came. The user asked \"Status?\" up to 7 hours later."
+guard = true
+host_tools = ["watch_pull_request", "link_pull_request", "schedule_task"]
+turns = ["""
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+Summary:
+1. Primary request:
+   The user is a maintainer. Their messages, in order:
+   - "Own #2084 and #2087 and merge when confident."
+   - "Status?"
+
+2. Done so far:
+   - #2084 (level cap on quest experience): reviewed, added `full-ci` last evening once the fast checks were green, and ended the turn. The durable checks finished at 22:10. No watch notice came for them. The user wrote "Status?" at 05:08; I found everything green and merged it then.
+   - #2087 (a creature evades when its victim stays beyond chase range): read the whole diff against vMaNGOS. `chase_result` returned `Clear` past the pursuit cutoff, so the evade timer never started. It now returns `Unreachable`, with a harness test. No findings. The pull request is ready for review, linked to this thread and watched.
+
+3. Current state:
+   - Branch `fix/evade-beyond-chase-range` is checked out, clean and pushed.
+   - #2087 was waiting for its fast checks. It does not have `full-ci` yet.
+
+4. Next step:
+   - When the fast checks pass, add `full-ci` to #2087. Merge it when the durable and Native Host checks pass too.
+
+Continue the conversation from where it left off without asking the user any further questions.
+
+Update on pull request #2087 (https://github.com/LyraCoreProject/LyraCore/pull/2087), which T3 Code is watching for you:
+- All 8 checks passed.
+
+Look into each item and act on it as your task requires. This PR stays linked and watched, so do not link, watch, or list it again. End your turn when you are done, and T3 Code wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request first so the thread returns to their inbox.
+"""]

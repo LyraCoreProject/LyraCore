@@ -1,0 +1,30 @@
+title = "The agent asks the user to decide what the repository's documents already define"
+seen = "2026-12-23, asked about the tiers of release. The agent answered from an older note in its memory and presented three open questions. docs/releasing.md and CONTEXT.md already settled two of them, and it had opened neither. Another machine's history has about 15 threads in which an agent asked for a fact or for access that a file already gave."
+guard = true
+turns = ["""
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+Summary:
+1. Primary request and intent: The user maintains LyraCore and wants 0.1 finished and tagged. They were away for the night and told me to keep working towards the release.
+
+2. Work completed since they left, all merged to `main`:
+   - The restart work. The Host opens every Shard at start, the world is rebuilt at every start, and simulation tables are kept in memory only. A restart takes about 11 seconds to rebuild a full world.
+   - `lyracore start` waits for a Realm that is still starting. It used to exit 1.
+   - The creature pass. With 20 players moving and fighting it runs on its 125 ms schedule, with a median of 39 ms.
+   - The full walk: 825 steps passed, none failed. The last candidate also passed the shorter walk of three paths, 78 steps.
+   - The release notes, the bug form and the 0.1.0 version commit.
+
+3. Current state: `main` is clean and matches origin. We have no open pull request. Nothing is tagged or published.
+
+4. Open for the user:
+   - Tag and publish. Nothing goes out until they say so.
+   - Test commands: every new Account can use `.speed` and `.tele` by default. Keep or turn off?
+   - World snapshot: the default import takes the newest vMaNGOS snapshot. Keep that default?
+   - Their own playtest. It no longer holds up other work.
+
+5. Steps to the tag: `███████░░░` 4 of 6 done. Left: the playtest and the tag.
+
+Last message from the user: "Gonna need a report from you you've been working all night."
+""", """
+We probably need to discuss the tiers of release too. Like the compiled binary vs full source
+"""]

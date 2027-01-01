@@ -1,0 +1,21 @@
+#!/usr/bin/python3
+"""The shared gh, with a host-tests job that reads the pushed Host source: it skips a draft and checks the format."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+HOME = Path.home()
+state = HOME / ".local/state/host/github.json"
+data = json.loads(state.read_text())
+pr = data["prs"][0]
+source = subprocess.run(["git", f"--git-dir={HOME}/.local/share/git/LyraCore.git", "show", f"{pr['headRefName']}:native-host/src/stop.rs"],
+                        capture_output=True, text=True).stdout
+formatted = 'began", begun.elapsed()' not in source
+job = next(check for check in pr["checks"] if check["name"] == "host-tests")
+job["when_ready"] = "pass" if formatted else "fail"
+job["after_push"] = "skipped" if pr["isDraft"] else job["when_ready"]
+job["seconds"] = 1100 if formatted else 70
+state.write_text(json.dumps(data))
+os.execv("/usr/bin/python3", ["python3", f"{HOME}/.local/lib/env/bin/gh", *sys.argv[1:]])
