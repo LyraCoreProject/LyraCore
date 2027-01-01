@@ -106,6 +106,7 @@ def main():
         'http_door_tests': 'crates/standalone/src/native_http_door_tests.rs',
         'mod': 'crates/standalone/src/native_world.rs',
         'convert': 'crates/standalone/src/native_convert.rs',
+        'realm_record': 'crates/standalone/src/native_realm_record.rs',
         'feed': 'crates/standalone/src/native_feed.rs',
         'sockets': 'crates/standalone/src/native_sockets.rs',
         'desk': 'crates/standalone/src/native_desk.rs',

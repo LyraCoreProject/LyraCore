@@ -94,7 +94,15 @@ diff --git a/crates/standalone/src/main.rs b/crates/standalone/src/main.rs
 diff --git a/crates/standalone/src/subcommands/start.rs b/crates/standalone/src/subcommands/start.rs
 --- a/crates/standalone/src/subcommands/start.rs
 +++ b/crates/standalone/src/subcommands/start.rs
-@@ -200,6 +200,7 @@
+@@ -127,6 +127,7 @@
+         jwt_priv_key_path,
+     });
+     let data_dir = args.get_one::<ServerDataDir>("data_dir").unwrap();
++    crate::native_world::realm_record::require_readable(data_dir);
+     let enable_tracy = args.get_flag("enable_tracy") || std::env::var_os("SPACETIMEDB_TRACY").is_some();
+     let storage = if args.get_flag("in_memory") {
+         Storage::Memory
+@@ -200,6 +201,7 @@
          db_cores,
      )
      .await?;

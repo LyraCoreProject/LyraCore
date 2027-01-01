@@ -206,7 +206,7 @@ class FakeRealm(Realm):
     def __init__(self, work, fault=None):
         super().__init__(work)
         self.fault = fault
-        self.host = 1
+        self.host, self.running = 1, False
         self.published = 'old'
         self.asked = []
         self.tables = {name: Table([*columns, 'seen'], [[1] * len(columns) + [0]]) for name, columns in release_update.OWNED.items()}
@@ -230,8 +230,16 @@ class FakeRealm(Realm):
         target = arguments[arguments.index('--version') + 1] if '--version' in arguments else release
         if arguments[0] == 'init':
             data.mkdir(parents=True)
+            self.created_by = '0.1' if release.startswith('0.1.') else release
             self.record(release)
         elif arguments[0] in ('start', 'stop'):
+            realm_record = self.state / release_update.REALM_RECORD
+            later = json.loads(realm_record.read_text())['updated_by'] if realm_record.exists() else release
+            if later == '99.0.0' and self.fault != 'opens later data':
+                if self.fault == 'writes before it refuses':
+                    (data / 'log').write_text('started')
+                return 1, f'format 1000000, from LyraCore {later}. This is LyraCore {"" if self.fault == "hides its version" else release}'
+            self.running = arguments[0] == 'start'
             self.restart_host()
         elif 'fails' in str(program):
             digest = hashlib.sha256((program.parent.parent / RULES).read_bytes()).hexdigest()
@@ -267,6 +275,10 @@ class FakeRealm(Realm):
 
     def record(self, version):
         (self.state / 'project.json').write_text(json.dumps({'release': version, 'core_commit': 'c'}))
+        if not version.startswith('0.1.'):
+            created_by = version if self.fault == 'forgets the creator' else self.created_by
+            (self.state / release_update.REALM_RECORD).write_text(
+                json.dumps({'format': 1, 'created_by': created_by, 'updated_by': version}))
 
     def start(self):
         self.lyracore('start')
@@ -282,7 +294,7 @@ class FakeRealm(Realm):
         return [['c']] if 'st_module' not in query else [[self.published]]
 
     def host_pid(self):
-        return self.host
+        return self.host if self.running else None
 
     def require_runs(self, release):
         assert release.name == f'lyracore-{self.recorded()}-linux-x86_64'
@@ -331,6 +343,17 @@ class CheckTest(unittest.TestCase):
     def test_a_check_that_changes_the_data_fails(self):
         with self.assertRaisesRegex(AssertionError, 'changed the data'):
             self.check('converts in the check', ('0.1.2', '0.2.0'))
+
+    def test_0_2_says_who_made_the_realm_and_refuses_the_data_of_a_later_release(self):
+        self.check(versions=('0.2.0-rc.1', '0.2.1'))
+        for versions in (('0.1.2', '0.2.0'), ('0.2.0-rc.1', '0.2.1')):
+            for fault, reason in (
+                    ('forgets the creator', 'the Realm Record is'),
+                    ('opens later data', 'runs on the data of a later Release'),
+                    ('hides its version', f'does not name LyraCore {versions[1]}'),
+                    ('writes before it refuses', 'the refusal changed the data')):
+                with self.subTest(fault, versions=versions), self.assertRaisesRegex(AssertionError, reason):
+                    self.check(fault, versions)
 
     def test_a_0_1_release_with_another_schema_than_the_record_fails(self):
         with self.assertRaisesRegex(AssertionError, 'not the schema of the old Release'):

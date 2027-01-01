@@ -236,8 +236,9 @@ after the first start of 0.2. A Host that starts before `convert` changes nothin
 
 **To go back, restore a copy from before the update.** Everything that players did since then is lost.
 Do not publish the rules of an earlier release over the data of a later one. The later release can have tables
-that the earlier one lacks. The Host refuses to drop a table that holds rows, so the publish fails. A Realm
-that moved to 0.2 does not open in 0.1 at all.
+that the earlier one lacks. The Host refuses to drop a table that holds rows, so the publish fails. If the later
+release stores its data in another format, the earlier Host does not start at all. It names both versions and ends
+with [status 78](./danger-zones.md#the-realm-record). A Realm that moved to 0.2 does not open in 0.1 at all.
 
 - **After a successful `lyracore update` of a project folder,** follow
   [Go back to the copy](./updating.md#go-back-to-the-copy).

@@ -26,7 +26,7 @@ import time
 import traceback
 import urllib.request
 
-from headless import Logon, creates
+from headless import Logon, cast, creates, spell_id
 from host import ROOT, Host, free_port
 
 RECORD = ROOT / 'packaging/first-release.sha256'
@@ -37,12 +37,16 @@ WORLD_PORT, LOGON_PORT = 8085, 3724
 ACCOUNT, CHARACTER = 'UPDATECHECK', 'Updated'
 # An Item of the scenario fixtures.
 JERKY = 5090052
+# The number that a Package gives its spell. It must be the same in each Release.
+PACKAGE_SPELL = 6_000_001
 COMMAND_SECONDS = 900
 LOG_LINES = 60
 # Longer than the minute between two firings of the honor, Instance and Game Event timers.
 IDLE_SECONDS = 65
 RULES = 'share/rules.so'
 SCHEMA = ROOT / 'module/tests/schema-0.1.json'
+# In the data of the Host since 0.2. docs/danger-zones.md#the-realm-record has its rules.
+REALM_RECORD = 'native-data/realm.json'
 # The Shard Start fails if the setting has a value that is not a number. Only the rules of the update that
 # must fail read the second one.
 BREAK, FAIL = b'ShardStart.Break', b'ShardStart.Fails'
@@ -51,7 +55,8 @@ FIRST_CONVERTED = (0, 1, 2)
 # These must hold rows, and a restart must not change these columns, or the check would prove nothing.
 OWNED = {'game_account': ('id', 'username', 'salt', 'verifier'),
          'game_character': ('guid', 'account_id', 'name', 'level', 'money'),
-         'game_item_instance': ('guid', 'owner_guid', 'entry', 'slot', 'stack_count')}
+         'game_item_instance': ('guid', 'owner_guid', 'entry', 'slot', 'stack_count'),
+         'game_player_spell': ('character_guid', 'spell_id')}
 # The repair after a publish counts its own changes here.
 WRITTEN_BY_THE_UPDATE = {'game_import_meta': {'row_count'}}
 
@@ -87,6 +92,22 @@ def require_move(old, new):
     if not same_line and not converts(old, new):
         raise Refused(f'no Realm moves from LyraCore {old} to {new}. '
                       f'{RECORD.relative_to(ROOT)} names the first Release of the line.')
+
+
+def package_spell():
+    """The artifact of a Package with one spell, which heals the caster by 1."""
+    def claim(table, key, **fields):
+        return dict(table=table, key=dict(spell_id=PACKAGE_SPELL, **key), operation='insert',
+                    fields={name: dict(type=kind, value=value) for kind, columns in fields.items()
+                            for name, value in columns.items()})
+
+    spell = claim('game_spell', {}, string=dict(name='Update Check'), bool=dict(is_negative=False), u16=dict(aura_interrupt=0),
+                  u8=dict(power_type=0, school_mask=2, dispel_type=0, mechanic=0, max_stacks=0, spell_level=1, max_level=0),
+                  u32=dict(cost=0, cast_time_ms=0, gcd_ms=0, cooldown_ms=0, range_yd=0, duration_ms=0, attributes=0))
+    effect = claim('game_spell_effect', dict(effect_index=0), f32=dict(per_level=0.0, radius_yd=0.0),
+                   i32=dict(base_points=1, die_sides=0, p0=0, p1=0), u32=dict(period_ms=0, trigger_spell=0, script_id=0),
+                   u8=dict(kind=2, target=0, chain_targets=0, effect_mechanic=0, p0_kind=255))
+    return json.dumps(dict(version=1, package='lyracore.update-check', source_hash='0' * 64, claims=[spell, effect]))
 
 
 def recorded_archive():
@@ -243,6 +264,9 @@ class Realm(Host):
         assert not missing, f'the Character entered the world without its Items {missing}'
         visit()
         client.collect()
+        client.send(0x12e, cast(PACKAGE_SPELL))
+        self.wait_until(lambda: any(opcode == 0x132 and spell_id(body) == PACKAGE_SPELL for opcode, body in client.collect()),
+                        'the Character cannot cast its spell from a Package')
         client.close()
         self.clients.clear()
         self.await_empty('game_native_player')
@@ -401,6 +425,26 @@ def holds(data, digest):
     return any(digest.encode() in path.read_bytes() for path in data.rglob('*') if path.is_file())
 
 
+def require_recorded_release(realm, created_by, version):
+    record = json.loads((realm.state / REALM_RECORD).read_text())
+    expected = {'format': record['format'], 'created_by': created_by, 'updated_by': version}
+    assert record == expected, f'the Realm Record is {record}, not {expected}'
+
+
+def refuse_later_data(realm, version):
+    """No Release can read the data of every later one. It must refuse that data and change nothing."""
+    record = realm.state / REALM_RECORD
+    ours = record.read_bytes()
+    record.write_text(json.dumps(json.loads(ours) | {'format': 1_000_000, 'updated_by': '99.0.0'}))
+    files = file_digests(record.parent)
+    code, said = realm.run(realm.binary, 'start', cwd=realm.folder)
+    assert code != 0 and not realm.host_pid(), 'the Realm runs on the data of a later Release'
+    for name in ('99.0.0', version):
+        assert f'LyraCore {name}' in said, f'the refusal does not name LyraCore {name}'
+    assert file_digests(record.parent) == files, 'the refusal changed the data'
+    record.write_bytes(ours)
+
+
 def file_digests(folder):
     return {str(path.relative_to(folder)): hashlib.sha256(path.read_bytes()).hexdigest()
             for path in folder.rglob('*') if path.is_file()}
@@ -438,9 +482,12 @@ def check(realm, old_archive, new_archive, made_by=None):
     client.close()
     [[guid]] = realm.rows(f"SELECT guid FROM game_character WHERE name = '{CHARACTER}'")
 
+    realm.call('apply_package_deltas', ['spell', package_spell()])
+
     def earn():
         realm.call('debug_grant_item', [guid, JERKY, 6])
         realm.call('debug_set_money', [guid, 12345])
+        realm.call('debug_learn_spell', [guid, PACKAGE_SPELL])
     realm.play(guid, visit=earn)
     items = {item for [item] in realm.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {guid}')}
     realm.sql("INSERT INTO game_package_config (id,package_name,key,value) "
@@ -509,6 +556,16 @@ def check(realm, old_archive, new_archive, made_by=None):
     require_same(after, stored_rows(realm), ignored, 'The second update')
     realm.play(guid, items)
     realm.stop()
+
+    version = version_of(new_archive)
+    if numbers(version) >= (0, 2, 0):
+        created_by = version_of(made_by or old_archive)
+        require_recorded_release(realm, '0.1' if numbers(created_by) < (0, 2, 0) else created_by, version)
+        step('The data of a later Release')
+        refuse_later_data(realm, version)
+        realm.start()
+        realm.play(guid, items)
+        realm.stop()
 
 
 def password_input(password):

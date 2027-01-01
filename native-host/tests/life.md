@@ -84,6 +84,10 @@ Shard does not open, and the command refuses. The next section describes damage 
 A Host with `LYRACORE_RULES_DIR` does not start on a Realm that still has a WASM Module. It opens no Shard and
 no port, and ends with status 78. Its watchdog does not start it again.
 
+Before the first save, the command writes the [Realm Record](../../docs/danger-zones.md#the-realm-record). For a
+Realm with a WASM Module the record says that the Realm came from 0.1. If a later Release wrote the record with a
+higher Format Number, the command and each start refuse the Realm before they open anything.
+
 ## A log file with only the start of a save
 
 The Host begins a new file of a log when the newest one is full, and when it opens a log that has a damaged end. A
@@ -138,6 +142,7 @@ back, makes a rule hang twice, and publishes over rules that hold unsaved values
 
 `native-host/tests/convert.py "$bindings"` converts a Realm of two Shards in the same way, first one with a WASM
 Module and then one whose native rules fail every save. It needs the target `wasm32-unknown-unknown`. It compares
-the files after each refusal, kills the command at 30 moments and cuts its last write at 12 places. It also cuts the
-first save into a new file of the log, and the repair after that. If a recovery
-fails, the control database from before it stays in `$CARGO_TARGET_DIR/interrupted-control-db`.
+the files after each refusal, and one of those is the refusal of a later Release's data. It kills the command at
+30 moments and cuts its last write at 12 places. It also cuts the first save into a new file of the log, and the
+repair after that. If a recovery fails, the control database from before it stays in
+`$CARGO_TARGET_DIR/interrupted-control-db`.
