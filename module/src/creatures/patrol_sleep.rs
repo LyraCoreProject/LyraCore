@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use spacetimedb::ReducerContext;
 
-use super::cycle::{formation_slot, Point, PATROL_REACH_YD};
+use super::cycle::{can_fly, formation_slot, Point, PATROL_REACH_YD};
 use super::eventai::mobility::change_state;
 use super::eventai::movement;
 use super::patrol::{
@@ -414,6 +414,9 @@ fn wake_group(ctx: &ReducerContext, leader: u64) {
             let (from, facing) = stored(&head);
             let heading = heading.unwrap_or(facing);
             let at = formation_slot(from, heading, slot.distance, slot.angle);
+            if can_fly(ctx, &unit) {
+                return (at, heading);
+            }
             let to = ground_slot(ctx, unit.map_id, 0, from, at);
             let same_floor = (to.z - from.z).abs() < FLOOR_YD + slot.distance;
             (if same_floor { to } else { from }, heading)
@@ -448,12 +451,11 @@ fn wake_leader(ctx: &ReducerContext, mut head: WorldEntity, place: Place) {
     }
 }
 
-/// Awake, a leader goes straight to a point in reach. To a further one it first goes round what
-/// stands between, on the ground.
+/// Only a walker far from the next point needs a route across the ground.
 fn footing(ctx: &ReducerContext, leader: &WorldEntity, place: &Place) -> Point {
     let ((_, from), at) = (place.reached, place.at);
     let left_yd = (place.to.x - at.x).hypot(place.to.y - at.y);
-    if place.walked_yd == 0.0 || left_yd <= PATROL_REACH_YD {
+    if place.walked_yd == 0.0 || left_yd <= PATROL_REACH_YD || can_fly(ctx, leader) {
         return at;
     }
     let step = crate::nav::nav_step(

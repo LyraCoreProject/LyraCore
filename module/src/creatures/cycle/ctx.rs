@@ -1843,20 +1843,7 @@ impl IdleSink for CtxWorld<'_> {
             .is_some_and(|unit| crate::creatures::alterac_troops::rider(&unit))
     }
     fn can_fly(&self, guid: u64) -> bool {
-        crate::pass::unit(self.ctx, guid)
-            .filter(|unit| {
-                !is_pet(unit.guid, unit.owner_guid, || {
-                    crate::creatures::guardian::is_guardian(self.ctx, unit.guid)
-                })
-            })
-            .and_then(|unit| {
-                self.ctx
-                    .db
-                    .game_creature_template()
-                    .entry()
-                    .find(unit.entry)
-            })
-            .is_some_and(|template| template.traits & constants::creature_traits::CAN_FLY != 0)
+        crate::pass::unit(self.ctx, guid).is_some_and(|unit| can_fly(self.ctx, &unit))
     }
     fn idle_gait(&self, guid: u64, default: Gait) -> Gait {
         idle_gait_for(
@@ -2164,6 +2151,16 @@ impl IdleSink for CtxWorld<'_> {
             }
             .held_until_landed(held);
             leg::start(self.ctx, (*e).clone(), course);
+        }
+    }
+    fn commit_flight(&mut self, guid: u64, leg: Leg, facing: Option<f32>) {
+        if let Some(unit) = crate::pass::unit(self.ctx, guid) {
+            let to = (leg.to.0, leg.to.1, leg.z_fallback);
+            let course = leg::Course::straight(to, leg.dur_ms, leg.gait == Gait::Run)
+                .flying(true)
+                .held_until_landed(leg.hold_until_landed)
+                .final_facing(facing);
+            leg::start(self.ctx, (*unit).clone(), course);
         }
     }
     fn commit_oriented_leg(&mut self, guid: u64, planned: Leg, final_facing: Option<f32>) {
@@ -2945,6 +2942,13 @@ fn idle_gait_for(walking: Option<AuthoredWalkingMode>, always_run: bool, default
         _ if always_run => Gait::Run,
         _ => default,
     }
+}
+
+pub(in crate::creatures) fn can_fly(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    !is_pet(unit.guid, unit.owner_guid, || {
+        crate::creatures::guardian::is_guardian(ctx, unit.guid)
+    }) && crate::combat::reads::creature(ctx, unit.entry)
+        .is_some_and(|template| template.traits & constants::creature_traits::CAN_FLY != 0)
 }
 
 pub(in crate::creatures) fn runs_when_idle(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
