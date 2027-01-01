@@ -37,8 +37,12 @@ them.
 - The game rules now run with all rights of your user. Install only Releases and Packages from people you trust.
 - From 0.2 on, an older version refuses a Realm whose data only a newer one can read, and changes nothing.
 
-If you write rules in Rust, a changed function is in the running game about half a second after you save. That
-number is for Linux.
+### Writing Packages
+
+- `lyracore packages watch` is new. It brings the spells and scripts of your Package into the running game after
+  each save, while players stay online. It needs no source code of LyraCore.
+- If you write rules in Rust, a changed function is in the running game about half a second after you save. That
+  number is for Linux.
 
 ### Update
 

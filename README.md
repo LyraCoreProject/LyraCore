@@ -100,6 +100,7 @@ in TypeScript, spell changes, client addons, Rust code, or any mix of these.
 ```bash
 lyracore packages add example-script    # install an official one
 lyracore packages apply                 # build and activate enabled Packages
+lyracore packages watch                 # apply spells and scripts again after each save
 ```
 
 These commands work on the Official Release and in a Source Checkout. Two others need a Source
