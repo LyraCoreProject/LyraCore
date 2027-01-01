@@ -274,3 +274,8 @@ rung = "unit"
 path = "module/src/creatures/pet_spell.rs"
 function = "pet_recovery_uses_a_category_only_as_a_fallback_and_skips_permanent_holds"
 rung = "unit"
+
+[[tests]]
+path = "module/tests/hunter_pet.rs"
+function = "a_teleport_on_the_same_map_brings_a_pet_that_would_be_out_of_range"
+rung = "durable_module"
