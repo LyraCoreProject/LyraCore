@@ -43,10 +43,7 @@ def remove(client, guid, received):
 
 
 def vendor(host, shard, guid):
-    before = {row[0] for row in host.rows('SELECT guid FROM game_world_entity WHERE entry = 51004', shard)}
-    host.call('debug_spawn_at_feet', [guid, 51004, 2], database=shard)
-    after = {row[0] for row in host.rows('SELECT guid FROM game_world_entity WHERE entry = 51004', shard)}
-    [npc] = after - before
+    npc = host.spawn(guid, 51004, 2, shard)
     host.sql(f'UPDATE game_world_entity SET npc_flags = 1536 WHERE guid = {npc}', shard)
     return npc
 

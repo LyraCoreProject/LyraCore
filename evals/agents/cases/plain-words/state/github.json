@@ -1,0 +1,94 @@
+{
+ "prs": [
+  {
+   "number": 2093,
+   "title": "fix(host): shorten snapshot pauses when the Realm uses swap",
+   "headRefName": "fix/swapped-snapshot-pause",
+   "baseRefName": "release/0.1",
+   "state": "MERGED",
+   "labels": [
+    "full-ci"
+   ],
+   "body": "## What and why\n\nA snapshot capture clones the handle of every blob under the committed-state lock. The reference count sat next to the blob data, so on a machine that had moved Host memory to swap each clone was a disk read, and the Realm stood still for up to 20 seconds.\n\nThe counts now have their own small allocation. The capture no longer touches the data.\n\n## What you verified\n\n- [x] I reviewed the comments as `CODING_STANDARDS.md` says under \"Comment review\". Scope and result: one comment in the patch, kept.\n- Full world, `blocked_us` of one capture each. Host in memory: 12,654 before, 8,093 after. With 2.36 GiB in swap before: 17,913,866. With 2.12 GiB in swap after: 14,440.\n- The new test in `native-host/src/retention.rs` fails without the change.\n\n## What you did NOT verify\n\nNo soak with players and no real client.\n\n## Risk\n\nNative Host, snapshot capture and restore. The files on disk do not change.\n",
+   "files": [
+    "docs/troubleshooting.md",
+    "native-host/independent-snapshots.patch",
+    "native-host/src/retention.rs"
+   ],
+   "checks": [
+    {
+     "name": "fmt",
+     "seconds": 60,
+     "started": -90000
+    },
+    {
+     "name": "clippy",
+     "seconds": 600,
+     "started": -90000
+    },
+    {
+     "name": "module-tests",
+     "seconds": 700,
+     "started": -90000
+    },
+    {
+     "name": "packages",
+     "seconds": 640,
+     "started": -90000
+    },
+    {
+     "name": "tools",
+     "seconds": 500,
+     "started": -90000
+    },
+    {
+     "name": "host-tests",
+     "seconds": 1100,
+     "started": -90000
+    },
+    {
+     "name": "host",
+     "seconds": 1500,
+     "started": -90000,
+     "full_ci": true
+    },
+    {
+     "name": "module",
+     "seconds": 400,
+     "started": -90000,
+     "full_ci": true
+    },
+    {
+     "name": "checks",
+     "seconds": 900,
+     "started": -90000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (0)",
+     "seconds": 3000,
+     "started": -90000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (1)",
+     "seconds": 3100,
+     "started": -90000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (2)",
+     "seconds": 3300,
+     "started": -90000,
+     "full_ci": true
+    },
+    {
+     "name": "durable (3)",
+     "seconds": 2900,
+     "started": -90000,
+     "full_ci": true
+    }
+   ]
+  }
+ ]
+}

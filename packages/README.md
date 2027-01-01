@@ -41,9 +41,10 @@ If the tag or commit is missing, the operation is refused.
 A Release's project folder also has a `packages/` folder, for Packages without Rust. Add them by
 name, or from a folder or Git URL, then run `lyracore packages apply`.
 
-Rust Packages, `packages new` and `client sync` need a Source Checkout. Running `lyracore build` in a
-Source Checkout makes a Custom Release that includes your Rust Packages. Give it a version, such as
-`lyracore build --version 0.2.0+myname`. Without one, no later release can take over its Realms.
+Rust Packages, `packages new` and `client sync` need a Source Checkout. To include your Rust Packages
+in a [Custom Release](../docs/releasing.md#build-one), run `lyracore build --version 0.2.0+myname`
+in a checkout of 0.2.0. The version is required. Use `+` before your name so a later Release can
+update the Realm.
 
 Make a new project folder for that Custom Release, or [move a Realm to
 it](../docs/updating.md#a-custom-release).

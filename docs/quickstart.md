@@ -22,7 +22,8 @@ Clone the source and make your changes. With [`lyracore dev watch`](./developmen
 Rust changes go into the running Realm when you save, while you stay logged in. A change that the
 Realm cannot load this way, such as a removed table, needs a restart, which logs players out.
 
-Then run `lyracore build` to turn your work into a Release, which you can run on a server or share.
+Then [build a Release](./releasing.md#build-one) to run on a server or share. For a checkout of 0.2.0,
+run `lyracore build --version 0.2.0+myname`.
 
 A Release runs on the operating system and processor type it was built on. On Linux, it also needs
 the same glibc version as the build machine, or a newer one.

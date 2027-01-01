@@ -1,0 +1,19 @@
+run 3, .tele valley, then W from 25 s to 29 s
+19.412  in  0x03e SMSG_NEW_WORLD map=1 pos=-618.5,-4251.7,38.7 o=0.00
+21.030  out 0x0dc MSG_MOVE_WORLDPORT_ACK
+25.017  mv  z=38.700 grounded=1 terrain=38.65
+25.669  mv  z=38.813 grounded=1 terrain=38.77 step-down normal_y=0.434
+25.686  mv  z=38.564 grounded=1 terrain=38.77 step-down miss reach=1.25
+25.703  mv  z=38.310 grounded=0 terrain=38.78
+27.703  mv  z=-0.284 grounded=0 terrain=39.90
+59.970  mv  z=-1251.402 grounded=0
+
+run 3, login at the same spot, then W from 25 s to 29 s
+25.015  mv  z=38.700 grounded=1 terrain=38.65
+25.671  mv  z=38.790 grounded=1 terrain=38.77 step-down normal_y=0.981
+27.702  mv  z=39.921 grounded=1 terrain=39.90
+29.020  mv  z=40.655 grounded=1 terrain=40.64
+
+run         1      2      3      4      5
+.tele       fell   fell   fell   fell   fell
+login       stayed stayed stayed stayed stayed

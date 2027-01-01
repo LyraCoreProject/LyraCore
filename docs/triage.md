@@ -53,7 +53,7 @@ Find out how they run LyraCore. Run the commands in their project folder or chec
 | How it runs | How to tell | Commands |
 | --- | --- | --- |
 | Official Release | `lyracore version` prints `LyraCore <version> (<commit>)`, and the folder has `.lyracore/project.json` | `lyracore version`, `lyracore status`, `lyracore logs`, `lyracore packages list` |
-| Custom Release | The same, and the version starts with `custom-` or `release.json` in the Release's folder lists `packages` | The same |
+| Custom Release | Ask who built it. Look for a version such as `0.2.0+myname` or `custom-local`, or a nonempty `packages` list in `release.json`. | The same |
 | Source Checkout | The folder has `module/` and `./lyracore` | `git rev-parse HEAD`, `git status --short`, `./lyracore version`, `./lyracore doctor`, `./lyracore dev status`, `./lyracore dev logs spacetime`, `./lyracore packages list` |
 
 If `lyracore help --all` lists `triage`, run `lyracore triage` first. It collects most of this and removes
@@ -69,7 +69,7 @@ Then find:
 - **The world**, when the Realm runs: `lyracore sql "SELECT * FROM game_world_import"` lists the imported
   maps, and `lyracore sql "SELECT family, source_sha, row_count FROM game_import_meta"` the source commit. No
   rows in the first means that no import finished. Ask which World Profile they imported.
-- **The connection:** loopback, or a LAN address with `--lan`.
+- **The connection:** loopback, a LAN address with `--lan`, or a VPN address with `--vpn`.
 - **The client build**, if a client was involved. The login screen shows it.
 
 ## 3. Check scope and security

@@ -175,9 +175,10 @@ To skip the lookup, run sh install.sh --release --version VERSION"
 install_release() {
     platform=$(release_platform)
     [ -n "$platform" ] ||
-        fail "there is no Official Release for $os $arch yet. Set up a Source Checkout and run
-  \`lyracore build\` to make a Release for this machine:
-  sh install.sh --source"
+        fail "there is no Official Release for $os $arch yet. Set up a Source Checkout with
+  sh install.sh --source
+Then build a Release in that checkout. For example, for 0.2.0 run
+  ./lyracore build --version 0.2.0+myname"
 
     check_libc
     for tool in curl tar gzip; do

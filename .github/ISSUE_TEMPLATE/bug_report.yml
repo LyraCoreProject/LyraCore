@@ -138,6 +138,7 @@ body:
       options:
         - Loopback (the default)
         - Private LAN (`--lan <ip>`)
+        - Private VPN (`--vpn <ip>` or `--lan <ip>`)
         - Something else
     validations:
       required: true

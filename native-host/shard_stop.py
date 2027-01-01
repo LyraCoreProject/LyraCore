@@ -146,8 +146,7 @@ def check_crowd(host, shard):
     tamer = host.character('Tamer', race=3, cls=3)
     host.call('debug_spawn_player_entity', [tamer])
     host.call('debug_set_level', [tamer, 20])
-    host.call('debug_spawn_at_feet', [tamer, BOAR, 3])
-    [[boar]] = host.rows(f'SELECT guid FROM game_world_entity WHERE entry = {BOAR}')
+    boar = host.spawn(tamer, BOAR, 3)
     host.call('debug_force_cast_at', [tamer, TAME_BEAST, boar])
     [[pet]] = host.rows(f'SELECT live_pet_guid FROM game_hunter_pet_protocol WHERE owner_guid = {tamer}')
     host.call('debug_set_health', [pet, 5])
@@ -415,12 +414,9 @@ def identity_of(host, database=None):
 
 def fight(host, guid, client, database=None):
     """Returns the guid of the creature, once the Character has lost health and gained rage."""
-    query = f'SELECT guid FROM game_world_entity WHERE entry = {WOLF}'
-    before = host.rows(query, database)
     vitals = f'SELECT health, power FROM game_world_entity WHERE guid = {guid}'
     [[start, _]] = host.rows(vitals, database)
-    host.call('debug_spawn_at_feet', [guid, WOLF, 3], database=database)
-    [[wolf]] = [row for row in host.rows(query, database) if row not in before]
+    wolf = host.spawn(guid, WOLF, 3, database)
     client.send(0x141, struct.pack('<Q', wolf))
 
     def fought():

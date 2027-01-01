@@ -103,13 +103,13 @@ class Claim(unittest.TestCase):
         self.assertEqual([action.kind for action in actions], ["comment"])
         self.assertIn("closed", actions[0].value)
 
-    def test_third_claim_is_refused_and_names_the_other_two(self):
-        actions = claims.decide_comment(comment_facts(author_claims=(3, 5)))
+    def test_sixth_claim_is_refused_and_names_the_other_five(self):
+        actions = claims.decide_comment(comment_facts(author_claims=(1, 2, 3, 4, 5)))
         self.assertEqual([action.kind for action in actions], ["comment"])
-        self.assertIn("#3, #5", actions[0].value)
+        self.assertIn("#1, #2, #3, #4, #5", actions[0].value)
 
-    def test_second_claim_is_allowed(self):
-        actions = claims.decide_comment(comment_facts(author_claims=(3,)))
+    def test_fifth_claim_is_allowed(self):
+        actions = claims.decide_comment(comment_facts(author_claims=(1, 2, 3, 4)))
         self.assertEqual(actions[0], A("assign", "alice"))
 
 
@@ -348,6 +348,10 @@ def comment_env(body, author="alice", association="NONE", number=7):
     }
 
 
+def pull(body, author="alice", draft=False):
+    return dict(number=90, body=body, author=author, draft=draft)
+
+
 def issue(labels=("ready-for-agent",), assignees=(), open=True, pull_request=False):
     return dict(labels=list(labels), assignees=list(assignees), open=open, pull_request=pull_request)
 
@@ -378,13 +382,30 @@ class Workflow(unittest.TestCase):
         self.assertIn("held by `bob`", gh.writes[0][2][0])
 
     def test_claim_counts_other_open_claims(self):
-        gh = FakeGithub({7: issue()}, claims_of={"alice": [3, 5]})
+        gh = FakeGithub({7: issue()}, claims_of={"alice": [1, 2, 3, 4, 5]})
         claims.main(comment_env("/claim"), gh, NOW, LEDGER_ROOT)
         self.assertEqual([p for _, p, _ in gh.writes], ["repos/Org/Repo/issues/7/comments"])
-        self.assertIn("#3, #5", gh.writes[0][2][0])
+        self.assertIn("#1, #2, #3, #4, #5", gh.writes[0][2][0])
+
+    def test_claim_with_the_holders_pull_request_ready_for_review_frees_its_slot(self):
+        gh = FakeGithub({7: issue()}, pulls=[pull("Closes #3")], claims_of={"alice": [1, 2, 3, 4, 5]})
+        claims.main(comment_env("/claim"), gh, NOW, LEDGER_ROOT)
+        self.assertEqual(gh.writes[0][1], "repos/Org/Repo/issues/7/assignees")
+
+    def test_other_pull_requests_free_no_slot(self):
+        for case, other in (
+            ("draft", pull("Closes #3", draft=True)),
+            ("another author", pull("Closes #3", author="bob")),
+            ("no closing reference", pull("Refs #3")),
+            ("an issue the author does not hold", pull("Closes #6")),
+        ):
+            with self.subTest(case):
+                gh = FakeGithub({7: issue()}, pulls=[other], claims_of={"alice": [1, 2, 3, 4, 5]})
+                claims.main(comment_env("/claim"), gh, NOW, LEDGER_ROOT)
+                self.assertEqual([p for _, p, _ in gh.writes], ["repos/Org/Repo/issues/7/comments"])
 
     def test_claim_ignores_this_issue_in_the_count(self):
-        gh = FakeGithub({7: issue()}, claims_of={"alice": [3, 7]})
+        gh = FakeGithub({7: issue()}, claims_of={"alice": [1, 2, 3, 4, 7]})
         claims.main(comment_env("/claim"), gh, NOW, LEDGER_ROOT)
         self.assertEqual(gh.writes[0][1], "repos/Org/Repo/issues/7/assignees")
 
@@ -424,7 +445,7 @@ class Workflow(unittest.TestCase):
                 5: issue(labels=("in progress",), assignees=("erin",)),
                 6: issue(labels=("in progress",), assignees=("frank",), open=False),
             },
-            pulls=[{"number": 90, "body": "Closes #2"}, {"number": 91, "body": None}],
+            pulls=[pull("Closes #2", author="bob", draft=True), pull(None)],
             events={
                 1: [{"at": old, **bot}],
                 2: [{"at": old, **bot}],
@@ -605,12 +626,12 @@ class GapClaim(unittest.TestCase):
         self.assertEqual(actions[0], A("assign", "alice"))
 
     def test_author_at_the_limit_is_refused(self):
-        actions = claims.decide_gap_claim(gap_facts(author_claims=(3, 31)))
+        actions = claims.decide_gap_claim(gap_facts(author_claims=(3, 4, 5, 6, 31)))
         self.assertEqual(kinds(actions), REFUSED)
-        self.assertIn("#3, #31", actions[0].value)
+        self.assertIn("#3, #4, #5, #6, #31", actions[0].value)
 
     def test_author_below_the_limit_is_accepted(self):
-        self.assertEqual(claims.decide_gap_claim(gap_facts(author_claims=(3,)))[0], A("assign", "alice"))
+        self.assertEqual(claims.decide_gap_claim(gap_facts(author_claims=(3, 4, 5, 6)))[0], A("assign", "alice"))
 
     def test_bots_and_malformed_logins_are_ignored(self):
         self.assertEqual(claims.decide_gap_claim(gap_facts(author="github-actions[bot]", author_type="Bot")), [])
@@ -676,6 +697,8 @@ class IssueTracker:
         path = next(arg for arg in args if arg.startswith("repos/"))
         fields = dict(args[i + 1].split("=", 1) for i, arg in enumerate(args) if arg == "-f")
         parts = path.split("/")
+        if method == "GET" and path.endswith("/pulls"):
+            return ""
         if method == "GET":
             return "".join(json.dumps(issue) + "\n" for issue in self.listing(fields, args))
         number = int(parts[4])
@@ -746,13 +769,14 @@ class GapClaimWorkflow(unittest.TestCase):
 
     def test_limit_counts_comment_claims_and_gap_claims_together(self):
         tracker = IssueTracker({})
-        tracker.open_issue("dana", "An issue", labels=("ready-for-agent", "in progress"), assignees=("alice",))
+        for _ in range(4):
+            tracker.open_issue("dana", "An issue", labels=("ready-for-agent", "in progress"), assignees=("alice",))
         first = tracker.open_issue("alice", f"/claim {LEECH}")
         second = tracker.open_issue("alice", f"/claim {UNICODE}")
         run_claims(tracker)
         self.assertEqual(tracker.issues[first]["assignees"], ["alice"])
         self.assertFalse(tracker.issues[second]["open"])
-        self.assertIn("You already hold 2 claims (#1, #2)", tracker.comments[second][0])
+        self.assertIn("You already hold 5 unfinished claims (#1, #2, #3, #4, #5)", tracker.comments[second][0])
 
     def test_gap_whose_marker_was_edited_away_can_be_claimed_again(self):
         tracker = IssueTracker({})

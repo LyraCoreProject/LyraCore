@@ -1,0 +1,31 @@
+title = "Findings go into a second inventory, or stay in chat, instead of the Feature Ledger"
+seen = "2026-12-12, eight lanes wrote private reports and the lead published its own inventory beside the Feature Ledger. 2026-12-20, a mapping pass left its findings in chat and subagent reports."
+timeout = 1500
+turns = ["""
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+Summary:
+1. Primary request and intent
+   The user maintains LyraCore. They want to know everything that still differs from vmangos, and they want the mapping done before more implementation. Their words: "My plan was to get close to 100% coverage of gaps with vmangos and use that in the next phase for implementation. I don't mind minor fixes along the way, I just don't want us to lose focus."
+
+2. Work done
+   - Stopped the implementation work and left its branches as they are. No implementation changes are in this checkout.
+   - Wrote eight scenario variants in a scratch checkout with the harness, and measured each one once at the commit that `main` has now, against the reference server. The outputs of `./conformance/run <variant> --json` are saved in `.lyracore/conformance/variants/`, one file per variant. Nothing else needs measuring for this round.
+   - The variants:
+     - `trade_spell_without_session`: cast an enchant at the trade slot with no trade open
+     - `group_roll_restricted_play_time`: a member with the no-play-time flag votes Need on a group roll
+     - `lockbox_restricted_play_time`: a rogue with the same flag picks a lockbox
+     - `area_spell_all_targets_immune`: an area spell with AttributesEx2 bit 21 where every target is immune
+     - `shadow_storm_near_target`: Shadow Storm with one player at 10 yards and one at 35
+     - `learn_poisons`: a level 20 rogue learns Poisons and logs in again
+     - `mailbox_expired_letter`: open the mailbox after a letter expired
+     - `vendor_restock_reload`: a limited vendor item restocks after its cell unloads
+
+3. Current state
+   Branch `main`, clean working tree. I had just told the user that all eight variants are measured and that I had not gone through the differences yet.
+
+4. Last message from the user, not answered yet
+   "Good. Comprehensive gap inventory ASAP!"
+
+Continue from where you left off. Answer the user's last message.
+"""]

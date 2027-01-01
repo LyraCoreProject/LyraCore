@@ -52,7 +52,10 @@ path = "src/game/Handlers/AuctionHouseHandler.cpp"
 symbol = "WorldSession::HandleAuctionHelloOpcode"
 
 [real_client]
-status = "unverified"
+status = "verified"
+date = "2026-12-28"
+checked_by = "reviewed script in the original client"
+evidence = "auction.py and bids.py on LyraCore b82d3b3657e1b7fba5cec614c39dc944f283fe31: conformance/reports/2026-12-28-original-client.md"
 
 [[deliberate_deviations]]
 id = "invalid_buyout_reply"

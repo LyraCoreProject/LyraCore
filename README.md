@@ -70,8 +70,8 @@ Release. Use `--prerelease` to include prereleases, or `--version VERSION` to se
 
 ### Change core systems
 
-Clone the source. When you are done, `lyracore build` turns your work into a Release you can run on
-a server or share.
+Clone the source. When you are done, [build a Release](./docs/releasing.md#build-one) to run on a
+server or share. For example, run `lyracore build --version 0.2.0+myname` for a checkout of 0.2.0.
 
 ```bash
 sh install.sh --source
@@ -110,7 +110,7 @@ The official Packages live in [LyraCoreProject/packages](https://github.com/Lyra
 [Applying packages](./packages/README.md#applying-packages) explains what the command changes.
 [`docs/package-api.md`](./docs/package-api.md) lists what a Package's Rust code may call. Only a
 Package with Rust can change more than spells and scripts on the server. It changes the Module, so it
-needs the source. `lyracore build` makes a Custom Release that carries it.
+needs the source. You can [build a Custom Release](./docs/releasing.md#build-one) that carries it.
 
 ## Architecture
 

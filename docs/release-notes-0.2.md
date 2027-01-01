@@ -105,10 +105,11 @@ What the numbers do not say:
 - **The Package API stays at version 5.** TypeScript scripts, spell changes and Lua script files build as in
   0.1. Lua script files and the older `@event` and `@id` directives go away in 0.3, so write new scripts in
   TypeScript.
-- **A Package with Rust needs a new build.** Make a Custom Release of 0.2 with it. Give it a version of its own:
-  `lyracore build --version 0.2.0+myname`. Without `--version`, no later release can take over its Realms.
-  [A Custom Release](./updating.md#a-custom-release) has the steps.
-- **`lyracore build --tuned` makes faster rules.** It plays a load to the rules, and compiles them again for
+- **Action** required for Custom Releases. Add `--version` to your build commands and scripts.
+  Without it, the command stops before the build. For a checkout of 0.2.0, run
+  `lyracore build --version 0.2.0+myname` so a later Release can update the Realm.
+- **A Package with Rust needs a new build.** Include it in a [Custom Release of 0.2](./updating.md#a-custom-release).
+- **The `--tuned` option makes faster rules.** It plays a load to the rules, and compiles them again for
   what they do most. The Official Release is built this way.
 - **The first build needs about 6 GiB of free memory.** `wasm-opt` is no longer used, and the installer does not
   offer it any more.
@@ -147,7 +148,8 @@ To develop, you need the tools in [Requirements](./requirements.md).
   Shard `lyracore`. Do not update a split Realm that has players.
 - **No command moves the Realm of a Source Checkout from 0.1 to 0.2.**
   [The guide](./updating.md#a-realm-in-a-source-checkout) says what to do instead.
-- **A Realm of a `custom-` Release cannot move.** `lyracore build` without `--version` makes such a Release.
+- **A Realm of a `custom-` Release cannot move.** In 0.1, the build chose this name if you gave no
+  version. In 0.2, you can still choose it with `--version custom-local`.
 - **An Official Release refuses a Package with Rust code**, and `lyracore dev watch` does not run there. Both
   need a Source Checkout. A Package without Rust can add and change spells and add scripts. It cannot add or
   change quests, Items or creatures.

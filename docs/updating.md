@@ -105,20 +105,25 @@ Release of 0.2 with the same Packages.
 **The version of your 0.1 Release decides whether the Realm can move.** `lyracore --version` in the project
 folder shows it:
 
-- **It starts with `custom-`.** `lyracore build` uses such a name if you give it no version. No release can take
-  over a Realm of this Release. The Realm stays on it.
-- **It is lower than 0.1.2.** First build a Custom Release of the last 0.1 release with the same Packages, and
+- **It starts with `custom-`.** In 0.1, the build used this name if you gave no version. The name has no
+  Release Line, so `lyracore update` cannot move the Realm. In 0.2, the build requires `--version`.
+- **It is a test build before 0.1.0**, such as `0.1.0-rc.1`. No later Release can update this Realm.
+- **It is at least 0.1.0 but below 0.1.2.** Build the last 0.1 release with the same Packages, and
   move the Realm to it. Use the steps below with a version such as `0.1.2+myname`.
 - **It is 0.1.2 or higher.** Go on with the steps below.
 
 1. Make a [Source Checkout](./quickstart-source.md) of 0.2, and add the 0.2 versions of your Rust Packages to
    it.
-2. Build it. The version decides which Realms the Release takes over. It must be `0.2.0`, a plus sign and a
-   name of your own:
+2. Build a Custom Release. Use the version of the checkout, a plus sign and a name of your own.
+   For a checkout of 0.2.0, run
 
    ```bash
    lyracore build --version 0.2.0+myname
    ```
+
+   `lyracore update` treats `0.2.0+myname` as `0.2.0` when it compares versions. A later Release
+   such as `0.2.1+myname` can update this Realm. Avoid `0.2.0-custom.1`. It is a test build before
+   the 0.2 line, so no later Release can update its Realm.
 
 3. On the machine of the Realm, unpack the archive beside the other Releases. The commands are for Linux
    x86_64:
@@ -134,8 +139,8 @@ folder shows it:
    lyracore update --version 0.2.0+myname
    ```
 
-Always give `--version` to update this Realm, also later. Without it, `lyracore update` takes the newest
-Official Release. That one lacks your Package, so it refuses the Realm or puts the old data back.
+If your Realm needs Rust Packages, always give `--version` to select a Release that includes them.
+Otherwise, `lyracore update` can select an Official Release that lacks your Packages.
 
 ### A Realm in a Source Checkout
 
