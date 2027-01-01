@@ -17,13 +17,17 @@ const CORE_SYNTHETIC_EFFECT_INDEX = 3;
 
 export type BaseRow = ReadonlyMap<string, FieldValue>;
 
+type ReadRow = () => BaseRow;
+const spellColumns = Object.values(SPELL_COLUMNS);
+const effectColumns = Object.values(SPELL_EFFECT_COLUMNS);
+
 export class BaseSnapshot {
-  private readonly spells: Map<number, BaseRow>;
-  private readonly effects: Map<number, Map<number, BaseRow>>;
+  private readonly spells: Map<number, ReadRow>;
+  private readonly effects: Map<number, Map<number, ReadRow>>;
 
   private constructor(
-    spells: Map<number, BaseRow>,
-    effects: Map<number, Map<number, BaseRow>>,
+    spells: Map<number, ReadRow>,
+    effects: Map<number, Map<number, ReadRow>>,
   ) {
     this.spells = spells;
     this.effects = effects;
@@ -47,16 +51,16 @@ export class BaseSnapshot {
       );
     }
 
-    const spells = new Map<number, BaseRow>();
+    const spells = new Map<number, ReadRow>();
     for (const raw of expectArray(record.game_spell, origin, "game_spell")) {
       const spellId = expectNumber(raw, "spell_id", origin);
       spells.set(
         spellId,
-        readRow(raw, SPELL_COLUMNS, LAST_ORIGINAL_COLUMN.spell, origin, `spell ${spellId}`),
+        readRow(raw, spellColumns, LAST_ORIGINAL_COLUMN.spell, origin, `spell ${spellId}`),
       );
     }
 
-    const effects = new Map<number, Map<number, BaseRow>>();
+    const effects = new Map<number, Map<number, ReadRow>>();
     for (const raw of expectArray(record.game_spell_effect, origin, "game_spell_effect")) {
       const spellId = expectNumber(raw, "spell_id", origin);
       const effectIndex = expectNumber(raw, "effect_index", origin);
@@ -66,12 +70,12 @@ export class BaseSnapshot {
             `core effects stop at ${CORE_SYNTHETIC_EFFECT_INDEX}, Package claims at ${MAX_SPELL_EFFECT_INDEX}`,
         );
       }
-      const slots = effects.get(spellId) ?? new Map<number, BaseRow>();
+      const slots = effects.get(spellId) ?? new Map<number, ReadRow>();
       slots.set(
         effectIndex,
         readRow(
           raw,
-          SPELL_EFFECT_COLUMNS,
+          effectColumns,
           LAST_ORIGINAL_COLUMN.effect,
           origin,
           `spell ${spellId} effect ${effectIndex}`,
@@ -91,11 +95,13 @@ export class BaseSnapshot {
           `see a row another Package invents, and it cannot clone a spell the import never loaded.`,
       );
     }
-    return row;
+    return row();
   }
 
   effectsOf(spellId: number): ReadonlyMap<number, BaseRow> {
-    return this.effects.get(spellId) ?? new Map();
+    const rows = new Map<number, BaseRow>();
+    for (const [slot, read] of this.effects.get(spellId) ?? []) rows.set(slot, read());
+    return rows;
   }
 
   get size(): { spells: number; effects: number } {
@@ -130,24 +136,32 @@ function expectNumber(
 
 function readRow(
   raw: Record<string, unknown>,
-  columns: Record<string, Column>,
+  columns: Column[],
   lastOriginalColumn: string,
   origin: string,
   where: string,
-): BaseRow {
-  const row = new Map<string, FieldValue>();
-  let appended = false;
-  for (const column of Object.values(columns)) {
-    const value = raw[column.column] ?? (appended ? column.defaultValue : undefined);
-    appended ||= column.column === lastOriginalColumn;
-    if (value === undefined) {
-      throw new BaseDataError(
-        `${origin}: ${where} has no column \`${column.column}\`; the snapshot does not match this build's schema`,
-      );
+): ReadRow {
+  // Validate the entire snapshot, but allocate field maps only for spells the Datascript reads.
+  function fields(row?: Map<string, FieldValue>): void {
+    let appended = false;
+    for (const column of columns) {
+      const value = raw[column.column] ?? (appended ? column.defaultValue : undefined);
+      appended ||= column.column === lastOriginalColumn;
+      if (value === undefined) {
+        throw new BaseDataError(
+          `${origin}: ${where} has no column \`${column.column}\`; the snapshot does not match this build's schema`,
+        );
+      }
+      const checked = readValue(column, value, origin, where);
+      if (row) row.set(column.column, checked);
     }
-    row.set(column.column, readValue(column, value, origin, where));
   }
-  return row;
+  fields();
+  return () => {
+    const row = new Map<string, FieldValue>();
+    fields(row);
+    return row;
+  };
 }
 
 function readValue(
