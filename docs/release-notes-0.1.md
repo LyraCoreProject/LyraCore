@@ -17,24 +17,40 @@ files: you need your own 1.12.1 client.
 
 ## What is new in 0.1.2
 
-To move a Realm from 0.1.1, run `lyracore update` in the project folder. [Updating a
-Realm](./updating.md#from-011-to-012) has the details. Accounts, Characters and the imported world stay.
-If your Realm still runs 0.1.0, update before 10 January 2027. On that day its creatures [can stop
-walking](./troubleshooting.md#patrols-and-wandering-creatures-stand-still).
+### In the game
 
-- Many players in one place cost much less server time, so creatures decide at full speed beside 301
-  moving players.
-- Warriors can Charge targets beside a wall or on a low ledge, and Charge starts the attack.
-- Pets keep up with their owners in Stormwind. For most of this you need a new import, which is optional.
-- Creatures no longer stop for ever in the middle of a route, and creatures that fly patrol in the air.
-- Raids reset on time after a restart of the Realm.
-- Entering the world on a slow line takes less than half the time.
-- A Realm starts again after a crash at a bad moment of a start, and after damage to its newest snapshot.
-- The HTTP port answers only the Operator. If a program of your own uses it, or your own service starts the
-  Host, [read this first](./updating.md#from-011-to-012).
-- `lyracore start --vpn ADDRESS` lets you play over a VPN such as Tailscale.
+- Crowds cost far less server time. We put 301 moving players in one place on a two-core server, and the
+  creatures around them still acted at full speed.
+- Charge works beside walls and on low ledges. In 0.1.1 it said "No path" at most of those spots. It also
+  starts your attack when you arrive.
+- Pets keep up with you in Stormwind instead of running into walls. Most of this needs [a new import of the
+  world](./updating.md#optional-import-again-for-pets-in-cities). Orgrimmar is better too, but pets still
+  fall behind on [some of its streets](https://github.com/LyraCoreProject/LyraCore/issues/2211).
+- Creatures no longer stop halfway along a patrol and stay there.
+- Creatures that fly now patrol in the air. Some of them used to walk on the ground below their route.
+- Raids reset on time. In 0.1.1, every restart of the Realm postponed the reset.
+- You enter the world faster on a slow line. At 50 kbit/s, entering Stormwind takes about 2.4 seconds. It
+  took 5.7.
 
-[All changes in 0.1.2](#all-changes-in-012) has the full list.
+### If you run a Realm
+
+- A crash during a start could leave 0.1.1 unable to start ever again. 0.1.2 cleans up and starts. It also
+  starts when the newest snapshot is damaged.
+- Only the Operator can use the HTTP port. In 0.1.1, any program or user on the same machine could read
+  Characters, mail and nearby chat through it. If a program of your own uses the port, or your own service
+  starts the Host, [read this before you update](./updating.md#from-011-to-012).
+- `lyracore start --vpn ADDRESS` runs the Realm on a VPN address, such as one from Tailscale.
+
+[All changes in 0.1.2](#all-changes-in-012) has the rest.
+
+### Update
+
+From 0.1.1, run `lyracore update` in the project folder. Your Accounts, Characters and imported world stay.
+
+If you still run 0.1.0, [install 0.1.2 first](./quickstart-release.md#1-install) and then run the same
+command. Do it before 10 January 2027. On that day, patrols and wandering creatures in 0.1.0 can stop moving
+until you restart the Realm. If systemd runs your Realm, [replace its
+service](./quickstart-release.md#replace-the-service-from-010) too.
 
 ## What is new in 0.1.1
 

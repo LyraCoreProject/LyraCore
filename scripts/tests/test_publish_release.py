@@ -47,7 +47,7 @@ class PublishReleaseTests(unittest.TestCase):
         shutil.copy(SCRIPT, self.checkout / "scripts")
         (self.checkout / "docs").mkdir()
         self.notes = self.checkout / "docs/release-notes-0.1.md"
-        self.notes.write_text("# Notes\n")
+        self.notes.write_text(f"# Notes\n\n## What is new in {VERSION}\n\nNews.\n")
         (self.here / "bin").mkdir()
         for tool in ("gh", "git"):
             path = self.here / "bin" / tool
@@ -146,13 +146,14 @@ class PublishReleaseTests(unittest.TestCase):
         self.assertEqual((served / "urls").read_text().split(), [f"{base}/{asset}" for asset in assets])
 
     def test_a_version_the_run_did_not_build_is_refused(self):
+        self.notes.write_text("## What is new in 0.1.0-alpha.4\n")
         self.assert_refused(f"It has: {NAME}", version="0.1.0-alpha.4")
         self.assert_refused("is not a Release version", version="alpha")
 
     def test_a_version_without_release_notes_is_refused(self):
         self.assert_refused("docs/release-notes-0.2.md does not exist", version="0.2.0")
         self.notes.write_text("# Notes\n\n## What is new in 0.1.10\n")
-        self.assert_refused("docs/release-notes-0.1.md does not name 0.1.1", version="0.1.1")
+        self.assert_refused("docs/release-notes-0.1.md has no section 'What is new in 0.1.1'", version="0.1.1")
         self.assertEqual(self.calls, [], "it asked GitHub first")
         self.assert_refused("has no artifact lyracore-0.1.10-", version="0.1.10")
 
@@ -206,15 +207,21 @@ class PublishReleaseTests(unittest.TestCase):
 
     def test_the_notes_become_text_for_a_release_page(self):
         self.notes.write_text(
-            "# Notes\n\nOne line after 27 December\n2026. [Restart](./native-operations.md#what) ends.\n\n"
-            "- Item\n  goes on.\n- [Next](../SECURITY.md)\n\n  ```bash\n  one\n  two\n  ```\n\n| a |\n| b |\n")
+            f"# Notes\n\nIntroduction.\n\n## What is new in {VERSION}\n\n"
+            "One line after 27 December\n2026. [Restart](./native-operations.md#what) ends.\n\n"
+            "- Item\n  goes on.\n- [Next](../SECURITY.md)\n\n  ```bash\n  one\n  two\n  ```\n\n| a |\n| b |\n\n"
+            "[All changes](#all-changes)\n\n"
+            "## What is new in 0.1.0-alpha.2\n\nOld.\n\n### Speed\n\n## All changes\n")
         self.assertEqual(self.publish().returncode, 0)
         page = self.checkout / f"target/publish-release/{TAG}/release-notes.md"
         base = f"https://github.com/LyraCoreProject/LyraCore/blob/{TAG}"
         self.assertEqual(
             page.read_text(),
-            f"# Notes\n\nOne line after 27 December 2026. [Restart]({base}/docs/native-operations.md#what) ends.\n\n"
-            f"- Item goes on.\n- [Next]({base}/SECURITY.md)\n\n  ```bash\n  one\n  two\n  ```\n\n| a |\n| b |\n")
+            f"## What is new\n\nOne line after 27 December 2026. [Restart]({base}/docs/native-operations.md#what) ends.\n\n"
+            f"- Item goes on.\n- [Next]({base}/SECURITY.md)\n\n  ```bash\n  one\n  two\n  ```\n\n| a |\n| b |\n\n"
+            f"[All changes]({base}/docs/release-notes-0.1.md#all-changes)\n\n"
+            f"To start a new Realm, follow [Run the Official Release]({base}/docs/quickstart-release.md). "
+            f"The [release notes]({base}/docs/release-notes-0.1.md) say what works and what does not.\n")
 
 
 class InstallCommandTests(unittest.TestCase):
