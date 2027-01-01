@@ -294,8 +294,8 @@ and starts again after a reboot or a crash.
    WorkingDirectory=/home/you/my-realm
    ExecStart=%h/.local/bin/lyracore start --foreground
    ExecStop=%h/.local/bin/lyracore stop
-   Environment=LYRACORE_RESTART=watchdog
-   Restart=on-abnormal
+   Restart=on-failure
+   RestartPreventExitStatus=78
    RestartSec=10
 
    [Install]
@@ -333,31 +333,20 @@ as the first one again.
 2. Correct the cause. If the disk is full, [free space first](./operations/disk-policy.md#recover-from-a-full-disk).
 3. Without a service, run `lyracore start`. With the service, run `systemctl --user start lyracore`.
 
-The service above leaves Host restarts to the watchdog. If the system kills the foreground command or
-the service times out, systemd tries again after 10 seconds. If the command reports an error, the service
-stays down. Run `systemctl --user status lyracore` and `journalctl --user -u lyracore` to see why.
-The service allows five starts in an hour, including your own. If you reach that limit, run
-`systemctl --user reset-failed lyracore` before you start it again.
+The watchdog returns status 78 after eight crashes or as soon as the Host returns 78. The service stays
+down and `systemctl --user status lyracore` shows it as failed. Read `journalctl --user -u lyracore` for details.
+
+For other failures, systemd tries again after 10 seconds. For example, the VPN address can be missing
+at boot, or the system can kill the watchdog. You get five service starts in an hour, including your
+own. If you reach that limit, run `systemctl --user reset-failed lyracore` before you start it again.
 
 `systemctl --user stop lyracore` saves every Character and causes no restart. `lyracore stop` does the
 same after the Realm has started. Use the service command while it is still starting.
 
 ### Change the service from 0.1.1 or 0.1.2
 
-The old `Type=notify` service still controls its own restarts. It tries at most five starts in an hour.
-Each start runs one Host. Look in the oldest console log of those starts for the first crash.
-
-To use the eight starts above, replace `Restart=on-failure` in the service file with **both** lines below.
-If you add only the first line, systemd can start a new set of eight each time.
-
-```ini
-Environment=LYRACORE_RESTART=watchdog
-Restart=on-abnormal
-```
-
-Run `systemctl --user daemon-reload`. The change takes effect the next time you start the service.
-If your own service runs `lyracore start --foreground` with `Type=simple` or `Type=exec`, use
-`Restart=on-abnormal` there too. Those services already leave Host restarts to the watchdog.
+The old service can start the watchdog five times in an hour, with eight Host starts each time.
+Add `RestartPreventExitStatus=78` under `[Service]` and run `systemctl --user daemon-reload`.
 
 ### Replace the service from 0.1.0
 

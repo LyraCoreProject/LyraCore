@@ -145,9 +145,6 @@ async fn supervise(second: Duration) -> Result<()> {
     let limit = Duration::from_secs(limit);
     let mut stop = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    // The 0.1 service restarts the foreground command on every failure.
-    let service_restarts = env::var_os("NOTIFY_SOCKET").is_some()
-        && env::var("LYRACORE_RESTART").as_deref() != Ok("watchdog");
     let data_dir = data_dir();
     // A full disk can make eprintln! panic before the supervisor counts the crash.
     let mut log = stderr();
@@ -198,13 +195,6 @@ async fn supervise(second: Duration) -> Result<()> {
         crashes += 1;
         if data_dir.as_deref().is_some_and(data_disk_full) {
             let _ = writeln!(log, "Native watchdog: The disk is full. Free some space.");
-        }
-        if service_restarts {
-            let _ = writeln!(
-                log,
-                "Native watchdog: Host {pid} exited ({status}). The service controls restarts."
-            );
-            std::process::exit(1);
         }
         if crashes == MAX_CRASHES {
             let _ = writeln!(

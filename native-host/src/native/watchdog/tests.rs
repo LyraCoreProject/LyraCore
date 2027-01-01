@@ -18,8 +18,6 @@ async fn supervisor(second: Duration, host: fn()) -> Command {
     command
         .args(["--exact", thread::current().name().unwrap(), "--nocapture"])
         .env("LYRACORE_TEST_SUPERVISOR", "1")
-        .env_remove("NOTIFY_SOCKET")
-        .env_remove("LYRACORE_RESTART")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -73,24 +71,6 @@ async fn a_long_run_resets_the_count_and_the_wait() {
     let log = stopped(command.current_dir(dir.path()), 78).await;
     assert_eq!(log.matches("Host started").count(), 9, "{log}");
     assert_eq!(log.matches("restart in 1s").count(), 2);
-}
-
-#[tokio::test]
-async fn the_old_service_starts_one_host_at_a_time() {
-    let mut command = supervisor(SECOND, || {}).await;
-    let log = stopped(command.env("NOTIFY_SOCKET", "service"), 1).await;
-    assert_eq!(log.matches("Host started").count(), 1);
-    assert!(!log.contains("restart in "));
-}
-
-#[tokio::test]
-async fn the_new_service_leaves_restarts_to_the_watchdog() {
-    let mut command = supervisor(SECOND, || {}).await;
-    command
-        .env("NOTIFY_SOCKET", "service")
-        .env("LYRACORE_RESTART", "watchdog");
-    let log = stopped(&mut command, 78).await;
-    assert_eq!(log.matches("Host started").count(), 8);
 }
 
 #[tokio::test]

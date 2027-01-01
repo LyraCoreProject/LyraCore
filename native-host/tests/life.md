@@ -43,12 +43,8 @@ In a Release, look above the last `(crash 1 of 8)` in `.lyracore/logs/spacetime.
 The next start of the supervisor moves that log to `spacetime.log.1`. See
 [Crashes](../../docs/quickstart-release.md#crashes) for the other logs and the restart commands.
 
-A systemd service of type `notify` sets `NOTIFY_SOCKET`. For the service from 0.1, the supervisor then
-runs one Host and leaves restarts to systemd. The [service for 0.2](../../docs/quickstart-release.md#keep-the-realm-running)
-sets `LYRACORE_RESTART=watchdog` to let the supervisor restart the Host. It also sets
-`Restart=on-abnormal` because `lyracore start --foreground` reports a failed Host as status 1, even when
-the supervisor returned 78. If your service runs the Host directly, use `RestartPreventExitStatus=78`
-with `Restart=on-failure` to stop on a refusal or after eight crashes.
+The foreground command passes status 78 to systemd. The [service](../../docs/quickstart-release.md#keep-the-realm-running)
+uses `RestartPreventExitStatus=78` with `Restart=on-failure` so that systemd still retries other failures.
 
 ## Convert a Realm of LyraCore 0.1
 
