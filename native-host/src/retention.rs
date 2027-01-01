@@ -824,6 +824,55 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_second_request_for_one_transaction_keeps_the_finished_snapshot() {
+        use spacetimedb_datastore::locking_tx_datastore::datastore::Locking;
+        use spacetimedb_table::page_pool::PagePool;
+
+        async fn request(worker: &SnapshotWorker) -> Option<u64> {
+            let mut finished = worker.subscribe();
+            worker.request_snapshot();
+            let answer = tokio::time::timeout(Duration::from_secs(10), finished.changed());
+            answer.await.expect("no answer").unwrap();
+            *finished.borrow()
+        }
+        let first_entry = |path: &Path| fs::read_dir(path).unwrap().next().unwrap().unwrap().path();
+
+        let directory = tempfile::tempdir().unwrap();
+        let snapshots = SnapshotsPath::from_path_unchecked(directory.path());
+        let repo = open_snapshot_repo(snapshots, Identity::ZERO, 1).unwrap();
+        let database = Locking::bootstrap(Identity::ZERO, PagePool::new_for_test()).unwrap();
+        let state = database.committed_state.clone();
+        state.write().next_tx_offset = 40;
+        let start = || {
+            let runtime = Handle::tokio_current();
+            let worker = SnapshotWorker::new(repo.clone(), Compression::Disabled, runtime);
+            worker.set_state(state.clone());
+            worker
+        };
+        let replaced = repo
+            .snapshot_dir_path(39)
+            .0
+            .with_extension("invalid_snapshot");
+
+        let worker = start();
+        assert_eq!(request(&worker).await, Some(39));
+        assert_eq!(request(&worker).await, Some(39));
+        assert!(!replaced.exists(), "the finished snapshot was replaced");
+
+        // A damaged snapshot, and one that another worker wrote, do not count.
+        let objects = repo.snapshot_dir_path(39).0.join("objects");
+        fs::write(first_entry(&first_entry(&objects)), b"damaged").unwrap();
+        assert_eq!(request(&worker).await, Some(39));
+        repo.verify_for_retention(39).unwrap();
+        fs::remove_dir_all(&replaced).unwrap();
+        assert_eq!(request(&start()).await, Some(39));
+        assert!(replaced.exists());
+
+        state.write().next_tx_offset += 1;
+        assert_eq!(request(&worker).await, Some(40));
+    }
+
     #[test]
     fn snapshots_ahead_of_durable_history_do_not_allow_cleanup() {
         let fixture = Fixture::new();
