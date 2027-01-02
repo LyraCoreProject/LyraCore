@@ -392,17 +392,21 @@ pub(crate) fn collect_with_loads(
         if entry == 0 || max == 0 || min > max {
             bail!("invalid creature group limit for leader {leader}, entry {entry}");
         }
-        limits
-            .entry((3_u64 << 32) + leader)
-            .or_default()
-            .push(format!("{entry},{min},{max},0"));
+        // The leader rolls with the group even when there is no self-membership row.
+        let id = (3_u64 << 32) + leader;
+        let entries = limits.entry(id).or_default();
+        if entries.is_empty() && memberships.insert(leader, (id, 0)).is_some() {
+            bail!("creature {leader} belongs to multiple populations");
+        }
+        entries.push(format!("{entry},{min},{max},0"));
     }
     if !limits.is_empty() {
         for row in dump.rows("creature_groups")?.iter() {
-            let id = (3_u64 << 32) + row.number::<u64>("leader_guid")?;
+            let leader = row.number::<u64>("leader_guid")?;
+            let id = (3_u64 << 32) + leader;
             if limits.contains_key(&id) {
                 let guid = row.number::<u64>("member_guid")?;
-                if memberships.insert(guid, (id, 0)).is_some() {
+                if guid != leader && memberships.insert(guid, (id, 0)).is_some() {
                     bail!("creature {guid} belongs to multiple populations");
                 }
             }
@@ -605,6 +609,19 @@ pub(crate) mod tests {
         for row in crate::load::texts(&plan.membership_rows) {
             assert!(row.contains("population_id=12884901889,entry=10,choices='10,20'"));
         }
+        // The leader can be implicit, with only the other members in creature_groups.
+        source
+            .fixture_connection()
+            .execute(
+                "DELETE FROM creature_groups WHERE member_guid=leader_guid",
+                [],
+            )
+            .unwrap();
+        let implicit = collect(&source, &full_scope()).unwrap();
+        assert_eq!(
+            crate::load::texts(&implicit.membership_rows),
+            crate::load::texts(&plan.membership_rows)
+        );
     }
 
     #[test]
