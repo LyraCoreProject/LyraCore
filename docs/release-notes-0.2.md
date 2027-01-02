@@ -39,8 +39,9 @@ them.
 
 ### Writing Packages
 
-- `lyracore packages watch` is new. It brings the spells and scripts of your Package into the running game after
-  each save, while players stay online. It needs no source code of LyraCore.
+- `lyracore packages watch` is new. When you save a spell or a script of your Package, the change is usually in
+  the running game in less than a second, and players stay online. The first spell that you save after a start
+  takes a few seconds. The command needs no source code of LyraCore.
 - If you write rules in Rust, a changed function is in the running game about half a second after you save. That
   number is for Linux.
 
