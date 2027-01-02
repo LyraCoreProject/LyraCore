@@ -1980,7 +1980,8 @@ fn casts(
     {
         let entry: u64 = row.number("entry")?;
         let list: u32 = row.number("spell_list_id")?;
-        if !entries.contains(&entry) || list == 0 {
+        // The native escort already times Sleep and pauses it during the ritual.
+        if !entries.contains(&entry) || list == 0 || (entry, list) == (3678, 36780) {
             continue;
         }
         let spells = lists
@@ -5080,6 +5081,31 @@ pub(crate) mod tests {
                 .unwrap();
         }
         WorldSource::fixture(connection)
+    }
+
+    #[test]
+    fn only_the_native_escort_schedules_the_disciples_sleep() {
+        let source = spell_list_source("spellId_1 = 116");
+        source
+            .fixture_connection()
+            .execute_batch(
+                "INSERT INTO spell_template (entry) VALUES (1090);
+                 INSERT INTO creature_spells (entry,spellId_1) VALUES (36780,1090);
+                 INSERT INTO creature_template (entry,spell_list_id) VALUES (3678,36780),(10000,36780);",
+            )
+            .unwrap();
+        let mut plan = DumpPlan::default();
+        casts(
+            &source,
+            &HashSet::from([3678, 10000]),
+            &mut plan,
+            &mut Findings::new(),
+        )
+        .unwrap();
+        let links = loaded(&plan, "game_creature_spell_list");
+        assert_eq!(links.len(), 1);
+        assert_eq!(int(&links[0], "creature_entry"), 10000);
+        assert_eq!(int(&links[0], "list_id"), 36780);
     }
 
     #[test]
