@@ -184,18 +184,13 @@ your client's `Data/` folder. For a quicker look, add `--world-profile alliance-
 
 ### Time, disk and memory
 
-The 0.2.0 candidate imported the full world in 5 minutes 36 seconds on the maintainer's test server.
-The figures below come from 0.1.
+On a Linux machine with 16 hardware threads, the 0.2.0 candidate took 3 minutes 40 seconds to
+download the January snapshot and import the full world. The project used 2.9 GiB right after import.
 
-- **Time:** the full world took about 15 minutes on 8 cores, about 10 of them for collision geometry.
-- **Disk:** start with **20 GiB free** for the project. A full import used 7.4 GiB in one run. For a
-  workload like our test, budget 5 to 6 GiB for recovery history and leave room for the next
-  snapshot, logs and growth.
-- **History pruning:** the Native Host prunes history automatically. Check free space as the Realm
-  grows. The [disk policy](./operations/disk-policy.md) explains the estimate and how to keep full
-  history.
-- **Memory:** 8 GiB of memory is enough. During the import the Realm peaked at 3.7 GiB, and the
-  importer used up to 3.4 GiB.
+Allow **8 GiB of memory** and start with **20 GiB free** for the project. For a workload like our
+test, budget 5 to 6 GiB for recovery history and leave room for the next snapshot, logs and growth.
+The Native Host prunes history automatically. Check free space as the Realm grows.
+The [disk policy](./operations/disk-policy.md) explains the estimate and how to keep full history.
 
 Long stages print their name and elapsed time every 30 seconds.
 [Time, memory and disk](./importing-the-world.md#time-memory-and-disk) has the measurements.

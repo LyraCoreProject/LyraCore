@@ -58,24 +58,19 @@ Keep players out until the import finishes. The Realm still accepts logins while
 
 ## Time, memory and disk
 
-The 0.2.0 candidate imported the full world in 5 minutes 36 seconds on the maintainer's test server.
-For planning, these figures come from 0.1:
+On a Linux machine with 16 hardware threads, the 0.2.0 candidate imported the full world in
+3 minutes 40 seconds. This run started with an empty project and downloaded the 1 January 2027
+snapshot. The Host had debug commands enabled.
 
-| Resource | Allowance |
+| Resource | Measured in this run |
 | --- | --- |
-| Time | With `full-world`, about 15 minutes on 8 cores, longer on fewer |
-| Memory | 8 GiB of memory is enough |
-| Free disk space | Start with 20 GiB for the project, separate from the client and the Release |
+| Host peak resident memory | 1,775 MiB |
+| Importer peak resident memory | 1,838 MiB |
+| Project disk use just after the import | 2.9 GiB |
 
-Collision geometry took about 10 of the 15 minutes.
-
-An earlier, slower run of the 0.1 Release importer passed 100 checks across 39 maps and measured:
-
-- Host peak resident memory: 3,760 MiB
-- Importer memory during the content stage: up to 3,395 MiB
-- Disk used by the project: 7.4 GiB
-
-Times and sizes depend on your machine and snapshot.
+The two memory peaks occurred at different times. Allow 8 GiB of memory and start with 20 GiB of
+free disk space for the project, separate from the client and the Release. The Realm needs room
+for recovery history, snapshots, logs and growth. Times and sizes depend on your machine and snapshot.
 
 During long stages, `lyracore import` prints the stage name and elapsed time every
 30 seconds. You can leave it running while it processes collision geometry.
