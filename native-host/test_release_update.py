@@ -20,6 +20,23 @@ def tables(**rows):
     return {name: Table(['id', 'money', 'seen'], list(rows)) for name, rows in rows.items()}
 
 
+class GitHubRequestsTest(unittest.TestCase):
+    def test_only_the_list_of_releases_is_asked_for_with_the_token(self):
+        with tempfile.TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
+            work = Path(directory)
+            real = work / 'real/curl'
+            real.parent.mkdir()
+            real.write_text('#!/bin/sh\necho "$@"\ncase $* in *@-*) cat ;; esac\n')
+            real.chmod(0o755)
+            path = f'{real.parent}:{os.environ["PATH"]}'
+            with patch.dict(os.environ, {'GH_TOKEN': 'secret', 'PATH': path}):
+                realm = Realm(work / 'check')
+                _, listed = realm.run('curl', '-q', '-sSL', release_update.RELEASES)
+                _, loaded = realm.run('curl', '-q', release_update.DOWNLOADS)
+        self.assertEqual(listed, f'-q --header @- -q -sSL {release_update.RELEASES}\nAuthorization: Bearer secret\n')
+        self.assertEqual(loaded, f'-q {release_update.DOWNLOADS}\n')
+
+
 class StoredRowsTest(unittest.TestCase):
     def test_conversion_may_only_replace_the_module(self):
         with tempfile.TemporaryDirectory() as directory:
