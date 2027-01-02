@@ -184,7 +184,7 @@ your client's `Data/` folder. For a quicker look, add `--world-profile alliance-
 
 ### Time, disk and memory
 
-The 0.2.0 candidate imported the full world in 5 minutes 36 seconds on the maintainer’s test server.
+The 0.2.0 candidate imported the full world in 5 minutes 36 seconds on the maintainer's test server.
 The figures below come from 0.1.
 
 - **Time:** the full world took about 15 minutes on 8 cores, about 10 of them for collision geometry.
@@ -322,8 +322,8 @@ From now on, use `systemctl --user stop lyracore` and `systemctl --user start ly
 ### Crashes
 
 If the Host crashes or hangs for two minutes, the watchdog starts it again. This also works without a
-service. A Character can be back at its [last save](./native-operations.md#what-a-restart-ends).
-By default the first save is due within a minute and a half of login.
+service. A Character can be back at its [last save](./native-operations.md#what-a-restart-ends), usually
+at most a minute and a half earlier.
 
 **After eight crashes in a row, the Realm stays down.** This also applies to a full disk. The watchdog
 waits 1, 2, 4, 8, 16, 32 and 60 seconds between starts. If the Host fails at once each time, it takes

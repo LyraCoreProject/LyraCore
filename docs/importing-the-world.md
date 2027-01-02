@@ -58,7 +58,7 @@ Keep players out until the import finishes. The Realm still accepts logins while
 
 ## Time, memory and disk
 
-The 0.2.0 candidate imported the full world in 5 minutes 36 seconds on the maintainer’s test server.
+The 0.2.0 candidate imported the full world in 5 minutes 36 seconds on the maintainer's test server.
 For planning, these figures come from 0.1:
 
 | Resource | Allowance |

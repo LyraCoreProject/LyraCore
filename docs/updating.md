@@ -73,8 +73,8 @@ in, the update keeps the current data even if a Package or the world check fails
 ### Get the Packages ready
 
 A Package without Rust that works on 0.1.2 also works on 0.2. The Package API has the same version, and
-TypeScript, spell changes and Lua script files build as before. The update applies the enabled Packages, so
-bring them up to date first:
+TypeScript, spell changes and Lua script files build as before. The update applies the enabled Packages. If
+one of them fails there, the update goes back to 0.1. So bring the Packages up to date first:
 
 1. While the Realm still runs 0.1, get the newest version of each Package that came from a Git URL, and
    apply it:

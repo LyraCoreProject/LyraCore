@@ -23,7 +23,9 @@ clear their rows for the whole world and load only the area around Northshire.
 ## 1. Do-not-touch traps
 
 1. **Publish with `./lyracore publish`.** It checks that the native rules fit every target Shard
-   before it publishes to the first one. It refuses `-c`, which would wipe the database.
+   before it publishes to the first one. **Never run `spacetime publish -c`.** It wipes the database
+   and breaks login until `claim_operator` runs again. `lyracore publish` refuses `-c` and every other
+   flag-shaped argument.
 2. **Migrations:**
    - A new column goes at the END of the struct with a `#[default(...)]`. That is an additive
      auto-migrate. A column anywhere else makes the publish abort.

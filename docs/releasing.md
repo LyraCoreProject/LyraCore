@@ -114,8 +114,8 @@ The archive is the run's artifact. The workflow publishes no GitHub Release.
 
 ## Bring a 0.1 fix to 0.2
 
-When a fix lands on a `release/0.1.x` branch, branch from `native-rules`, merge the 0.1 release
-branch into it and open a pull request back to `native-rules`. If the fix changes the CLI, merge
+When a fix lands on a `release/0.1.x` branch, branch from the branch of the next 0.2 release, such as
+`release/0.2.0`. Merge the 0.1 release branch into yours and open a pull request back. If the fix changes the CLI, merge
 that change in `lyracore-cli` too and put the matching commit in `.lyracore-cli-rev`. Check that the
 fix works with native rules. After the release, merge any further changes from `main` the same way.
 
@@ -183,17 +183,18 @@ the repository, and a checkout of that branch.
    tag and creates the GitHub Release with the archive and its `.sha256`. A version with a suffix,
    such as `0.2.0-rc.1`, is published as a prerelease.
 6. **Check the Official Packages tag.** If `official_packages_commit` in the archive's `release.json`,
-   `main` and `api-v5` in `LyraCoreProject/packages` all name the same commit, skip this step.
+   `main` and the tag `api-v<N>` in `LyraCoreProject/packages` all name the same commit, skip this step.
+   `<N>` is the version of the Package API, which is 5 for 0.1 and 0.2.
 
    Before you merge a paired Packages branch into Packages `main`, check that the Packages still
-   build and work with the last 0.1 release. A green push to `main` moves `api-v5`, which Source
+   build and work with the last 0.1 release. A green push to `main` moves the tag, which Source
    Checkouts of both 0.1 and 0.2 follow. Merge before you move LyraCore's `main`, because its
    `packages` job reads Packages `main`. Then compare the tag with the archive's commit. They must
    match or differ only under `.github/` and in lock files that only tests use:
 
    ```sh
    # in a checkout of LyraCoreProject/packages
-   git diff --stat <official_packages_commit> api-v5
+   git diff --stat <official_packages_commit> api-v<N>
    ```
 
    A Release is not affected: it installs from its own commit.
