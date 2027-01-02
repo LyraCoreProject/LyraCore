@@ -19,6 +19,7 @@ import shlex
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -450,6 +451,123 @@ def file_digests(folder):
             for path in folder.rglob('*') if path.is_file()}
 
 
+def require_only_module_changed(state):
+    """The stopped Shard and its conversion have the same history up to one change of st_module."""
+    def history(root):
+        replicas = root / 'native-data/replicas'
+        [log] = replicas.glob('*/clog/*.stdb.log')
+        return log.read_bytes(), file_digests(log.parent.parent / 'snapshots')
+
+    # The update renames this copy to previous only after the new Release starts.
+    old, snapshots = history(state / 'backups/update')
+    new, converted = history(state)
+    assert snapshots == converted, 'conversion changed a snapshot'
+    assert new.startswith(old), 'conversion changed the stopped Shard log'
+    change = new[len(old):]
+    # SpacetimeDB 2.14 Commit, Txdata with mutations only, then one insert and one delete.
+    header = struct.Struct('<QQHI')
+    _, _, count, size = header.unpack_from(change)
+    assert count == 1 and len(change) == header.size + size + 4, 'expected one conversion transaction'
+    assert change[header.size] == 0x20, 'expected only mutations in the conversion'
+    at = header.size + 1
+    module = struct.Struct('<BIB64xB32xI')
+    for operation, kind in [('insert', 2), ('delete', 0)]:
+        # StModuleRow has two identities, kind, hash, program bytes and a version string.
+        tables, table, rows, found, length = module.unpack_from(change, at)
+        assert (tables, table, rows, found) == (1, 6, 1, kind), f'expected only a st_module {operation}, got table {table}'
+        at += module.size + length
+        at += 4 + struct.unpack_from('<I', change, at)[0]
+    assert change[at:-4] == b'\0', 'conversion truncated a table or wrote more rows'
+    print('Before the first start only st_module changed. Every stored row, including timers, is intact.', flush=True)
+
+
+KILL_AFTER = {
+    'stop': 'the Realm stopped.',
+    'trial': 'lyracore: takes the new rules',
+    'copy': "Converting the Realm's database",
+    'conversion': 'lyracore: has the new rules',
+    'start': 'Native Realm is ready on',
+    'Package apply': 'applied artifacts:',
+    'world check': 'content ready',
+    'record write': 'The Realm runs LyraCore',
+    'cleanup': 'The data from before the update is in',
+}
+
+
+def enable_script(realm):
+    """Exercise Package apply and the world check with one fixture map and no client files."""
+    realm.call('complete_world_import', [[0]])
+    (realm.state / 'world-import.json').write_text('["full-world",[0]]')
+    # The fixture spell has no Datascript on disk. Its stamp would request a full client import.
+    realm.sql("DELETE FROM game_package_import WHERE family = 'spell'")
+    package = realm.folder / 'packages/test/data/.generated'
+    package.mkdir(parents=True)
+    script = dict(script_id=100001, name='test.login', event='on_login', priority=0, enabled=True, source='return')
+    (package / 'script.json').write_text(json.dumps(dict(kind='script', version=1, package='test',
+                                                        source_hash='0' * 64, scripts=[script])))
+
+
+def interruptions(realm, old, new, ignored, guid, items, steps):
+    began = time.monotonic()
+    library = realm.home / 'kill-update.so'
+    subprocess.run(['cc', '-shared', '-fPIC', Path(__file__).with_name('tests') / 'release_update.c',
+                    '-o', library, '-ldl'], check=True)
+    version = json.loads((new / 'release.json').read_text())['version']
+    command = [realm.binary, 'update', '--version', version, '--yes']
+    saved = realm.folder.rename(realm.folder.with_name('stopped'))
+    for name in steps:
+        marker = KILL_AFTER[name]
+        step(f'Kill the update after {name}')
+        shutil.copytree(saved, realm.folder)
+        realm.start()
+        script = name in ('Package apply', 'world check')
+        if script:
+            enable_script(realm)
+        before = stored_rows(realm)
+        code, text = realm.run(*command, cwd=realm.folder, start_new_session=True,
+                               env={'LD_PRELOAD': str(library), 'KILL_UPDATE_AFTER': marker})
+        assert code == -signal.SIGKILL and marker in text, f'update did not die at {name}'
+        # The Native Host and its watchdog have their own process group.
+        if pid := realm.host_pid():
+            assert os.getpgid(pid) == pid
+            os.killpg(pid, signal.SIGKILL)
+            realm.wait_until(lambda: not realm.host_pid(), 'the Host survived the kill')
+        journal = realm.state / 'update.json'
+        assert journal.exists() == (name not in ('stop', 'trial', 'cleanup')), f'unexpected journal after {name}'
+        if name == 'conversion':
+            assert json.loads(journal.read_text())['converts'], 'the updater already passed the conversion'
+            require_only_module_changed(realm.state)
+            require_recorded_release(realm, '0.1', version)
+
+        code, text = realm.run(*command, cwd=realm.folder)
+        if code == 0:
+            assert re.search(rf'runs LyraCore {re.escape(version)}[ ,]', text), 'the update did not say which Release runs'
+            require_recorded_release(realm, '0.1', version)
+            assert (realm.state / 'backups/previous/native-data').is_dir(), 'the update lost the copy'
+            release = new
+        else:
+            previous = json.loads((old / 'release.json').read_text())['version']
+            assert f'back at LyraCore {previous},' in text, 'the second update did not finish'
+            release = old
+        assert not journal.exists(), 'the update is unfinished'
+        if not realm.host_pid():
+            realm.start()
+        realm.require_runs(release)
+        after = stored_rows(realm)
+        if script and release == new:
+            for table, key, expected in [('game_script', 'script_id', 100001), ('game_package_import', 'id', 'script/test')]:
+                rows = after[table].rows
+                [added] = [row for row in rows if row[after[table].columns.index(key)] == expected]
+                rows.remove(added)
+        require_same(before, after, ignored, f'Recovery after {name}')
+        realm.play(guid, items)
+        realm.stop()
+        print(f'After {name} the Realm runs {release.name}.', flush=True)
+        shutil.rmtree(realm.folder)
+    saved.rename(realm.folder)
+    print(f'Interruption checks took {time.monotonic() - began:.1f} s.', flush=True)
+
+
 def require_recorded(schema):
     """The tests of the rules compare their tables with the record, so it must show the last 0.1 release."""
     found = subprocess.run([sys.executable, '-B', ROOT / 'scripts/record-schema.py'], input=schema, stdout=subprocess.PIPE, check=True).stdout
@@ -472,7 +590,10 @@ def check(realm, old_archive, new_archive, made_by=None):
     old = realm.install(made_by or old_archive)
     realm.create()
     realm.start()
-    realm.lyracore('account', 'create', ACCOUNT, '--password-stdin', stdin=password_input(realm.password))
+    with tempfile.TemporaryFile() as password:
+        password.write(realm.password.encode() + b'\n')
+        password.seek(0)
+        realm.lyracore('account', 'create', ACCOUNT, '--password-stdin', stdin=password)
     realm.call('debug_seed_scenario_fixtures')
     realm.ensure_home_map()
     client = realm.connect(ACCOUNT, key=realm.session_key())
@@ -533,8 +654,10 @@ def check(realm, old_archive, new_archive, made_by=None):
     if converts(version_of(old_archive), version_of(new_archive)):
         realm.stop()
         files = file_digests(realm.state / 'native-data')
-        realm.lyracore('update', '--check', '--version', version_of(new_archive), release=new)
+        plan = realm.lyracore('update', '--check', '--version', version_of(new_archive), release=new)
+        assert 'Put these rules into the database' in plan, 'the plan omits conversion'
         assert file_digests(realm.state / 'native-data') == files, '`update --check` changed the data'
+        interruptions(realm, old, new, ignored, guid, items, ['conversion'] if made_by else KILL_AFTER)
         realm.start()
         # The Operator still has the old `lyracore`, which hands over to the new one.
         realm.lyracore('update', '--version', version_of(new_archive), '--prerelease', '--yes', release=old)
@@ -566,13 +689,6 @@ def check(realm, old_archive, new_archive, made_by=None):
         realm.start()
         realm.play(guid, items)
         realm.stop()
-
-
-def password_input(password):
-    file = tempfile.TemporaryFile()
-    file.write(password.encode() + b'\n')
-    file.seek(0)
-    return file
 
 
 def require_free_ports():

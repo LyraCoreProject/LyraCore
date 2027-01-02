@@ -66,7 +66,8 @@ The update takes these steps:
 
 If step 4 or 5 fails, the update tries to put the copy back. It restarts 0.1 only if the Realm was running.
 
-After a power cut or another interruption, run `lyracore update` again. Once 0.2 could have let players
+After a power cut or another interruption, run `lyracore update` again. If the Realm is stopped afterwards,
+start it with `lyracore start`. Once 0.2 could have let players
 in, the update keeps the current data even if a Package or the world check fails. Follow the
 [recovery steps](./quickstart-release.md#update-the-realm).
 

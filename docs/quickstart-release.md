@@ -414,7 +414,8 @@ before it makes the copy. If you do not agree to go on, the Realm stays stopped.
 copy back. It restarts the old Release only if the Realm ran before. The message names the logs and
 any folder with data from the failed update. Delete that folder when you no longer need it.
 
-**After an interruption,** run `lyracore update` again. It finishes a restore already in progress.
+**After an interruption,** run `lyracore update` again. If the Realm is stopped afterwards, start it with
+`lyracore start`. The second run finishes a restore already in progress.
 Otherwise, once players could have used the new Release, it keeps the current data even if a step
 fails. If a Package or the world check fails, fix the problem, then run `lyracore packages apply`
 and `lyracore import check`.
