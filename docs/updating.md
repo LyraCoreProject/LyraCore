@@ -277,17 +277,13 @@ what a new import removes, are the same as [for 0.1.1](#optional-import-again).
 
 Accounts, Characters, Packages, World Editor edits and the imported world stay.
 
-1. [Install 0.1.1](./quickstart-release.md#1-install). The Realm can stay up.
-2. If a systemd service runs the Realm, follow [Replace the service from
-   0.1.0](./quickstart-release.md#replace-the-service-from-010) and go to step 4. The old service still
-   works, but it does not restart a Realm that crashes.
-3. In the project folder, run:
-
-   ```bash
-   lyracore update
-   ```
-
-4. Log in and check your Characters.
+1. [Download the installer](./quickstart-release.md#1-install) and run
+   `sh install.sh --release --version 0.1.1`. The Realm can stay up.
+2. If a systemd service runs the Realm, stop it with `systemctl --user stop lyracore`.
+3. In the project folder, run `lyracore update --version 0.1.1`.
+4. If you stopped the service, follow steps 3 and 4 of
+   [Replace the service from 0.1.0](./quickstart-release.md#replace-the-service-from-010).
+5. Log in and check your Characters.
 
 ### Only if this applies to you
 
