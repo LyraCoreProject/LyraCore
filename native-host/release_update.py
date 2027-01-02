@@ -61,6 +61,17 @@ OWNED = {'game_account': ('id', 'username', 'salt', 'verifier'),
 # The repair after a publish counts its own changes here.
 WRITTEN_BY_THE_UPDATE = {'game_import_meta': {'row_count'}}
 
+# GitHub counts the anonymous requests of all runners behind one address together. This asks for the list of
+# Releases with the token of the run, and passes each other request on as it is.
+CURL = """#!/bin/sh
+for url; do :; done
+case $url in
+    https://api.github.com/*)
+        printf 'Authorization: Bearer %s\\n' "$GH_TOKEN" | {curl} -q --header @- "$@" ;;
+    *) exec {curl} "$@" ;;
+esac
+"""
+
 Table = namedtuple('Table', 'columns rows')
 
 
@@ -183,12 +194,18 @@ class Realm(Host):
         self.http_port, self.world_port, self.logon_port = free_port(), WORLD_PORT, LOGON_PORT
         self.password = secrets.token_hex(6)
         self.home.mkdir(parents=True)
+        self.tools = work / 'tools'
+        self.tools.mkdir()
+        if os.environ.get('GH_TOKEN'):
+            curl = self.tools / 'curl'
+            curl.write_text(CURL.format(curl=shlex.quote(shutil.which('curl'))))
+            curl.chmod(0o755)
 
     def run(self, *command, **options):
         """Runs a command as the Operator and returns its exit code and output, which it also prints."""
         env = {name: value for name, value in os.environ.items()
                if not name.startswith(('LYRACORE_', 'SPACETIME', 'XDG_'))}
-        env |= {'HOME': str(self.home), 'PATH': f'{self.binary.parent}:{env["PATH"]}'} | options.pop('env', {})
+        env |= {'HOME': str(self.home), 'PATH': f'{self.binary.parent}:{self.tools}:{env["PATH"]}'} | options.pop('env', {})
         options.setdefault('stdin', subprocess.DEVNULL)
         print(f'$ {shlex.join(map(str, command))}', flush=True)
         # A file, because the Host could keep a pipe open after the command ends.
