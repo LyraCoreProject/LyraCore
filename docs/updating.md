@@ -47,7 +47,8 @@ and checks the world. If the update puts the copy back, they lose what they did 
 2. The command names 0.2 and asks. Type `yes`. It then downloads 0.2 and moves the Realm. In a script, pass
    `--yes`.
 3. Check that `lyracore --version` prints 0.2.
-4. Log in and check your Characters.
+4. If the Realm was stopped before the update, start it with `lyracore start`. Log in and check your
+   Characters.
 5. Get the 0.2 versions of your Official Packages, as [the next section](#get-the-packages-ready) says.
 
 If a [service](./quickstart-release.md#keep-the-realm-running) runs the Realm, the update prints three commands
@@ -143,6 +144,8 @@ folder shows it:
    sha256sum -c lyracore-0.2.0+myname-linux-x86_64.tar.gz.sha256
    tar -xzf lyracore-0.2.0+myname-linux-x86_64.tar.gz -C ~/.local/share/lyracore/releases
    ```
+
+   If you set `LYRACORE_HOME` when you installed, use `$LYRACORE_HOME/releases`.
 
 4. In the project folder, name this Release in the update:
 
@@ -330,7 +333,8 @@ no way back.
 If the last update did not finish, do not use these steps. `lyracore update --check` prints the right ones.
 
 1. Check that the earlier Release is still installed. `cat .lyracore/backups/previous/project.json` names it,
-   and `ls ~/.local/share/lyracore/releases` lists the installed ones. If it is gone, install it again with
+   and `ls ~/.local/share/lyracore/releases` lists the installed ones. If you set `LYRACORE_HOME` when you
+   installed, look in `$LYRACORE_HOME/releases`. If it is gone, install it again with
    `sh install.sh --release --version <version>`.
 2. In the project folder, stop the Realm. For a service, run `systemctl --user stop lyracore` first.
 
@@ -347,6 +351,7 @@ If the last update did not finish, do not use these steps. `lyracore update --ch
    (
      set -e
      cd .lyracore/backups/previous
+     if [ ! -e native-data ] && [ ! -e project.json ]; then echo "There is no copy here. Nothing changed."; exit 1; fi
      away=$(mktemp -d ../given-up-XXXXXX)
      for part in native-data native-jwt native-owner-token; do
        if [ -e "$part" ]; then

@@ -398,7 +398,7 @@ and checks the world. If the update puts the copy back, they lose what they did 
    lyracore update
    ```
 
-3. Log in and check your Characters.
+3. If the Realm was stopped before the update, start it. Log in and check your Characters.
 
 If a [service](#keep-the-realm-running) runs the Realm, the update prints three commands and stops. Run
 those instead. They stop the service, update the Realm and start the service again.
