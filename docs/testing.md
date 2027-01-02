@@ -97,10 +97,12 @@ To add a durable test, create `module/tests/<behavior>.rs` in the shape of a sma
 
 ## Unit tier
 
-`scripts/check` holds its commands in six stages: `fmt`, `scans`, `clippy`, `module-tests`, `packages` and
-`tools`. `.github/workflows/rust.yml` runs them in five jobs, side by side, so one push reports every stage
-that fails. No SpacetimeDB node runs. The wasm check builds the feature set `lyracore publish` builds, so
-keep `--features=debug_reducers` on it.
+The [Rust workflow](../.github/workflows/rust.yml) runs five jobs side by side. The `fmt` job runs
+`scripts/check fmt scans`. Each other job runs one stage: `clippy`, `module-tests`, `packages` or `tools`.
+No SpacetimeDB node runs. Both `clippy` and `packages` check that the Module compiles for WebAssembly.
+
+[Native replay](../.github/workflows/native-replay.yml) runs separately. It compares the same rules
+in WebAssembly and in the Native Host.
 
 `scans` runs the Architecture Tests in `crates/lyracore-source-scan`. They read the source as text and build
 nothing of the Module, so the stage takes seconds after its first build. Run

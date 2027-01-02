@@ -71,13 +71,16 @@ gameplay errors. A failure rollback returns plain text, and the Host closes the 
 ### Host, listeners and admission
 
 The host extension pins SpacetimeDB in [`prepare-host.py`](../native-host/prepare-host.py), and the
-Module uses the same version. A listener whose address environment variable is absent is off.
+Module uses the same version. The Native Host [loads the rules](../native-host/src/native/loader.rs)
+as a native library. The live world stays in memory, and SpacetimeDB stores what must survive a restart.
+
+A listener whose address environment variable is absent is off.
 Tokio accepts the connections, serves logon and checks the world proof. One
 [loop](../native-host/src/sockets.rs) then owns all encrypted world sockets and runs each Shard's
 [Feed](../native-host/src/feed.rs). Linux epoll reports which sockets can make progress. Writer
 replies and commits wake the loop. In one turn the Feed joins ready output for each viewer
 in one write. A reply never waits for the next relay pass. A partial write waits for that socket
-alone. The same path serves native and WebAssembly rules.
+alone.
 
 [`desk.rs`](../native-host/src/desk.rs) says which thread runs the loop. The writer of the World Shard
 runs it between two calls, so a short request needs no second thread. On a split Realm that is the

@@ -58,7 +58,8 @@ Keep players out until the import finishes. The Realm still accepts logins while
 
 ## Time, memory and disk
 
-Plan for the following:
+The 0.2.0 candidate imported the full world in 5 minutes 36 seconds on the maintainer's test server.
+For planning, these figures come from 0.1:
 
 | Resource | Allowance |
 | --- | --- |
@@ -66,9 +67,9 @@ Plan for the following:
 | Memory | 8 GiB of memory is enough |
 | Free disk space | Start with 20 GiB for the project, separate from the client and the Release |
 
-Collision geometry takes about 10 of the 15 minutes.
+Collision geometry took about 10 of the 15 minutes.
 
-An earlier, slower run of the Release importer passed 100 checks across 39 maps and measured:
+An earlier, slower run of the 0.1 Release importer passed 100 checks across 39 maps and measured:
 
 - Host peak resident memory: 3,760 MiB
 - Importer memory during the content stage: up to 3,395 MiB

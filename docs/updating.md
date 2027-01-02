@@ -35,6 +35,9 @@ Two kinds of Realm need another way:
 
 ### Update
 
+**Keep players out until the update finishes.** They can log in while the update applies Packages
+and checks the world. If the update puts the copy back, they lose what they did since then.
+
 1. In the project folder, run:
 
    ```bash
@@ -51,24 +54,27 @@ If a [service](./quickstart-release.md#keep-the-realm-running) runs the Realm, t
 and stops. Run those. The update leaves the service file as it is. To use the new restart limit,
 [change the service from 0.1.1 or 0.1.2](./quickstart-release.md#change-the-service-from-011-or-012).
 
-Players cannot log in during the update. It does these steps:
+The update takes these steps:
 
 1. It stops the Realm, which saves every Character.
-2. It tries the new rules on every Shard and saves nothing. If a Shard does not take them, the Realm starts
-   again with 0.1.
+2. It tries the new rules on every Shard and saves nothing. If a Shard refuses them, the update
+   restarts 0.1 only if the Realm was running. If you refuse to go on with a
+   [damaged log](#the-update-says-that-a-log-is-damaged), the Realm stays stopped.
 3. It copies the data and the keys to `.lyracore/backups/`.
 4. It puts the new rules into the database and starts the Realm with 0.2.
 5. It applies your Packages again and checks the imported world.
 
-If a step after the copy fails, the update puts the copy back and starts 0.1 again. If the update is
-interrupted, for example by a power cut, run `lyracore update` again. If the Realm is stopped afterwards, start
-it with `lyracore start`.
+If step 4 or 5 fails, the update tries to put the copy back. It restarts 0.1 only if the Realm was running.
+
+After a power cut or another interruption, run `lyracore update` again. Once 0.2 could have let players
+in, the update keeps the current data even if a Package or the world check fails. Follow the
+[recovery steps](./quickstart-release.md#update-the-realm).
 
 ### Get the Packages ready
 
 A Package without Rust that works on 0.1.2 also works on 0.2. The Package API has the same version, and
 TypeScript, spell changes and Lua script files build as before. The update applies the enabled Packages. If
-one of them fails there, the whole update goes back to 0.1. So bring the Packages up to date first:
+one of them fails there, the update goes back to 0.1. So bring the Packages up to date first:
 
 1. While the Realm still runs 0.1, get the newest version of each Package that came from a Git URL, and
    apply it:
@@ -179,8 +185,9 @@ installed, that command only says that 0.2 is out.
 
 #### The update names tables with rows
 
-0.2 does not have these tables, and it does not delete rows by itself. Nothing has changed, and your Realm
-runs 0.1 as before. The tables belong to a Package that your 0.1 Release has and 0.2 does not. Move to a
+0.2 does not have these tables, and it does not delete rows by itself. The update leaves the data alone
+and restarts 0.1 only if the Realm was running. The tables belong to a Package that your 0.1 Release
+has and 0.2 does not. Move to a
 [Custom Release](#a-custom-release) of 0.2 that has this Package.
 
 #### The update says that a log is damaged
@@ -241,8 +248,8 @@ When no project folder runs 0.1 any more, you can also delete its folder in `~/.
 Accounts, Characters, Packages, World Editor edits and the imported world stay. Follow [Update the
 Realm](./quickstart-release.md#update-the-realm).
 
-The HTTP port now answers only the Operator. `lyracore` commands send the Operator's token themselves. If a
-program of your own uses the port, it must
+The HTTP port now requires the Operator's token for [most requests](../SECURITY.md). `lyracore` commands
+send it themselves. If a program of your own reads or changes game data through the port, it must
 [send the token too](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
 
 ### You run the Host from your own service
@@ -270,17 +277,13 @@ what a new import removes, are the same as [for 0.1.1](#optional-import-again).
 
 Accounts, Characters, Packages, World Editor edits and the imported world stay.
 
-1. [Install 0.1.1](./quickstart-release.md#1-install). The Realm can stay up.
-2. If a systemd service runs the Realm, follow [Replace the service from
-   0.1.0](./quickstart-release.md#replace-the-service-from-010) and go to step 4. The old service still
-   works, but it does not restart a Realm that crashes.
-3. In the project folder, run:
-
-   ```bash
-   lyracore update
-   ```
-
-4. Log in and check your Characters.
+1. [Download the installer](./quickstart-release.md#1-install) and run
+   `sh install.sh --release --version 0.1.1`. The Realm can stay up.
+2. If a systemd service runs the Realm, stop it with `systemctl --user stop lyracore`.
+3. In the project folder, run `lyracore update --version 0.1.1`.
+4. If you stopped the service, follow steps 3 and 4 of
+   [Replace the service from 0.1.0](./quickstart-release.md#replace-the-service-from-010).
+5. Log in and check your Characters.
 
 ### Only if this applies to you
 

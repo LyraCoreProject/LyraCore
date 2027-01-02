@@ -22,10 +22,10 @@ clear their rows for the whole world and load only the area around Northshire.
 
 ## 1. Do-not-touch traps
 
-1. **`spacetime publish -c` is destructive.** It wipes the database and breaks login until
-   `claim_operator` runs again. Never run it. Plain `spacetime publish` auto-migrates, or aborts
-   without touching the data. `lyracore publish` refuses to forward `-c` or any other flag-shaped
-   argument, so deploy through it.
+1. **Publish with `./lyracore publish`.** It checks that the native rules fit every target Shard
+   before it publishes to the first one. **Never run `spacetime publish -c`.** It wipes the database
+   and breaks login until `claim_operator` runs again. `lyracore publish` refuses `-c` and every other
+   flag-shaped argument.
 2. **Migrations:**
    - A new column goes at the END of the struct with a `#[default(...)]`. That is an additive
      auto-migrate. A column anywhere else makes the publish abort.
@@ -241,8 +241,8 @@ row with that `outbox_table_id`: `ack_prefix` must equal `next_seq` minus 1. A t
 row never sent a message.
 
 Dropping a table puts a disconnect of every client in the plan, so the plan is client-breaking and
-ends every World Session on the Shard. `policy=Compatible` refuses it, and `spacetime publish --yes`
-accepts it. `module/tests/native_debug_gate.rs` publishes each case.
+ends every World Session on the Shard. `policy=Compatible` refuses it, and `./lyracore publish` uses
+`policy=BreakClients` to accept it. `module/tests/native_debug_gate.rs` publishes each case.
 
 Remove a table in two releases. One release is enough only when no Module that a Shard may still
 run writes the table, so that it is already empty on every Shard. Count the table's rows on every
@@ -2270,10 +2270,8 @@ table changes, so World Sessions stay connected.
 - **A raw SQL edit of a position moves only the position.** `cell` in `game_world_entity` and in
   `game_aoi_viewer` keeps its old value, so players can keep seeing the unit at its old place. Move a
   Character with `debug_teleport`.
-- **Update the Native Host first, or together with the Module.** An older Host does not call
-  `lyracore_forget`. Sight then stays correct but costs more CPU, and each Shard Start logs a warning.
-  A SQL edit of a waypoint or of a quest's `reward_spell_cast` can wait for the next restart. This also happens when only the Host goes back to an older version. An older Module
-  runs unchanged on a newer Host.
+- **Build the Native Host and the Module from the same version.** The Host refuses a rules library
+  with an incompatible [native ABI](../native-host/src/native/loader.rs).
 - **`spacetime sql` prints whole floats without a decimal point.** A regex that reads a coordinate
   back needs `-?[0-9]+(\.[0-9]+)?`, or a Character parked at exactly `x=-8890.0` fails every
   "did it arrive" poll.
@@ -2285,10 +2283,9 @@ table changes, so World Sessions stay connected.
   assembly](https://github.com/clockworklabs/SpacetimeDB/blob/v2.7.1/crates/cli/src/subcommands/call.rs#L111-L130)
   and [HTTP
   body](https://github.com/clockworklabs/SpacetimeDB/blob/v2.7.1/crates/cli/src/api.rs#L69-L76).
-- **A bare `spacetime publish` drops the debug tables.** `lyracore publish` builds with
-  `--features=debug_reducers`, passes `--yes`, runs preflight first and refuses `-c`. A bare
-  `spacetime publish` omits the feature, so its plan drops the feature-gated tables. Accepting that
-  plan drops the empty ones and aborts if one holds a row (see [Removing a table](#removing-a-table)).
+- **A publish ends all World Sessions.** `./lyracore publish` runs preflight by default, builds the
+  native library with `debug_reducers` and publishes it to the Native Host. The old rules save every
+  Character before the new rules start.
 - **`#[default(0)]` on a u64 breaks only at deploy** ("data too short for u64: Expected 8, given
   4"), and no unit test sees it. Write `#[default(0u64)]`. `./lyracore preflight` checks every
   `#[default(...)]` encoding offline; run it before every publish.
