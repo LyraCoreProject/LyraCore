@@ -130,9 +130,10 @@ What the numbers do not say:
   ([#2330](https://github.com/LyraCoreProject/LyraCore/pull/2330),
   [#2336](https://github.com/LyraCoreProject/LyraCore/pull/2336),
   [#2346](https://github.com/LyraCoreProject/LyraCore/pull/2346))
-- **A save that a power cut stopped no longer keeps a Realm closed.** In 0.1, a power cut or a full disk during
-  the first save into a new log file could make every later start fail. The Realm now opens with everything up to
-  its last complete save. If that first save was perhaps complete, the Realm stays closed, and
+- **The Realm can recover from an unfinished first save in a new log file.** In 0.1, a power cut or a
+  full disk during that save could make every later start fail. If the Host can tell that the save never
+  finished and no later save would be lost, it opens the Realm at the last complete save. Otherwise the
+  Realm stays closed, and
   [its log says why](./troubleshooting.md#a-shard-stays-closed-because-of-a-damaged-save)
   ([#2382](https://github.com/LyraCoreProject/LyraCore/pull/2382)).
 
