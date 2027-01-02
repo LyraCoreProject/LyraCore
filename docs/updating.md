@@ -185,8 +185,9 @@ installed, that command only says that 0.2 is out.
 
 #### The update names tables with rows
 
-0.2 does not have these tables, and it does not delete rows by itself. Nothing has changed, and your Realm
-runs 0.1 as before. The tables belong to a Package that your 0.1 Release has and 0.2 does not. Move to a
+0.2 does not have these tables, and it does not delete rows by itself. The update leaves the data alone
+and restarts 0.1 only if the Realm was running. The tables belong to a Package that your 0.1 Release
+has and 0.2 does not. Move to a
 [Custom Release](#a-custom-release) of 0.2 that has this Package.
 
 #### The update says that a log is damaged
