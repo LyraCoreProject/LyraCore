@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -20,6 +21,31 @@ def tables(**rows):
 
 
 class StoredRowsTest(unittest.TestCase):
+    def test_conversion_may_only_replace_the_module(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            log = Path('native-data/replicas/1/clog/000.stdb.log')
+            original = state / 'backups/update' / log
+            original.parent.mkdir(parents=True)
+            original.write_bytes(b'stopped')
+            converted = state / log
+            converted.parent.mkdir(parents=True)
+
+            def change(prefix=b'stopped', table=6, truncates=b'\0'):
+                inserted = struct.pack('<BIB64xB32xII', 1, table, 1, 2, 0, 0)
+                deleted = struct.pack('<BIB64xB32xII', 1, 6, 1, 0, 0, 0)
+                transaction = b'\x20' + inserted + deleted + truncates
+                converted.write_bytes(prefix + struct.pack('<QQHI', 0, 0, 1, len(transaction)) + transaction + bytes(4))
+                release_update.require_only_module_changed(state)
+
+            change()
+            with self.assertRaisesRegex(AssertionError, 'changed the stopped'):
+                change(prefix=b'changed')
+            with self.assertRaisesRegex(AssertionError, 'st_module insert'):
+                change(table=1234)
+            with self.assertRaisesRegex(AssertionError, 'truncated'):
+                change(truncates=struct.pack('<BI', 1, 1234))
+
     def test_new_tables_new_columns_and_another_order_are_no_difference(self):
         before = tables(purse=[[1, 10, 0], [2, 20, 0]])
         after = {'purse': Table(['id', 'money', 'seen', 'bank'], [[2, 20, 0, 5], [1, 10, 0, 5]]), 'added': Table(['id'], [[1]])}
@@ -258,6 +284,7 @@ class FakeRealm(Realm):
             self.asked.append(f'check by {release}')
             if self.fault == 'converts in the check':
                 (data / 'log').write_text('new rules')
+            return 0, '' if self.fault == 'omits conversion' else 'Put these rules into the database.'
         elif arguments[0] == 'update' and target != self.recorded():
             self.asked.append(f'{target} by {release}')
             (self.state / 'backups/previous').mkdir(parents=True, exist_ok=True)
@@ -324,6 +351,7 @@ class CheckTest(unittest.TestCase):
     def check(self, fault=None, versions=('0.1.0', '0.1.1')):
         with tempfile.TemporaryDirectory() as directory, \
                 patch.object(release_update, 'IDLE_SECONDS', 0), \
+                patch.object(release_update, 'interruptions'), \
                 patch.object(release_update, 'SCHEMA', Path(directory) / 'schema.json'), \
                 patch.object(release_update, 'stored_rows', lambda realm: copy.deepcopy(realm.tables)):
             names = ('Tables', 'Schedules', 'Outboxes', 'Reducers', 'ExplicitNames', 'Types')
@@ -339,6 +367,10 @@ class CheckTest(unittest.TestCase):
         move = ['check by 0.2.0', '0.2.0 by 0.1.2']
         self.assertEqual(self.check(versions=('0.1.2', '0.2.0')), move)
         self.assertEqual(self.check(versions=('0.1.2', '0.2.0', '0.1.0')), ['0.1.2 by 0.1.2', *move])
+
+    def test_the_plan_must_name_conversion(self):
+        with self.assertRaisesRegex(AssertionError, 'plan omits conversion'):
+            self.check('omits conversion', ('0.1.2', '0.2.0'))
 
     def test_a_check_that_changes_the_data_fails(self):
         with self.assertRaisesRegex(AssertionError, 'changed the data'):
