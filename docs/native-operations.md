@@ -260,7 +260,9 @@ A Host start, a publish, and a restart of the rules after a panic, are each a Sh
 each Character that was in the world leaves it as of its last save. Whatever a player gains, spends
 or is owed is saved at once, and so is a death or a change of map. The position inside a map, health
 and power are those of the last save. A planned stop and a publish save every Character directly before.
-After a crash or a panic, the last save can be up to a minute and a half old.
+After a crash or a panic, the last save is usually at most a minute and a half old. By default the first
+save is due 30 to 90 seconds after login, and the next one a minute after each save. Each second the Module
+saves up to 100 Characters, so a save can come later when many are due at once.
 
 The downtime costs the player nothing. Buffs, timed Items, temporary enchantments, timed quests, rest
 and played time go on from the save, conjured Items stay, and nobody gets the Deserter debuff. A dead

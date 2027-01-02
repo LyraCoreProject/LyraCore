@@ -119,7 +119,8 @@ What the numbers do not say:
 - **The game rules run with all rights of your user.** In 0.1, WebAssembly separated them from your files. Use
   only Releases and Packages from people you trust. [Security](../SECURITY.md) has more about this.
 - **The Realm starts again by itself after a crash**, also without a systemd service. It does the same if one
-  call hangs for two minutes. A Character can then be back at its last save, up to a minute and a half earlier.
+  call hangs for two minutes. A Character can then be back at its
+  [last save](./native-operations.md#what-a-restart-ends), usually at most a minute and a half earlier.
   After eight crashes in a row the Realm stays down, even on a full disk. Read
   [Crashes](./quickstart-release.md#crashes) to find the first error and start the Realm again.
   If you use the systemd service from 0.1.1 or 0.1.2,
@@ -129,9 +130,10 @@ What the numbers do not say:
   ([#2330](https://github.com/LyraCoreProject/LyraCore/pull/2330),
   [#2336](https://github.com/LyraCoreProject/LyraCore/pull/2336),
   [#2346](https://github.com/LyraCoreProject/LyraCore/pull/2346))
-- **A save that a power cut stopped no longer keeps a Realm closed.** In 0.1, a power cut or a full disk during
-  the first save into a new log file could make every later start fail. The Realm now opens with everything up to
-  its last complete save. If that first save was perhaps complete, the Realm stays closed, and
+- **The Realm can recover from an unfinished first save in a new log file.** In 0.1, a power cut or a
+  full disk during that save could make every later start fail. If the Host can tell that the save never
+  finished and no later save would be lost, it opens the Realm at the last complete save. Otherwise the
+  Realm stays closed, and
   [its log says why](./troubleshooting.md#a-shard-stays-closed-because-of-a-damaged-save)
   ([#2382](https://github.com/LyraCoreProject/LyraCore/pull/2382)).
 
@@ -215,7 +217,8 @@ To develop, you need the tools in [Requirements](./requirements.md).
   [Security](./lan-play.md#security) before you let another machine in.
 - **Debug commands are compiled in.** They can change Characters and the world, and each one requires
   the Operator's identity. The HTTP port they use, 3000 unless you chose another one, listens on your
-  own machine only. It refuses web pages on other sites, and every request without the Operator's token.
+  own machine only. It refuses web pages on other sites. Only `/v1/ping`, `GET` requests for a Shard's
+  names or identity and `OPTIONS` need no token. A Peer Shard calls with its own token.
 - **A new Account can use `.speed` and `.tele` unless you turn that off.** These Alpha Test Tools let
   any player run faster and teleport to a fixed list of outdoor places. A Realm setting, on at first,
   decides whether a new Account gets them. To create Accounts without them, run this in the project

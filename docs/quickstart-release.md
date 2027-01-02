@@ -184,8 +184,10 @@ your client's `Data/` folder. For a quicker look, add `--world-profile alliance-
 
 ### Time, disk and memory
 
-- **Time:** the full world takes about 15 minutes on 8 cores, and longer on fewer. About 10 of those
-  minutes go to collision geometry.
+The 0.2.0 candidate imported the full world in 5 minutes 36 seconds on the maintainer's test server.
+The figures below come from 0.1.
+
+- **Time:** the full world took about 15 minutes on 8 cores, about 10 of them for collision geometry.
 - **Disk:** start with **20 GiB free** for the project. A full import used 7.4 GiB in one run. For a
   workload like our test, budget 5 to 6 GiB for recovery history and leave room for the next
   snapshot, logs and growth.
@@ -320,7 +322,8 @@ From now on, use `systemctl --user stop lyracore` and `systemctl --user start ly
 ### Crashes
 
 If the Host crashes or hangs for two minutes, the watchdog starts it again. This also works without a
-service. A Character can be back at its last save, up to a minute and a half earlier.
+service. A Character can be back at its [last save](./native-operations.md#what-a-restart-ends), usually
+at most a minute and a half earlier.
 
 **After eight crashes in a row, the Realm stays down.** This also applies to a full disk. The watchdog
 waits 1, 2, 4, 8, 16, 32 and 60 seconds between starts. If the Host fails at once each time, it takes
@@ -380,6 +383,9 @@ as from 0.2.0 to 0.2.1. When the Realm has that one, the next update offers the 
 [step 1](#1-install). 0.1.0 cannot download an update itself. You need not stop the Realm for the
 install: a project folder keeps its own Release until you update it.
 
+**Keep players out until the update finishes.** They can log in while the update applies Packages
+and checks the world. If the update puts the copy back, they lose what they did since then.
+
 1. See what the update will do. This changes nothing:
 
    ```bash
@@ -398,18 +404,20 @@ If a [service](#keep-the-realm-running) runs the Realm, the update prints three 
 those instead. They stop the service, update the Realm and start the service again.
 
 The update downloads the newest Release if you do not have it, and checks its SHA-256. Then it stops
-the Realm, copies the Realm's data and keys, and starts the new Release. Players cannot log in during
-this. The update asks for enough free disk for the copy plus 2 GiB before it stops anything. At the end
-the Realm runs or stands still, as it did before.
+the Realm, copies the Realm's data and keys, and starts the new Release. It asks for enough free disk
+for the copy plus 2 GiB before it stops anything. At the end the Realm runs or stands still, as it did before.
 
-**If the update fails,** it puts the copy back and starts the old Release again if the Realm ran before.
-The message says why, and where the logs are. It also names the folder that holds the data that the
-failed update left. No update deletes that folder, so delete it when you do not need it.
+On the way from 0.1 to 0.2, the update checks for a [damaged log](./updating.md#the-update-says-that-a-log-is-damaged)
+before it makes the copy. If you do not agree to go on, the Realm stays stopped.
 
-**If the update is interrupted,** for example by a power failure, run `lyracore update` again. It goes on
-with the new Release and keeps the data that is there now, because your players can have used the Realm
-since the interruption. It puts the copy back only if it had already begun to do that. If a step fails, the
-message says where the copy is and what to do.
+**If the new Release fails to start or a Package or world check fails,** the update tries to put the
+copy back. It restarts the old Release only if the Realm ran before. The message names the logs and
+any folder with data from the failed update. Delete that folder when you no longer need it.
+
+**After an interruption,** run `lyracore update` again. It finishes a restore already in progress.
+Otherwise, once players could have used the new Release, it keeps the current data even if a step
+fails. If a Package or the world check fails, fix the problem, then run `lyracore packages apply`
+and `lyracore import check`.
 
 The copy stays in `.lyracore/backups/previous/` until the next successful update replaces it. It is on
 the same disk, so it does not replace [your own backup](#what-to-back-up). You can delete it after you

@@ -39,8 +39,8 @@ all, and never touches a file whose name is not a date.
 Set `LYRACORE_MODULE_LOG_DAYS` to another number of days when you start the Realm. A value that is not
 a whole number keeps all logs and writes a warning. `LYRACORE_KEEP_FULL_HISTORY=1` also keeps them all.
 
-A release candidate Realm with a few test clients wrote about 380 MB a day, so expect about 5 GB for
-the default 14 days.
+On a 0.1 release candidate, a Realm with a few test clients wrote about 380 MB a day, or about
+5 GB for the default 14 days.
 
 ### Snapshot timing
 
@@ -55,7 +55,7 @@ the last reference to the old page, the page goes back to the bounded page pool.
 
 ### Space for recovery
 
-On a full world with an earlier build, an uncompressed snapshot occupied about 2 GiB and the log
+On a full world in 0.1, an uncompressed snapshot occupied about 2 GiB and the log
 rotated about every 19 minutes. With the default 1 GiB segment size, expect about 5–6 GiB of history
 after cleanup and between rotations. That covers two snapshots, about one full segment and the
 growing segment. Allow space for a third snapshot during rotation, the Module logs, the rest of the

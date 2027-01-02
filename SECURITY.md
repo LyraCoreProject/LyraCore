@@ -21,9 +21,11 @@ A public Realm is not safe for three reasons:
 - Traffic is not encrypted beyond the client's own packet headers. Others on the network can read
   chat and mail.
 
-The HTTP port listens on your own machine and answers only the Operator. Other programs and users on that
-machine cannot read Characters, mail or chat through it, and cannot change the Realm. We still do not
-support a machine whose other users you do not trust:
+The HTTP port listens on your own machine. Only the health check (`/v1/ping`), `GET` requests for a
+Shard's names or identity and `OPTIONS` need no token. None returns game data. A Peer Shard calls
+with its own token signed by the Host. All other requests need the Operator's token.
+
+We do not support a machine whose other users you do not trust:
 
 - They can connect to the game ports, and they can slow the Realm and the whole machine.
 - Whoever can read the files in `.lyracore`, such as an administrator, has the Operator's token and
