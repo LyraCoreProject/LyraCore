@@ -3247,7 +3247,7 @@ mod tests {
         let source = crate::world_source::script_fixture(
             "gossip_scripts",
             "INSERT INTO gossip_scripts(id,priority,command,datalong,datalong2,dataint2) VALUES
-                (202,0,37,4,1,0),(202,1,22,0,0,0),(202,2,4,0,0,0),
+                (202,0,37,4,1,0),(202,1,22,250,1,0),(202,2,4,147,1,0),
                 (202,4,60,3,0,367801),(202,3,61,3678,0,0),(203,0,37,4,1,0);",
         );
         let scripts = commands(&source, "gossip_scripts").unwrap();
