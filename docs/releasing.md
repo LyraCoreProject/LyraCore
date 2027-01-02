@@ -110,8 +110,8 @@ manual run with a version, and when a pull request that can change the archive g
    The check needs ports 3724 and 8085. To run it by hand on two archives, each with its `.sha256` beside it:
    `python3 native-host/release_update.py NEW.tar.gz --from OLD.tar.gz`. The check has no imported
    world. So before you publish a release, also update a copy of a project folder that has a full world and a
-   played Character, then run `lyracore import check` in it. Take a folder of the first Release of the line, and
-   for a release of 0.2 also one of the last 0.1 release.
+   played Character, then run `lyracore import check` in it. Take a folder of the first Release of the line,
+   unless this is that Release. For a release of 0.2 also take one of the last 0.1 release.
 
 The archive is the run's artifact. The workflow publishes no GitHub Release.
 
