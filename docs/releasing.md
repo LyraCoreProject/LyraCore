@@ -112,6 +112,13 @@ The archive is the run's artifact. The workflow publishes no GitHub Release.
 
 [`scripts/publish-release`](../scripts/publish-release) publishes the archive of a run you choose.
 
+## Bring a 0.1 fix to 0.2
+
+When a fix lands on a `release/0.1.x` branch, branch from `native-rules`, merge the 0.1 release
+branch into it and open a pull request back to `native-rules`. If the fix changes the CLI, merge
+that change in `lyracore-cli` too and put the matching commit in `.lyracore-cli-rev`. Check that the
+fix works with native rules. After the release, merge any further changes from `main` the same way.
+
 ## Ship a release
 
 A release ships from its own branch, such as `release/0.2.0`. You need `gh`, logged in with write access to
