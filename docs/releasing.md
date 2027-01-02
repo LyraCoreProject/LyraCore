@@ -76,9 +76,10 @@ No other build uses a profile, also not the Release build of a pull request. `de
 [Official Release](../CONTEXT.md#releases) for Linux x86_64. It runs on a `v*` tag, on a
 manual run with a version, and when a pull request that can change the archive gets the `full-ci` label.
 
-1. `packages` tests the Official Packages that pair with the branch: those of the branch with the same name in
-   `LyraCoreProject/packages`, else those of its `main`. The archive records the commit that passed, so no
-   later push to that repository changes what a Release installs.
+1. `packages` tests the Official Packages. [`scripts/packages-ref`](../scripts/packages-ref) looks in
+   `LyraCoreProject/packages` for a branch named after the branch or tag being built, then for the base
+   branch of a pull request, then for `main`. The archive records the commit that passed, so no later
+   push to that repository changes what a Release installs.
 2. `meld` builds the World Editor from the commit in `.lyracore-editor-rev`, on Ubuntu 22.04.
 3. `build` runs `./lyracore build --version "$VERSION" --editor "$RUNNER_TEMP/editor"` on a clean
    checkout on Ubuntu 22.04, so the Release runs on glibc 2.35 and later. For a tag and a manual run
@@ -92,10 +93,10 @@ manual run with a version, and when a pull request that can change the archive g
    update that fails. [`packaging/first-release.sha256`](../packaging/first-release.sha256) names that
    first Release. Replace the line in it when a new line, such as 0.2, has its first Release. For that
    first Release, two copies of it stand in: a release candidate, and a later release. For a release of 0.2,
-   the check also finds the last 0.1 release on GitHub and moves two Realms from there: one that this release
-   made, and one that 0.1.0 made. There it also compares `module/tests/schema-0.1.json` with the schema of the
-   last 0.1 release, because the tests of the rules trust that file. A Realm moves to 0.2 only from 0.1.2 on.
-   Until 0.1.2 is published, a candidate such as `0.2.0-rc.1` passes with a warning, and `0.2.0` fails.
+   the check also moves two Realms from the last 0.1 release on GitHub to 0.2. One starts on that
+   last 0.1 release. The other starts on 0.1.0 and updates to the last 0.1 release first. The check
+   compares `module/tests/schema-0.1.json` with the schema of the last 0.1 release, because the tests
+   of the rules trust that file. A Realm moves to 0.2 only from 0.1.2 on.
 
    In every move, a Character learns the spell of a Package, and casts it before and after the update. From 0.2
    on, the check also reads the [Realm Record](./danger-zones.md#the-realm-record), and this release must refuse
@@ -174,17 +175,18 @@ the repository, and a checkout of that branch.
 5. **Publish.** Run the same command with `--yes`. It tags the commit that the run built, pushes the
    tag and creates the GitHub Release with the archive and its `.sha256`. A version with a suffix,
    such as `0.2.0-rc.1`, is published as a prerelease.
-6. **Move the Official Packages tag.** In a Source Checkout, `lyracore packages add NAME` takes the
-   collection at the tag `api-v<N>` in `LyraCoreProject/packages`. That repository's CI moves the
-   tag on a green push to its `main`. Merge the packages branch that pairs with the release into its
-   `main`. Do this before you move LyraCore's `main`, because the `packages` job there reads
-   Packages `main`. Then compare the tag with `official_packages_commit` in the Release's
-   `release.json`. They must name the same commit, or differ only under `.github/` and in lock files
-   that only tests use:
+6. **Check the Official Packages tag.** If `official_packages_commit` in the archive's `release.json`,
+   `main` and `api-v5` in `LyraCoreProject/packages` all name the same commit, skip this step.
+
+   Before you merge a paired Packages branch into Packages `main`, check that the Packages still
+   build and work with the last 0.1 release. A green push to `main` moves `api-v5`, which Source
+   Checkouts of both 0.1 and 0.2 follow. Merge before you move LyraCore's `main`, because its
+   `packages` job reads Packages `main`. Then compare the tag with the archive's commit. They must
+   match or differ only under `.github/` and in lock files that only tests use:
 
    ```sh
    # in a checkout of LyraCoreProject/packages
-   git diff --stat <official_packages_commit> api-v<N>
+   git diff --stat <official_packages_commit> api-v5
    ```
 
    A Release is not affected: it installs from its own commit.
