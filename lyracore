@@ -39,13 +39,17 @@ binary=$install_root/bin/lyracore
 if [ ! -x "$binary" ]; then
     printf 'lyracore: preparing the CLI (first run — this takes a minute)...\n' >&2
     # Anonymous HTTPS lets cargo fetch the public CLI without credentials.
+    # In a shared CARGO_TARGET_DIR, cargo can install the binary of another revision.
+    build=$(mktemp -d) || fail "cannot create a temporary folder"
     cargo install \
         --quiet \
         --git https://github.com/LyraCoreProject/lyracore-cli.git \
         --rev "$revision" \
         --locked \
         --root "$install_root" \
-        || fail "could not install CLI revision $revision"
+        --target-dir "$build" \
+        || { rm -rf "$build"; fail "could not install CLI revision $revision"; }
+    rm -rf "$build"
 fi
 
 case ${1-} in
