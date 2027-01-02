@@ -238,9 +238,10 @@ class MovesTest(unittest.TestCase):
             self.moves('0.2.0', *published)
 
     def test_a_later_release_is_reached_from_the_first_one_of_its_line(self):
-        self.assertEqual(self.moves('0.1.3', 'v0.1.2', 'v0.1.0'), (['0.1.0 to 0.1.3'], ''))
+        self.assertEqual(self.moves('0.2.1', 'v0.2.0', 'v0.1.2', 'v0.1.0'),
+                         (['0.1.2 to 0.2.1', '0.1.0 to 0.1.2 to 0.2.1', '0.2.0 to 0.2.1'], ''))
         with self.assertRaisesRegex(Refused, 'first-release.sha256'):
-            self.moves('0.2.1', 'v0.1.2', 'v0.1.0')
+            self.moves('0.3.1', 'v0.2.0', 'v0.1.2', 'v0.1.0')
 
 
 class FakeRealm(Realm):
