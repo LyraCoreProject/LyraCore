@@ -36,13 +36,12 @@ class LauncherTests(unittest.TestCase):
             (root / "tools/cargo").write_text(CARGO)
             (root / "tools/cargo").chmod(0o755)
             env = dict(os.environ, PATH=f"{root / 'tools'}:{os.environ['PATH']}",
-                       CARGO_TARGET_DIR=str(root / "shared"), TMPDIR=str(root / "tmp"))
-            (root / "tmp").mkdir()
+                       CARGO_TARGET_DIR=str(root / "shared"))
             for revision in ("a" * 40, "b" * 40):
                 (root / ".lyracore-cli-rev").write_text(revision + "\n")
                 ran = subprocess.run([root / "lyracore"], env=env, capture_output=True, text=True)
                 self.assertEqual((ran.returncode, ran.stdout), (0, revision + "\n"), ran.stderr)
-                self.assertEqual(os.listdir(root / "tmp"), [])
+                self.assertEqual(os.listdir(root / ".lyracore/cli" / revision), ["bin"])
 
 
 if __name__ == "__main__":
