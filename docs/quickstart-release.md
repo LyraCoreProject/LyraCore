@@ -184,8 +184,10 @@ your client's `Data/` folder. For a quicker look, add `--world-profile alliance-
 
 ### Time, disk and memory
 
-- **Time:** the full world takes about 15 minutes on 8 cores, and longer on fewer. About 10 of those
-  minutes go to collision geometry.
+The 0.2.0 candidate imported the full world in 5 minutes 36 seconds on the maintainer’s test server.
+The figures below come from 0.1.
+
+- **Time:** the full world took about 15 minutes on 8 cores, about 10 of them for collision geometry.
 - **Disk:** start with **20 GiB free** for the project. A full import used 7.4 GiB in one run. For a
   workload like our test, budget 5 to 6 GiB for recovery history and leave room for the next
   snapshot, logs and growth.
