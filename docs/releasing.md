@@ -98,6 +98,11 @@ manual run with a version, and when a pull request that can change the archive g
    compares `module/tests/schema-0.1.json` with the schema of the last 0.1 release, because the tests
    of the rules trust that file. A Realm moves to 0.2 only from 0.1.2 on.
 
+   Before the first start on 0.2, the check verifies that the conversion changed only the Module and kept every
+   stored row, timers included. On the Realm of the last 0.1 release it also kills the update after each of nine
+   steps, runs the update again, and checks the Release, the stored rows and the login of the Character. On the
+   Realm of 0.1.0 it does this only after the conversion. This part needs a C compiler.
+
    In every move, a Character learns the spell of a Package, and casts it before and after the update. From 0.2
    on, the check also reads the [Realm Record](./danger-zones.md#the-realm-record), and this release must refuse
    the data of a later one.
