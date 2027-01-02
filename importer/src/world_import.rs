@@ -1739,7 +1739,7 @@ pub(crate) fn family_active(args: &WorldImportArgs, name: &str) -> bool {
     }
 }
 
-fn run_package_stages(args: &WorldImportArgs) -> Result<()> {
+fn run_package_stages(args: &WorldImportArgs, plan: &DumpPlan) -> Result<()> {
     let families = FAMILIES.iter().copied().chain(["spell"]).filter(|&family| {
         let quest_event_reload = family == "creature-ai"
             && args.world_profile.is_some()
@@ -1753,7 +1753,20 @@ fn run_package_stages(args: &WorldImportArgs) -> Result<()> {
     });
     if let Some(root) = &args.packages {
         for family in families {
-            package_delta::reapply(&args.scope, args.apply, &args.shard, family, root)?;
+            let watch_base = match plan.stamps.as_slice() {
+                [("spell", _)] if family == "spell" => {
+                    std::env::var("LYRACORE_WATCH_SPELL_BASE").ok()
+                }
+                _ => None,
+            };
+            package_delta::reapply(
+                &args.scope,
+                args.apply,
+                &args.shard,
+                family,
+                root,
+                watch_base.as_deref(),
+            )?;
         }
     } else if args.apply {
         package_delta::warn_not_reapplied(&families.collect::<Vec<_>>());
@@ -4169,7 +4182,7 @@ pub(crate) fn emit_plan(
                 args.shard.db,
             );
         }
-        run_package_stages(args)?;
+        run_package_stages(args, plan)?;
         return Ok(());
     }
 
@@ -4254,7 +4267,7 @@ pub(crate) fn emit_plan(
             .with_context(|| format!("stamp_import_meta({family})"))?;
     }
 
-    run_package_stages(args)?;
+    run_package_stages(args, plan)?;
     Ok(())
 }
 

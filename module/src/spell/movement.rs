@@ -59,7 +59,7 @@ thread_local! {
     static HELD: RefCell<Remembered<FxHashMap<u32, MovementSpell>>> = RefCell::default();
 }
 
-/// Every update or delete of a `game_spell` row in the Module calls this.
+/// Drop both memories whenever a spell edit can change a movement decision.
 pub(crate) fn forget(ctx: &ReducerContext) {
     HELD.with_borrow_mut(|held| held.forget(ctx.timestamp));
     crate::compact::special::start_over();

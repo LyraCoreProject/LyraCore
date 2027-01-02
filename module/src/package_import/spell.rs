@@ -1,3 +1,8 @@
+mod watch;
+
+pub(super) use watch::forget_base;
+pub(crate) use watch::spell_base_stamped;
+
 use spacetimedb::{ReducerContext, Table};
 
 use lyracore_package_delta::{

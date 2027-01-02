@@ -2292,8 +2292,9 @@ table changes, so World Sessions stay connected.
 - **`#[default(0)]` on a u64 breaks only at deploy** ("data too short for u64: Expected 8, given
   4"), and no unit test sees it. Write `#[default(0u64)]`. `./lyracore preflight` checks every
   `#[default(...)]` encoding offline; run it before every publish.
-- **`game_package_import` is private.** Read it with `spacetime sql` only, with an equality filter
-  on `family`. `lyracore packages apply` is the supported way to change it; never write it by hand.
+- **`game_package_import` is private.** Read it as the Operator with an equality filter on `family`.
+  Use `spacetime sql` for manual reads. `packages watch` uses the same SQL endpoint over loopback.
+  Only Package application and import should change it. Never write it by hand.
   `apply` can publish the Module; see [Applying packages](../packages/README.md#applying-packages)
   for when. Its confirmation covers the Realm changes; `--check` prepares locally without Realm
   writes. An empty Package Delta payload is not "unknown". It means "no Package claims this family"

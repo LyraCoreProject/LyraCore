@@ -47,6 +47,7 @@ pub(crate) fn reapply(
     shard: &Shard,
     family: &str,
     root: &str,
+    watch_base: Option<&str>,
 ) -> Result<()> {
     let for_family = artifacts_for_family(read_enabled(Path::new(root))?, family)?;
     let (artifacts, routed_away) = routed_to_this_shard(scope, for_family)?;
@@ -73,12 +74,22 @@ pub(crate) fn reapply(
         return Ok(());
     }
 
-    shard
-        .call_reducer_args(
-            APPLY_REDUCER,
-            &[serde_json::json!(family), serde_json::json!(pack(&deltas))],
+    let packed = serde_json::json!(pack(&deltas));
+    let reducer = "apply_watched_spells";
+    let published = shard.published()?;
+    if let Some(base) = watch_base.filter(|_| {
+        published
+            .require_reducer(reducer, &["base", "packed", "imported"])
+            .is_ok()
+    }) {
+        shard.call_reducer_args(
+            reducer,
+            &[serde_json::json!(base), packed, serde_json::json!(true)],
         )
-        .with_context(|| format!("{APPLY_REDUCER}({family})"))?;
+    } else {
+        shard.call_reducer_args(APPLY_REDUCER, &[serde_json::json!(family), packed])
+    }
+    .with_context(|| format!("{APPLY_REDUCER}({family})"))?;
     eprintln!(
         "{family}: reapplied {} enabled Package Delta(s) over {} row(s).",
         deltas.len(),
