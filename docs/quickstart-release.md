@@ -322,7 +322,8 @@ From now on, use `systemctl --user stop lyracore` and `systemctl --user start ly
 ### Crashes
 
 If the Host crashes or hangs for two minutes, the watchdog starts it again. This also works without a
-service. A Character can be back at its last save, up to a minute and a half earlier.
+service. A Character can be back at its [last save](./native-operations.md#what-a-restart-ends).
+By default the first save is due within a minute and a half of login.
 
 **After eight crashes in a row, the Realm stays down.** This also applies to a full disk. The watchdog
 waits 1, 2, 4, 8, 16, 32 and 60 seconds between starts. If the Host fails at once each time, it takes

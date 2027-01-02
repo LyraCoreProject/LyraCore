@@ -119,7 +119,8 @@ What the numbers do not say:
 - **The game rules run with all rights of your user.** In 0.1, WebAssembly separated them from your files. Use
   only Releases and Packages from people you trust. [Security](../SECURITY.md) has more about this.
 - **The Realm starts again by itself after a crash**, also without a systemd service. It does the same if one
-  call hangs for two minutes. A Character can then be back at its last save, up to a minute and a half earlier.
+  call hangs for two minutes. A Character can then be back at its [last save](./native-operations.md#what-a-restart-ends).
+  By default the first save is due within a minute and a half of login.
   After eight crashes in a row the Realm stays down, even on a full disk. Read
   [Crashes](./quickstart-release.md#crashes) to find the first error and start the Realm again.
   If you use the systemd service from 0.1.1 or 0.1.2,
