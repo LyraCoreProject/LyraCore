@@ -472,7 +472,10 @@ def check(realm, old_archive, new_archive, made_by=None):
     old = realm.install(made_by or old_archive)
     realm.create()
     realm.start()
-    realm.lyracore('account', 'create', ACCOUNT, '--password-stdin', stdin=password_input(realm.password))
+    with tempfile.TemporaryFile() as password:
+        password.write(realm.password.encode() + b'\n')
+        password.seek(0)
+        realm.lyracore('account', 'create', ACCOUNT, '--password-stdin', stdin=password)
     realm.call('debug_seed_scenario_fixtures')
     realm.ensure_home_map()
     client = realm.connect(ACCOUNT, key=realm.session_key())
@@ -566,13 +569,6 @@ def check(realm, old_archive, new_archive, made_by=None):
         realm.start()
         realm.play(guid, items)
         realm.stop()
-
-
-def password_input(password):
-    file = tempfile.TemporaryFile()
-    file.write(password.encode() + b'\n')
-    file.seek(0)
-    return file
 
 
 def require_free_ports():
