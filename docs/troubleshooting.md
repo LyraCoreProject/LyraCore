@@ -12,7 +12,7 @@ run `sh install.sh --release --version 0.2.0` to skip the Release lookup.
 
 ```text
   ✗ Rust             found 1.90.0, but this checkout needs 1.97.1 — `rustup update` ...
-  ✗ SpacetimeDB      found 2.5.0, but 2.14.0 is required — upgrade with `spacetime version upgrade` ...
+  ✗ SpacetimeDB      found 2.5.0, but 2.14.0 is required — run `spacetime version install 2.14.0 && ...`
 ```
 
 ### Rust

@@ -116,8 +116,8 @@ spacetime --version                          # expect: spacetimedb tool version 
 The installer's old `--version` flag was removed upstream. Using it now fails with "unexpected
 argument".
 
-> **Warning:** Do not run `spacetime version upgrade`, even if `doctor` suggests it. It installs a
-> newer version, and `dev up` accepts only 2.14.0. `doctor` does not report a newer version as wrong.
+> **Warning:** Do not run `spacetime version upgrade`. It installs a newer version, and `dev up`
+> accepts only 2.14.0. `doctor` does not report a newer version as wrong.
 
 ## What you do not need
 
