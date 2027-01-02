@@ -35,6 +35,9 @@ Two kinds of Realm need another way:
 
 ### Update
 
+**Keep players out until the update finishes.** They can log in while the update applies Packages
+and checks the world. If the update puts the copy back, they lose what they did since then.
+
 1. In the project folder, run:
 
    ```bash
@@ -51,24 +54,27 @@ If a [service](./quickstart-release.md#keep-the-realm-running) runs the Realm, t
 and stops. Run those. The update leaves the service file as it is. To use the new restart limit,
 [change the service from 0.1.1 or 0.1.2](./quickstart-release.md#change-the-service-from-011-or-012).
 
-Players cannot log in during the update. It does these steps:
+The update takes these steps:
 
 1. It stops the Realm, which saves every Character.
-2. It tries the new rules on every Shard and saves nothing. If a Shard does not take them, the Realm starts
-   again with 0.1.
+2. It tries the new rules on every Shard and saves nothing. If a Shard refuses them, the update
+   restarts 0.1 only if the Realm was running. If you refuse to go on with a
+   [damaged log](#the-update-says-that-a-log-is-damaged), the Realm stays stopped.
 3. It copies the data and the keys to `.lyracore/backups/`.
 4. It puts the new rules into the database and starts the Realm with 0.2.
 5. It applies your Packages again and checks the imported world.
 
-If a step after the copy fails, the update puts the copy back and starts 0.1 again. If the update is
-interrupted, for example by a power cut, run `lyracore update` again. If the Realm is stopped afterwards, start
-it with `lyracore start`.
+If step 4 or 5 fails, the update tries to put the copy back. It restarts 0.1 only if the Realm was running.
+
+After a power cut or another interruption, run `lyracore update` again. Once 0.2 could have let players
+in, the update keeps the current data even if a Package or the world check fails. Follow the
+[recovery steps](./quickstart-release.md#update-the-realm).
 
 ### Get the Packages ready
 
 A Package without Rust that works on 0.1.2 also works on 0.2. The Package API has the same version, and
-TypeScript, spell changes and Lua script files build as before. The update applies the enabled Packages. If
-one of them fails there, the whole update goes back to 0.1. So bring the Packages up to date first:
+TypeScript, spell changes and Lua script files build as before. The update applies the enabled Packages, so
+bring them up to date first:
 
 1. While the Realm still runs 0.1, get the newest version of each Package that came from a Git URL, and
    apply it:
