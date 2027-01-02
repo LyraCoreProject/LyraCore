@@ -7,7 +7,7 @@ use serde_json::Value;
 /// An empty World Source with every table and column the pinned vmangos profile reads.
 pub fn world_source(path: &Path) -> Connection {
     let profile: Value =
-        serde_json::from_str(include_str!("../../manifests/vmangos-4641790.json")).unwrap();
+        serde_json::from_str(include_str!("../../manifests/vmangos-1dfbc6b.json")).unwrap();
     let db = Connection::open(path).unwrap();
     for (table, contract) in profile["tables"].as_object().unwrap() {
         let mut columns = Vec::new();

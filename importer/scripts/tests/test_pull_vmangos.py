@@ -175,6 +175,21 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(Path(report["sqlite_path"]).read_bytes(), self.sqlite)
         self.assertNotEqual(report["sqlite_path"], kept)
 
+    def test_explicit_previous_snapshot_keeps_its_own_commit_and_cache(self):
+        self.pin()
+        previous = FETCH.read_lock(self.lock)
+        current = {**previous, "commit": "b" * 40, "sqlite_sha256": "c" * 64}
+        FETCH.write_json(self.lock, current)
+        local = self.root / "fixture.sqlite"
+        with patch.dict(os.environ, {"LYRACORE_VMANGOS_SQLITE": str(local)}), \
+                patch.object(FETCH, "RELEASE_01", previous):
+            report = FETCH.fetch_locked(self.output, self.lock)
+        self.assertEqual(report["commit"], COMMIT)
+        self.assertFalse(report["matches_accepted_lock"])
+        self.assertIn(COMMIT, report["sqlite_path"])
+        self.assertEqual(Path(report["sqlite_path"]).read_bytes(), self.sqlite)
+        self.assertEqual(FETCH.read_lock(self.lock), current)
+
     def test_the_shipped_lock_names_a_downloadable_artifact(self):
         self.assertEqual(FETCH.read_lock(FETCH.DEFAULT_LOCK)["format_version"], 2)
 

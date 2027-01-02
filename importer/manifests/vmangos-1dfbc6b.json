@@ -1,7 +1,7 @@
 {
   "format_version": 1,
-  "name": "vmangos-4641790",
-  "commit": "ead6b75560daf600249b8a91ca2e7c2ccbbbabb5",
+  "name": "vmangos-1dfbc6b",
+  "commit": "1dfbc6b1470833139c22a88e5a11283657f94ccc",
   "tables": {
     "auctionhousebot": {
       "columns": {
@@ -71,13 +71,15 @@
           "z"
         ]
       },
-      "locked_rows": 2,
+      "locked_rows": 4,
       "bits": {
         "data_flags": 18
       },
       "values": {
         "command": [
           0,
+          10,
+          37,
           39,
           40,
           53,
@@ -85,6 +87,7 @@
           58
         ],
         "target_type": [
+          0,
           10
         ]
       }
@@ -335,7 +338,7 @@
           "value4"
         ]
       },
-      "locked_rows": 1884,
+      "locked_rows": 1936,
       "bits": {
         "flags": 3
       },
@@ -431,7 +434,7 @@
           "wander_distance"
         ]
       },
-      "locked_rows": 66244,
+      "locked_rows": 66270,
       "bits": {
         "spawn_flags": 255
       }
@@ -473,7 +476,7 @@
           "id"
         ]
       },
-      "locked_rows": 6180,
+      "locked_rows": 6175,
       "bits": {
         "event_flags": 15
       },
@@ -544,7 +547,7 @@
           "z"
         ]
       },
-      "locked_rows": 7335,
+      "locked_rows": 7343,
       "bits": {
         "data_flags": 31
       },
@@ -833,7 +836,7 @@
           "probability"
         ]
       },
-      "locked_rows": 5182
+      "locked_rows": 5184
     },
     "creature_groups": {
       "columns": {
@@ -847,7 +850,7 @@
           "dist"
         ]
       },
-      "locked_rows": 5776
+      "locked_rows": 5910
     },
     "creature_groups_entry_limit": {
       "columns": {
@@ -858,7 +861,7 @@
           "min_count"
         ]
       },
-      "locked_rows": 8
+      "locked_rows": 9
     },
     "creature_involvedrelation": {
       "columns": {
@@ -879,7 +882,7 @@
           "master_guid"
         ]
       },
-      "locked_rows": 419
+      "locked_rows": 422
     },
     "creature_linking_template": {
       "columns": {
@@ -928,7 +931,7 @@
           "wander_distance"
         ]
       },
-      "locked_rows": 76569
+      "locked_rows": 77318
     },
     "creature_movement_scripts": {
       "columns": {
@@ -958,7 +961,7 @@
           "z"
         ]
       },
-      "locked_rows": 1788,
+      "locked_rows": 1902,
       "bits": {
         "data_flags": 31
       },
@@ -974,6 +977,7 @@
           7,
           9,
           10,
+          11,
           13,
           14,
           15,
@@ -1135,7 +1139,7 @@
           "wander_distance"
         ]
       },
-      "locked_rows": 1496
+      "locked_rows": 1626
     },
     "creature_movement_template": {
       "columns": {
@@ -1219,7 +1223,7 @@
           "z"
         ]
       },
-      "locked_rows": 18
+      "locked_rows": 20
     },
     "creature_spells": {
       "columns": {
@@ -1315,7 +1319,7 @@
           "targetParam2_8"
         ]
       },
-      "locked_rows": 2646,
+      "locked_rows": 2657,
       "bits": {
         "castFlags_1": 511,
         "castFlags_2": 511,
@@ -1897,7 +1901,7 @@
           "visibility_mod"
         ]
       },
-      "locked_rows": 56640,
+      "locked_rows": 56627,
       "bits": {
         "spawn_flags": 15
       }
@@ -2002,13 +2006,15 @@
           "z"
         ]
       },
-      "locked_rows": 139,
+      "locked_rows": 175,
       "bits": {
         "data_flags": 23
       },
       "values": {
         "command": [
+          2,
           3,
+          4,
           9,
           10,
           11,
@@ -2028,7 +2034,8 @@
           60,
           76,
           77,
-          82
+          82,
+          89
         ],
         "target_type": [
           0,
@@ -2038,6 +2045,18 @@
         ]
       },
       "command_bits": [
+        {
+          "command": 2,
+          "field": 9,
+          "column": "datalong2",
+          "allowed": 2
+        },
+        {
+          "command": 4,
+          "field": 9,
+          "column": "datalong2",
+          "allowed": 16
+        },
         {
           "command": 3,
           "column": "datalong3",
@@ -2065,6 +2084,16 @@
         }
       ],
       "command_values": [
+        {
+          "command": 2,
+          "column": "datalong",
+          "allowed": [9]
+        },
+        {
+          "command": 4,
+          "column": "datalong",
+          "allowed": [9]
+        },
         {
           "command": 10,
           "column": "dataint3",
@@ -2120,7 +2149,7 @@
           "script_name"
         ]
       },
-      "locked_rows": 9530,
+      "locked_rows": 9516,
       "bits": {
         "flags": 127
       }
@@ -2153,7 +2182,7 @@
           "z"
         ]
       },
-      "locked_rows": 3061,
+      "locked_rows": 3255,
       "bits": {
         "data_flags": 31
       },
@@ -2337,7 +2366,7 @@
           "text_id"
         ]
       },
-      "locked_rows": 3254
+      "locked_rows": 3255
     },
     "gossip_menu_option": {
       "columns": {
@@ -2358,7 +2387,7 @@
           "option_text"
         ]
       },
-      "locked_rows": 2655
+      "locked_rows": 2656
     },
     "gossip_scripts": {
       "columns": {
@@ -2388,7 +2417,7 @@
           "z"
         ]
       },
-      "locked_rows": 523,
+      "locked_rows": 534,
       "bits": {
         "data_flags": 15
       },
@@ -3050,7 +3079,7 @@
           "textid"
         ]
       },
-      "locked_rows": 8
+      "locked_rows": 7
     },
     "npc_text": {
       "columns": {
@@ -3369,7 +3398,7 @@
           "chance"
         ]
       },
-      "locked_rows": 140,
+      "locked_rows": 152,
       "bits": {
         "flags": 0
       }
@@ -3387,7 +3416,7 @@
           "chance"
         ]
       },
-      "locked_rows": 56,
+      "locked_rows": 55,
       "bits": {
         "flags": 0
       }
@@ -3405,7 +3434,7 @@
           "chance"
         ]
       },
-      "locked_rows": 29475,
+      "locked_rows": 29417,
       "bits": {
         "flags": 0
       }
@@ -3439,7 +3468,7 @@
           "chance"
         ]
       },
-      "locked_rows": 5591,
+      "locked_rows": 5563,
       "bits": {
         "flags": 0
       }
@@ -3454,7 +3483,7 @@
           "patch_min"
         ]
       },
-      "locked_rows": 7451,
+      "locked_rows": 7429,
       "bits": {
         "flags": 0
       }
@@ -3487,7 +3516,7 @@
           "z"
         ]
       },
-      "locked_rows": 1696,
+      "locked_rows": 1697,
       "bits": {
         "data_flags": 31
       },
@@ -3680,7 +3709,7 @@
           "z"
         ]
       },
-      "locked_rows": 670,
+      "locked_rows": 678,
       "bits": {
         "data_flags": 15
       },
@@ -4175,7 +4204,7 @@
           "rangeIndex"
         ]
       },
-      "locked_rows": 523
+      "locked_rows": 522
     },
     "spell_pet_auras": {
       "columns": {
@@ -4203,7 +4232,7 @@
           "ppmRate"
         ]
       },
-      "locked_rows": 201,
+      "locked_rows": 207,
       "bits": {
         "procFlags": 1046520
       }
@@ -4220,7 +4249,7 @@
       "locked_rows": 4
     },
     "spell_script_target": {
-      "locked_rows": 1008,
+      "locked_rows": 1010,
       "columns": {
         "integer": [
           "build_max",
@@ -4251,7 +4280,7 @@
           "target_position_z"
         ]
       },
-      "locked_rows": 307
+      "locked_rows": 309
     },
     "spell_scripts": {
       "columns": {

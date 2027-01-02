@@ -181,9 +181,10 @@ What the numbers do not say:
 - 8 GiB of memory.
 - To move a Realm from 0.1: free disk for a copy of its data, plus 2 GiB.
 
-`lyracore import` takes the vMaNGOS snapshot of 26 November 2026, which GitHub keeps until 24 February 2027.
-[Importing the world](./importing-the-world.md#keep-your-copy-of-the-snapshot) explains how to keep the
-snapshot for later.
+`lyracore import` takes the vMaNGOS snapshot of 1 January 2027 (commit `1dfbc6b`).
+GitHub keeps it until 1 April 2027. The importer supports both versions of the final escorts in Wailing
+Caverns and Gnomeregan. Your existing world stays in place when you update. You can also
+[import a saved copy](./importing-the-world.md#keep-your-copy-of-the-snapshot) from 0.1.1 or 0.1.2.
 
 To develop, you need the tools in [Requirements](./requirements.md).
 

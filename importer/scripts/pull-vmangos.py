@@ -18,6 +18,16 @@ import zipfile
 
 API = "https://api.github.com/repos/vmangos/core"
 REPOSITORY = "vmangos/core"
+# An Operator can explicitly supply the verified copy kept by a 0.1 Realm.
+RELEASE_01 = {
+    "commit": "ead6b75560daf600249b8a91ca2e7c2ccbbbabb5",
+    "sqlite_sha256": "e2c0536b23aab7103ed221ddcde524a1a89d8d5c701e4df6f822a4cddeedf922",
+    "migrations": {"highest_id": "20261124190355", "row_count": 1150},
+    "artifact_id": 15078402993,
+    "artifact_sha256": "6da3cc13db7b9b68339407af9ccfc3e24cf7f209773889737d0ff7289c8c4b80",
+    "format_version": 2,
+    "repository": REPOSITORY,
+}
 SQLITE_MEMBER = "sqlite-dump/mangos.sqlite"
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 MAX_SQLITE_BYTES = 2 * 1024 * 1024 * 1024
@@ -197,36 +207,41 @@ def compare_lock(accepted, actual, allow_unreachable=False):
     return relations[status]
 
 
+def cached_sqlite(output, lock):
+    return output / f"{lock['commit']}-{lock['sqlite_sha256'][:16]}" / "mangos.sqlite"
+
+
 def fetch_locked(output, lock_path):
     lock = read_lock(lock_path)
     if lock["format_version"] != 2:
         raise ValueError(f"{lock_path}: --locked needs a snapshot with SHA-256 digests")
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    commit = lock["commit"]
-    destination = output / f"{commit}-{lock['sqlite_sha256'][:16]}"
-    sqlite = destination / "mangos.sqlite"
     local = os.environ.get("LYRACORE_VMANGOS_SQLITE")
+    selected = lock
+    sqlite = cached_sqlite(output, lock)
     if local or not sqlite.is_file():
         with tempfile.TemporaryDirectory(prefix=".fetch-", dir=output) as scratch:
             staging = Path(scratch)
             staged = staging / sqlite.name
             if local:
-                copy_local(Path(local), staged, lock)
+                selected = copy_local(Path(local), staged, lock)
+                sqlite = cached_sqlite(output, selected)
             else:
                 download_locked(lock, staging, staged)
                 verify_locked(staged, lock)
             # Repair a corrupt cache only after the replacement passes every check.
-            destination.mkdir(exist_ok=True)
+            sqlite.parent.mkdir(exist_ok=True)
             os.replace(staged, sqlite)
     else:
         try:
             verify_locked(sqlite, lock)
         except (ValueError, sqlite3.Error) as error:
             raise ValueError(f"{error}. Delete {sqlite} and run the import again") from error
-    pinned = {key: value for key, value in lock.items() if key != "accepted_end"}
-    report = {**pinned, "sqlite_path": str(sqlite), "matches_accepted_lock": True,
-              "comparison_to_previous_lock": "matches", "source_profile_gate": "not evaluated by fetch"}
+    pinned = {key: value for key, value in selected.items() if key != "accepted_end"}
+    report = {**pinned, "sqlite_path": str(sqlite), "matches_accepted_lock": selected == lock,
+              "comparison_to_previous_lock": "matches" if selected == lock else "older",
+              "source_profile_gate": "not evaluated by fetch"}
     write_json(output / "current.json", report)
     return report
 
@@ -236,7 +251,11 @@ def copy_local(path, staged, lock):
         if not path.is_file() or not 0 < path.stat().st_size <= MAX_SQLITE_BYTES:
             raise ValueError("expected a SQLite file of at most 2 GiB")
         shutil.copyfile(path, staged)
-        verify_locked(staged, lock)
+        actual = digest(staged)
+        if actual != lock["sqlite_sha256"] and actual == RELEASE_01["sqlite_sha256"]:
+            lock = RELEASE_01
+        verify_locked(staged, lock, actual)
+        return lock
     except (OSError, ValueError) as error:
         raise ValueError(
             f"LYRACORE_VMANGOS_SQLITE is set to {path}, and that file cannot be used ({error}). "
@@ -244,8 +263,8 @@ def copy_local(path, staged, lock):
             f"download, or set it to a copy of the vmangos snapshot {lock['commit']}.") from error
 
 
-def verify_locked(sqlite, lock):
-    if digest(sqlite) != lock["sqlite_sha256"]:
+def verify_locked(sqlite, lock, actual=None):
+    if (actual or digest(sqlite)) != lock["sqlite_sha256"]:
         raise ValueError("SQLite SHA-256 digest differs from the accepted lock")
     if migration_fingerprint(sqlite) != lock["migrations"]:
         raise ValueError("SQLite migration fingerprint differs from the accepted lock")

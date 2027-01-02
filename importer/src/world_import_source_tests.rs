@@ -498,7 +498,7 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
 #[test]
 fn world_builders_read_only_profiled_source_tables() -> Result<()> {
     let profile: serde_json::Value =
-        serde_json::from_str(include_str!("../manifests/vmangos-4641790.json"))?;
+        serde_json::from_str(include_str!("../manifests/vmangos-1dfbc6b.json"))?;
     let db = rusqlite::Connection::open_in_memory()?;
     for (table, contract) in profile["tables"].as_object().unwrap() {
         let columns = contract["columns"]

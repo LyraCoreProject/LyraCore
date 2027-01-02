@@ -393,7 +393,7 @@ graveyards are `game_graveyard` ids from the `dbc` family.
 ## Creature EventAI family
 
 `--family creature-ai` compiles source rows into Module-owned native definitions. The Source Profile
-is `vmangos-4641790`; its column and value contracts apply to every family. Run a report without
+is `vmangos-1dfbc6b`; its column and value contracts apply to every family. Run a report without
 `--apply`:
 
 ```sh
@@ -852,7 +852,7 @@ matching display use six zeros. Reimport the GameObject family to populate exist
 
 ## The vmangos Source Profile
 
-The importer uses `importer/manifests/vmangos-4641790.json`. Its column contract covers
+The importer uses `importer/manifests/vmangos-1dfbc6b.json`. Its column contract covers
 consumed columns and the primary keys used for patch and build selection. Types use SQLite's
 declared affinities. Checked row access still rejects incompatible values and numeric overflow.
 Each table is checked before it is read, including empty tables. A missing column holds back reads

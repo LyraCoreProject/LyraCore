@@ -49,7 +49,7 @@ def seed(host):
 
 
 def spell_source(path):
-    tables = json.loads((ROOT / 'importer/manifests/vmangos-4641790.json').read_text())['tables']
+    tables = json.loads((ROOT / 'importer/manifests/vmangos-1dfbc6b.json').read_text())['tables']
     with sqlite3.connect(path) as db:
         for table, key in [('spell_template', 'entry,build'), ('spell_mod', 'Id'), ('spell_effect_mod', 'Id,EffectIndex')]:
             columns = []

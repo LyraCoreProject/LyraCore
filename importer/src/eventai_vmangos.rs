@@ -430,7 +430,53 @@ fn commands(
         // source order within ties, regardless of command kind.
         steps.sort_by_key(|step| (step.delay, step.priority, step.order));
     }
+    if table == "gossip_scripts" {
+        if let Some(steps) = commands.get_mut(&202) {
+            // The native escort owns the instance state, faction, gossip flag and movement.
+            if let [state, faction, flags, event, path] = steps.as_mut_slice() {
+                if (state.kind, state.longs) == (37, [4, 1, 0, 0])
+                    && (faction.kind, flags.kind, event.kind, path.kind) == (22, 4, 61, 60)
+                    && event.longs[0] == 3678
+                    && path.ints[1] == 367801
+                {
+                    state.kind = 85;
+                    state.longs = [0; 4];
+                    steps.truncate(1);
+                }
+            }
+        }
+    } else if table == "creature_ai_scripts" {
+        if let Some(steps) = commands.get_mut(&365403) {
+            // Mutanus's death signal already starts the native awakening.
+            if let [death, wake] = steps.as_slice() {
+                if (death.kind, death.longs) == (37, [5, 3, 0, 0])
+                    && (wake.kind, wake.longs[0]) == (39, 367890)
+                {
+                    steps.truncate(1);
+                }
+            }
+        }
+    }
     Ok(commands)
+}
+
+// The Module has no altar trigger state. Keep the death summon and its new dialogue.
+fn keep_altar_summon(scripts: &mut BTreeMap<u32, Vec<Command>>, altar: &[Command]) {
+    let Some([death]) = scripts.get_mut(&482901).map(Vec::as_mut_slice) else {
+        return;
+    };
+    if let [summon, done] = altar {
+        if (death.kind, death.longs) == (37, [13, 3, 0, 0])
+            && (summon.kind, summon.longs[0]) == (10, 6729)
+            && (done.kind, done.longs) == (37, [14, 3, 0, 0])
+        {
+            *death = Command {
+                id: death.id,
+                order: death.order,
+                ..summon.clone()
+            };
+        }
+    }
 }
 
 pub(crate) fn include_native_summons(entries: &mut HashSet<u64>) {
@@ -626,7 +672,13 @@ impl Source {
                 "duplicate or zero EventAI id {}",
                 event.id
             );
-            events.push(event);
+            // The native callbacks already handle these actors' combat and escort events.
+            if !matches!(
+                (event.entry, event.id),
+                (3678, 367801..=367805) | (7998, 799801..=799803) | (3640, 364001 | 364002)
+            ) {
+                events.push(event);
+            }
         }
         events.sort_by_key(|event| event.id);
         let mut broadcasts = BTreeMap::new();
@@ -691,12 +743,23 @@ impl Source {
                 }
             }
         }
-        let scripts = commands(source, "creature_ai_scripts")?;
+        let mut scripts = commands(source, "creature_ai_scripts")?;
         let delayed = ScriptTable::ALL
             .into_iter()
             .map(|table| table.source_table())
             .map(|table| Ok((table, commands(source, table)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
+        if let Some(altar) = delayed["areatrigger_scripts"].get(&762) {
+            keep_altar_summon(&mut scripts, altar);
+        }
+        // The native fight owns Thermaplugg's encounter state, spell lists and shouts.
+        if scripts.get(&780001).is_some_and(|steps| {
+            steps
+                .iter()
+                .any(|c| c.kind == 37 && c.longs == [1, 1, 0, 0])
+        }) {
+            events.retain(|e| e.entry != 7800);
+        }
         let game_events = if std::iter::once(&scripts)
             .chain(delayed.values())
             .flat_map(|table| table.values().flatten())
@@ -1132,6 +1195,7 @@ impl Source {
             (1000, &[16]),
             (3673, &[2102]),
             (7361, &[4328]),
+            (7800, &[6173, 6174, 6175]),
             (8580, &[4485]),
             (
                 7998,
@@ -3176,6 +3240,56 @@ mod tests {
             assert_eq!(encoded, format!("script-quest-event:41:{distance}:{group}"));
             assert_eq!(compiled.quests, BTreeSet::from([41]));
         }
+    }
+
+    #[test]
+    fn both_escort_starts_send_one_script_event_and_leave_other_scripts_alone() {
+        let source = crate::world_source::script_fixture(
+            "gossip_scripts",
+            "INSERT INTO gossip_scripts(id,priority,command,datalong,datalong2,dataint2) VALUES
+                (202,0,37,4,1,0),(202,1,22,250,1,0),(202,2,4,147,1,0),
+                (202,4,60,3,0,367801),(202,3,61,3678,0,0),(203,0,37,4,1,0);",
+        );
+        let scripts = commands(&source, "gossip_scripts").unwrap();
+        let start = &scripts[&202];
+        assert_eq!(start.len(), 1);
+        assert_eq!((start[0].kind, start[0].longs), (85, [0; 4]));
+        assert_eq!(scripts[&203][0].kind, 37);
+        let old = crate::world_source::script_fixture(
+            "gossip_scripts",
+            "INSERT INTO gossip_scripts(id,command) VALUES (202,85);",
+        );
+        let scripts = commands(&old, "gossip_scripts").unwrap();
+        assert_eq!(scripts[&202][0].kind, 85);
+    }
+
+    #[test]
+    fn mutanus_still_reports_death_when_the_source_also_scripts_the_awakening() {
+        let source = crate::world_source::script_fixture(
+            "creature_ai_scripts",
+            "INSERT INTO creature_ai_scripts(id,priority,command,datalong,datalong2) VALUES
+                (365403,0,37,5,3),(365403,1,39,367890,0);",
+        );
+        let scripts = commands(&source, "creature_ai_scripts").unwrap();
+        let death = &scripts[&365403];
+        assert_eq!(death.len(), 1);
+        assert_eq!((death[0].kind, death[0].longs), (37, [5, 3, 0, 0]));
+    }
+
+    #[test]
+    fn altar_summon_keeps_its_child_script_and_the_death_commands_identity() {
+        let mut death = step(37, [13, 3, 0, 0]);
+        death.id = 482901;
+        death.order = 42;
+        let mut scripts = BTreeMap::from([(death.id, vec![death])]);
+        let mut summon = step(10, [6729, 60, 0, 0]);
+        summon.ints = [0, 123, -1, 1];
+        keep_altar_summon(&mut scripts, &[summon, step(37, [14, 3, 0, 0])]);
+        let kept = &scripts[&482901][0];
+        assert_eq!(
+            (kept.id, kept.order, kept.kind, kept.ints[1]),
+            (482901, 42, 10, 123)
+        );
     }
 
     pub(super) fn step(kind: u32, longs: [u32; 4]) -> Command {
