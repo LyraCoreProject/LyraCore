@@ -145,7 +145,8 @@ folder shows it:
    tar -xzf lyracore-0.2.0+myname-linux-x86_64.tar.gz -C ~/.local/share/lyracore/releases
    ```
 
-   If you set `LYRACORE_HOME` when you installed, use `$LYRACORE_HOME/releases`.
+   If you set `LYRACORE_HOME` when you installed, use `$LYRACORE_HOME/releases`. If you installed by hand, use
+   the folder that holds the folder of your present Release.
 
 4. In the project folder, name this Release in the update:
 
@@ -334,7 +335,8 @@ If the last update did not finish, do not use these steps. `lyracore update --ch
 
 1. Check that the earlier Release is still installed. `cat .lyracore/backups/previous/project.json` names it,
    and `ls ~/.local/share/lyracore/releases` lists the installed ones. If you set `LYRACORE_HOME` when you
-   installed, look in `$LYRACORE_HOME/releases`. If it is gone, install it again with
+   installed, look in `$LYRACORE_HOME/releases`. If you installed by hand, look beside the folder of your present
+   Release. If it is gone, install it again with
    `sh install.sh --release --version <version>`.
 2. In the project folder, stop the Realm. For a service, run `systemctl --user stop lyracore` first.
 

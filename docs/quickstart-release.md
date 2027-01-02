@@ -69,7 +69,7 @@ If GitHub refuses to list the Releases, see
 
 1. Download `lyracore-<version>-linux-x86_64.tar.gz` and its `.sha256` file from the Release page.
 2. Check the archive with `sha256sum -c`.
-3. Unpack it anywhere.
+3. Unpack it in a folder that you keep. `lyracore update` puts later Releases beside it.
 4. Run its `bin/lyracore`.
 
 ## 2. Make a project folder
