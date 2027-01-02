@@ -216,7 +216,8 @@ To develop, you need the tools in [Requirements](./requirements.md).
   [Security](./lan-play.md#security) before you let another machine in.
 - **Debug commands are compiled in.** They can change Characters and the world, and each one requires
   the Operator's identity. The HTTP port they use, 3000 unless you chose another one, listens on your
-  own machine only. It refuses web pages on other sites, and every request without the Operator's token.
+  own machine only. It refuses web pages on other sites. Only `/v1/ping`, `GET` requests for a Shard's
+  names or identity and `OPTIONS` need no token. A Peer Shard calls with its own token.
 - **A new Account can use `.speed` and `.tele` unless you turn that off.** These Alpha Test Tools let
   any player run faster and teleport to a fixed list of outdoor places. A Realm setting, on at first,
   decides whether a new Account gets them. To create Accounts without them, run this in the project

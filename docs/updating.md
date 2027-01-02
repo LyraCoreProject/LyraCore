@@ -248,8 +248,8 @@ When no project folder runs 0.1 any more, you can also delete its folder in `~/.
 Accounts, Characters, Packages, World Editor edits and the imported world stay. Follow [Update the
 Realm](./quickstart-release.md#update-the-realm).
 
-The HTTP port now answers only the Operator. `lyracore` commands send the Operator's token themselves. If a
-program of your own uses the port, it must
+The HTTP port now requires the Operator's token for [most requests](../SECURITY.md). `lyracore` commands
+send it themselves. If a program of your own reads or changes game data through the port, it must
 [send the token too](./troubleshooting.md#a-command-says-only-the-operator-may-use-this-port).
 
 ### You run the Host from your own service
