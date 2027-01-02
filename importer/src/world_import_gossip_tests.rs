@@ -460,6 +460,45 @@ fn disciple_imports_the_ready_menu_script_only_with_his_template() {
 }
 
 #[test]
+fn disciple_ready_option_stays_on_the_replacement_menu_in_both_snapshots() {
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    for (menu, condition, script) in [(202, 0, 0), (201, 3678, 201)] {
+        let source = source_with_scripts(&[([900, 2], 202)], &[]);
+        edit_source(
+            &source,
+            &format!(
+                "UPDATE creature_template SET entry=3678, gossip_menu_id=201 WHERE entry=100;
+             INSERT INTO conditions VALUES (3678,34,4,4,0,0,0);
+             INSERT INTO gossip_menu (entry,text_id,condition_id,script_id)
+                 VALUES (201,68,0,201), ({menu},70,{condition},{script});
+             UPDATE gossip_menu_option SET menu_id={menu}, action_menu_id=-1, condition_id=3678
+                 WHERE menu_id=900 AND id=2;"
+            ),
+        );
+        let accepted = BTreeSet::from([(ScriptTable::Gossip, 201), (ScriptTable::Gossip, 202)]);
+        let plan = plan_with_scripts(&source, &args, &accepted).unwrap();
+        let rows = |table| crate::load::loaded_text(&plan.loads, table);
+        assert!(rows("game_gossip_menu_profile").contains(&"menu_id=202,text_id=70".to_string()));
+        assert!(rows("game_gossip_menu_profile_option")
+            .iter()
+            .any(|r| r.contains("menu_id=202,")));
+        assert!(!rows("game_gossip_option")
+            .iter()
+            .any(|r| r.contains("entry=3678,") && r.contains("cond_value_1=3678,")));
+        assert!(rows("game_gossip_script").iter().any(|r| r
+            .contains(&format!("scope={},", gossip_script_scope::PROFILE_OPTION))
+            && r.ends_with("script_id=202")));
+    }
+}
+
+#[test]
 fn replacement_menus_retain_their_scripts_and_follow_only_gossip_links() {
     let source = source_with_scripts(&[([900, 2], 40)], &[([899, 73], 43)]);
     edit_source(&source, "

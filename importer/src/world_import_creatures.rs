@@ -1557,6 +1557,7 @@ fn waypoint_paths(
 fn escort_waypoints(
     dump: &impl TableRows,
     spawns: &[CreatureSpawnRow],
+    special: &BTreeMap<u64, BTreeMap<u32, WaypointNode>>,
     scripted: &mut Vec<crate::load::Row>,
 ) -> Result<()> {
     let escorts = [7998u32, 11625].map(|entry| {
@@ -1599,13 +1600,30 @@ fn escort_waypoints(
             if point > last || (!alterac && last != u32::MAX) {
                 continue;
             }
-            ordered.insert((entry, point), row);
+            ordered.insert(
+                (entry, point),
+                (
+                    row.number::<f32>("location_x")?,
+                    row.number::<f32>("location_y")?,
+                    row.number::<f32>("location_z")?,
+                    row.number::<u32>("waittime")?,
+                ),
+            );
         }
-        for ((entry, point), row) in ordered {
+        if escorts.contains(&Some(7998)) && !ordered.contains_key(&(7998, 1)) {
+            // Emi's special path has the same stops. The native escort runs the cave-ins.
+            if let Some(path) = special.get(&799801) {
+                for (&point, node) in path {
+                    let (x, y, z) = node.at;
+                    ordered.insert((7998, point), (x, y, z, node.wait_ms));
+                }
+            }
+        }
+        for ((entry, point), (x, y, z, wait)) in ordered {
             let wait = if matches!((entry, point), (13446 | 13449 | 13441, 2) | (13577, 5)) {
                 6000
             } else {
-                row.number::<u32>("waittime")?
+                wait
             };
             scripted.push(
                 crate::load::Row::new()
@@ -1613,9 +1631,9 @@ fn escort_waypoints(
                     .with("origin", 4u8)
                     .with("owner", entry)
                     .with("point", point)
-                    .with("x", row.number::<f32>("location_x")?)
-                    .with("y", row.number::<f32>("location_y")?)
-                    .with("z", row.number::<f32>("location_z")?)
+                    .with("x", x)
+                    .with("y", y)
+                    .with("z", z)
                     .with("wait_ms", wait)
                     .with("orientation", 100.0f32)
                     .with("wander_yd", 0.0f32)
@@ -1673,7 +1691,7 @@ fn waypoints(
             }
         }
     }
-    escort_waypoints(dump, spawns, &mut scripted)?;
+    escort_waypoints(dump, spawns, &special, &mut scripted)?;
     loads.push(TableLoad::new(
         lyracore_package_delta::CREATURE_FAMILY,
         "game_creature_script_waypoint",
@@ -4610,6 +4628,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn emi_uses_the_escort_route_without_running_the_special_path_scripts() {
+        for legacy in [false, true] {
+            let source = crate::world_source::fixture_sql(&format!(
+                "CREATE TABLE script_waypoint (entry INTEGER, pointid INTEGER, location_x REAL, location_y REAL, location_z REAL, waittime INTEGER);
+                 INSERT INTO script_waypoint SELECT 7998,1,1,2,3,400 WHERE {legacy};
+                 CREATE TABLE creature_movement_scripts (id INTEGER);
+                 INSERT INTO creature_movement_scripts VALUES (42);
+                 CREATE TABLE creature_movement (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
+                 CREATE TABLE creature_movement_template (entry INTEGER);
+                 CREATE TABLE creature_movement_special AS SELECT * FROM creature_movement;
+                 INSERT INTO creature_movement_special SELECT 799801,1,0,1,2,3,42,400,0,100 WHERE NOT {legacy};"
+            ));
+            let mut loads = Vec::new();
+            waypoints(&source, &[(10, 7998, 0., 0., 0., 0., 0, 60, 0)], &mut loads).unwrap();
+            let paths = crate::load::loaded_text(&loads, "game_creature_script_waypoint");
+            let escort = paths
+                .iter()
+                .filter(|row| row.contains("origin=4,owner=7998,"))
+                .collect::<Vec<_>>();
+            assert_eq!(escort.len(), 1);
+            assert!(escort[0].contains(
+                "point=1,x=1,y=2,z=3,wait_ms=400,orientation=100,wander_yd=0,script_id=0"
+            ));
+        }
+    }
+
+    #[test]
     fn alterac_summoned_leaders_stop_at_their_scripted_endpoints_and_pause_to_muster() {
         let connection = rusqlite::Connection::open_in_memory().unwrap();
         connection.execute_batch(
@@ -4621,7 +4666,13 @@ pub(crate) mod tests {
         ).unwrap();
         let source = crate::world_source::WorldSource::fixture(connection);
         let mut rows = Vec::new();
-        escort_waypoints(&source, &[(1, 12096, 0., 0., 0., 0., 0, 60, 0)], &mut rows).unwrap();
+        escort_waypoints(
+            &source,
+            &[(1, 12096, 0., 0., 0., 0., 0, 60, 0)],
+            &BTreeMap::new(),
+            &mut rows,
+        )
+        .unwrap();
         let actual: Vec<_> = rows
             .iter()
             .map(|row| {

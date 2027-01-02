@@ -303,7 +303,7 @@ pub(crate) mod tests {
     #[test]
     fn snapshot_drift_clears_the_trigger_script_before_any_ai_import() {
         let source = crate::world_source::script_fixture("areatrigger_scripts",
-            "INSERT INTO areatrigger_scripts(id, command) VALUES (762,10);
+            "INSERT INTO areatrigger_scripts(id, command) VALUES (762,999);
              CREATE TABLE areatrigger_template (id INTEGER,build INTEGER,map_id INTEGER,x REAL,y REAL,z REAL,radius REAL,box_x REAL,box_y REAL,box_z REAL,box_orientation REAL,cooldown INTEGER,condition_id INTEGER,script_id INTEGER,script_name TEXT,name TEXT,PRIMARY KEY(id,build));
              INSERT INTO areatrigger_template VALUES (1,5875,0,1,2,3,4,5,6,7,8,9,0,762,'example','');");
         let load = area_trigger(&source).unwrap();

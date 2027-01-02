@@ -246,14 +246,16 @@ it 90 days after vMaNGOS built it. A weekly workflow, `world-snapshot-expiry.yml
 4. Run a full import on a test Realm, then `lyracore import check`. Compare the `World Source findings`
    with those of the old snapshot, and play the content that changed.
 5. Update `commit` and `locked_rows` in
-   [`vmangos-4641790.json`](../importer/manifests/vmangos-4641790.json), and the commit and dates in
+   [`vmangos-1dfbc6b.json`](../importer/manifests/vmangos-1dfbc6b.json). Rename the file and its
+   `name` for the first seven characters of the commit and update all references. Review any new
+   command values and flag masks before adding them. Update the commit and dates in
    [Importing the world](./importing-the-world.md#which-snapshot-it-uses) and the release notes.
 
 If no newer snapshot works with this version, keep the lock and accept its end date. Add this to
 `vmangos.lock`, with the end date in UTC, and give the date in the release notes:
 
 ```json
-"accepted_end": { "date": "2027-02-24", "reason": "why no newer snapshot works" }
+"accepted_end": { "date": "YYYY-MM-DD", "reason": "why no newer snapshot works" }
 ```
 
 The weekly workflow and the check before a release then pass until fewer than 14 days are left. They fail

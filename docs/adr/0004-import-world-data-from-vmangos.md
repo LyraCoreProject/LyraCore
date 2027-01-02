@@ -24,14 +24,14 @@ Select patch 10 and client build 5875 in one module. Versioned rows use the grea
 revision, ranges include both endpoints, and exact-build tables require build 5875. The same
 module owns forbidden-item and WOW_PATCH condition selection.
 
-The lock records the accepted vmangos commit and the migration fingerprint, the greatest migration
-id and the number of migrations. It does not pin file bytes. The Source Profile checks consumed
-column names and types and approved behavior values. Count changes are informational. An admitted
+The lock records the accepted vmangos commit, the artifact and SQLite SHA-256 digests and the
+migration fingerprint (the greatest migration id and the number of migrations). The Source Profile checks
+consumed column names and types and approved behavior values. Count changes are informational. An admitted
 import records the actual commit supplied by fetch, even when it differs from the lock.
 
 `importer/scripts/pull-vmangos.py` performs the fetch and records the actual snapshot in
 `.import/vmangos/current.json`. `vmangos.lock` records the accepted snapshot.
-`importer/manifests/vmangos-4641790.json` defines the column and value contracts. Fetch verifies
+`importer/manifests/vmangos-1dfbc6b.json` defines the column and value contracts. Fetch verifies
 integrity; the importer evaluates the Source Profile. A missing column holds back its table.
 
 vmangos supplies world content, the server spell catalogue and its replacements for client DBC

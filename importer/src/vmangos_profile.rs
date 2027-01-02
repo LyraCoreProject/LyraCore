@@ -5,8 +5,8 @@ use anyhow::{bail, ensure, Context, Result};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-pub(crate) const NAME: &str = "vmangos-4641790";
-const PROFILE: &str = include_str!("../manifests/vmangos-4641790.json");
+pub(crate) const NAME: &str = "vmangos-1dfbc6b";
+const PROFILE: &str = include_str!("../manifests/vmangos-1dfbc6b.json");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -525,7 +525,7 @@ mod tests {
                 "classification": "unapproved",
                 "column": "datalong2",
                 "filters": {"command": 15},
-                "source_profile": "vmangos-4641790",
+                "source_profile": "vmangos-1dfbc6b",
                 "table": "scripts",
                 "values": [4],
             })

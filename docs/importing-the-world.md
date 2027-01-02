@@ -119,8 +119,8 @@ oversized meshes do not count toward this limit.
 ## Which snapshot it uses
 
 Each LyraCore version names one vmangos snapshot that it was tested with, and `lyracore import` uses
-that one. This version uses vmangos commit `ead6b75560daf600249b8a91ca2e7c2ccbbbabb5` of 26 November
-2026. The commit and the digests are in:
+that one. This version uses vmangos commit `1dfbc6b1470833139c22a88e5a11283657f94ccc` of 1 January
+2027. The commit and the digests are in:
 
 - `share/importer/vmangos.lock` in the Release;
 - `importer/scripts/vmangos.lock` in a Source Checkout.
@@ -139,7 +139,7 @@ its checks. For details, review the Source Profile report earlier in the output.
 
 ### Keep your copy of the snapshot
 
-GitHub deletes this snapshot on 24 February 2027. After that date, a new project folder cannot download
+GitHub deletes this snapshot on 1 April 2027. After that date, a new project folder cannot download
 it. Your first import keeps a verified copy of about 146 MB in the project folder:
 
 ```text
@@ -154,8 +154,9 @@ LYRACORE_VMANGOS_SQLITE=/path/to/mangos.sqlite lyracore import
 ```
 
 This file takes precedence over the cache and the download. The CLI checks its SHA-256 and migration
-fingerprint, then copies it into the new project folder. A different snapshot is refused. If a new
-LyraCore version refuses your file, unset the variable.
+fingerprint, then copies it into the new project folder. You can also use a verified copy from
+0.1.1 or 0.1.2 (commit `ead6b7556`). The import keeps that snapshot's own commit and cache folder.
+Unset the variable to return to the tested snapshot for 0.2.
 
 If the snapshot is gone and you have no copy, use `lyracore import --latest`.
 
@@ -167,18 +168,17 @@ replaces this archive, so two imports can use different commits. The CLI verifie
 GitHub's SHA-256 digest. If GitHub rate-limits the optional commit comparison, the CLI warns you and
 continues with the verified download.
 
-This snapshot is not tested with your version of LyraCore, and parts of the world can be broken. One
-known fault: from 27 November 2026, vmangos has new scripts for the last escort in Wailing Caverns, and
-from 13 December for the one in Gnomeregan. LyraCore does not support these scripts yet.
+This snapshot is not tested with your version of LyraCore. New scripts and changed spawns can
+break parts of the world even when the import checks pass.
 
 `--pinned` selected the tested snapshot in 0.1.0. The CLI still accepts it, but it changes nothing.
 You cannot combine it with `--latest`.
 
 ### An escort in Wailing Caverns or Gnomeregan does not start
 
-In 0.1.0, `lyracore import` took the newest snapshot. If you talk to the Disciple of Naralex or to
-Blastmaster Emi Shortfuse and nothing happens, your world probably comes from a snapshot with the new
-scripts. Import the tested snapshot to repair it:
+An import with 0.1.0 or `--latest` on 0.1 can leave the Disciple of Naralex or Blastmaster Emi
+Shortfuse unable to start. Updating keeps the imported world. If both escorts work, you need no
+new import. To repair a broken escort, import the tested snapshot:
 
 1. Check that `lyracore --version` prints 0.1.1 or later.
 2. Read [What it replaces](#what-it-replaces). The import removes some World Editor changes.

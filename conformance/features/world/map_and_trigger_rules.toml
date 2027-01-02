@@ -16,6 +16,12 @@ path = "module/src/vmap.rs"
 symbol = "floor_z"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/GridMap.cpp#L815-L870"
 
+[[known_gaps]]
+description = "In Blackfathom Deeps, Morridune appears when Aku'mai dies. The January source waits for an Alliance player to approach the altar after that death and summons Morridune once per instance. Core cannot yet store the two altar conditions in instance fields 13 and 14."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "keep_altar_summon"
+evidence = "https://github.com/vmangos/core/blob/1dfbc6b1470833139c22a88e5a11283657f94ccc/sql/migrations/20261129141345_world.sql#L178-L216"
+
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
 path = "src/game/Maps/Map.cpp"

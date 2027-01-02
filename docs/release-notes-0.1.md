@@ -98,12 +98,14 @@ With nobody online, patrols and other creatures stand still. They continue when 
 - About 15 minutes for the full import on 8 cores, and longer on fewer. It reads your client's
   `Data/` folder and downloads the vMaNGOS world database.
 
-From 0.1.1, `lyracore import` takes the vMaNGOS snapshot of 26 November 2026, which GitHub keeps until
-24 February 2027. In 0.1.0 it took the newest snapshot, which `lyracore import --latest` still does.
-Newer snapshots break the last escorts in Wailing Caverns and Gnomeregan. If yours do not start,
+In 0.1.1 and 0.1.2, `lyracore import` takes the vMaNGOS snapshot of 26 November 2026, which GitHub
+keeps until 24 February 2027. In 0.1.0 it took the newest snapshot, which `lyracore import --latest`
+still does. On 0.1, newer snapshots can break the last escorts in Wailing Caverns and Gnomeregan.
+If yours do not start,
 [import the world again](./importing-the-world.md#an-escort-in-wailing-caverns-or-gnomeregan-does-not-start).
 [Importing the world](./importing-the-world.md#keep-your-copy-of-the-snapshot) explains how to keep the
-snapshot for later.
+snapshot for later. [0.2](./release-notes-0.2.md) supports both escorts with the snapshot of
+1 January 2027 (`1dfbc6b`), available until 1 April 2027.
 
 ## What works
 

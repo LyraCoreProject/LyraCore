@@ -5,7 +5,7 @@ These floors use the production-plan census at vmangos commit
 They test for missing content. They do not establish gameplay parity.
 
 `importer/scripts/vmangos.lock` now names the later commit
-`ead6b75560daf600249b8a91ca2e7c2ccbbbabb5`. There the Deadmines have 209 placed creature spawns
+`1dfbc6b1470833139c22a88e5a11283657f94ccc`. There the Deadmines have 209 placed creature spawns
 and 77 GameObjects. In a dry run, the other counts that changed also stay above their floors.
 
 The floor values are the `FLOOR_*` variables in `importer/scripts/import-manifest.sh`. The complete

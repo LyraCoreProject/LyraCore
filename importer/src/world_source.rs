@@ -926,7 +926,7 @@ mod tests {
     fn source_summary_counts_the_omitted_trigger_once_for_three_unknown_values() {
         let source = script_fixture(
             "areatrigger_scripts",
-            "INSERT INTO areatrigger_scripts(id,command) VALUES (762,10),(762,37);",
+            "INSERT INTO areatrigger_scripts(id,command,target_type) VALUES (762,998,999),(762,999,999);",
         );
         assert_eq!(
             source.skipped_ids("areatrigger_scripts").unwrap(),
